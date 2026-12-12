@@ -141,6 +141,11 @@ targets:
     platform: iOS
     sources:
       - path: FacsimileTests
+      # Expected printer jobs from the reference encoders
+      # (tools/printer-fixtures.py), copied in as a folder.
+      - path: ../tools/printer-fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Facsimile
     settings:
