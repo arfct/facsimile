@@ -88,10 +88,16 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
         error = null
         scope.launch {
             try {
-                val to = station.requestCode(number, server.trim())
+                val sent = station.requestCode(number, server.trim())
+                if (!sent.codeRequired) {
+                    // The review account needs no code: claim at once.
+                    station.register(name, sent.number, server.trim(), null)
+                    onDone()
+                    return@launch
+                }
                 clock = ResendClock(System.currentTimeMillis())
                 code = ""
-                sentTo = to
+                sentTo = sent.number
             } catch (e: ClaimFailure) {
                 error = e.message
             } finally {

@@ -5,6 +5,7 @@ import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
 import { APPLE_APP_SITE_ASSOCIATION, ASSET_LINKS, linkName, personPage, wellKnown } from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
+import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
 import { type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
 import {
@@ -72,6 +73,8 @@ function newToken(): string {
 // or address ("m***@example.com").
 export function mask(number: string): string {
   if (isEmail(number)) return maskEmail(number);
+  // The house station's address (src/review.ts) is no one's: shown as it is.
+  if (!number.startsWith("+")) return number;
   if (number.length <= 8) return number;
   return number.slice(0, 4) + "*".repeat(number.length - 8) + number.slice(-4);
 }
@@ -142,6 +145,11 @@ function cleanNumber(v: unknown): string {
 async function requestCode(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const number = cleanNumber(b.number);
+  // The review account signs in without a code: nothing is sent or counted.
+  if (isReview(env, number)) {
+    log("code-skipped", { by: "review" });
+    return json({ codeRequired: false }, 200);
+  }
   const email = isEmail(number);
   const dev = devCode(env);
   // A number needs Twilio (or the dev code); an address needs the EMAIL binding.
@@ -203,8 +211,17 @@ async function claim(req: Request, env: Env): Promise<Response> {
   const now = Date.now();
 
   let verified: number | null;
-  let by: "code" | "token";
-  if (b.code !== undefined && b.code !== null) {
+  let by: "code" | "token" | "review";
+  const review = isReview(env, number);
+  if (review) {
+    // No code needed, and any code an older build sends is accepted.
+    if (!(await allowReviewClaim(env, req.headers.get("cf-connecting-ip") ?? "unknown", now))) {
+      log("review-limited", {});
+      throw new HttpError(429, "too-many-requests");
+    }
+    verified = now;
+    by = "review";
+  } else if (b.code !== undefined && b.code !== null) {
     if (typeof b.code !== "string" || !CODE.test(b.code)) throw new HttpError(400, "bad-code");
     const email = isEmail(number);
     const dev = devCode(env);
@@ -246,7 +263,10 @@ async function claim(req: Request, env: Env): Promise<Response> {
     .run();
   const handle = await ensureHandle(env, number);
   log("station-created", { station: id, by, verified: verified === null ? 0 : 1 });
-  await deliverHeld(env, id, number, now);
+  // The review account starts every station on the same sample faxes, and
+  // nothing held from another reviewer's device.
+  if (review) await deliverSamples(env, { id, number }, now);
+  else await deliverHeld(env, id, number, now);
   return json({ id, token, number, name, kind, width, handle }, 201);
 }
 
@@ -381,16 +401,23 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   const html = await sanitize(b.html, photoIds.length);
   if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
 
+  // The review account (src/review.ts) faxes only itself, and only the
+  // sending station receives it; nobody else can fax it.
+  const fromReview = isReview(env, me.number);
+  if (fromReview && entries.some((e) => e.number !== me.number)) throw new HttpError(403, "review-only");
+
   // Who receives: every station on each claimed number.
   const recipients: Recipient[] = [];
   const targets: { station: string; number: string; handle: string | null }[] = [];
   for (const e of entries) {
     const rows =
-      e.number === null
+      e.number === null || (!fromReview && isReview(env, e.number))
         ? { results: [] }
-        : await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
-            .bind(e.number)
-            .all<{ id: string }>();
+        : fromReview
+          ? { results: [{ id: me.id }] }
+          : await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
+              .bind(e.number)
+              .all<{ id: string }>();
     if (e.number === null || rows.results.length === 0) {
       recipients.push({ to: e.to, status: 404, error: "unclaimed" });
       continue;
