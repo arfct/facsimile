@@ -252,6 +252,24 @@ body {
   image-rendering: pixelated;
 }
 
+/* The sender's link: a QR code with its quiet zone, centred, and the link as
+   text under it in the footer caption's style. The text breaks only after the
+   handle; a name too long for its line breaks anywhere. */
+.link .qr {
+  display: block;
+  margin: 0 auto;
+  image-rendering: pixelated;
+}
+.link-text {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+  line-height: round(calc(12 * var(--d)), 1px);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Footer caption: Roboto Mono, centred. Board 8, set at 10. */
 .caption {
   font-family: var(--mono);

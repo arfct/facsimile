@@ -10,6 +10,7 @@ import java.io.File
  *     faxes/<id>.png         a rendered fax, 1-bit, `width` pixels wide
  *     faxes/<id>.json        its SavedFax record
  *     recents.json           the last recipients faxed, newest first
+ *     people.json            people saved from links: handle and name
  *
  * The station itself (with its token, encrypted) is in [StationPrefs].
  * The app, the widget and the share target are one process, so one folder.
@@ -94,6 +95,34 @@ class FaxStore(val root: File) {
 
     fun forgetRecents() {
         recentsFile.delete()
+    }
+
+    // People
+
+    val peopleFile: File get() = File(root, "people.json")
+
+    fun people(): List<Person> {
+        if (!peopleFile.exists()) return emptyList()
+        return runCatching {
+            val array = JSONArray(peopleFile.readText())
+            (0 until array.length()).mapNotNull { Person.fromJson(array.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Saves [person] (replacing one with the same handle), sorted by name. Returns the list. */
+    @Synchronized
+    fun savePerson(person: Person): List<Person> {
+        val list = (people().filter { it.handle != person.handle } + person)
+            .sortedWith(compareBy<Person> { (it.name ?: it.handle).uppercase() }.thenBy { it.handle })
+        root.mkdirs()
+        val array = JSONArray()
+        list.forEach { array.put(it.toJson()) }
+        writeAtomic(peopleFile, array.toString().toByteArray())
+        return list
+    }
+
+    fun forgetPeople() {
+        peopleFile.delete()
     }
 
     private fun writeAtomic(file: File, bytes: ByteArray) {

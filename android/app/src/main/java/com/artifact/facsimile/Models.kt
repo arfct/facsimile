@@ -23,16 +23,17 @@ internal fun logError(tag: String, message: String) {
     runCatching { Log.e(tag, message) }.onFailure { println("$tag: $message") }
 }
 
-/** A name and a number, as the server puts them in a transmission. */
-data class Party(val name: String?, val number: String?) {
+/** A name, a number and a handle, as the server puts them in a transmission. */
+data class Party(val name: String?, val number: String?, val handle: String? = null) {
     fun toJson(): JSONObject = JSONObject().apply {
         name?.let { put("name", it) }
         number?.let { put("number", it) }
+        handle?.let { put("handle", it) }
     }
 
     companion object {
         fun fromJson(o: JSONObject?): Party? = o?.let {
-            Party(it.optStringOrNull("name"), it.optStringOrNull("number"))
+            Party(it.optStringOrNull("name"), it.optStringOrNull("number"), DeepLink.handle(it.optStringOrNull("handle")))
         }
     }
 }
@@ -71,8 +72,14 @@ data class StationConfig(
     val stationId: String? = null,
     val token: String? = null,
     val width: Int = 384,
+    /** The station's handle, for links to it (`/to/<handle>/<name>`). Older claims have none. */
+    val handle: String? = null,
 ) {
     val isRegistered: Boolean get() = stationId != null && token != null
+
+    /** This config with [learned] as its handle (from a poll), or null when there is nothing to change. */
+    fun withHandle(learned: String?): StationConfig? =
+        if (learned == null || learned == handle) null else copy(handle = learned)
 }
 
 /** A fax this phone received and rendered. The PNG lies beside this record. */
@@ -128,9 +135,15 @@ enum class FaxForm(val dataForm: String?, val label: String) {
     STAMP("stamp", "STAMP"),
 }
 
-/** A recipient: a name shown and an E.164 number, and the number's label in contacts. */
+/**
+ * A recipient: a name shown and an E.164 number, and the number's label in
+ * contacts. A saved person's [number] is `~HANDLE`, sent as is.
+ */
 data class Recipient(val name: String?, val number: String, val label: String? = null) {
     val key: String get() = "$number|${name.orEmpty()}|${label.orEmpty()}"
+
+    /** The handle, when this recipient is a person saved from a link. */
+    val handle: String? get() = if (number.startsWith("~")) number.drop(1) else null
 
     fun toJson(): JSONObject = JSONObject().apply {
         name?.let { put("name", it) }

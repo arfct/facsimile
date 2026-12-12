@@ -26,13 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -100,7 +101,13 @@ object Roll {
 }
 
 @Composable
-fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
+fun RollScreen(
+    station: Station,
+    onSetup: () -> Unit,
+    onCompose: () -> Unit,
+    onReply: (Party) -> Unit = {},
+    onAddSender: (Party) -> Unit = {},
+) {
     val faxes by station.faxes.collectAsState()
     val printing by station.printing.collectAsState()
     val queue by station.queue.collectAsState()
@@ -186,6 +193,8 @@ fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
                         printing = isPrinting,
                         unprinted = fax.unprinted && !isPrinting,
                         onPrint = if (attached != null) ({ printer.printLater(fax) }) else null,
+                        onReply = onReply,
+                        onAddSender = onAddSender,
                     )
                 }
                 // The paper still inside the printer, a lip above the slot, torn
@@ -234,15 +243,22 @@ private fun FaxPiece(
     printing: Boolean,
     unprinted: Boolean,
     onPrint: (() -> Unit)?,
+    onReply: (Party) -> Unit,
+    onAddSender: (Party) -> Unit,
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
-    var menu by remember { mutableStateOf(false) }
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
-    val press = if (onPrint == null || printing) Modifier else Modifier.pointerInput(fax.id) {
+    // One long-press menu per fax: REPLY and ADD SENDER when the sender has a
+    // handle, PRINT when a printer is attached. No `...` button.
+    val sender = fax.from?.takeIf { it.handle != null }
+    var menu by remember { mutableStateOf(false) }
+    var pressAt by remember { mutableStateOf(Offset.Zero) }
+    val press = if ((sender == null && onPrint == null) || printing) Modifier else Modifier.pointerInput(fax.id) {
         detectTapGestures(onLongPress = {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            pressAt = it
             menu = true
         })
     }
@@ -284,12 +300,21 @@ private fun FaxPiece(
                 }
             }
         }
-        if (onPrint != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("PRINT") }, onClick = {
-                    menu = false
-                    onPrint()
-                })
+        if (sender != null || onPrint != null) {
+            // Anchored at the press point: a zero-size box there, the menu below it (or above, near the slot).
+            Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (sender != null) {
+                        DropdownMenuItem(text = { Text("REPLY") }, onClick = { menu = false; onReply(sender) })
+                        DropdownMenuItem(text = { Text("ADD SENDER") }, onClick = { menu = false; onAddSender(sender) })
+                    }
+                    if (onPrint != null) {
+                        DropdownMenuItem(text = { Text("PRINT") }, onClick = {
+                            menu = false
+                            onPrint()
+                        })
+                    }
+                }
             }
         }
     }

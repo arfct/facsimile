@@ -77,7 +77,7 @@ final class Station {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
-            let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token)
+            let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token, handle: reg.handle)
             try store.saveConfig(next)
             stopPolling()
             config = next
@@ -132,9 +132,25 @@ final class Station {
     @discardableResult
     func pollOnce(wait: Int) async throws -> Bool {
         guard let config, let id = config.stationID, let client = APIClient(config: config) else { return false }
-        guard let data = try await client.poll(stationID: id, wait: wait) else { return false }
+        let (data, handle) = try await client.poll(stationID: id, wait: wait)
+        learn(handle: handle)
+        guard let data else { return false }
         await receive(data, client: client)
         return true
+    }
+
+    /// A station claimed before handles existed learns its handle from the
+    /// poll's `Facsimile-Handle` header; a changed one replaces the old.
+    func learn(handle: String?) {
+        guard let handle, var current = config, current.handle != handle else { return }
+        current.handle = handle
+        do {
+            try store.saveConfig(current)
+            config = current
+            Log.station.info("Learned handle \(handle, privacy: .public)")
+        } catch {
+            Log.station.error("Could not save handle: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func receive(_ data: Data, client: APIClient) async {

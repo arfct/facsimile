@@ -20,14 +20,29 @@
   // Static files are served from .assets: public/ with the product site from
   // ../site laid over it, put together by the build command before `dev` and
   // `deploy`. The four pages go through the Worker so that only facsimile.fyi
-  // answers them; site/_headers sets the response headers.
+  // answers them; site/_headers sets the response headers. Links to a person
+  // (/to/*, in every case, since the patterns are case-sensitive and the links
+  // are not) and the two .well-known files are made by the Worker.
   "build": { "command": "node scripts/assemble-site.mjs", "watch_dir": ["src", "public", "../site"] },
   "assets": {
     "directory": "./.assets",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*", "/v1/*", "/", "/privacy", "/terms", "/support"]
+    "run_worker_first": [
+      "/api/*",
+      "/v1/*",
+      "/",
+      "/privacy",
+      "/terms",
+      "/support",
+      "/to/*",
+      "/TO/*",
+      "/To/*",
+      "/tO/*",
+      "/.well-known/apple-app-site-association",
+      "/.well-known/assetlinks.json"
+    ]
   },
   "d1_databases": [
     {
