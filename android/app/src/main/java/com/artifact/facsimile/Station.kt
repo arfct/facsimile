@@ -57,13 +57,16 @@ class Station private constructor(private val app: Context) {
         return number
     }
 
-    /** Step 1: asks [server] to send a code to [rawNumber]. Returns the number as sent to (E.164, or a lower-cased address). */
-    suspend fun requestCode(rawNumber: String, server: String): String {
+    /** What [requestCode] returns: the number as sent to, and whether a code is needed (the review account needs none). */
+    data class CodeRequest(val number: String, val codeRequired: Boolean)
+
+    /** Step 1: asks [server] to send a code to [rawNumber]. The number is E.164, or a lower-cased address. */
+    suspend fun requestCode(rawNumber: String, server: String): CodeRequest {
         val number = validate(rawNumber, server)
         try {
-            ApiClient(server).requestCode(number)
+            val codeRequired = ApiClient(server).requestCode(number)
             logInfo(Tag.STATION, "Code requested")
-            return number
+            return CodeRequest(number, codeRequired)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -90,7 +93,7 @@ class Station private constructor(private val app: Context) {
     }
 
     /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another station with a fresh code. */
-    suspend fun register(name: String, rawNumber: String, server: String, code: String) {
+    suspend fun register(name: String, rawNumber: String, server: String, code: String?) {
         val number = validate(rawNumber, server)
         val trimmed = name.trim()
         try {

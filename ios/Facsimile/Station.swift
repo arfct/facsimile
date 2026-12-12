@@ -41,13 +41,14 @@ final class Station {
     // MARK: Setup
 
     /// Step 1 of setup: checks the number and server and asks the server to
-    /// text a code to the number. Returns the number in E.164.
-    func requestCode(number rawNumber: String, server: String) async throws -> String {
+    /// text a code to the number. Returns the number in E.164, and whether a
+    /// code is needed (the review account needs none).
+    func requestCode(number rawNumber: String, server: String) async throws -> (number: String, codeRequired: Bool) {
         let (number, url) = try Self.validate(number: rawNumber, server: server)
         do {
-            try await APIClient(server: url).requestCode(number: number)
+            let codeRequired = try await APIClient(server: url).requestCode(number: number)
             Log.station.info("Code requested")
-            return number
+            return (number, codeRequired)
         } catch {
             let failure = ClaimFailure.from(error)
             Log.station.error("Code request failed: \(String(describing: failure), privacy: .public)")
@@ -71,8 +72,9 @@ final class Station {
         config = current
     }
 
-    /// Step 2 of setup: claims `number` for this phone with the code texted to it.
-    func register(name: String, number rawNumber: String, server: String, code: String) async throws {
+    /// Step 2 of setup: claims `number` for this phone with the code texted to
+    /// it, or with none when the server said none is needed.
+    func register(name: String, number rawNumber: String, server: String, code: String?) async throws {
         let (number, url) = try Self.validate(number: rawNumber, server: server)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {

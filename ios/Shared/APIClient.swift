@@ -49,14 +49,19 @@ struct APIClient: Sendable {
     // MARK: Accounts
 
     /// Asks the server to text a code to `number`. 202 when it is on its way.
-    func requestCode(number: String) async throws {
-        _ = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+    /// Returns false when the server answers `{ "codeRequired": false }` (the
+    /// review account): then the claim is made with no code.
+    func requestCode(number: String) async throws -> Bool {
+        let data = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (body?["codeRequired"] as? Bool) ?? true
     }
 
-    /// Claims `number` with the code texted to it. 403 `code-rejected` for a
-    /// wrong or expired code.
-    func register(name: String, number: String, code: String, kind: String = "phone", width: Int = 384) async throws -> Registration {
-        let body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width, "code": code]
+    /// Claims `number` with the code texted to it, or with none when the
+    /// server needs none. 403 `code-rejected` for a wrong or expired code.
+    func register(name: String, number: String, code: String?, kind: String = "phone", width: Int = 384) async throws -> Registration {
+        var body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width]
+        if let code { body["code"] = code }
         let data = try await send("POST", "/api/v1/stations", json: body, auth: false, expect: [200, 201])
         return try JSONDecoder().decode(Registration.self, from: data)
     }
