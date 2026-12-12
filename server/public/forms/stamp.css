@@ -1,0 +1,9 @@
+/* 10 Stamp: a 2-dot box with 4 padding around a 6-dot box with 12 padding. Strokes take layout space. */
+#sheet[data-form="stamp"] .stamp {
+  border: round(calc(2 * var(--d)), 1px) solid #000;
+  padding: round(calc(4 * var(--d)), 1px);
+}
+#sheet[data-form="stamp"] .stamp-inner {
+  border: round(calc(6 * var(--d)), 1px) solid #000;
+  padding: round(calc(12 * var(--d)), 1px);
+}

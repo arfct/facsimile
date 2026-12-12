@@ -1,0 +1,5 @@
+body { font: 13px/1.4 system-ui, sans-serif; margin: 16px; background: #ddd; }
+#frames { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+figure { margin: 0; }
+figcaption { margin-bottom: 4px; }
+iframe { border: 0; background: #fff; display: block; }

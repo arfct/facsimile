@@ -1,0 +1,59 @@
+// Sample transmissions for demo.html and index.html?sample=<name>&dots=<n>.
+// The board's sample fax (docs/design/wording.md, "Sample content"). The
+// date is built in local time so the sheet reads 09:14 wherever it is drawn.
+(() => {
+  const date = new Date(2026, 11, 12, 9, 14).toISOString();
+  const margot = { name: "Margot", number: "+15105550188" };
+  const message = "<p>Saturday, 7pm. Bring the good olive oil and nothing else. Reply by fax.</p>";
+  const t = (to, html) => ({
+    id: "00000000-0000-4000-8000-000000000218",
+    ref: "FX-000218",
+    from: margot,
+    to: { name: to, number: "+14155550142" },
+    date,
+    pages: 3,
+    html,
+    photos: 0,
+  });
+  // A 64 x 40 grey ramp as a data URL, built here so no file is needed.
+  const ramp = (() => {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 40;
+    const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0, "#000");
+    g.addColorStop(1, "#fff");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 40);
+    x.fillStyle = "#000";
+    x.beginPath();
+    x.arc(44, 20, 12, 0, Math.PI * 2);
+    x.fill();
+    return c.toDataURL("image/png");
+  })();
+  window.facsimileSamples = {
+    standard: {
+      transmission: t("Nicholas", `<article data-form="standard" data-checks="urgent reply"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    addressed: {
+      transmission: t("Nicholas", `<article data-form="addressed"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    stamp: {
+      transmission: t("Mike", `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    "addressed-long": {
+      transmission: t("Bartholomew", `<article data-form="addressed"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    "stamp-jo": {
+      transmission: t("Jo", `<article data-form="stamp" data-checks="shred"><h1>Noodles</h1><p>Thursday at 12:30? The place with the long tables.</p></article>`),
+    },
+    plain: {
+      transmission: t(
+        "Nicholas",
+        `<article><h1>Shared photo</h1><p>The view from the office.</p><img src="photo:0"><ul><li>One</li><li><b>Two</b></li></ul><p class="center">Centred</p></article>`,
+      ),
+      photos: [ramp],
+    },
+  };
+})();

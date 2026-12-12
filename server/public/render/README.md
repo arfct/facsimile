@@ -1,0 +1,113 @@
+# Renderer
+
+`index.html` draws one transmission as a 1-bit sheet at a station's width.
+
+```js
+await window.facsimile.render(transmission, { dots: 384, photos: [url, ...] })
+// -> { width: 384, height: 691 }
+```
+
+- `dots` is any whole number from 32 to 4096. A non-integer is rounded. The
+  page lays out in board dots (`--d` = `dots / 384` CSS pixels, half a unit)
+  and rounds box heights, rules and gaps to whole device dots, so scales that
+  are not whole numbers (360, 512, or a widget's width) still draw sharp rules.
+  "1 dot" rules are 1 CSS pixel at every width.
+- After the promise resolves, the document is exactly `width` by `height` CSS
+  pixels. Capture it at one image pixel per CSS pixel.
+- In a `WKWebView` the page posts `{ width, height }` to
+  `window.webkit.messageHandlers.facsimile`. In an iframe it posts
+  `{ facsimile: { width, height }, fits }` to the parent.
+- `window.facsimile.last.fits` lists the solved fitted lines of the last
+  render. Each fitted element also carries a `data-solved` attribute.
+
+## Loading from file://
+
+The page loads only with relative URLs and never calls `fetch()`. The form
+templates and the payload allowlist are in `bundle.js`, a classic script that
+`scripts/build-forms.mjs` generates from `../forms/*.html` and
+`../../src/allow.json`. Run `npm run forms` after editing a form;
+`npm run check` fails if `bundle.js` is stale or a form's stylesheet is not
+linked from `index.html`.
+
+Photos are passed as URLs. From a file:// page, pass `data:` or `blob:` URLs:
+the page reads the photo's pixels to dither it, and a file:// image would
+taint the canvas. The Content Security Policy allows images from `'self'`,
+`data:` and `blob:` only.
+
+The Content Security Policy is `default-src 'none'`, with scripts, styles and
+fonts from `'self'` only. There is no inline script or style in the page.
+Styles set from script go through the CSSOM, which the policy allows.
+
+## Pixelated text
+
+Chosen: an SVG filter applied with CSS `filter: url(#mono)` on `#sheet`. It
+converts to luminance with `feColorMatrix`, then thresholds at 50% with
+`feComponentTransfer` and `type="discrete" tableValues="0 1"` on R, G and B.
+Text, rules, the chart and the dithered photos all pass through it.
+
+Verified: captured at device scale 1, every pixel of the 01, 05 and 10 sheets
+at 384 and 576 dots is pure black or pure white, in Chrome 158 and in
+Playwright's WebKit 27.2 (macOS), both loading the page from a file:// URL.
+
+Rejected or not used:
+
+- `filter: grayscale(1) contrast(N)`: a pixel at exactly the midpoint stays
+  grey, so it is not guaranteed 1-bit.
+- `-webkit-font-smoothing: none`: honoured only by WebKit on macOS, not by
+  iOS or Chrome, and it does not affect rules or images.
+- Drawing the sheet into a canvas and thresholding there: a DOM tree cannot
+  be drawn into a canvas without SVG `foreignObject`, which taints the
+  canvas in WebKit.
+
+Not verified: the filter in a `WKWebView` on an iPhone. The station
+thresholds its capture as well, so a web view that ignores the filter still
+prints 1-bit, with rougher letterforms.
+
+## Fitted lines
+
+Solved in the page as in `docs/design/cover-sheets.md`: bisect
+`font-variation-settings: "wdth"` at the start size; step the size down by 1
+while too wide at the floor; step up by 1 to `data-grow` while too narrow at
+the ceiling (`data-max-wdth`, default 151); then add tracking. The solve is in
+board dots and the target is the line's box width divided by `--d`.
+
+Ink width is the DOM advance of the shaped line (kerning on, measured with
+`getBoundingClientRect` in a hidden span) less the first glyph's left side
+bearing and the last glyph's right side bearing. The bearings come from a
+canvas raster of the single glyph with a `FontFace` whose `stretch` and
+`weight` descriptors set the axes. Canvas `measureText` bounding boxes are not
+used because WebKit returns the advance there.
+
+Compared with `tools/fit.py` and the table in `cover-sheets.md`, see the
+numbers in the commit that added this file and in `test/` notes.
+
+## Templates
+
+`../forms/<form>.html` holds a `<template>`; `../forms/<form>.css` styles it,
+scoped by `#sheet[data-form="<form>"]`. Attributes in a template:
+
+| Attribute | Meaning |
+|---|---|
+| `data-fit="TEXT {slot}"` | A fitted line. `data-wght`, `data-size` (start size), `data-opsz` (default from the size rule), `data-grow`, `data-max-wdth` |
+| `data-text="... {slot} ..."` | Filled text |
+| `data-slot="re"` | The payload's `h1`, upper case |
+| `data-slot="message"` | The rest of the payload |
+| `data-check="name"` | A check box, on when `name` is in the payload's `data-checks` |
+| `data-if="re"` | Removed when the payload has no `h1` |
+| `canvas.chart` | The resolution chart, drawn in device dots |
+
+Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
+`{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
+`{page}` (two digits), `{ref}`. Dates are drawn in the renderer's local time
+zone. Numbers in `+1` E.164 form are grouped as `+1 510 555 0188`; others are
+printed as given. `pages` and `page` are optional transmission fields and
+default to 1.
+
+`_plain.html` is the sheet for a payload with no `data-form`: the TTI line and
+the payload, drawn with the base stylesheet.
+
+## Development
+
+`demo.html` shows every sample in `samples.js` at 384, 576, 360 and 512 dots.
+`index.html?sample=stamp&dots=576` renders one sample and sets
+`data-rendered` on `<html>` when done.

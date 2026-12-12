@@ -1,0 +1,20 @@
+{
+  "name": "facsimile-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --port 8791",
+    "forms": "node scripts/build-forms.mjs",
+    "check": "biome check . && tsc --noEmit && node scripts/build-forms.mjs --check && vitest run",
+    "test": "vitest run",
+    "types": "wrangler types src/worker-configuration.d.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.173.1"
+  }
+}
