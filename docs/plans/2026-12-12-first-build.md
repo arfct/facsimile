@@ -129,6 +129,20 @@ issue #3: the phone number, by SMS code, through Twilio Verify.
 - A station's token authorises both sending and receiving.
 - Any verified station can fax any claimed number. A fax to an unclaimed number returns `404` for that recipient.
 
+#### Email addresses
+
+An email address works wherever a number does (Nicholas, 2026-12-12). It is
+a hidden feature: no label, hint or listing mentions it, and the field is
+still called FAX NO.
+
+- **An address is a phone number or an email address.** A value with an `@` is an email address, stored lower-cased. `number` in `POST /verifications` and `POST /stations`, and each entry of `to` in `POST /faxes`, takes either.
+- **The code goes by mail,** through Cloudflare Email Sending (the `EMAIL` binding), from `hello@facsimile.fyi`, as the Primer's sign-in page prescribes and as `subpixel`'s `server/signin.ts` does. Twilio is not involved, so claiming by email works without the Twilio secrets.
+- **The Worker makes this code itself,** six digits, and keeps only a hash of it in D1: good for 10 minutes, used once, 5 wrong guesses at most. The limits on asking are the same as for a number.
+- **Without the `EMAIL` binding,** or when the send fails, `POST /verifications` returns `503 {"error":"verification-unavailable"}`. `VERIFY_DEV_CODE` works for email as it does for numbers.
+- **On the paper** the address prints where the number would.
+- **In the apps** the FAX NO. fields accept an `@` address when one is typed: at setup, and as a typed recipient. The contact picker lists phone numbers only.
+- **Needs:** `facsimile.fyi` onboarded in Cloudflare Email Sending, with the root SPF record.
+
 Mute, block and limits on sending are not designed.
 
 ### Sending: `/api/v1`
