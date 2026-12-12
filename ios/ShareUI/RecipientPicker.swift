@@ -93,6 +93,7 @@ struct RecipientPicker: View {
         return list.filter { r in
             (r.name ?? "").localizedCaseInsensitiveContains(q)
                 || (!qDigits.isEmpty && r.number.contains(qDigits))
+                || (PhoneNumber.isEmail(r.number) && r.number.localizedCaseInsensitiveContains(q))
         }
     }
 

@@ -296,7 +296,7 @@ fun RecipientPicker(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        // A number, or (unannounced) an address. Contacts stay phone-only.
+        // A number, or (unannounced) an email address.
         val typed = PhoneNumber.address(search, region)
         val me = ownNumber?.takeIf { it.isNotEmpty() }
             ?.let { ContactsSource.filter(listOf(Recipient(Recipient.MYSELF_NAME, it)), search).firstOrNull() }
