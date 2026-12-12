@@ -1,6 +1,6 @@
 // Lays out one iframe per sample and width; each frame reports its size.
 (() => {
-  const names = ["standard", "addressed", "stamp", "addressed-long", "stamp-jo", "plain"];
+  const names = ["standard", "addressed", "stamp", "stamp-long-link", "addressed-long", "stamp-jo", "plain"];
   const widths = [384, 576, 360, 512];
   const frames = document.getElementById("frames");
   for (const name of names) {

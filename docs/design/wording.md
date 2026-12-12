@@ -43,7 +43,7 @@ The sheets are office paperwork, filled in correctly, about dinner.
    - `12`: the three swapped check boxes, which count as one
 
    Seven sheets have none. A form doesn't need one.
-5. **Name only paper and the machine.** Fixed text mentions pages, the cover, the tray, the station, the transmission. No string on the board mentions an app, a phone, a screen or a link.
+5. **Name only paper and the machine.** Fixed text mentions pages, the cover, the tray, the station, the transmission. No string on the board mentions an app, a phone, a screen or a link. The sender's link is filled text and prints with no fixed words around it: no `SCAN`, no `REPLY AT`.
 6. **Instructions are imperatives.** `FAX BACK.` `PASS IT ON WHEN READ.` `DO NOT LEAVE IN THE TRAY`. `PLEASE` appears only in check boxes that paper forms print that way (`PLEASE REPLY`, `PLEASE COMMENT`, `PLEASE FAX BACK`).
 7. **`YOU` appears only where the paper form says it.** `WHILE YOU WERE OUT`, `YOU ARE HERE`, `IF YOU DID NOT RECEIVE ALL 03 PAGES`, `IF IT REACHED YOU BY MISTAKE`.
 
@@ -104,6 +104,7 @@ it fit; a line that doesn't fit is reworded.
 | Reference | `FX-` and six digits | `FX-000218` |
 | Person | The display name, upper case | `MARGOT` |
 | Result | One word | `OK`. Issue #1 also names `BUSY`. |
+| Sender's link | `HTTPS://FACSIMILE.FYI/TO/`, the handle, `/`, the sender's name. Upper case. The name is cut to 32 characters and percent-encoded, a space as `%20`. With no name, the link ends at the handle. | `HTTPS://FACSIMILE.FYI/TO/7K3M9QXA2F/MARGOT` |
 
 The TTI line is one filled string with fixed punctuation:
 
@@ -195,6 +196,7 @@ Roboto Mono's advance is 0.6 of its size, so mono budgets are exact.
 | Message | 13 | 47 characters a line, wrapped on spaces | 71 characters, two lines |
 | Value beside `RE` | 15 | 38 characters, with the label at its size on the board | `DINNER AT OURS`, 14 |
 | Footer caption | 10 after the [smallest-size rule](cover-sheets.md#smallest-size) | 61 characters | 43 on `01`, at size 8 |
+| Sender's link | 10, Bold | 61 characters a line; a longer link breaks after the handle | 42 for `MARGOT`, 68 for a 32-letter name |
 | Check label | 10 | 168 dots: half the width less the box and its gap | `READ AND PASS ON`, 16 characters, 99 dots |
 | Notice | 9 on the board | One line of 368 dots | `FROM MARGOT. 03 PAGES. PASS IT ON WHEN READ.`, 44 characters, 251 dots |
 | Label | 9 on the board | One or two words | `REPLY REQUESTED BY`, 18 characters |
@@ -234,6 +236,7 @@ A template can print only what the server has. The slots the board uses:
 - Check boxes
 - A reply deadline (`03`)
 - The list of recipients of a group fax (`11`)
+- The sender's link, from the sender's handle and name, on a form with a `reply` check box
 - The transmission's start, duration, mode and result (`06`)
 
 A paper form's field with no slot behind it is left out. It isn't printed
