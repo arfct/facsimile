@@ -23,6 +23,26 @@ enum PhoneNumber {
         return nil
     }
 
+    /// A station's address as typed: a number, made E.164 as `e164` does, or
+    /// an email address (a station kind the app does not mention), checked
+    /// simply as the server does and lower-cased. Contacts stay phone-only and
+    /// call `e164` directly.
+    static func address(_ raw: String, region: String?) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains("@") { return email(trimmed) }
+        return e164(trimmed, region: region)
+    }
+
+    static func isEmail(_ address: String) -> Bool { address.contains("@") }
+
+    private static func email(_ raw: String) -> String? {
+        let s = raw.lowercased()
+        guard s.count <= 254,
+              s.wholeMatch(of: /[a-z0-9.!#$%&'*+\/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+/) != nil
+        else { return nil }
+        return s
+    }
+
     static func e164(_ raw: String, region: String?) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

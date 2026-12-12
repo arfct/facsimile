@@ -47,7 +47,7 @@ final class Station {
     /// no code is needed for that.
     func isRename(number rawNumber: String, server: String) -> Bool {
         guard let current = config, current.isRegistered,
-              let number = PhoneNumber.e164(rawNumber, region: PhoneNumber.localeRegion) else { return false }
+              let number = PhoneNumber.address(rawNumber, region: PhoneNumber.localeRegion) else { return false }
         return current.number == number && current.server == server
     }
 
@@ -79,7 +79,7 @@ final class Station {
     }
 
     private static func validate(number rawNumber: String, server: String) throws -> (String, URL) {
-        guard let number = PhoneNumber.e164(rawNumber, region: PhoneNumber.localeRegion) else {
+        guard let number = PhoneNumber.address(rawNumber, region: PhoneNumber.localeRegion) else {
             throw ClaimFailure.badNumber
         }
         guard let url = URL(string: server), url.scheme != nil else { throw ClaimFailure.badServer }

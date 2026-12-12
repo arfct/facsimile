@@ -51,6 +51,18 @@ struct PhoneNumberTests {
         #expect(PhoneNumber.e164("+44 20 7946 0958", region: nil) == "+442079460958")
     }
 
+    @Test func addressTakesNumbersAndEmail() {
+        #expect(PhoneNumber.address("(510) 555-0142", region: "1") == PhoneNumber.e164("(510) 555-0142", region: "1"))
+        #expect(PhoneNumber.address(" Margot@Example.COM ", region: "1") == "margot@example.com")
+        #expect(PhoneNumber.address("m.o+fax@mail.example.co.uk", region: nil) == "m.o+fax@mail.example.co.uk")
+        for bad in ["@example.com", "margot@", "margot@example", "a b@example.com", "a@b@example.com", "m@-x.com"] {
+            #expect(PhoneNumber.address(bad, region: "1") == nil)
+        }
+        #expect(PhoneNumber.e164("margot@example.com", region: "1") == nil)
+        #expect(PhoneNumber.isEmail("margot@example.com"))
+        #expect(PhoneNumber.display("m***@example.com") == "m***@example.com")
+    }
+
     @Test func regionAndDisplay() {
         #expect(PhoneNumber.region(ofE164: "+15105550142") == "1")
         #expect(PhoneNumber.region(ofE164: "+442079460958") == nil)
@@ -127,6 +139,12 @@ struct DotScaleTests {
 }
 
 struct ClaimTests {
+    @Test func sentNoteNamesTextOnlyForNumbers() {
+        #expect(CodeEntry.sentNote(to: "+15105550142") == "SIX DIGITS, SENT BY TEXT MESSAGE TO +1 510 555 0142.")
+        #expect(CodeEntry.sentNote(to: "margot@example.com") == "SIX DIGITS, SENT TO MARGOT@EXAMPLE.COM.")
+        #expect(!CodeEntry.sentNote(to: "margot@example.com").localizedCaseInsensitiveContains("mail"))
+    }
+
     @Test func codeFieldKeepsSixDigits() {
         #expect(CodeEntry.clean("123 456") == "123456")
         #expect(CodeEntry.clean("12-34-56-78") == "123456")

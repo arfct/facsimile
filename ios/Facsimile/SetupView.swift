@@ -81,8 +81,11 @@ struct SetupView: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup-name")
             TextField("FAX NO.", text: $number)
-                .keyboardType(.phonePad)
+                // Digits first, and an @ reachable (the phone pad has none).
+                .keyboardType(.numbersAndPunctuation)
                 .textContentType(.telephoneNumber)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
                 .accessibilityIdentifier("setup-number")
         } footer: {
             Text("YOUR PHONE NUMBER IS THIS STATION'S FAX NO. A CODE GOES TO IT BY TEXT MESSAGE.")
@@ -113,7 +116,7 @@ struct SetupView: View {
         } header: {
             Text("CODE")
         } footer: {
-            Text("SIX DIGITS, SENT BY TEXT MESSAGE TO \(PhoneNumber.display(sentTo)).")
+            Text(CodeEntry.sentNote(to: sentTo))
         }
         Section {
             TimelineView(.periodic(from: .now, by: 1)) { context in

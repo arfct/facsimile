@@ -17,7 +17,7 @@ struct RecipientPicker: View {
 
     var body: some View {
         List {
-            if let typed = PhoneNumber.e164(search, region: region) {
+            if let typed = PhoneNumber.address(search, region: region) {
                 Section {
                     row(Recipient(name: nil, number: typed, label: nil))
                 }

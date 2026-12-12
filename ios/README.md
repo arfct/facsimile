@@ -97,6 +97,17 @@ code. The sheet's messages (`Facsimile/Claim.swift`):
 | no connection | NO CONNECTION. TRY AGAIN WHEN THERE IS ONE. |
 | 400 `bad-number` | NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142. |
 
+**Email addresses (hidden; developers only).** The server takes an email
+address wherever it takes a number (`server/README.md`, "Email addresses").
+The app accepts one, without saying so, in FAX NO. at setup and as a typed
+recipient in the picker: `PhoneNumber.address(_:region:)` returns an E.164
+number or a lower-cased address (checked simply, as the server does). FAX NO.
+uses the numbers-and-punctuation keyboard so `@` can be typed; the phone pad
+has none. Contacts stay phone-only (`PhoneNumber.e164`). Under CODE the note
+for an address says "SIX DIGITS, SENT TO …" instead of "BY TEXT MESSAGE".
+Nothing the user reads mentions email; keep it that way. With the dev code a
+debug launch can claim one: `FACSIMILE_SETUP_NUMBER=margot@example.com`.
+
 A station claimed before codes existed can receive but not send: a send
 answered 403 `unverified` shows "NOT SENT. THIS STATION'S FAX NO. IS NOT
 VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."

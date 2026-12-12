@@ -159,7 +159,7 @@ enum DebugHooks {
 
     static func sendTest(to raw: String, config: StationConfig, store: FaxStore) async {
         let region = PhoneNumber.region(ofE164: config.number) ?? PhoneNumber.localeRegion
-        guard let number = PhoneNumber.e164(raw, region: region) else {
+        guard let number = PhoneNumber.address(raw, region: region) else {
             Log.debug.error("SEND_TEST: \(raw, privacy: .public) is not a number")
             return
         }

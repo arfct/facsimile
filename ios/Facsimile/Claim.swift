@@ -54,6 +54,13 @@ enum CodeEntry {
 
     /// Digits only, at most six: what the field keeps of what was typed or
     /// pasted, or offered from Messages.
+    /// Under the CODE field. A number gets the code by text message; an
+    /// address (which the app never names) just gets it.
+    static func sentNote(to address: String) -> String {
+        if PhoneNumber.isEmail(address) { return "SIX DIGITS, SENT TO \(address.uppercased())." }
+        return "SIX DIGITS, SENT BY TEXT MESSAGE TO \(PhoneNumber.display(address))."
+    }
+
     static func clean(_ text: String) -> String {
         String(text.filter(\.isASCIIDigit).prefix(length))
     }
