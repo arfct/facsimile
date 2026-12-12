@@ -49,6 +49,11 @@ enum DebugHooks {
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
+    /// FACSIMILE_SHOW=printer: setup opens on its Printer page.
+    static var opensPrinter: Bool {
+        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "printer"
+    }
+
     static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
                     showPrinter: @escaping () -> Void) async {
         let env = env

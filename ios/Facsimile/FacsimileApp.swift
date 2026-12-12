@@ -53,7 +53,6 @@ struct FacsimileApp: App {
 struct RootView: View {
     @Environment(Station.self) private var station
     @State private var showSetup = false
-    @State private var setupOpensPrinter = false
     @State private var showCompose = false
     @State private var debugStarted = false
 
@@ -61,7 +60,7 @@ struct RootView: View {
         RollView(onSetup: { showSetup = true }, onCompose: { showCompose = true })
             .sheet(isPresented: $showSetup) {
                 #if DEBUG
-                SetupView(drive: DebugHooks.setupDrive(station: station), openPrinter: setupOpensPrinter)
+                SetupView(drive: DebugHooks.setupDrive(station: station), openPrinter: DebugHooks.opensPrinter)
                 #else
                 SetupView()
                 #endif
@@ -74,7 +73,7 @@ struct RootView: View {
                 debugStarted = true
                 #if DEBUG
                 await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { showCompose = true },
-                                    showPrinter: { setupOpensPrinter = true; showSetup = true })
+                                    showPrinter: { showSetup = true })
                 #endif
                 var skip = false
                 #if DEBUG

@@ -84,7 +84,12 @@ struct SetupView: View {
                 number = c.number
                 server = c.server
             }
-            if openPrinter, path.isEmpty { path = [.printer] }
+        }
+        .task {
+            // A push while the sheet is still coming up is dropped.
+            guard openPrinter, path.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            path = [.printer]
         }
         .task {
             if let drive { await run(drive) }
