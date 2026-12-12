@@ -43,6 +43,7 @@ targets:
     info:
       path: Facsimile/Info.plist
       properties:
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Facsimile
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
@@ -88,6 +89,7 @@ targets:
     info:
       path: FacsimileWidget/Info.plist
       properties:
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Facsimile
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -113,6 +115,7 @@ targets:
     info:
       path: FacsimileShare/Info.plist
       properties:
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Facsimile
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
         NSAppTransportSecurity:
