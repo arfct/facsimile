@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Facsimile</string>
+    <string name="share_label">FAX</string>
+    <string name="widget_label">FAX</string>
+    <string name="widget_description">THE LATEST FAX.</string>
+</resources>

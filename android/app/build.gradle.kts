@@ -1,0 +1,135 @@
+import javax.inject.Inject
+
+// AGP 9 has built-in Kotlin; the kotlin-android plugin must not be applied.
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+/**
+ * Copies files from elsewhere in the repository into a generated assets
+ * folder at build time, so the renderer, the sounds and the fixtures have one
+ * copy in git: server/public, ios/Facsimile/Sounds and ios/Facsimile/Fixtures.
+ */
+abstract class BundleFiles : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:Input
+    abstract val into: Property<String>
+
+    @get:Input
+    abstract val patterns: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.dir(into.get())
+        files.sync {
+            from(source)
+            include(patterns.get())
+            into(target)
+        }
+    }
+}
+
+val repo = rootProject.layout.projectDirectory.dir("..")
+
+val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
+    source.set(repo.dir("server/public"))
+    into.set("public")
+    patterns.set(listOf("**/*"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/renderer"))
+}
+
+val bundleSounds = tasks.register<BundleFiles>("bundleSounds") {
+    source.set(repo.dir("ios/Facsimile/Sounds"))
+    into.set("sounds")
+    patterns.set(listOf("*.wav"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/sounds"))
+}
+
+val bundleFixtures = tasks.register<BundleFiles>("bundleFixtures") {
+    source.set(repo.dir("ios/Facsimile/Fixtures"))
+    into.set("fixtures")
+    patterns.set(listOf("*.png"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/fixtures"))
+}
+
+android {
+    namespace = "com.artifact.facsimile"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.artifact.facsimile"
+        minSdk = 31
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+        buildConfigField("String", "PUBLIC_SERVER", "\"https://facsimile.fyi\"")
+    }
+
+    buildTypes {
+        debug {
+            // On an emulator a debug build talks to `npm run dev` on the host
+            // (10.0.2.2 is the host's localhost as the emulator sees it).
+            buildConfigField("String", "EMULATOR_SERVER", "\"http://10.0.2.2:8791\"")
+        }
+        release {
+            buildConfigField("String", "EMULATOR_SERVER", "\"\"")
+            isMinifyEnabled = false
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = false
+    }
+
+    lint {
+        // Network and Gradle version checks are not this build's business.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        abortOnError = true
+        warningsAsErrors = false
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleRenderer, BundleFiles::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleSounds, BundleFiles::outputDir)
+        if (variant.buildType == "debug") {
+            variant.sources.assets?.addGeneratedSourceDirectory(bundleFixtures, BundleFiles::outputDir)
+        }
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    val composeBom = platform(libs.androidx.compose.bom)
+    implementation(composeBom)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.webkit)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    // The real org.json for unit tests; android.jar's copy is a stub.
+    testImplementation(libs.json)
+}

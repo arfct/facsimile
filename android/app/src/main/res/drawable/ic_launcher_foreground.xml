@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A strip of receipt paper coming out of a slot. 108 dp grid, 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M40,30 L42.5,27 L45,30 L47.5,27 L50,30 L52.5,27 L55,30 L57.5,27 L60,30 L62.5,27 L65,30 L67.5,27 L68,28 L68,72 L40,72 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M44,36h20v3h-20z M44,43h14v2h-14z M44,48h18v2h-18z M44,53h11v2h-11z M44,60h20v6h-20z" />
+    <path android:fillColor="#FF8C8C8C" android:pathData="M34,72h40v4h-40z" />
+</vector>
