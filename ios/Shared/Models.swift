@@ -1,0 +1,87 @@
+import Foundation
+import OSLog
+
+/// The app group the app, the widget and the share extension share.
+enum AppGroup {
+    static let id = "group.com.artifact.facsimile"
+}
+
+/// Loggers for the three targets. Read them with
+/// `xcrun simctl spawn <udid> log show --predicate 'subsystem == "com.artifact.facsimile"'`.
+enum Log {
+    static let subsystem = "com.artifact.facsimile"
+    static let station = Logger(subsystem: subsystem, category: "station")
+    static let render = Logger(subsystem: subsystem, category: "render")
+    static let api = Logger(subsystem: subsystem, category: "api")
+    static let store = Logger(subsystem: subsystem, category: "store")
+    static let share = Logger(subsystem: subsystem, category: "share")
+    static let widget = Logger(subsystem: subsystem, category: "widget")
+    static let debug = Logger(subsystem: subsystem, category: "debug")
+}
+
+/// A name and a number, as the server puts them in a transmission.
+struct Party: Codable, Sendable, Hashable {
+    var name: String?
+    var number: String?
+}
+
+/// A transmission as `GET /v1/stations/{id}/poll` returns it. Only the fields
+/// the app reads are decoded; the renderer gets the raw JSON object.
+struct Transmission: Codable, Sendable {
+    var id: String
+    var ref: String?
+    var from: Party?
+    var to: Party?
+    var date: String?
+    var html: String
+    var photos: Int?
+}
+
+/// This phone's station, saved in the app group so the share extension can
+/// send with the same token.
+struct StationConfig: Codable, Sendable, Equatable {
+    var server: String
+    var name: String
+    var number: String
+    var stationID: String?
+    var token: String?
+    var width: Int = 384
+
+    var isRegistered: Bool { stationID != nil && token != nil }
+
+    static let defaultServer = "http://localhost:8791"
+}
+
+/// A fax this phone received and rendered. The PNG lies beside this record.
+struct SavedFax: Codable, Sendable, Identifiable, Equatable {
+    var id: String
+    var ref: String?
+    var from: Party?
+    var date: String?
+    var width: Int
+    var height: Int
+    var receivedAt: Date
+    var file: String
+}
+
+/// The forms the share extension offers. The raw value is `data-form`.
+enum FaxForm: String, CaseIterable, Sendable, Identifiable {
+    case none
+    case standard
+    case addressed
+    case stamp
+
+    var id: String { rawValue }
+
+    /// The value for `data-form`, or nil for a sheet with no form.
+    var dataForm: String? { self == .none ? nil : rawValue }
+
+    var label: String {
+        switch self {
+        case .none: "NONE"
+        case .standard: "STANDARD"
+        case .addressed: "ADDRESSED"
+        case .stamp: "STAMP"
+        }
+    }
+}

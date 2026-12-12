@@ -1,0 +1,166 @@
+name: Facsimile
+options:
+  bundleIdPrefix: com.artifact
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: TVA9Z8LD95
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_STRICT_CONCURRENCY: complete
+
+targets:
+  Facsimile:
+    type: application
+    platform: iOS
+    sources:
+      - path: Facsimile
+        excludes:
+          - "Info.plist"
+      - path: Shared
+      - path: ShareUI
+      # The renderer page and its forms and fonts, copied into the bundle as
+      # a folder named `public` (plan, "The renderer").
+      - path: ../server/public
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: FacsimileWidget
+      - target: FacsimileShare
+    entitlements:
+      path: Facsimile/Facsimile.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.artifact.facsimile
+    info:
+      path: Facsimile/Info.plist
+      properties:
+        CFBundleDisplayName: Facsimile
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.artifact.facsimile.poll
+        NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
+        # Removed from Release builds by the script below.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    postBuildScripts:
+      - name: Drop the localhost ATS exception from Release
+        script: |
+          if [ "$CONFIGURATION" = "Release" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" || true
+          fi
+        basedOnDependencyAnalysis: false
+
+  FacsimileWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FacsimileWidget
+        excludes:
+          - "Info.plist"
+      - path: Shared
+    entitlements:
+      path: FacsimileWidget/FacsimileWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.artifact.facsimile
+    info:
+      path: FacsimileWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Facsimile
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.widget
+        SKIP_INSTALL: YES
+
+  FacsimileShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FacsimileShare
+        excludes:
+          - "Info.plist"
+      - path: Shared
+      - path: ShareUI
+    entitlements:
+      path: FacsimileShare/FacsimileShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.artifact.facsimile
+    info:
+      path: FacsimileShare/Info.plist
+      properties:
+        CFBundleDisplayName: Facsimile
+        NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 4
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.share
+        SKIP_INSTALL: YES
+    postBuildScripts:
+      - name: Drop the localhost ATS exception from Release
+        script: |
+          if [ "$CONFIGURATION" = "Release" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" || true
+          fi
+        basedOnDependencyAnalysis: false
+
+  FacsimileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FacsimileTests
+    dependencies:
+      - target: Facsimile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Facsimile.app/Facsimile"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Facsimile:
+    build:
+      targets:
+        Facsimile: all
+        FacsimileTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - FacsimileTests
+    archive:
+      config: Release

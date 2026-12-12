@@ -1,0 +1,84 @@
+# Facsimile for iOS
+
+The app, a widget extension and a share extension, as described in
+`docs/plans/2026-12-12-first-build.md` ("The iOS app"). iOS 26 or later,
+Swift 6, SwiftUI. The Xcode project is generated from `project.yml` and is not
+committed.
+
+| Target | Bundle ID | Sources |
+|---|---|---|
+| Facsimile (app) | `com.artifact.facsimile` | `Facsimile/`, `Shared/`, `ShareUI/`, `../server/public` |
+| FacsimileWidget | `com.artifact.facsimile.widget` | `FacsimileWidget/`, `Shared/` |
+| FacsimileShare | `com.artifact.facsimile.share` | `FacsimileShare/`, `Shared/`, `ShareUI/` |
+| FacsimileTests | | `FacsimileTests/` |
+
+- `Shared/`: models, the API client, the app group store, the HTML payload
+  builder, phone number conversion, the sheet view the widget draws.
+- `ShareUI/`: the compose sheet and the contact picker, used by the share
+  extension and by the app's own FAX sheet.
+- `../server/public` is copied into the app as a folder named `public`. The
+  app loads `public/render/index.html` in an off-screen `WKWebView`.
+
+## Build
+
+```sh
+cd ios
+xcodegen generate
+xcodebuild -project Facsimile.xcodeproj -scheme Facsimile \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -derivedDataPath /tmp/facsimile-dd \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+```
+
+Sign ad hoc (`CODE_SIGN_IDENTITY=-`) for the Simulator. Xcode then writes the
+app group entitlement into each binary's `__TEXT,__entitlements` section and
+`xcrun simctl get_app_container <udid> com.artifact.facsimile groups` finds the
+shared container. With `CODE_SIGNING_ALLOWED=NO` the build succeeds but the
+binaries carry no entitlements, so the app group is not guaranteed; the store
+then falls back to the app's own Application Support and logs it.
+
+A device build needs the App ID, the app group and profiles registered for team
+`TVA9Z8LD95`. None of that exists yet.
+
+Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator,id=<udid>'`.
+
+## Generated files
+
+- `scripts/make-icon.py` draws the placeholder `AppIcon.png` (stdlib only).
+- `scripts/make-fixtures.py` cuts four fixture sheets out of
+  `docs/design/cover-sheets-board-1bit.png` into `Facsimile/Fixtures/` (needs Pillow).
+- `../tools/sounds.py` writes `Facsimile/Sounds/*.wav`.
+
+## Debug hooks
+
+Debug builds read these from the environment. Pass them through `simctl` with
+the `SIMCTL_CHILD_` prefix:
+
+```sh
+SIMCTL_CHILD_FACSIMILE_STATION_NAME=NICHOLAS \
+SIMCTL_CHILD_FACSIMILE_STATION_NUMBER=+15105550142 \
+xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
+```
+
+| Variable | Effect |
+|---|---|
+| `FACSIMILE_RESET=1` | Forget the station, the saved faxes and the recent recipients |
+| `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791`) |
+| `FACSIMILE_STATION_NAME`, `FACSIMILE_STATION_NUMBER` | Register as this station and skip setup |
+| `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no station |
+| `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll |
+| `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
+| `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
+| `FACSIMILE_SHOW=setup\|compose\|widgets` | Open setup, the FAX sheet, or an in-app drawing of the widget at three sizes |
+
+Logs: `xcrun simctl spawn <udid> log show --last 5m --info --predicate 'subsystem == "com.artifact.facsimile"'`.
+
+## Not done or not verified
+
+- The station's token is kept in a plain file in the app group container, not
+  the keychain.
+- The `NSAppTransportSecurity` localhost exception is removed from Release
+  builds by a build phase; no Release build has been checked.
+- Nobody has listened to the sounds.
+- Background refresh (`BGAppRefreshTask`) is registered and scheduled; it has
+  not been seen to run.

@@ -1,0 +1,211 @@
+import Foundation
+import UIKit
+import WebKit
+
+/// Draws a transmission with the renderer page bundled from `server/public/`
+/// (plan, "The renderer"), in a web view kept in the app's window under
+/// everything else, and returns the sheet as a thresholded 1-bit bitmap,
+/// one pixel per CSS pixel.
+@MainActor
+final class FaxRenderer: NSObject {
+    static let shared = FaxRenderer()
+
+    enum Failure: LocalizedError {
+        case noPage
+        case noWindow
+        case load(String)
+        case script(String)
+        case badSize
+        case snapshot(String)
+        case encode
+
+        var errorDescription: String? {
+            switch self {
+            case .noPage: "renderer page missing from the app bundle"
+            case .noWindow: "no window to render in"
+            case .load(let s): "renderer page did not load: \(s)"
+            case .script(let s): "render() failed: \(s)"
+            case .badSize: "render() returned no usable size"
+            case .snapshot(let s): "snapshot failed: \(s)"
+            case .encode: "PNG encoding failed"
+            }
+        }
+    }
+
+    struct Result: Sendable {
+        var bitmap: Threshold.Bitmap
+        var png: Data
+    }
+
+    /// The bundled `public` folder and its renderer page.
+    static var publicFolder: URL? {
+        Bundle.main.url(forResource: "public", withExtension: nil)
+    }
+
+    static var pageURL: URL? {
+        publicFolder?.appendingPathComponent("render/index.html")
+    }
+
+    private var webView: WKWebView?
+    private var loadContinuation: CheckedContinuation<Void, Error>?
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Renders one transmission. Calls are served one at a time.
+    func render(transmission: [String: Any], photos: [String], dots: Int = 384, timeout: Duration = .seconds(20)) async throws -> Result {
+        await acquire()
+        defer { release() }
+        let started = Date()
+        let webView = try makeWebView(width: dots)
+        try await load(webView)
+
+        let options: [String: Any] = ["dots": dots, "photos": photos]
+        let value: Any?
+        do {
+            value = try await webView.callAsyncJavaScript(
+                "return await window.facsimile.render(transmission, options);",
+                arguments: ["transmission": transmission, "options": options],
+                in: nil, contentWorld: .page)
+        } catch {
+            throw Failure.script(Self.describe(error))
+        }
+        let size = value as? [String: Any]
+        let width = (size?["width"] as? NSNumber)?.intValue ?? dots
+        guard let height = (size?["height"] as? NSNumber)?.intValue, height > 0, width > 0 else {
+            throw Failure.badSize
+        }
+        if width != dots {
+            Log.render.error("render() returned width \(width), asked for \(dots)")
+        }
+
+        // Size the view to the sheet so the whole document is laid out, then
+        // capture at one image pixel per CSS pixel.
+        webView.frame = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+        webView.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(80))
+
+        let screenScale = webView.window?.screen.scale ?? 3
+        let config = WKSnapshotConfiguration()
+        config.rect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+        config.afterScreenUpdates = true
+        // snapshotWidth is in points; the image comes back at the screen's
+        // scale, so this asks for `width` pixels.
+        config.snapshotWidth = NSNumber(value: Double(width) / Double(screenScale))
+        let shot: UIImage
+        do {
+            shot = try await webView.takeSnapshot(configuration: config)
+        } catch {
+            throw Failure.snapshot(Self.describe(error))
+        }
+        guard let cg = shot.cgImage else { throw Failure.snapshot("no CGImage") }
+        guard let bitmap = Threshold.bitmap(from: cg, width: width, height: height),
+              let png = Threshold.png(bitmap)
+        else { throw Failure.encode }
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        Log.render.info("Rendered \(width)x\(height) from a \(cg.width)x\(cg.height) capture in \(ms) ms")
+        return Result(bitmap: bitmap, png: png)
+    }
+
+    // MARK: Web view
+
+    private func makeWebView(width: Int) throws -> WKWebView {
+        guard let holder = Self.window() else { throw Failure.noWindow }
+        webView?.removeFromSuperview()
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(self, name: "facsimile")
+        configuration.suppressesIncrementalRendering = false
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: CGFloat(width), height: 800), configuration: configuration)
+        view.isOpaque = true
+        view.backgroundColor = .white
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.isScrollEnabled = false
+        view.navigationDelegate = self
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        #if DEBUG
+        view.isInspectable = true
+        #endif
+        // Under everything the app draws: out of sight, but in a window, so
+        // WebKit lays out and paints it.
+        holder.insertSubview(view, at: 0)
+        webView = view
+        return view
+    }
+
+    private func load(_ webView: WKWebView) async throws {
+        guard let page = Self.pageURL, let folder = Self.publicFolder,
+              FileManager.default.fileExists(atPath: page.path)
+        else { throw Failure.noPage }
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            loadContinuation = c
+            webView.loadFileURL(page, allowingReadAccessTo: folder)
+        }
+    }
+
+    private static func window() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let key = scenes.flatMap(\.windows).first(where: \.isKeyWindow) { return key }
+        if let any = scenes.flatMap(\.windows).first { return any }
+        // Launched in the background with no window: make one on the scene.
+        if let scene = scenes.first {
+            let own = UIWindow(windowScene: scene)
+            own.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+            own.isHidden = false
+            Self.ownWindow = own
+            return own
+        }
+        return nil
+    }
+
+    private static var ownWindow: UIWindow?
+
+    private static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        if let message = ns.userInfo["WKJavaScriptExceptionMessage"] as? String { return message }
+        return ns.localizedDescription
+    }
+
+    // MARK: One at a time
+
+    private func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
+}
+
+extension FaxRenderer: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadContinuation?.resume()
+        loadContinuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadContinuation?.resume(throwing: Failure.load(error.localizedDescription))
+        loadContinuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadContinuation?.resume(throwing: Failure.load(error.localizedDescription))
+        loadContinuation = nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Log.render.error("Web content process ended")
+        loadContinuation?.resume(throwing: Failure.load("web content process ended"))
+        loadContinuation = nil
+    }
+}
+
+extension FaxRenderer: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // The page posts { width, height } here as well; render() uses the
+        // promise's value, so this only logs it.
+        if let body = message.body as? [String: Any] {
+            Log.render.debug("Page posted \(String(describing: body), privacy: .public)")
+        }
+    }
+}
