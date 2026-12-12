@@ -6,6 +6,7 @@ the Figma board, written 2026-12-12.
 
 - Board: [Facsimile: cover sheets](https://www.figma.com/design/NUdr43gEAytFsmX1Zc9atW), page "Cover sheets", frame `3:2`.
 - Fitting tool: [`tools/fit.py`](../../tools/fit.py).
+- Wording: [`wording.md`](wording.md).
 - Product context: [issue #1](https://github.com/arfct/facsimile/issues/1), sections "Widths and resolutions" and "Cover pages and memoranda".
 
 Nothing here has been printed. See [Not verified](#not-verified).
@@ -253,17 +254,10 @@ in the name show nothing the fitter doesn't already guarantee.
 In the product the reverse holds: a form takes any recipient's name, and only
 the fitted line is solved again.
 
-### Content
+### Wording
 
-| Item | Format |
-|---|---|
-| Date and time | `12 DEC 2026  09:14`: day, three-letter month, year, 24-hour time |
-| Short date | `12-12 09:14`, in a transmission report only |
-| Page count | Two digits: `03`, `P.01/03`, `PAGE 01 OF 03` |
-| Numbers | `+1 415 555 0142` in the TTI line and `01`; `415 555 0142` in a cell |
-| Reference | `FX-000218` |
-| Sample people | Sender `MARGOT`. Recipients are first names. Sample numbers use the 555 exchange. |
-| Sample message | `Saturday, 7pm. Bring the good olive oil and nothing else. Reply by fax.` |
+What the sheets say, the formats of dates, counts and numbers, how long a
+line can be, and how to word a new form are in [`wording.md`](wording.md).
 
 ## Not verified
 
