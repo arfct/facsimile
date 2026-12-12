@@ -71,4 +71,15 @@ class DeepLinkTest {
         val back = Party.fromJson(JSONObject(t!!.from!!.toJson().toString()))
         assertEquals("7K3M9QXA2F", back?.handle)
     }
+
+    @Test
+    fun stationLearnsItsHandleFromThePoll() {
+        val old = StationConfig("https://facsimile.fyi", "N", "+15105550142", "s", "t")
+        assertNull(old.withHandle(null))
+        val learned = old.withHandle(DeepLink.handle(" 7k3m9qxa2f "))
+        assertEquals("7K3M9QXA2F", learned?.handle)
+        assertNull(learned!!.withHandle("7K3M9QXA2F"))
+        assertEquals("4M8RZT2KQB", learned.withHandle("4M8RZT2KQB")?.handle)
+        assertNull(DeepLink.handle("TOO-SHORT"))
+    }
 }

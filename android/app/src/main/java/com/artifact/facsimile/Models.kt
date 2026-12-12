@@ -76,6 +76,10 @@ data class StationConfig(
     val handle: String? = null,
 ) {
     val isRegistered: Boolean get() = stationId != null && token != null
+
+    /** This config with [learned] as its handle (from a poll), or null when there is nothing to change. */
+    fun withHandle(learned: String?): StationConfig? =
+        if (learned == null || learned == handle) null else copy(handle = learned)
 }
 
 /** A fax this phone received and rendered. The PNG lies beside this record. */

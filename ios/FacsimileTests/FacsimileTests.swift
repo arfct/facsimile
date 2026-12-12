@@ -265,3 +265,27 @@ struct PeopleTests {
         #expect(list.first?.address == "+15105550188")
     }
 }
+
+@MainActor
+struct HandleHeaderTests {
+    @Test func headerIsReadInCanonicalForm() {
+        #expect(APIClient.handle(fromHeader: "7K3M9QXA2F") == "7K3M9QXA2F")
+        #expect(APIClient.handle(fromHeader: " 7k3m9qxa2f ") == "7K3M9QXA2F")
+        #expect(APIClient.handle(fromHeader: nil) == nil)
+        #expect(APIClient.handle(fromHeader: "") == nil)
+        #expect(APIClient.handle(fromHeader: "TOO-SHORT") == nil)
+    }
+
+    @Test func stationClaimedBeforeHandlesLearnsItsHandle() throws {
+        let store = FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        try store.saveConfig(StationConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", stationID: "s", token: "t"))
+        let defaults = try #require(UserDefaults(suiteName: "handle-\(UUID().uuidString)"))
+        let station = Station(store: store, printer: PrinterService(defaults: defaults))
+        #expect(station.config?.handle == nil)
+        station.learn(handle: nil)
+        #expect(station.config?.handle == nil)
+        station.learn(handle: "7K3M9QXA2F")
+        #expect(station.config?.handle == "7K3M9QXA2F")
+        #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
+    }
+}

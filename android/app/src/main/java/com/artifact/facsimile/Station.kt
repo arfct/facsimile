@@ -165,9 +165,19 @@ class Station private constructor(private val app: Context) {
         val config = _config.value ?: return false
         val id = config.stationId ?: return false
         val client = ApiClient(config.server, config.token)
-        val text = client.poll(id, wait) ?: return false
+        val poll = client.poll(id, wait)
+        learnHandle(poll.handle)
+        val text = poll.text ?: return false
         receive(text, client, config)
         true
+    }
+
+    /** A station claimed before handles existed learns its handle from the poll's `Facsimile-Handle` header. */
+    private fun learnHandle(handle: String?) {
+        val next = _config.value?.withHandle(handle) ?: return
+        prefs.save(next)
+        _config.value = next
+        logInfo(Tag.STATION, "Learned handle $handle")
     }
 
     private suspend fun receive(text: String, client: ApiClient, config: StationConfig) {
