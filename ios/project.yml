@@ -70,6 +70,10 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
+        # XcodeGen's iOS preset sets 1,2 per target, overriding the
+        # project value. App Store Connect rejects an iPad build that
+        # supports only portrait (ITMS-90474).
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -103,6 +107,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.widget
         SKIP_INSTALL: YES
 
@@ -138,6 +143,7 @@ targets:
               NSExtensionActivationSupportsImageWithMaxCount: 4
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.share
         SKIP_INSTALL: YES
     postBuildScripts:
@@ -162,6 +168,7 @@ targets:
       - target: Facsimile
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Facsimile.app/Facsimile"
         BUNDLE_LOADER: "$(TEST_HOST)"
@@ -178,6 +185,7 @@ targets:
       - target: Facsimile
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.uitests
         TEST_TARGET_NAME: Facsimile
         GENERATE_INFOPLIST_FILE: YES
