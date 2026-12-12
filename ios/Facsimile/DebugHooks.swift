@@ -23,7 +23,7 @@ import WidgetKit
 ///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
-///     FACSIMILE_SHOW=setup|compose|widgets   open that screen
+///     FACSIMILE_SHOW=setup|compose|picker|widgets   open that screen (picker: the FAX sheet on TO)
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -88,7 +88,7 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "compose": showCompose()
+        case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         default: break
         }

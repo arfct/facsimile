@@ -1,11 +1,13 @@
 import ContactsUI
 import SwiftUI
 
-/// A searchable list of the phone's contacts, one row per number, with the
-/// recent recipients first and a row for a typed number. Asks for contact
-/// access when it first appears.
+/// A searchable list of the phone's contacts, one row per number: MYSELF
+/// (this station's own number) first, then the recent recipients, and a row
+/// for a typed number. Asks for contact access when it first appears.
 struct RecipientPicker: View {
     var region: String?
+    /// This station's own number, offered first as MYSELF. Nil before setup.
+    var ownNumber: String? = nil
     var recents: [Recipient]
     var onPick: (Recipient) -> Void
 
@@ -22,14 +24,19 @@ struct RecipientPicker: View {
                     row(Recipient(name: nil, number: typed, label: nil))
                 }
             }
-            let recent = filtered(recents)
+            if let me = myself {
+                Section {
+                    row(me)
+                }
+            }
+            let recent = filtered(recents.filter { $0.number != ownNumber })
             if !recent.isEmpty {
                 Section("RECENT") {
                     ForEach(recent) { row($0) }
                 }
             }
             Section {
-                ForEach(filtered(contacts)) { row($0) }
+                ForEach(filtered(contacts.filter { $0.number != ownNumber })) { row($0) }
             } header: {
                 Text("CONTACTS")
             } footer: {
@@ -70,6 +77,13 @@ struct RecipientPicker: View {
         guard access.canRead else { contacts = []; return }
         contacts = await ContactsSource.recipients(region: region)
         Log.share.info("Picker shows \(contacts.count) numbers, access \(access.logName, privacy: .public)")
+    }
+
+    /// The MYSELF row, while the search is empty or matches it.
+    private var myself: Recipient? {
+        guard let ownNumber, !ownNumber.isEmpty else { return nil }
+        let me = Recipient(name: Recipient.myselfName, number: ownNumber, label: nil)
+        return filtered([me]).first
     }
 
     private func filtered(_ list: [Recipient]) -> [Recipient] {
