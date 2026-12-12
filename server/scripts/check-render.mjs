@@ -35,7 +35,7 @@ const format = window.facsimile.formatNumber;
 const cases = [
   ["+15105550142", "+1 510 555 0142"],
   ["+151****0142", "+151****0142"],
-  ["+447700900123", "+447700900123"],
+  ["+445550100123", "+445550100123"],
   ["m***@example.com", "M***@EXAMPLE.COM"],
   ["margot@example.com", "MARGOT@EXAMPLE.COM"],
   ["m***@verylongdepartmentname.engineering.example-university.co.uk", "M***@VERY...ERSITY.CO.UK"],
