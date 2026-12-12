@@ -21,6 +21,11 @@ From Nicholas, 2026-12-12:
 5. **A share extension** sends content from other apps.
 6. **Sounds and a printing animation** play when a fax arrives.
 
+7. **Claiming a number is the whole account.** Anyone can fax any number they know. There are no Connections, pairing codes or invitations.
+
+Decision 7 replaces the Connection and Pairing code records and the "Who can
+fax you" section in issue #1.
+
 Decision 3 changes a decision in [issue #1](https://github.com/arfct/facsimile/issues/1):
 "On a phone the widget holds the only copy until it is torn off, and the app
 keeps no roll." The app now keeps a roll. The roll is on the phone only. The
@@ -99,17 +104,17 @@ Both sets of paths are served on any hostname, so `wrangler dev` needs one
 origin. In production `/api/v1` is on `facsimile.fyi` and `/v1` is on
 `print.facsimile.fyi`.
 
-### Accounts in the first build
+### Accounts
 
-Sign-in is not decided (issue #3, decision 1). Until it is:
-
-- `POST /api/v1/stations` with `name`, `number`, `kind` (`phone` or `bridge`) and `width` returns the station's `id` and a bearer `token`. The number is claimed, not verified. The token is stored hashed.
+- `POST /api/v1/stations` with `name`, `number`, `kind` (`phone` or `bridge`) and `width` claims the number and returns the station's `id` and a bearer `token`. The token is stored hashed.
+- A number that is already claimed returns `409`. Adding a second station to a claimed number needs that number's token.
 - A station's token authorises both sending and receiving.
-- There are no Connections. Any registered station can fax any registered number.
+- Any station can fax any claimed number. A fax to an unclaimed number returns `404` for that recipient.
 
-**This is fit for `wrangler dev` only.** Deploying it would let anyone who finds
-the API claim a number and fax every station. Accounts and Connections (step 3
-in issue #3) come before the first deploy.
+**The claim is not verified.** Whoever claims a number first holds it, whether
+or not the phone number is theirs. Whether a claim is proven by SMS code is
+decision 1 in issue #3 and is still open. Mute, block and rate limits are not
+designed.
 
 ### Sending: `/api/v1`
 
@@ -168,7 +173,7 @@ committed `project.yml`.
 - **Receiving.** The app registers as a `phone` station 384 dots wide. While it is open it polls with `wait=25`. For each transmission it renders in an off-screen `WKWebView` using the bundled copy of `server/public/`, thresholds the capture, saves the PNG to the app group, confirms `printed`, and reloads the widget.
 - **Printing animation.** A new fax feeds out of the slot row by row at a thermal printer's pace, pushing the roll up, and ends with a short feed past the tear bar.
 - **Sounds.** A short handshake tone when a fax arrives, the printer's motor while it feeds, and a cut at the end. They are synthesised by `tools/sounds.py`, so the repository holds no recording it has no licence for. They play in the ambient audio category and follow the silent switch.
-- **The widget** draws the latest PNG from the app group as a strip of paper, in the small, medium and large families. A widget can't run a web view, so it shows what the app last rendered.
+- **The widget** shows the latest fax as a web view's picture, the way Quicksilver's Web Page widget does (`alchemy/plans/20-web-widgets.md`). WebKit runs in the app, not the extension: the extension records the size WidgetKit gave each family in the app group, the app draws the renderer page at exactly that size, and the extension shows the picture. The app draws on each fax received, on coming forward, in its background refresh, and when the widget's refresh button runs its intent in the app's process. Small, medium and large families.
 - **The share extension** accepts text, a URL and images. It asks for a recipient from the numbers saved in the app and an optional form, builds the HTML, uploads the photos scaled to 576 pixels wide, and sends. It renders nothing.
 - **Setup** is one sheet: the station's name and number, the recipients' numbers, and in debug builds the server's address.
 
