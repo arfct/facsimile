@@ -21,7 +21,11 @@ declare global {
 }
 export type Env = Cloudflare.Env;
 
-export const MAX_ATTEMPTS = 3;
+// How long a fax is held for a station that has not printed it: 99 hours
+// from when it was sent. The cron in index.ts ends what is left as FAIL
+// "expired" and deletes the content. R2's lifecycle rule (5 days) is the
+// backstop behind it.
+export const HOLD_MS = 99 * 60 * 60 * 1000;
 
 export function log(event: string, ids: Record<string, string | number | null | undefined>): void {
   console.log(JSON.stringify({ event, ...ids }));

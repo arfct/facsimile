@@ -4,7 +4,7 @@
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import { MAX_WAIT_SECONDS } from "./machine";
 import { MAX_BYTES, sanitize } from "./sanitize";
-import { type Env, htmlKey, log, photoKey } from "./store";
+import { type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
@@ -243,7 +243,64 @@ async function claim(req: Request, env: Env): Promise<Response> {
     .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
   log("station-created", { station: id, by, verified: verified === null ? 0 : 1 });
+  await deliverHeld(env, id, number, now);
   return json({ id, token, number, name, kind, width }, 201);
+}
+
+// A station claimed on a number also gets the faxes to that number that are
+// still held: sent within HOLD_MS and not yet printed or expired at every
+// station they went to. A fax sent just before a phone was set up again
+// reaches the new station.
+async function deliverHeld(env: Env, stationId: string, number: string, now: number): Promise<void> {
+  const held = await env.DB.prepare(
+    `SELECT DISTINCT f.id, f.seq FROM faxes f JOIN transmissions t ON t.fax_id = f.id
+     WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
+       AND EXISTS (SELECT 1 FROM transmissions o WHERE o.fax_id = f.id AND o.state != 'done')
+     ORDER BY f.seq`,
+  )
+    .bind(number, now - HOLD_MS)
+    .all<{ id: string }>();
+  if (held.results.length === 0) return;
+  const tids = held.results.map(() => crypto.randomUUID());
+  await env.DB.batch(
+    held.results.map((f, i) =>
+      env.DB.prepare("INSERT INTO transmissions (id, fax_id, station, to_number, created) VALUES (?, ?, ?, ?, ?)").bind(
+        tids[i],
+        f.id,
+        stationId,
+        number,
+        now,
+      ),
+    ),
+  );
+  const machine = stub(env, stationId);
+  for (const tid of tids) await machine.enqueue(tid);
+  log("held-delivered", { station: stationId, transmissions: tids.length });
+}
+
+// The cron: ends every transmission of a fax sent more than HOLD_MS ago that
+// has not printed, which deletes the fax's content, and deletes photos
+// uploaded that long ago and never sent.
+export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
+  const cutoff = now - HOLD_MS;
+  const open = await env.DB.prepare(
+    `SELECT t.id, t.station FROM transmissions t JOIN faxes f ON f.id = t.fax_id
+     WHERE t.state != 'done' AND f.created <= ? LIMIT 500`,
+  )
+    .bind(cutoff)
+    .all<{ id: string; station: string }>();
+  for (const t of open.results) await stub(env, t.station).expire(t.id);
+  const unsent = await env.DB.prepare(
+    `SELECT id FROM photos p WHERE created <= ?
+     AND NOT EXISTS (SELECT 1 FROM fax_photos fp WHERE fp.photo_id = p.id) LIMIT 500`,
+  )
+    .bind(cutoff)
+    .all<{ id: string }>();
+  if (unsent.results.length > 0) {
+    await env.CONTENT.delete(unsent.results.map((p) => photoKey(p.id)));
+    await env.DB.batch(unsent.results.map((p) => env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(p.id)));
+  }
+  log("expired", { transmissions: open.results.length, photos: unsent.results.length });
 }
 
 // ---------------------------------------------------------------- sending
@@ -502,8 +559,7 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
     const b = await body(req);
     if (typeof b.reason === "string") reason = b.reason.slice(0, 64).replace(/[^a-z0-9 _-]/gi, "");
   }
-  const state = await machine.failed(tid, reason);
-  if (!state) throw new HttpError(409, "not-out");
+  if (!(await machine.failed(tid, reason))) throw new HttpError(409, "not-out");
   return empty(204);
 }
 
@@ -578,5 +634,8 @@ export default {
       log("error", { name: e instanceof Error ? e.name : "unknown" });
       return json({ error: "internal" }, 500);
     }
+  },
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await expireHeld(env);
   },
 } satisfies ExportedHandler<Env>;

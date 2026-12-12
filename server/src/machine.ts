@@ -4,10 +4,12 @@
 //
 // Attempts: each offer of a transmission to the station is an attempt. A
 // `failed` report, or a poll that arrives while a transmission is still out
-// unconfirmed, offers it again. After the third attempt the next failure is
-// final: the transmission ends as FAIL.
+// unconfirmed, puts it back at the end of the queue, so one fax that keeps
+// failing does not hold up the ones behind it. There is no limit on attempts:
+// a transmission is held until it prints or `expire` ends it, which the
+// Worker's cron does HOLD_MS after the fax was sent (store.ts).
 import { DurableObject } from "cloudflare:workers";
-import { type Env, finish, log, MAX_ATTEMPTS, markSent } from "./store";
+import { type Env, finish, log, markSent } from "./store";
 
 interface Item {
   tid: string;
@@ -73,22 +75,26 @@ export class Machine extends DurableObject<Env> {
   }
 
   private async offer(): Promise<string | null> {
-    for (;;) {
-      // A transmission still out when the station polls again was not confirmed.
-      const out = this.item("state = 'sent'");
-      if (out && out.attempts >= MAX_ATTEMPTS) {
-        this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", out.tid);
-        await finish(this.env, out.tid, "FAIL", "unconfirmed");
-        continue;
-      }
-      const next = out ?? this.item("state = 'queued'");
-      if (!next) return null;
-      const attempts = next.attempts + 1;
-      this.ctx.storage.sql.exec("UPDATE queue SET state = 'sent', attempts = ? WHERE tid = ?", attempts, next.tid);
-      await markSent(this.env, next.tid, attempts);
-      log("offered", { transmission: next.tid, attempt: attempts });
-      return next.tid;
-    }
+    // A transmission still out when the station polls again was not confirmed.
+    const out = this.item("state = 'sent'");
+    if (out) await this.requeue(out, "unconfirmed");
+    const next = this.item("state = 'queued'");
+    if (!next) return null;
+    const attempts = next.attempts + 1;
+    this.ctx.storage.sql.exec("UPDATE queue SET state = 'sent', attempts = ? WHERE tid = ?", attempts, next.tid);
+    await markSent(this.env, next.tid, attempts);
+    log("offered", { transmission: next.tid, attempt: attempts });
+    return next.tid;
+  }
+
+  // Back to the end of the queue, keeping its attempts.
+  private async requeue(it: Item, reason: string): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", it.tid);
+    this.ctx.storage.sql.exec("INSERT INTO queue (tid, attempts) VALUES (?, ?)", it.tid, it.attempts);
+    await this.env.DB.prepare("UPDATE transmissions SET state = 'queued', reason = ? WHERE id = ? AND state != 'done'")
+      .bind(reason, it.tid)
+      .run();
+    log("retry", { transmission: it.tid, attempt: it.attempts });
   }
 
   // True if the transmission was out to this station and is now OK.
@@ -100,22 +106,19 @@ export class Machine extends DurableObject<Env> {
     return true;
   }
 
-  // "queued" if it will be offered again, "FAIL" if that was the last
-  // attempt, null if the transmission was not out to this station.
-  async failed(tid: string, reason: string): Promise<"queued" | "FAIL" | null> {
+  // True if the transmission was out to this station; it will be offered
+  // again.
+  async failed(tid: string, reason: string): Promise<boolean> {
     const it = this.item("tid = ? AND state = 'sent'", tid);
-    if (!it) return null;
-    if (it.attempts >= MAX_ATTEMPTS) {
-      this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);
-      await finish(this.env, tid, "FAIL", reason);
-      return "FAIL";
-    }
-    this.ctx.storage.sql.exec("UPDATE queue SET state = 'queued' WHERE tid = ?", tid);
-    await this.env.DB.prepare("UPDATE transmissions SET state = 'queued', reason = ? WHERE id = ?")
-      .bind(reason, tid)
-      .run();
-    log("retry", { transmission: tid, attempt: it.attempts });
-    return "queued";
+    if (!it) return false;
+    await this.requeue(it, reason);
+    return true;
+  }
+
+  // Ends a transmission held too long as FAIL, whether queued or out.
+  async expire(tid: string): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);
+    await finish(this.env, tid, "FAIL", "expired");
   }
 
   async depth(): Promise<number> {
