@@ -12,6 +12,8 @@ import WidgetKit
 ///     FACSIMILE_STATION_NUMBER=…
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no station
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
+///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
+///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_SHOW=setup|compose|widgets   open that screen
@@ -42,6 +44,9 @@ enum DebugHooks {
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: station)
+        }
+        if env["FACSIMILE_RENDER_SAMPLES"] == "1" {
+            await renderSamples(station: station)
         }
         if env["FACSIMILE_PRINT_FIXTURE"] == "1" {
             Task {
@@ -78,6 +83,37 @@ enum DebugHooks {
         station.reload()
         WidgetCenter.shared.reloadAllTimelines()
         Log.debug.info("Loaded \(urls.count) fixtures; roll has \(station.faxes.count)")
+    }
+
+    /// Renders each of `window.facsimileSamples` through the same path a
+    /// received transmission takes, minus the server.
+    static func renderSamples(station: Station) async {
+        do {
+            let json = try await FaxRenderer.shared.evaluate("return JSON.stringify(window.facsimileSamples || {});") as? String ?? "{}"
+            let samples = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
+            Log.debug.info("Renderer samples: \(samples.keys.sorted().joined(separator: ","), privacy: .public)")
+            for name in samples.keys.sorted() {
+                guard let sample = samples[name] as? [String: Any],
+                      var transmission = sample["transmission"] as? [String: Any] else { continue }
+                let id = "sample-\(name)"
+                transmission["id"] = id
+                let photos = sample["photos"] as? [String] ?? []
+                do {
+                    let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos)
+                    try? FileManager.default.removeItem(at: station.store.faxesDirectory.appendingPathComponent("\(id).json"))
+                    let saved = try station.store.saveFax(id: id, png: result.png, width: result.bitmap.width,
+                                                          height: result.bitmap.height, ref: transmission["ref"] as? String,
+                                                          from: Party(name: name.uppercased(), number: nil), date: nil)
+                    Log.debug.info("Rendered sample \(name, privacy: .public): \(saved.width)x\(saved.height)")
+                } catch {
+                    Log.debug.error("Sample \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            station.reload()
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            Log.debug.error("Samples failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     static func printFixture(station: Station) {

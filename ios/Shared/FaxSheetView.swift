@@ -49,8 +49,8 @@ struct FaxSheetView: View {
                         Image(uiImage: image)
                             .resizable()
                             .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: size.width)
+                            .frame(width: size.width,
+                                   height: Self.rows(of: image, dots: dots) * size.width / CGFloat(dots))
                     }
                 }
             case .hard:

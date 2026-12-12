@@ -106,6 +106,20 @@ final class FaxRenderer: NSObject {
         return Result(bitmap: bitmap, png: png)
     }
 
+    /// Runs `script` (an async function body) in the loaded renderer page.
+    /// Debug builds use it to read the page's built-in samples.
+    func evaluate(_ script: String) async throws -> Any? {
+        await acquire()
+        defer { release() }
+        let webView = try makeWebView(width: 384)
+        try await load(webView)
+        do {
+            return try await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        } catch {
+            throw Failure.script(Self.describe(error))
+        }
+    }
+
     // MARK: Web view
 
     private func makeWebView(width: Int) throws -> WKWebView {
