@@ -8,7 +8,7 @@ Hardware background is in [issue #1](https://github.com/arfct/facsimile/issues/1
 "Hardware plan".
 
 Nicholas's printer is a Core Innovations CTP500 (Nicholas, 2026-12-12). Dan's
-printer is not yet named; it gets its own section here when it is.
+is a P1 mini thermal printer, `P1-85F9` (Dan's protocol notes, 2026-12-12).
 
 ## Decisions
 
@@ -73,6 +73,33 @@ The ports are checked byte for byte: `tools/printer-fixtures.py` runs the
 Python reference on fixture PNGs and writes the expected bytes, which the
 Swift and Kotlin unit tests compare against.
 
+## The P1
+
+From Dan's protocol notes, posted in the Discord thread on 2026-12-12 and
+read from the `iPrint` app (`com.frogtosea.iprint`, `PrintModelUtils.p1`) and
+his unit (firmware `3.0.49`).
+
+The P1 speaks the cat dialect, so the same encoder and transport serve it.
+Only its profile differs:
+
+- Advertises as `P1-…` with service `AF30`; the primary service is `AE30`,
+  with the same `AE01` write and `AE02` notify. Also SPP on RFCOMM channel 1
+  with the same `51 78` packets.
+- 384 dots a row at 200 dpi on 58mm paper.
+- Energy `5000`, speed `10`, no `A4` darkness packet.
+- `BF` only when the run-length row is under 48 bytes, otherwise `A2`.
+  The CTP500 reference uses `BF` up to 48.
+- Writes in chunks of at most 180 bytes and at most MTU − 3, 4 ms apart.
+- `A1` feeds paper on the P1, so the job ends with `A1 [96]` rather than
+  blank rows.
+- Job order: `A8`, `AF`, `BE 00`, `BD 0A`, the rows, `A1`, then `A8` and `A3`
+  to confirm.
+
+**Profile choice.** The app picks the profile by advertised name: `P1-` is
+the P1, anything else is the CTP500 profile. The fixture tool writes a
+`.p1` job for each fixture from these notes, and the CRC-8 vectors in Dan's
+notes match the encoder's CRC.
+
 ## Platforms
 
 - **iOS:** Core Bluetooth only, so only the cat dialect over Low Energy. An
@@ -101,9 +128,10 @@ Swift and Kotlin unit tests compare against.
   after printing works in the foreground.
 - Printing from Android's background poll without the app open, beyond what
   `PollWorker` already runs.
-- Dan's printer, until its model is known.
 
 ## Not verified
+
+- The P1 profile is built from Dan's notes, not from a print by this app.
 
 - No CTP500 has been connected. Magritte is not in Bluetooth range of either
   printer. Nicholas's unit is the Low Energy version (Nicholas,
