@@ -240,6 +240,6 @@ enum class PrinterProfile(val label: String) {
     P1("P1");
 
     companion object {
-        fun forName(name: String?): PrinterProfile = if (name?.startsWith("P1-") == true) P1 else CTP500
+        fun forName(name: String?): PrinterProfile = if (name?.startsWith("P1-", ignoreCase = true) == true) P1 else CTP500
     }
 }

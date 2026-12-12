@@ -76,6 +76,7 @@ class PrinterEncoderTest {
 
     @Test fun profileByName() {
         assertEquals(PrinterProfile.P1, PrinterProfile.forName("P1-85F9"))
+        assertEquals(PrinterProfile.P1, PrinterProfile.forName("p1-85f9"))
         assertEquals(PrinterProfile.CTP500, PrinterProfile.forName("CTP500"))
         assertEquals(PrinterProfile.CTP500, PrinterProfile.forName("MP1-85F9"))
         assertEquals(PrinterProfile.CTP500, PrinterProfile.forName(null))
