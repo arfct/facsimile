@@ -1,7 +1,9 @@
 // Production, in the Artifact account. `npm run deploy` applies the D1
 // migrations and deploys; `npm run dev` runs the same Worker locally with
-// local copies of D1, R2 and the Durable Objects. The R2 bucket has a
-// lifecycle rule that deletes objects after 3 days.
+// local copies of D1, R2 and the Durable Objects. A fax is held 99 hours
+// (HOLD_MS in src/store.ts); the cron below ends what is left after that and
+// deletes its content. The R2 bucket's lifecycle rule deletes objects after
+// 5 days, as a backstop.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "facsimile",
@@ -14,6 +16,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  "triggers": { "crons": ["*/15 * * * *"] },
   // Static files are served from .assets: public/ with the product site from
   // ../site laid over it, put together by the build command before `dev` and
   // `deploy`. The four pages go through the Worker so that only facsimile.fyi

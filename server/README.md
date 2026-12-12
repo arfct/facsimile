@@ -4,8 +4,9 @@ The `facsimile` Cloudflare Worker: accounts, sending, the per-station queue,
 and the renderer in `public/`. `npm run dev` runs it
 locally. `npm run deploy` applies the D1 migrations and deploys it to
 `facsimile.fyi` and `print.facsimile.fyi` in the Artifact Cloudflare account,
-with the D1 database `facsimile` and the R2 bucket `facsimile-content`, whose
-lifecycle rule deletes objects after 3 days.
+with the D1 database `facsimile` and the R2 bucket `facsimile-content`. A fax
+is held 99 hours at most (`HOLD_MS`); the R2 bucket's lifecycle rule deletes
+objects after 5 days, as a backstop.
 
 ```
 cp .dev.vars.example .dev.vars   # VERIFY_DEV_CODE=000000, no Twilio
@@ -202,9 +203,20 @@ A transmission is as in the plan:
 Names are upper case; numbers are masked (`+151****0188`).
 
 Each poll that hands out a transmission is an attempt. A `failed` report, or
-a poll while a transmission is still out unconfirmed, offers it again. After
-the third attempt the next failure ends it as `FAIL`. When every transmission
-of a fax is done (OK or FAIL), its HTML and photos are deleted from R2.
+a poll while a transmission is still out unconfirmed, puts it back at the end
+of the station's queue, with its `reason` set (`unconfirmed` for the poll).
+There is no limit on attempts: a transmission is held until it is `OK`, or
+until 99 hours after the fax was sent (`HOLD_MS` in `src/store.ts`).
+
+A station claimed on a number also gets a transmission for each fax to that
+number that is still held: sent within 99 hours and not done at every station
+it went to. A phone set up again after a fax was sent still receives it.
+
+A cron trigger every 15 minutes (`expireHeld` in `src/index.ts`) ends each
+transmission of a fax sent more than 99 hours ago as `FAIL`, reason
+`expired`, and deletes photos uploaded that long ago and never sent. When
+every transmission of a fax is done (OK or FAIL), its HTML and photos are
+deleted from R2.
 
 Logs are JSON lines with IDs and counts only: never a number, a name, a
 code or a token.
