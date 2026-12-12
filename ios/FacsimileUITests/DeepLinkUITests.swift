@@ -43,6 +43,8 @@ final class DeepLinkUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 1.5)
         let button = app.buttons[action!]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(action!) in the menu")
+        // Time to screenshot the open menu.
+        sleep(env["FACSIMILE_MENU_HOLD"].flatMap(UInt32.init) ?? 0)
         button.tap()
         sleep(env["FACSIMILE_LINK_HOLD"].flatMap(UInt32.init) ?? 5)
     }

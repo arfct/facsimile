@@ -127,7 +127,8 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `TEST_RUNNER_FACSIMILE_LINK_TAP` is ADD or FAX, or unset to leave the sheet up;
 `TEST_RUNNER_FACSIMILE_LINK_HOLD` is the seconds to stay for a screenshot.
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
-`ADD SENDER`) long-presses the roll; launch with `FACSIMILE_FIXTURES=1` first.
+`ADD SENDER`) long-presses the roll; launch with `FACSIMILE_FIXTURES=1` first;
+`TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>` holds the menu open first.
 
 ## Claiming a number
 
