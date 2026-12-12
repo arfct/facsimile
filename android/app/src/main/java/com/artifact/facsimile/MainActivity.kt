@@ -13,12 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The roll, and the sheets over it: STATION, FAX, ADD and (debug) WIDGETS.
+ * The roll, and the sheets over it: STATION, PRINTER, FAX, ADD and (debug) WIDGETS.
  * Opens links to a person (`https://facsimile.fyi/to/…`, `facsimile://to/…`):
  * the add sheet, or after setup when there is no station yet.
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, PRINTER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     private var adding by mutableStateOf<DeepLink?>(null)
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 )
                 when (sheet) {
                     Sheet.NONE -> Unit
-                    Sheet.SETUP -> SetupSheet(station) { sheet = Sheet.NONE }
+                    Sheet.SETUP -> SetupSheet(station, onPrinter = { sheet = Sheet.PRINTER }) { sheet = Sheet.NONE }
                     Sheet.COMPOSE -> ComposeSheet(station, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Sheet.WIDGETS -> WidgetPreviews(station) { sheet = Sheet.NONE }
+                    Sheet.PRINTER -> PrinterSheet { sheet = if (station.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
         }
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
                 "setup" -> Sheet.SETUP
                 "compose" -> Sheet.COMPOSE
                 "widgets" -> Sheet.WIDGETS
+                "printer" -> Sheet.PRINTER
                 else -> sheet
             }
         }
@@ -132,6 +134,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         station.reload()
         station.startPolling()
+        // A fax that did not print is printed now if the printer is there.
+        Printer.get(this).connectIfWaiting()
     }
 
     override fun onPause() {

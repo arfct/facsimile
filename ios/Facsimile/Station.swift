@@ -16,12 +16,24 @@ final class Station {
     /// Set to show the arrival of a fax already in `faxes`.
     var printQueue: [SavedFax] = []
 
+    /// The receipt printer, when one is set up.
+    let printer: PrinterService
+    /// Faxes that did not print on the printer; printed, oldest first, when it connects.
+    private(set) var unprinted: Set<String> = []
+    /// Faxes on their way to the printer now.
+    private(set) var sending: Set<String> = []
+    @ObservationIgnored private var catchingUp = false
+
     private var pollTask: Task<Void, Never>?
 
-    init(store: FaxStore = .shared) {
+    init(store: FaxStore = .shared, printer: PrinterService = PrinterService()) {
         self.store = store
+        self.printer = printer
         self.config = store.loadConfig()
         self.faxes = store.listFaxes()
+        self.unprinted = store.loadUnprinted()
+        printer.onReady = { [weak self] in self?.printUnprinted() }
+        printer.start()
     }
 
     var needsSetup: Bool { config?.isRegistered != true }
@@ -155,6 +167,7 @@ final class Station {
             Log.station.info("Confirmed \(tid, privacy: .public) printed")
             WidgetCenter.shared.reloadAllTimelines()
             arrive(saved)
+            sendToPrinter(saved)
         } catch {
             let reason = error.localizedDescription
             Log.station.error("Transmission \(tid, privacy: .public) failed: \(reason, privacy: .public)")
@@ -188,6 +201,63 @@ final class Station {
 
     func reload() {
         faxes = store.listFaxes()
+        unprinted = store.loadUnprinted()
+    }
+
+    // MARK: The printer
+
+    /// True when the roll should show this fax as not printed.
+    func isUnprinted(_ fax: SavedFax) -> Bool {
+        unprinted.contains(fax.id) && !sending.contains(fax.id)
+    }
+
+    /// Prints a fax on the printer, if one is set up. A fax that does not
+    /// print is marked on the roll and printed when the printer connects.
+    func sendToPrinter(_ fax: SavedFax) {
+        guard printer.chosen != nil else { return }
+        Task { await printOnPaper(fax) }
+    }
+
+    @discardableResult
+    private func printOnPaper(_ fax: SavedFax) async -> Bool {
+        guard printer.chosen != nil, !sending.contains(fax.id) else { return false }
+        sending.insert(fax.id)
+        defer { sending.remove(fax.id) }
+        do {
+            guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
+            try await printer.print(rows)
+            Log.station.info("Printed \(fax.id, privacy: .public) on the printer")
+            mark(fax.id, unprinted: false)
+            return true
+        } catch {
+            Log.station.error("\(fax.id, privacy: .public) did not print: \(error.localizedDescription, privacy: .public)")
+            mark(fax.id, unprinted: true)
+            return false
+        }
+    }
+
+    /// Every unprinted fax, oldest first, stopping at the first that fails.
+    func printUnprinted() {
+        guard !catchingUp else { return }
+        catchingUp = true
+        Task {
+            defer { catchingUp = false }
+            for fax in faxes where unprinted.contains(fax.id) {
+                guard await printOnPaper(fax) else { break }
+            }
+        }
+    }
+
+    func mark(_ id: String, unprinted on: Bool) {
+        if on { unprinted.insert(id) } else { unprinted.remove(id) }
+        store.saveUnprinted(unprinted)
+    }
+
+    /// Forgets the printer and with it which faxes did not print.
+    func forgetPrinter() {
+        printer.forget()
+        unprinted = []
+        store.saveUnprinted([])
     }
 
     @ObservationIgnored private var imageCache: [String: UIImage] = [:]

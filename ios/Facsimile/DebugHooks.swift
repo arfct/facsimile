@@ -26,7 +26,8 @@ import WidgetKit
 ///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
-///     FACSIMILE_SHOW=setup|compose|picker|widgets   open that screen (picker: the FAX sheet on TO)
+///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
+///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets   open that screen (picker: the FAX sheet on TO)
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -51,7 +52,13 @@ enum DebugHooks {
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
-    static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void) async {
+    /// FACSIMILE_SHOW=printer: setup opens on its Printer page.
+    static var opensPrinter: Bool {
+        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "printer"
+    }
+
+    static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
+                    showPrinter: @escaping () -> Void) async {
         let env = env
         let store = station.store
         if env["FACSIMILE_RESET"] == "1" {
@@ -59,6 +66,7 @@ enum DebugHooks {
             try? FileManager.default.removeItem(at: store.configURL)
             try? FileManager.default.removeItem(at: store.recentsURL)
             try? FileManager.default.removeItem(at: store.peopleURL)
+            store.saveUnprinted([])
             station.config = nil
             station.reload()
             WidgetCenter.shared.reloadAllTimelines()
@@ -86,6 +94,10 @@ enum DebugHooks {
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: station)
         }
+        if env["FACSIMILE_UNPRINTED"] == "1" {
+            for fax in station.faxes { station.mark(fax.id, unprinted: true) }
+            Log.debug.info("Marked \(station.faxes.count) faxes unprinted")
+        }
         if env["FACSIMILE_RENDER_SAMPLES"] == "1" {
             await renderSamples(station: station)
         }
@@ -103,6 +115,7 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
+        case "printer": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         default: break

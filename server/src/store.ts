@@ -43,7 +43,8 @@ export async function markSent(env: Env, tid: string, attempts: number): Promise
 }
 
 // Ends a transmission as OK or FAIL. When no transmission of the fax is still
-// queued or sent, the fax's HTML and photos are deleted from R2.
+// queued or sent, the fax is deleted: its HTML and photos from R2, and every
+// row about it from D1.
 export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reason: string | null): Promise<void> {
   const now = Date.now();
   const row = await env.DB.prepare(
@@ -53,10 +54,12 @@ export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reaso
     .first<{ fax_id: string }>();
   if (!row) return;
   log(result === "OK" ? "printed" : "failed", { transmission: tid, fax: row.fax_id });
-  await deleteContentIfDone(env, row.fax_id);
+  await deleteFaxIfDone(env, row.fax_id);
 }
 
-export async function deleteContentIfDone(env: Env, faxId: string): Promise<void> {
+// Keeps only the fax's ID and reference number, in fax_ids, until HOLD_MS
+// after it was sent: no sender, recipient, station or outcome.
+export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM transmissions WHERE fax_id = ? AND state != 'done'")
     .bind(faxId)
     .first<{ n: number }>();
@@ -66,6 +69,14 @@ export async function deleteContentIfDone(env: Env, faxId: string): Promise<void
     .all<{ photo_id: string }>();
   const keys = [htmlKey(faxId), ...photos.results.map((p) => photoKey(p.photo_id))];
   await env.CONTENT.delete(keys);
-  await env.DB.prepare("UPDATE faxes SET deleted = ? WHERE id = ? AND deleted IS NULL").bind(Date.now(), faxId).run();
-  log("content-deleted", { fax: faxId, objects: keys.length });
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO fax_ids (id, seq, created) SELECT id, seq, created FROM faxes WHERE id = ?",
+    ).bind(faxId),
+    env.DB.prepare("DELETE FROM transmissions WHERE fax_id = ?").bind(faxId),
+    env.DB.prepare("DELETE FROM photos WHERE id IN (SELECT photo_id FROM fax_photos WHERE fax_id = ?)").bind(faxId),
+    env.DB.prepare("DELETE FROM fax_photos WHERE fax_id = ?").bind(faxId),
+    env.DB.prepare("DELETE FROM faxes WHERE id = ?").bind(faxId),
+  ]);
+  log("fax-deleted", { fax: faxId, objects: keys.length });
 }

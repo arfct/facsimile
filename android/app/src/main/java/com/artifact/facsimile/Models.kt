@@ -12,6 +12,7 @@ object Tag {
     const val SHARE = "Facsimile.share"
     const val WIDGET = "Facsimile.widget"
     const val DEBUG = "Facsimile.debug"
+    const val PRINTER = "Facsimile.printer"
 }
 
 internal fun logInfo(tag: String, message: String) {
@@ -87,6 +88,8 @@ data class SavedFax(
     val height: Int,
     val receivedAt: Long,
     val file: String,
+    /** A printer was attached and this fax has not come out of it yet. */
+    val unprinted: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -97,6 +100,7 @@ data class SavedFax(
         put("height", height)
         put("receivedAt", receivedAt)
         put("file", file)
+        if (unprinted) put("unprinted", true)
     }
 
     /** Rows of the sheet in dots, when it is drawn [dots] wide. */
@@ -113,6 +117,7 @@ data class SavedFax(
                 height = o.getInt("height"),
                 receivedAt = o.getLong("receivedAt"),
                 file = o.getString("file"),
+                unprinted = o.optBoolean("unprinted", false),
             )
         }.getOrNull()
     }

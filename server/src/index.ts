@@ -278,8 +278,8 @@ async function deliverHeld(env: Env, stationId: string, number: string, now: num
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
-// has not printed, which deletes the fax's content, and deletes photos
-// uploaded that long ago and never sent.
+// has not printed, which deletes the fax, deletes photos uploaded that long
+// ago and never sent, and forgets fax IDs that old.
 export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
   const cutoff = now - HOLD_MS;
   const open = await env.DB.prepare(
@@ -299,6 +299,7 @@ export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
     await env.CONTENT.delete(unsent.results.map((p) => photoKey(p.id)));
     await env.DB.batch(unsent.results.map((p) => env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(p.id)));
   }
+  await env.DB.prepare("DELETE FROM fax_ids WHERE created <= ?").bind(cutoff).run();
   log("expired", { transmissions: open.results.length, photos: unsent.results.length });
 }
 
@@ -344,6 +345,10 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
     if (existing.sender_number !== me.number) throw new HttpError(409, "fax-exists");
     return json(await sendResult(env, id), 200);
   }
+  // Sent and already done: deleted, so the retry is answered without sending
+  // it again.
+  const done = await env.DB.prepare("SELECT seq FROM fax_ids WHERE id = ?").bind(id).first<{ seq: number }>();
+  if (done) return json({ id, ref: ref(done.seq), transmissions: [] }, 200);
 
   const toList = b.to;
   if (!Array.isArray(toList) || toList.length < 1 || toList.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-to");

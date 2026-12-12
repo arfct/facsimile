@@ -109,8 +109,9 @@ claims any number.
   MYSELF. A recipient with a handle is sent as `~HANDLE` in `to`
   (`Recipient.address`) and shown as `~HANDLE`.
 - **Long press on a fax** whose `from.handle` is set offers REPLY (the FAX
-  sheet on `~HANDLE` with the sender's name) and ADD SENDER (the add sheet).
-  A fax without a handle has no menu.
+  sheet on `~HANDLE` with the sender's name) and ADD SENDER (the add sheet),
+  in the same menu as PRINT when a printer is chosen. A fax without a handle
+  offers only PRINT, or has no menu without a printer.
 - **The station's handle** from the claim is kept in `station.json`.
 
 `xcrun simctl openurl <udid> 'facsimile://to/7K3M9QXA2F/MARGOT'` raises

@@ -36,7 +36,8 @@ import org.json.JSONObject
  *     print_fixture=1      print a fixture a few seconds after launch
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
- *     show=setup|compose|widgets   open that screen
+ *     unprinted=1          mark the newest fax on the roll as not printed
+ *     show=setup|compose|widgets|printer   open that screen
  *
  * See android/README.md.
  */
@@ -88,6 +89,11 @@ object DebugHooks {
             if (e("print_fixture") == "1") {
                 delay(3_000)
                 printFixture(context, station)
+            }
+            if (e("unprinted") == "1") {
+                station.store.latest()?.let { station.store.setUnprinted(it.id, true) }
+                station.reload()
+                logInfo(Tag.DEBUG, "Marked the newest fax not printed")
             }
             e("send_test")?.let { sendTest(it, station) }
             if (e("pin_widget") == "1") {

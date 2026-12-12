@@ -111,7 +111,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   before setup is kept and opens once the station is claimed. Saved people are
   `people.json` in the app's storage and the PEOPLE section of the recipient
   picker; a fax to one is sent to `~HANDLE`. Long press on a fax whose sender
-  has a handle offers REPLY and ADD SENDER.
+  has a handle offers REPLY and ADD SENDER, in one menu with PRINT when a
+  printer is attached.
 
   ```sh
   adb shell am start -a android.intent.action.VIEW -d 'facsimile://to/7K3M9QXA2F/MARGOT'
@@ -119,6 +120,20 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 - **Token.** Encrypted with an AES-GCM key held in the Android Keystore, never
   in a plain file. (EncryptedSharedPreferences is deprecated; this is the same
   idea without the library.)
+- **Receipt printer.** STATION > PRINTER attaches one CTP500 per phone
+  (`Printer.kt`). Low Energy printers are found by scanning and speak the cat
+  dialect (service AE30 or AF30, MTU 247, the printer's pause and resume
+  honoured). A Classic printer is paired in Bluetooth settings first, then
+  listed; over RFCOMM it is asked the cat state request twice (1.5 s, 2.5 s)
+  and taken for ESC/POS if it stays silent. Each fax received is printed after
+  it is saved and confirmed; one that does not print says NOT PRINTED on the
+  roll and is printed, oldest first, the next time the printer connects (on
+  CONNECT, or on opening the app). A long press on a fax offers PRINT. The
+  encoders (`CatProtocol.kt`, `EscPos.kt`) are ported from
+  [CTP500-Print-Server](https://github.com/jamesccupps/CTP500-Print-Server)
+  (MIT) and tested byte for byte against `tools/printer-fixtures`. Bluetooth
+  permissions are asked the first time SCAN is tapped; scanning does not use
+  location.
 
 ## Debug hooks
 
@@ -143,7 +158,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
-| `show=setup\|compose\|widgets` | Open setup, the compose sheet, or the widget at three sizes. |
+| `unprinted=1` | Mark the newest fax not printed. |
+| `show=setup\|compose\|widgets\|printer` | Open setup, the compose sheet, the widget at three sizes, or the printer. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

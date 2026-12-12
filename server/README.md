@@ -176,7 +176,7 @@ whether a code is right (`VerificationCheck`, approved when its `status` is
 
 Each claimed address has one handle: 10 characters of Crockford base32
 (`0-9A-Z` without `I`, `L`, `O`, `U`), 50 bits from `crypto.getRandomValues`,
-in the table `handles` (migration `0004`). Every station on the address shares
+in the table `handles` (migration `0005`). Every station on the address shares
 it. Anyone holding it can fax the address without learning it.
 
 - **Delivery to stations.** The claim response has `handle`, made then if the
@@ -246,7 +246,7 @@ longer, to fit the strip), and never logged.
 | Request                                                     | Response                                                             |
 | ----------------------------------------------------------- | -------------------------------------------------------------------- |
 | `GET /v1/stations/{id}/poll?wait=25`                        | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
-| `GET /v1/transmissions/{id}/photos/{n}`                     | the image; `410` after the transmission is done                      |
+| `GET /v1/transmissions/{id}/photos/{n}`                     | the image; `404` once the fax is deleted                             |
 | `POST /v1/transmissions/{id}/printed`                       | `204`                                                                |
 | `POST /v1/transmissions/{id}/failed`, optional `{ reason }` | `204`                                                                |
 | `GET /v1/stations/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
@@ -273,7 +273,13 @@ A cron trigger every 15 minutes (`expireHeld` in `src/index.ts`) ends each
 transmission of a fax sent more than 99 hours ago as `FAIL`, reason
 `expired`, and deletes photos uploaded that long ago and never sent. When
 every transmission of a fax is done (OK or FAIL), its HTML and photos are
-deleted from R2.
+deleted from R2, and every row about it is deleted from D1 (`deleteFaxIfDone`
+in `src/store.ts`). What is kept is the fax's ID and reference number in
+`fax_ids`, for 99 hours from when it was sent: a `POST /api/v1/faxes` retried
+with that ID gets `200` with its `ref` and no transmissions, and is not
+delivered again. After deletion, the report is `404`, the journal no longer
+lists it, and `printed` or `failed` on its transmissions is `404`. The report
+and the journal show only faxes still held.
 
 Logs are JSON lines with IDs and counts only: never a number, a name, a
 code or a token.
