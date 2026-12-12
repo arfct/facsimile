@@ -1,0 +1,450 @@
+// The Facsimile Worker. `/api/v1` is for sending and accounts, `/v1` for
+// receiving stations. Static files (the renderer, forms, fonts) are served
+// from public/ by the assets binding before the Worker runs.
+import { MAX_WAIT_SECONDS } from "./machine";
+import { MAX_BYTES, sanitize } from "./sanitize";
+import { type Env, htmlKey, log, photoKey } from "./store";
+
+export { Machine } from "./machine";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const NUMBER = /^\+[1-9][0-9]{6,14}$/;
+const MAX_RECIPIENTS = 32;
+const MAX_PHOTOS = 8;
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
+const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
+
+interface Station {
+  id: string;
+  number: string;
+  name: string;
+  kind: string;
+  width: number;
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+const empty = (status: number) => new Response(null, { status });
+
+function hex(buf: ArrayBuffer): string {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function hashToken(token: string): Promise<string> {
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+}
+
+function newToken(): string {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return `fx_${btoa(String.fromCharCode(...b))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")}`;
+}
+
+// "+15105550188" -> "+151****0188": what one station shows of another's number.
+export function mask(number: string): string {
+  if (number.length <= 8) return number;
+  return number.slice(0, 4) + "*".repeat(number.length - 8) + number.slice(-4);
+}
+
+async function bearer(req: Request, env: Env): Promise<Station | null> {
+  const h = req.headers.get("authorization") ?? "";
+  const m = /^Bearer (\S+)$/.exec(h);
+  if (!m?.[1]) return null;
+  return env.DB.prepare("SELECT id, number, name, kind, width FROM stations WHERE token_hash = ?")
+    .bind(await hashToken(m[1]))
+    .first<Station>();
+}
+
+async function requireStation(req: Request, env: Env): Promise<Station> {
+  const s = await bearer(req, env);
+  if (!s) throw new HttpError(401, "unauthorized");
+  return s;
+}
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  const text = await req.text();
+  if (text.length > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  try {
+    const v = JSON.parse(text);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {}
+  throw new HttpError(400, "bad-json");
+}
+
+function cleanName(v: unknown): string {
+  if (typeof v !== "string") throw new HttpError(400, "bad-name");
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
+  const s = v.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (s.length < 1 || s.length > 32) throw new HttpError(400, "bad-name");
+  return s;
+}
+
+const stub = (env: Env, stationId: string) => env.MACHINE.get(env.MACHINE.idFromName(stationId));
+
+// ---------------------------------------------------------------- accounts
+
+async function claim(req: Request, env: Env): Promise<Response> {
+  const b = await body(req);
+  const name = cleanName(b.name);
+  const number = b.number;
+  if (typeof number !== "string" || !NUMBER.test(number)) throw new HttpError(400, "bad-number");
+  const kind = b.kind;
+  if (kind !== "phone" && kind !== "bridge") throw new HttpError(400, "bad-kind");
+  const width = b.width;
+  if (typeof width !== "number" || !Number.isInteger(width) || width < 96 || width > 4096) {
+    throw new HttpError(400, "bad-width");
+  }
+  const now = Date.now();
+  const claimed = await env.DB.prepare("INSERT INTO numbers (number, created) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    .bind(number, now)
+    .run();
+  if (claimed.meta.changes === 0) {
+    // Already claimed: a second station needs a token of a station on this number.
+    const holder = await bearer(req, env);
+    if (!holder || holder.number !== number) throw new HttpError(409, "number-claimed");
+  }
+  const id = crypto.randomUUID();
+  const token = newToken();
+  await env.DB.prepare(
+    "INSERT INTO stations (id, number, name, kind, width, token_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, number, name, kind, width, await hashToken(token), now)
+    .run();
+  log("station-created", { station: id, second: claimed.meta.changes === 0 ? 1 : 0 });
+  return json({ id, token, number, name, kind, width }, 201);
+}
+
+// ---------------------------------------------------------------- sending
+
+async function putPhoto(req: Request, env: Env, photoId: string): Promise<Response> {
+  const me = await requireStation(req, env);
+  if (!UUID.test(photoId)) throw new HttpError(400, "bad-id");
+  const type = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!PHOTO_TYPES.has(type)) throw new HttpError(415, "bad-type");
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_PHOTO_BYTES) throw new HttpError(413, "too-large");
+  const data = await req.arrayBuffer();
+  if (data.byteLength > MAX_PHOTO_BYTES) throw new HttpError(413, "too-large");
+  if (data.byteLength === 0) throw new HttpError(400, "empty");
+  const owner = await env.DB.prepare("SELECT owner FROM photos WHERE id = ?").bind(photoId).first<{ owner: string }>();
+  if (owner && owner.owner !== me.id) throw new HttpError(409, "photo-exists");
+  await env.CONTENT.put(photoKey(photoId), data, { httpMetadata: { contentType: type } });
+  await env.DB.prepare(
+    "INSERT INTO photos (id, owner, type, size, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET type = excluded.type, size = excluded.size",
+  )
+    .bind(photoId, me.id, type, data.byteLength, Date.now())
+    .run();
+  log("photo-stored", { station: me.id, photo: photoId });
+  return empty(201);
+}
+
+interface Recipient {
+  to: string;
+  status: 201 | 404;
+  error?: "unclaimed";
+}
+
+async function sendFax(req: Request, env: Env): Promise<Response> {
+  const me = await requireStation(req, env);
+  const b = await body(req);
+  const id = b.id;
+  if (typeof id !== "string" || !UUID.test(id)) throw new HttpError(400, "bad-id");
+
+  const existing = await env.DB.prepare("SELECT sender_number FROM faxes WHERE id = ?")
+    .bind(id)
+    .first<{ sender_number: string }>();
+  if (existing) {
+    if (existing.sender_number !== me.number) throw new HttpError(409, "fax-exists");
+    return json(await sendResult(env, id), 200);
+  }
+
+  const toList = b.to;
+  if (!Array.isArray(toList) || toList.length < 1 || toList.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-to");
+  const numbers = [...new Set(toList)];
+  for (const n of numbers) if (typeof n !== "string" || !NUMBER.test(n)) throw new HttpError(400, "bad-to");
+  const photoIds = b.photos ?? [];
+  if (!Array.isArray(photoIds) || photoIds.length > MAX_PHOTOS) throw new HttpError(400, "bad-photos");
+  for (const p of photoIds) {
+    if (typeof p !== "string" || !UUID.test(p)) throw new HttpError(400, "bad-photos");
+    const row = await env.DB.prepare("SELECT owner FROM photos WHERE id = ?").bind(p).first<{ owner: string }>();
+    if (!row || row.owner !== me.id) throw new HttpError(400, "unknown-photo");
+  }
+  if (typeof b.html !== "string") throw new HttpError(400, "bad-html");
+  const html = await sanitize(b.html, photoIds.length);
+  if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
+
+  // Who receives: every station on each claimed number.
+  const recipients: Recipient[] = [];
+  const targets: { station: string; number: string }[] = [];
+  for (const n of numbers as string[]) {
+    const rows = await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
+      .bind(n)
+      .all<{ id: string }>();
+    if (rows.results.length === 0) {
+      recipients.push({ to: n, status: 404, error: "unclaimed" });
+      continue;
+    }
+    recipients.push({ to: n, status: 201 });
+    for (const r of rows.results) targets.push({ station: r.id, number: n });
+  }
+  if (targets.length === 0) {
+    log("fax-refused", { station: me.id, fax: id, recipients: recipients.length });
+    return json({ error: "unclaimed", recipients }, 404);
+  }
+
+  const now = Date.now();
+  await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
+  const stmts = [
+    env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
+      id,
+      me.id,
+      me.number,
+      photoIds.length,
+      now,
+    ),
+    ...photoIds.map((p, n) =>
+      env.DB.prepare("INSERT INTO fax_photos (fax_id, n, photo_id) VALUES (?, ?, ?)").bind(id, n, p),
+    ),
+  ];
+  const tids = targets.map(() => crypto.randomUUID());
+  targets.forEach((t, i) => {
+    stmts.push(
+      env.DB.prepare("INSERT INTO transmissions (id, fax_id, station, to_number, created) VALUES (?, ?, ?, ?, ?)").bind(
+        tids[i],
+        id,
+        t.station,
+        t.number,
+        now,
+      ),
+    );
+  });
+  await env.DB.batch(stmts);
+  await Promise.all(targets.map((t, i) => stub(env, t.station).enqueue(tids[i] as string)));
+  log("fax-accepted", {
+    station: me.id,
+    fax: id,
+    transmissions: tids.length,
+    unclaimed: recipients.filter((r) => r.status === 404).length,
+  });
+  const result = await sendResult(env, id);
+  return json({ ...result, recipients }, 201);
+}
+
+async function sendResult(env: Env, faxId: string) {
+  const fax = await env.DB.prepare("SELECT seq FROM faxes WHERE id = ?").bind(faxId).first<{ seq: number }>();
+  const rows = await env.DB.prepare("SELECT id, to_number FROM transmissions WHERE fax_id = ? ORDER BY rowid")
+    .bind(faxId)
+    .all<{ id: string; to_number: string }>();
+  return {
+    id: faxId,
+    ref: ref(fax?.seq ?? 0),
+    transmissions: rows.results.map((r) => ({ id: r.id, to: r.to_number })),
+  };
+}
+
+const ref = (seq: number) => `FX-${String(seq).padStart(6, "0")}`;
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+async function report(req: Request, env: Env, faxId: string): Promise<Response> {
+  const me = await requireStation(req, env);
+  const fax = await env.DB.prepare("SELECT seq, sender_number FROM faxes WHERE id = ?")
+    .bind(faxId)
+    .first<{ seq: number; sender_number: string }>();
+  if (!fax || fax.sender_number !== me.number) throw new HttpError(404, "not-found");
+  const rows = await env.DB.prepare(
+    "SELECT id, to_number, start, finish, state, result, reason, attempts FROM transmissions WHERE fax_id = ? ORDER BY rowid",
+  )
+    .bind(faxId)
+    .all<{
+      id: string;
+      to_number: string;
+      start: number | null;
+      finish: number | null;
+      state: string;
+      result: string | null;
+      reason: string | null;
+      attempts: number;
+    }>();
+  return json({
+    id: faxId,
+    ref: ref(fax.seq),
+    transmissions: rows.results.map((r) => ({
+      id: r.id,
+      to: r.to_number,
+      start: iso(r.start),
+      duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
+      state: r.state,
+      result: r.result,
+      reason: r.reason,
+      attempts: r.attempts,
+    })),
+  });
+}
+
+// ---------------------------------------------------------------- receiving
+
+async function ownStation(req: Request, env: Env, stationId: string): Promise<Station> {
+  const me = await requireStation(req, env);
+  if (me.id !== stationId) throw new HttpError(403, "forbidden");
+  return me;
+}
+
+interface TransmissionRow {
+  id: string;
+  fax_id: string;
+  station: string;
+  state: string;
+  seq: number;
+  created: number;
+  photos: number;
+  from_name: string;
+  from_number: string;
+  to_name: string;
+  to_number: string;
+}
+
+async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
+  return env.DB.prepare(
+    `SELECT t.id, t.fax_id, t.station, t.state, f.seq, f.created, f.photos,
+            s.name AS from_name, s.number AS from_number, r.name AS to_name, r.number AS to_number
+     FROM transmissions t JOIN faxes f ON f.id = t.fax_id
+     JOIN stations s ON s.id = f.sender JOIN stations r ON r.id = t.station
+     WHERE t.id = ?`,
+  )
+    .bind(tid)
+    .first<TransmissionRow>();
+}
+
+async function poll(req: Request, env: Env, stationId: string, url: URL): Promise<Response> {
+  await ownStation(req, env, stationId);
+  const wait = Number(url.searchParams.get("wait") ?? 0);
+  const tid = await stub(env, stationId).poll(Number.isFinite(wait) ? Math.min(wait, MAX_WAIT_SECONDS) : 0);
+  if (!tid) return empty(204);
+  const t = await transmissionRow(env, tid);
+  if (!t) return empty(204);
+  const obj = await env.CONTENT.get(htmlKey(t.fax_id));
+  return json({
+    id: t.id,
+    ref: ref(t.seq),
+    from: { name: t.from_name.toUpperCase(), number: mask(t.from_number) },
+    to: { name: t.to_name.toUpperCase(), number: mask(t.to_number) },
+    date: new Date(t.created).toISOString(),
+    html: obj ? await obj.text() : "",
+    photos: t.photos,
+  });
+}
+
+async function photo(req: Request, env: Env, tid: string, n: number): Promise<Response> {
+  const me = await requireStation(req, env);
+  const t = await transmissionRow(env, tid);
+  if (!t || t.station !== me.id) throw new HttpError(404, "not-found");
+  if (t.state === "done") throw new HttpError(410, "gone");
+  const p = await env.DB.prepare("SELECT photo_id FROM fax_photos WHERE fax_id = ? AND n = ?")
+    .bind(t.fax_id, n)
+    .first<{ photo_id: string }>();
+  if (!p) throw new HttpError(404, "not-found");
+  const obj = await env.CONTENT.get(photoKey(p.photo_id));
+  if (!obj) throw new HttpError(410, "gone");
+  return new Response(obj.body, {
+    headers: { "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream" },
+  });
+}
+
+async function confirm(req: Request, env: Env, tid: string, outcome: "printed" | "failed"): Promise<Response> {
+  const me = await requireStation(req, env);
+  const t = await env.DB.prepare("SELECT station, state, result FROM transmissions WHERE id = ?")
+    .bind(tid)
+    .first<{ station: string; state: string; result: string | null }>();
+  if (!t || t.station !== me.id) throw new HttpError(404, "not-found");
+  const machine = stub(env, me.id);
+  if (outcome === "printed") {
+    if (t.state === "done" && t.result === "OK") return empty(204);
+    if (!(await machine.printed(tid))) throw new HttpError(409, "not-out");
+    return empty(204);
+  }
+  let reason = "failed";
+  if (req.headers.get("content-type")?.includes("json")) {
+    const b = await body(req);
+    if (typeof b.reason === "string") reason = b.reason.slice(0, 64).replace(/[^a-z0-9 _-]/gi, "");
+  }
+  const state = await machine.failed(tid, reason);
+  if (!state) throw new HttpError(409, "not-out");
+  return empty(204);
+}
+
+async function journal(req: Request, env: Env, stationId: string): Promise<Response> {
+  await ownStation(req, env, stationId);
+  const rows = await env.DB.prepare(
+    `SELECT t.id, f.seq, s.name, s.number, t.start, t.result
+     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN stations s ON s.id = f.sender
+     WHERE t.station = ? ORDER BY t.created DESC LIMIT 100`,
+  )
+    .bind(stationId)
+    .all<{ id: string; seq: number; name: string; number: string; start: number | null; result: string | null }>();
+  return json({
+    transmissions: rows.results.map((r) => ({
+      id: r.id,
+      ref: ref(r.seq),
+      from: { name: r.name.toUpperCase(), number: mask(r.number) },
+      start: iso(r.start),
+      result: r.result,
+    })),
+  });
+}
+
+// ---------------------------------------------------------------- routing
+
+type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Response>;
+
+const ROUTES: [string, RegExp, Handler][] = [
+  ["POST", /^\/api\/v1\/stations$/, (q, e) => claim(q, e)],
+  ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
+  ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],
+  ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
+  ["GET", /^\/v1\/stations\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
+  ["GET", /^\/v1\/stations\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
+  [
+    "GET",
+    /^\/v1\/transmissions\/([^/]+)\/photos\/([0-9]{1,2})$/,
+    (q, e, [id, n]) => photo(q, e, id as string, Number(n)),
+  ],
+  ["POST", /^\/v1\/transmissions\/([^/]+)\/printed$/, (q, e, [id]) => confirm(q, e, id as string, "printed")],
+  ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
+];
+
+async function route(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  let pathMatched = false;
+  for (const [method, re, handler] of ROUTES) {
+    const m = re.exec(url.pathname);
+    if (!m) continue;
+    pathMatched = true;
+    if (req.method === method) return handler(req, env, m.slice(1), url);
+  }
+  throw new HttpError(pathMatched ? 405 : 404, pathMatched ? "method-not-allowed" : "not-found");
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    try {
+      return await route(req, env);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.code }, e.status);
+      log("error", { name: e instanceof Error ? e.name : "unknown" });
+      return json({ error: "internal" }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;

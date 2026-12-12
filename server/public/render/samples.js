@@ -34,19 +34,28 @@
   })();
   window.facsimileSamples = {
     standard: {
-      transmission: t("Nicholas", `<article data-form="standard" data-checks="urgent reply"><h1>Dinner at ours</h1>${message}</article>`),
+      transmission: t(
+        "Nicholas",
+        `<article data-form="standard" data-checks="urgent reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
     },
     addressed: {
       transmission: t("Nicholas", `<article data-form="addressed"><h1>Dinner at ours</h1>${message}</article>`),
     },
     stamp: {
-      transmission: t("Mike", `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`),
+      transmission: t(
+        "Mike",
+        `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
     },
     "addressed-long": {
       transmission: t("Bartholomew", `<article data-form="addressed"><h1>Dinner at ours</h1>${message}</article>`),
     },
     "stamp-jo": {
-      transmission: t("Jo", `<article data-form="stamp" data-checks="shred"><h1>Noodles</h1><p>Thursday at 12:30? The place with the long tables.</p></article>`),
+      transmission: t(
+        "Jo",
+        `<article data-form="stamp" data-checks="shred"><h1>Noodles</h1><p>Thursday at 12:30? The place with the long tables.</p></article>`,
+      ),
     },
     plain: {
       transmission: t(

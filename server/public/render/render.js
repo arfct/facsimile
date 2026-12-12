@@ -9,8 +9,6 @@
 // scripts/build-forms.mjs generates from public/forms/*.html and
 // src/allow.json.
 (() => {
-  "use strict";
-
   const BUNDLE = window.facsimileBundle;
   const ALLOW = BUNDLE.allow;
   const ELEMENTS = new Set(ALLOW.elements);
@@ -233,8 +231,7 @@
         }
       }
     }
-    const r =
-      left < 0 ? { lsb: 0, rsb: 0 } : { lsb: (left / k - x0) / F, rsb: (x0 + adv - right / k) / F };
+    const r = left < 0 ? { lsb: 0, rsb: 0 } : { lsb: (left / k - x0) / F, rsb: (x0 + adv - right / k) / F };
     bearings.set(key, r);
     return r;
   }
@@ -288,7 +285,7 @@
   }
 
   // cover-sheets.md, "A fitted line is solved, not scaled", steps 1 to 4.
-  async function fit(spec) {
+  async function solveFit(spec) {
     const key = JSON.stringify(spec);
     if (solved.has(key)) return solved.get(key);
     const { text, target, wght, opsz } = spec;
@@ -348,7 +345,7 @@
       grow: el.hasAttribute("data-grow") ? Number(el.getAttribute("data-grow")) : null,
       maxWdth: el.hasAttribute("data-max-wdth") ? Number(el.getAttribute("data-max-wdth")) : null,
     };
-    const f = await fit(spec);
+    const f = await solveFit(spec);
     el.style.height = `${Math.round(f.height * d)}px`;
     const span = document.createElement("span");
     setVariation(span, f.size * d, f.wght, f.wdthExact, f.opsz);
@@ -518,11 +515,12 @@
     window.facsimile.last = { result, fits: fits.filter(Boolean) };
     const handler = window.webkit?.messageHandlers?.facsimile;
     if (handler) handler.postMessage(result);
-    if (window.parent !== window) window.parent.postMessage({ facsimile: result, fits: window.facsimile.last.fits }, "*");
+    if (window.parent !== window)
+      window.parent.postMessage({ facsimile: result, fits: window.facsimile.last.fits }, "*");
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

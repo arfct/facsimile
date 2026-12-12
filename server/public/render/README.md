@@ -46,8 +46,10 @@ converts to luminance with `feColorMatrix`, then thresholds at 50% with
 Text, rules, the chart and the dithered photos all pass through it.
 
 Verified: captured at device scale 1, every pixel of the 01, 05 and 10 sheets
-at 384 and 576 dots is pure black or pure white, in Chrome 158 and in
-Playwright's WebKit 27.2 (macOS), both loading the page from a file:// URL.
+at 100, 191, 250, 333, 384, 460, 576 and 1000 dots is pure black or pure
+white, in Chrome 158 and in Playwright's WebKit 27.2 (macOS), both loading the
+page from a file:// URL. In the same captures the 1-dot rules of sheet 01 are
+one pixel thick at every one of those widths.
 
 Rejected or not used:
 
@@ -78,23 +80,40 @@ canvas raster of the single glyph with a `FontFace` whose `stretch` and
 `weight` descriptors set the axes. Canvas `measureText` bounding boxes are not
 used because WebKit returns the advance there.
 
-Compared with `tools/fit.py` and the table in `cover-sheets.md`, see the
-numbers in the commit that added this file and in `test/` notes.
+Solved in the page (Chrome 158 / WebKit 27.2), against the table in
+`cover-sheets.md` ("Range tested", made with `tools/fit.py`). Target 368,
+start size 96, grow to 220; `MIKE` has target 320 and `wdth` capped at 90.
+
+| Line          | Weight | Table `wdth` / size | Chrome      | WebKit      |
+| ------------- | ------ | ------------------- | ----------- | ----------- |
+| `BARTHOLOMEW` | 800    | 26.1 / 81           | 26.0 / 81   | 26.0 / 81   |
+| `ALASTAIR`    | 900    | 56.4 / 96           | 56.3 / 96   | 56.2 / 96   |
+| `NICHOLAS`    | 700    | 80.0 / 96           | 80.0 / 96   | 80.0 / 96   |
+| `JONATHAN`    | 400    | 94.3 / 96           | 94.2 / 96   | 94.2 / 96   |
+| `MIKE`        | 1000   | 88.7 / 127          | 88.5 / 127  | 88.5 / 127  |
+| `INES`        | 800    | 150.3 / 122         | 150.9 / 130 | 150.8 / 130 |
+| `JOSH`        | 200    | 150.3 / 124         | 150.2 / 124 | 150.2 / 124 |
+
+`wdth` differs by 0.2 or less except `INES`, which the page grows to 130
+where the table has 122. Both are at the `wdth` ceiling, where width barely
+changes with `wdth`, so a small difference in measured ink (browser shaping
+and canvas bearings against HarfBuzz outlines) moves the size step. Not
+investigated further.
 
 ## Templates
 
 `../forms/<form>.html` holds a `<template>`; `../forms/<form>.css` styles it,
 scoped by `#sheet[data-form="<form>"]`. Attributes in a template:
 
-| Attribute | Meaning |
-|---|---|
-| `data-fit="TEXT {slot}"` | A fitted line. `data-wght`, `data-size` (start size), `data-opsz` (default from the size rule), `data-grow`, `data-max-wdth` |
-| `data-text="... {slot} ..."` | Filled text |
-| `data-slot="re"` | The payload's `h1`, upper case |
-| `data-slot="message"` | The rest of the payload |
-| `data-check="name"` | A check box, on when `name` is in the payload's `data-checks` |
-| `data-if="re"` | Removed when the payload has no `h1` |
-| `canvas.chart` | The resolution chart, drawn in device dots |
+| Attribute                    | Meaning                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `data-fit="TEXT {slot}"`     | A fitted line. `data-wght`, `data-size` (start size), `data-opsz` (default from the size rule), `data-grow`, `data-max-wdth` |
+| `data-text="... {slot} ..."` | Filled text                                                                                                                  |
+| `data-slot="re"`             | The payload's `h1`, upper case                                                                                               |
+| `data-slot="message"`        | The rest of the payload                                                                                                      |
+| `data-check="name"`          | A check box, on when `name` is in the payload's `data-checks`                                                                |
+| `data-if="re"`               | Removed when the payload has no `h1`                                                                                         |
+| `canvas.chart`               | The resolution chart, drawn in device dots                                                                                   |
 
 Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
 `{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
