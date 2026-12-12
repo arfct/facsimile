@@ -28,6 +28,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -97,6 +105,8 @@ fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
     val printing by station.printing.collectAsState()
     val queue by station.queue.collectAsState()
     val context = LocalContext.current
+    val printer = remember { Printer.get(context) }
+    val attached by printer.saved.collectAsState()
     val view = LocalView.current
     val density = LocalDensity.current
     val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
@@ -174,6 +184,8 @@ fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
                         visibleRows = if (isPrinting) minOf(printedRows, fax.rows()) else fax.rows(),
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
+                        unprinted = fax.unprinted && !isPrinting,
+                        onPrint = if (attached != null) ({ printer.printLater(fax) }) else null,
                     )
                 }
                 // The paper still inside the printer, a lip above the slot, torn
@@ -220,11 +232,22 @@ private fun FaxPiece(
     visibleRows: Float,
     tailRows: Float,
     printing: Boolean,
+    unprinted: Boolean,
+    onPrint: (() -> Unit)?,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
+    var menu by remember { mutableStateOf(false) }
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
-    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = Roll.label(fax) }) {
+    val press = if (onPrint == null || printing) Modifier else Modifier.pointerInput(fax.id) {
+        detectTapGestures(onLongPress = {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            menu = true
+        })
+    }
+    val description = Roll.label(fax) + if (unprinted) ", NOT PRINTED" else ""
+    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = description }.then(press)) {
         Piece(TornPaperShape(top = true, bottom = !printing)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
@@ -248,7 +271,25 @@ private fun FaxPiece(
                     }
                 }
                 val tail = with(density) { (tailRows * ppd).roundToInt().toDp() } + if (printing) Roll.TEAR + Roll.LIP else 0.dp
-                Spacer(Modifier.height(tail))
+                Box(Modifier.width(paperWidth).height(tail), contentAlignment = Alignment.Center) {
+                    // On the blank paper after the fax: it did not come out of the printer.
+                    if (unprinted) {
+                        Text(
+                            "NOT PRINTED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF737373),
+                            modifier = Modifier.testTag("fax-unprinted"),
+                        )
+                    }
+                }
+            }
+        }
+        if (onPrint != null) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("PRINT") }, onClick = {
+                    menu = false
+                    onPrint()
+                })
             }
         }
     }
