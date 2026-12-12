@@ -23,12 +23,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -38,9 +47,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** One sheet: the station's name and number, and in debug builds the server. Claiming a number is the whole account. */
+/**
+ * One sheet, two steps. First the station's name and FAX NO. (and in debug
+ * builds the server) and SEND CODE; then the code texted to the number and
+ * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
+ */
 @Composable
 fun SetupSheet(station: Station, onDone: () -> Unit) {
     val config by station.config.collectAsState()
@@ -48,65 +62,155 @@ fun SetupSheet(station: Station, onDone: () -> Unit) {
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
     var number by remember(config) { mutableStateOf(config?.number?.let(PhoneNumber::display).orEmpty()) }
     var server by remember(config) { mutableStateOf(config?.server ?: Servers.default) }
+    // Null on step 1; on step 2 the number (E.164) or address the code was sent to.
+    var sentTo by remember { mutableStateOf<String?>(null) }
+    var code by remember { mutableStateOf("") }
+    var clock by remember { mutableStateOf(ResendClock()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    if (!needsSetup) BackHandler(onBack = onDone)
+    val codeFocus = remember { FocusRequester() }
+
+    // SEND AGAIN counts down while step 2 shows.
+    LaunchedEffect(sentTo, clock) {
+        while (sentTo != null && !clock.canResend(System.currentTimeMillis())) {
+            now = System.currentTimeMillis()
+            delay(250)
+        }
+        now = System.currentTimeMillis()
+    }
+
+    fun sendCode() {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val to = station.requestCode(number, server.trim())
+                clock = ResendClock(System.currentTimeMillis())
+                code = ""
+                sentTo = to
+            } catch (e: ClaimFailure) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun claim(to: String) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                station.register(name, to, server.trim(), code)
+                onDone()
+            } catch (e: ClaimFailure) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun back() {
+        if (sentTo != null) {
+            sentTo = null
+            code = ""
+            error = null
+        } else if (!needsSetup) {
+            onDone()
+        }
+    }
+    if (sentTo != null || !needsSetup) BackHandler(onBack = ::back)
+
+    val to = sentTo
+    val rename = to == null && station.isRename(number, server.trim())
+    val trailing: Pair<String, () -> Unit> = when {
+        busy -> (if (to == null && !rename) "SENDING" else "SAVING") to {}
+        to != null -> "CLAIM" to { claim(to) }
+        rename -> "SAVE" to {
+            station.rename(name)
+            onDone()
+        }
+        else -> "SEND CODE" to ::sendCode
+    }
+    val trailingEnabled = !busy && when {
+        to != null -> CodeEntry.isComplete(code)
+        else -> name.isNotBlank() && number.isNotBlank()
+    }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
             title = "STATION",
             leading = if (needsSetup) null else "CANCEL" to onDone,
-            trailing = (if (busy) "SAVING" else "SAVE") to {
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        station.register(name, number, server.trim())
-                        onDone()
-                    } catch (e: Station.RegisterFailure) {
-                        error = e.message
-                    } finally {
-                        busy = false
-                    }
-                }
-            },
-            trailingEnabled = !busy && name.isNotBlank() && number.isNotBlank(),
+            trailing = trailing,
+            trailingEnabled = trailingEnabled,
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("NAME") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            )
-            OutlinedTextField(
-                value = number,
-                onValueChange = { number = it },
-                label = { Text("FAX NO.") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Text(
-                "YOUR PHONE NUMBER IS THIS STATION'S FAX NO.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            if (BuildConfig.DEBUG) {
+            if (to == null) {
                 OutlinedTextField(
-                    value = server,
-                    onValueChange = { server = it },
-                    label = { Text("SERVER") },
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("NAME") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("setup-name"),
                 )
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it },
+                    label = { Text("FAX NO.") },
+                    singleLine = true,
+                    keyboardOptions = FaxNumberKeyboard,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("setup-number"),
+                )
+                Text(
+                    "YOUR PHONE NUMBER IS THIS STATION'S FAX NO. A CODE GOES TO IT BY TEXT MESSAGE.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                if (BuildConfig.DEBUG) {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("SERVER") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = CodeEntry.clean(it) },
+                    label = { Text("CODE") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .focusRequester(codeFocus)
+                        // Offers the code from the text message where the keyboard can (no SMS permission).
+                        .semantics { contentType = ContentType.SmsOtpCode }
+                        .testTag("setup-code"),
+                )
+                Text(
+                    CodeEntry.sentNote(to),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                TextButton(
+                    onClick = ::sendCode,
+                    enabled = !busy && clock.canResend(now),
+                    modifier = Modifier.padding(top = 12.dp).testTag("setup-send-again"),
+                ) { Text(clock.label(now)) }
+                TextButton(onClick = ::back, enabled = !busy) { Text("CHANGE FAX NO.") }
+                LaunchedEffect(to) { runCatching { codeFocus.requestFocus() } }
             }
-            error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp)) }
+            error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp).testTag("setup-error")) }
             val c = config
             if (c != null && c.isRegistered) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -117,6 +221,17 @@ fun SetupSheet(station: Station, onDone: () -> Unit) {
         }
     }
 }
+
+/**
+ * The FAX NO. field's keyboard: no capitals, no corrections. Its ?123 page
+ * has the digits and +, and the letters page an @, for the address a station
+ * may also be (never named in the app).
+ */
+val FaxNumberKeyboard = KeyboardOptions(
+    keyboardType = KeyboardType.Ascii,
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+)
 
 /**
  * The widget's picture at three sizes, as the launcher would ask for them,

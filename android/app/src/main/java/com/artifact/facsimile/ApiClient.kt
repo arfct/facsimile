@@ -27,8 +27,15 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Accounts
 
-    suspend fun register(name: String, number: String, kind: String = "phone", width: Int = 384): Registration {
-        val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width)
+    /** Asks the server to text a six-digit code to [number] (or mail it to an address). `202`, no body. */
+    suspend fun requestCode(number: String) {
+        val body = JSONObject().put("number", number)
+        request("POST", "/api/v1/verifications", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 202, 204))
+    }
+
+    /** Claims [number] with the [code] texted to it. */
+    suspend fun register(name: String, number: String, code: String, kind: String = "phone", width: Int = 384): Registration {
+        val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width).put("code", code)
         val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
         return Registration(o.getString("id"), o.getString("token"))

@@ -49,25 +49,52 @@ class Station private constructor(private val app: Context) {
 
     // Setup
 
-    class RegisterFailure(message: String) : Exception(message)
-
-    /** Claims [rawNumber] for this phone. A `409` means another station holds it. */
-    suspend fun register(name: String, rawNumber: String, server: String) {
-        val number = PhoneNumber.e164(rawNumber, PhoneNumber.localeRegion())
-            ?: throw RegisterFailure("NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142.")
+    /** Checks what the sheet holds: the number (or address) made E.164, and the server. */
+    private fun validate(rawNumber: String, server: String): String {
+        val number = PhoneNumber.address(rawNumber, PhoneNumber.localeRegion()) ?: throw ClaimFailure.BadNumber
         val url = runCatching { java.net.URL(server) }.getOrNull()
-        if (url == null || url.protocol !in setOf("http", "https")) throw RegisterFailure("BAD SERVER ADDRESS.")
-        val trimmed = name.trim()
-        val current = _config.value
-        // The same station re-saving its own name keeps its claim.
-        if (current != null && current.isRegistered && current.number == number && current.server == server) {
-            val next = current.copy(name = trimmed)
-            prefs.save(next)
-            _config.value = next
-            return
-        }
+        if (url == null || url.protocol !in setOf("http", "https")) throw ClaimFailure.BadServer
+        return number
+    }
+
+    /** Step 1: asks [server] to send a code to [rawNumber]. Returns the number as sent to (E.164, or a lower-cased address). */
+    suspend fun requestCode(rawNumber: String, server: String): String {
+        val number = validate(rawNumber, server)
         try {
-            val reg = ApiClient(server).register(trimmed, number)
+            ApiClient(server).requestCode(number)
+            logInfo(Tag.STATION, "Code requested")
+            return number
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = ClaimFailure.from(e)
+            logError(Tag.STATION, "Code request failed: ${failure.message}")
+            throw failure
+        }
+    }
+
+    /** True when saving changes only the name of the station already set up: no code is needed for that. */
+    fun isRename(rawNumber: String, server: String): Boolean {
+        val current = _config.value ?: return false
+        if (!current.isRegistered) return false
+        val number = PhoneNumber.address(rawNumber, PhoneNumber.localeRegion()) ?: return false
+        return current.number == number && current.server == server
+    }
+
+    /** Renames the station set up already, keeping its claim. */
+    fun rename(name: String) {
+        val current = _config.value ?: return
+        val next = current.copy(name = name.trim())
+        prefs.save(next)
+        _config.value = next
+    }
+
+    /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another station with a fresh code. */
+    suspend fun register(name: String, rawNumber: String, server: String, code: String) {
+        val number = validate(rawNumber, server)
+        val trimmed = name.trim()
+        try {
+            val reg = ApiClient(server).register(trimmed, number, code)
             val next = StationConfig(server, trimmed, number, reg.id, reg.token)
             prefs.save(next)
             _config.value = next
@@ -75,18 +102,12 @@ class Station private constructor(private val app: Context) {
             stopPolling()
             startPolling()
             PollWorker.schedule(app)
-        } catch (e: ApiError) {
-            if (e.status == 409) {
-                logError(Tag.STATION, "Register 409")
-                throw RegisterFailure("${PhoneNumber.display(number)} IS ALREADY CLAIMED BY ANOTHER STATION.")
-            }
-            logError(Tag.STATION, "Register failed: ${e.message}")
-            throw RegisterFailure("NOT REGISTERED. ${e.message.orEmpty().uppercase()}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logError(Tag.STATION, "Register failed: $e")
-            throw RegisterFailure("NOT REGISTERED. ${(e.message ?: e.javaClass.simpleName).uppercase()}")
+            val failure = ClaimFailure.from(e)
+            logError(Tag.STATION, "Register failed: ${failure.message}")
+            throw failure
         }
     }
 

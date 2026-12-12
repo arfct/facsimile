@@ -66,9 +66,18 @@ sealed interface SendState {
     data class Failed(val message: String) : SendState
 }
 
+/**
+ * A 403 `unverified` from the server: this station was claimed before
+ * verification, or without a code, and may not send until it is claimed again.
+ */
+const val UNVERIFIED_TEXT = "NOT SENT. THIS STATION'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
+
+fun isUnverified(e: Throwable): Boolean = e is ApiError && e.status == 403 && e.body == "unverified"
+
 /** The message shown when sending fails; a 404 for the recipient is said plainly. */
 fun sendFailure(e: Throwable, recipient: Recipient): String = when {
     e is ApiError && e.status == 404 -> "NO STATION HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
+    isUnverified(e) -> UNVERIFIED_TEXT
     else -> "NOT SENT. ${(e.message ?: e.javaClass.simpleName).uppercase()}"
 }
 
@@ -277,7 +286,8 @@ fun RecipientPicker(region: String?, recents: List<Recipient>, onPick: (Recipien
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        val typed = PhoneNumber.e164(search, region)
+        // A number, or (unannounced) an address. Contacts stay phone-only.
+        val typed = PhoneNumber.address(search, region)
         val recent = ContactsSource.filter(recents, search)
         val shown = ContactsSource.filter(contacts, search)
         LazyColumn(Modifier.fillMaxSize()) {

@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +25,10 @@ import org.json.JSONObject
  *
  *     reset=1              forget the station, every saved fax and the recents
  *     server=url           the server to register with
- *     name=… number=…      register and skip setup
+ *     name=… number=…      ask for a code, claim the number with it, and skip setup
+ *     code=digits          the code to claim with; on an emulator it is
+ *                          000000 when unset, the VERIFY_DEV_CODE of
+ *                          server/.dev.vars.example
  *     skip_setup=1         do not open setup when there is no station
  *     fixtures=1           put the bundled fixture faxes on the roll
  *     render_samples=1     render the renderer page's own samples
@@ -41,6 +45,16 @@ object DebugHooks {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** The `code` extra, or 000000 on an emulator when it is unset (a local Worker's dev code). */
+    fun code(extra: String?, emulator: Boolean = isEmulator()): String? = extra ?: if (emulator) DEV_CODE else null
+
+    const val DEV_CODE = "000000"
+
+    fun isEmulator(): Boolean =
+        Build.HARDWARE in setOf("ranchu", "goldfish") ||
+            Build.FINGERPRINT.startsWith("generic") ||
+            Build.PRODUCT.startsWith("sdk") || Build.PRODUCT.contains("_sdk")
+
     fun run(context: Context, station: Station, intent: Intent, show: (String) -> Unit) {
         val e = { key: String -> intent.getStringExtra(key) }
         if (e("reset") == "1") {
@@ -55,7 +69,9 @@ object DebugHooks {
             if (name != null && number != null) {
                 skipSetup = true
                 try {
-                    station.register(name, number, server)
+                    val claimCode = code(e("code")) ?: throw IllegalStateException("set the code extra")
+                    val sentTo = station.requestCode(number, server)
+                    station.register(name, sentTo, server, claimCode)
                     logInfo(Tag.DEBUG, "Registered from launch extras")
                     station.startPolling()
                 } catch (x: Exception) {
@@ -143,7 +159,7 @@ object DebugHooks {
 
     /** A fax with a test photo (bars of black), sent as the FAX sheet sends one. */
     suspend fun sendTest(raw: String, station: Station) {
-        val number = PhoneNumber.e164(raw, station.region())
+        val number = PhoneNumber.address(raw, station.region())
         if (number == null) {
             logError(Tag.DEBUG, "send_test: not a number")
             return

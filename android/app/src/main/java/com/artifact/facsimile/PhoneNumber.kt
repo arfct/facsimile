@@ -21,6 +21,30 @@ object PhoneNumber {
     /** `1` when the phone's locale is in the North American plan. */
     fun localeRegion(locale: Locale = Locale.getDefault()): String? = if (locale.country in nanp) "1" else null
 
+    /**
+     * A station's address as typed: a number, made E.164 as [e164] does, or an
+     * email address (a station kind the app does not mention), checked simply
+     * as the server does and lower-cased. Contacts stay phone-only and call
+     * [e164] directly. As `PhoneNumber.address` on iOS.
+     */
+    fun address(raw: String, region: String?): String? {
+        val trimmed = raw.trim()
+        if ('@' in trimmed) return email(trimmed)
+        return e164(trimmed, region)
+    }
+
+    fun isEmail(address: String): Boolean = '@' in address
+
+    private val emailPattern = Regex(
+        "[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+",
+    )
+
+    private fun email(raw: String): String? {
+        val s = raw.lowercase(Locale.ROOT)
+        if (s.length > 254 || !emailPattern.matches(s)) return null
+        return s
+    }
+
     fun e164(raw: String, region: String?): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
