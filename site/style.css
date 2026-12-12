@@ -529,7 +529,7 @@ figcaption::before {
   text-transform: uppercase;
 }
 
-/* What leaves the phone */
+/* Section intros and numbered lists */
 
 .intro {
   max-width: 40em;
