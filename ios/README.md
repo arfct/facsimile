@@ -73,6 +73,16 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 
 Logs: `xcrun simctl spawn <udid> log show --last 5m --info --predicate 'subsystem == "com.artifact.facsimile"'`.
 
+## Verified in the Simulator
+
+On iPhone 18 Pro (iOS Simulator) against `npm run dev` in `server/`:
+registering as a `phone` station, receiving one fax of each form (none,
+standard, addressed, stamp) and one with a photo, rendering each with the real
+`server/public/render` page, confirming `printed` (204 in the server log), and
+sending a fax with a photo through the share extension's code
+(`FACSIMILE_SEND_TEST`). Every saved PNG was 384 px wide and contained only the
+values 0 and 255.
+
 ## Not done or not verified
 
 - The station's token is kept in a plain file in the app group container, not
@@ -80,5 +90,9 @@ Logs: `xcrun simctl spawn <udid> log show --last 5m --info --predicate 'subsyste
 - The `NSAppTransportSecurity` localhost exception is removed from Release
   builds by a build phase; no Release build has been checked.
 - Nobody has listened to the sounds.
+- The share extension was built but not driven from another app's share
+  sheet. Its compose view and send code were exercised from the app.
+- The widget was not placed on a Home Screen. Its view was drawn in the app at
+  the three family sizes (`FACSIMILE_SHOW=widgets`).
 - Background refresh (`BGAppRefreshTask`) is registered and scheduled; it has
   not been seen to run.
