@@ -8,6 +8,28 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/** The picker's search over numbers and email addresses. */
+class ContactsFilterTest {
+    private val list = listOf(
+        Recipient("Margot", "+15105550142", "Mobile"),
+        Recipient("Dan", "dan@example.com", "Work"),
+        Recipient(null, "fax@example.org"),
+    )
+
+    @Test fun matchesNameNumberAndAddress() {
+        assertEquals(list, ContactsSource.filter(list, " "))
+        assertEquals(listOf(list[1]), ContactsSource.filter(list, "dan"))
+        assertEquals(listOf(list[0]), ContactsSource.filter(list, "555 0142"))
+        assertEquals(listOf(list[2]), ContactsSource.filter(list, "FAX@EX"))
+        assertEquals(listOf(list[1], list[2]), ContactsSource.filter(list, "example"))
+    }
+
+    @Test fun contactAddressesAreLowerCasedAndChecked() {
+        assertEquals("dan@example.com", PhoneNumber.address(" Dan@Example.com ", "1"))
+        assertNull(PhoneNumber.address("dan@", "1"))
+    }
+}
+
 /** The same cases as ios/FacsimileTests. Numbers are 555 numbers. */
 class PayloadTest {
     @Test fun escapesText() {

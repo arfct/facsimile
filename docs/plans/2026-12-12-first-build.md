@@ -140,7 +140,7 @@ still called FAX NO.
 - **The Worker makes this code itself,** six digits, and keeps only a hash of it in D1: good for 10 minutes, used once, 5 wrong guesses at most. The limits on asking are the same as for a number.
 - **Without the `EMAIL` binding,** or when the send fails, `POST /verifications` returns `503 {"error":"verification-unavailable"}`. `VERIFY_DEV_CODE` works for email as it does for numbers.
 - **On the paper** the address prints where the number would.
-- **In the apps** the FAX NO. fields accept an `@` address when one is typed: at setup, and as a typed recipient. The contact picker lists phone numbers only.
+- **In the apps** the FAX NO. fields accept an `@` address when one is typed: at setup, and as a typed recipient. The contact picker lists a contact's email addresses as rows beside its numbers, so a contact with no phone number is listed too (Dan, 2026-12-12); nothing names them as email.
 - **Needs:** `facsimile.fyi` onboarded in Cloudflare Email Sending, with the root SPF record.
 
 Mute, block and limits on sending are not designed.

@@ -68,7 +68,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   mailed rather than texted, and the note under CODE reads
   `SIX DIGITS, SENT TO PAT@EXAMPLE.COM.` No label, placeholder, hint or error
   mentions email; the FAX NO. field's keyboard can type an `@`. The contact
-  picker stays phone-only.
+  picker lists a contact's email addresses as rows beside its numbers, so a
+  contact with no phone number is listed too.
 - **Receiving.** The station registers as a `phone` station 384 dots wide.
   While the app is open it long-polls `/v1/stations/{id}/poll?wait=25`; when
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
@@ -91,7 +92,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   The widget has no background of its own: the wallpaper shows around the
   print.
 - **Sending and sharing.** The compose sheet picks a recipient from contacts
-  (each number its own row: MYSELF, the station's own number, first, then
+  (each number and email address its own row: MYSELF, the station's own number, first, then
   recent recipients; rows that read the same are shown once) or takes a typed
   number.
   Contacts permission is asked the first time a recipient is chosen; refused,
