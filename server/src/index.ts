@@ -548,8 +548,17 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
 ];
 
+// The product site's pages (../site), which wrangler.jsonc sends here first.
+// Everything else static is served without the Worker.
+const PAGES = new Set(["/", "/privacy", "/terms", "/support"]);
+
 async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
+  if (PAGES.has(url.pathname)) {
+    // Only the bare domain is the product's page; print.facsimile.fyi is not.
+    if (url.hostname.startsWith("print.")) throw new HttpError(404, "not-found");
+    return env.ASSETS.fetch(req);
+  }
   let pathMatched = false;
   for (const [method, re, handler] of ROUTES) {
     const m = re.exec(url.pathname);

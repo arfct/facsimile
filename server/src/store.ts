@@ -5,6 +5,7 @@ declare global {
     interface Env {
       DB: D1Database;
       CONTENT: R2Bucket;
+      ASSETS: Fetcher;
       MACHINE: DurableObjectNamespace<import("./machine").Machine>;
       // Workers secrets. Without all three nobody can claim a number.
       TWILIO_ACCOUNT_SID?: string;
