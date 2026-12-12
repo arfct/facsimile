@@ -46,6 +46,8 @@ data class SavedPrinter(
     val dialect: PrinterDialect? = null,
     /** ESC/POS taken from silence: asked again on the next connection. */
     val guessed: Boolean = false,
+    /** The model, by its name: `P1-…` is the P1, anything else the CTP500. */
+    val profile: PrinterProfile = PrinterProfile.forName(name),
 )
 
 /** A device the scan found. [likely] when it advertises the printer service. */
@@ -110,7 +112,9 @@ class Printer private constructor(private val app: Context) {
             transport = runCatching { PrinterTransport.valueOf(prefs.getString("transport", "") ?: "") }.getOrDefault(PrinterTransport.LE),
             dialect = prefs.getString("dialect", null)?.let { runCatching { PrinterDialect.valueOf(it) }.getOrNull() },
             guessed = prefs.getBoolean("guessed", false),
-        )
+        ).let { p ->
+            prefs.getString("profile", null)?.let { runCatching { PrinterProfile.valueOf(it) }.getOrNull() }?.let { p.copy(profile = it) } ?: p
+        }
     }
 
     private fun save(p: SavedPrinter?) {
@@ -121,6 +125,7 @@ class Printer private constructor(private val app: Context) {
                 putString("transport", p.transport.name)
                 p.dialect?.let { putString("dialect", it.name) }
                 putBoolean("guessed", p.guessed)
+                putString("profile", p.profile.name)
             }
         }.apply()
         _saved.value = p
@@ -161,7 +166,8 @@ class Printer private constructor(private val app: Context) {
         runCatching {
             a.bondedDevices.orEmpty().forEach { d ->
                 val name = runCatching { d.name }.getOrNull() ?: d.address
-                val likely = name.contains("printer", ignoreCase = true) || name.contains("ctp", ignoreCase = true)
+                val likely = name.contains("printer", ignoreCase = true) || name.contains("ctp", ignoreCase = true) ||
+                    PrinterProfile.forName(name) == PrinterProfile.P1
                 if (d.type == BluetoothDevice.DEVICE_TYPE_CLASSIC || d.type == BluetoothDevice.DEVICE_TYPE_DUAL) {
                     remember(FoundDevice(d.address, name, PrinterTransport.CLASSIC, likely))
                 }
@@ -267,6 +273,7 @@ class Printer private constructor(private val app: Context) {
             PrinterTransport.LE -> BleLink(app, device)
             PrinterTransport.CLASSIC -> RfcommLink(a, device)
         }
+        l.profile = p.profile
         l.open()
         link = l
         val dialect = when {
@@ -277,7 +284,7 @@ class Printer private constructor(private val app: Context) {
         if (dialect != p.dialect || (p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS) != p.guessed) {
             save(p.copy(dialect = dialect, guessed = p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS))
         }
-        logInfo(Tag.PRINTER, "Connected to ${p.name} over ${p.transport.label}, ${dialect.label}")
+        logInfo(Tag.PRINTER, "Connected to ${p.name} over ${p.transport.label}, ${dialect.label}, ${p.profile.label}")
         return l to dialect
     }
 
@@ -309,8 +316,16 @@ class Printer private constructor(private val app: Context) {
                 // Out of paper or an open lid would swallow the job without a word.
                 val flags = CatProtocol.stateFlags(l.request(CatProtocol.stateRequest(), 1_500))
                 if (flags != null && flags and 0x01 != 0) throw PrinterException("out of paper or the lid is open")
-                val job = withContext(Dispatchers.Default) { CatProtocol.buildJob(rows, height) }
+                val profile = _saved.value?.profile ?: PrinterProfile.CTP500
+                val job = withContext(Dispatchers.Default) { CatProtocol.buildJob(rows, height, profile) }
+                val mark = l.stateMark()
                 l.write(job, flow = true)
+                if (profile == PrinterProfile.P1) {
+                    // The job ends A1, A8, A3: the A3 is answered when the printer gets there.
+                    val done = l.awaitState(mark, 8_000L + (height + CatProtocol.P1_FEED_DOTS) * 25L)
+                        ?: throw PrinterException("the printer did not say it had printed")
+                    if (done and 0x01 != 0) throw PrinterException("out of paper or the lid is open")
+                }
             }
             PrinterDialect.ESCPOS -> {
                 val job = withContext(Dispatchers.Default) { EscPos.buildJob(rows, height) }
@@ -413,7 +428,7 @@ class Printer private constructor(private val app: Context) {
         c.drawText("TEST SHEET", 8f, 74f, small)
         station?.takeIf { it.isNotBlank() }?.let { c.drawText(it.uppercase().take(30), 8f, 100f, small) }
         c.drawText(p.name.uppercase().take(30), 8f, 126f, small)
-        c.drawText("${p.transport.label}, ${(p.dialect ?: PrinterDialect.CAT).label}", 8f, 152f, small)
+        c.drawText("${p.profile.label}, ${p.transport.label}, ${(p.dialect ?: PrinterDialect.CAT).label}", 8f, 152f, small)
         c.drawText(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 8f, 178f, small)
         c.drawRect(0f, 196f, w.toFloat(), 220f, ink)
         for (x in 0 until w step 16) c.drawRect(x.toFloat(), 228f, x + 8f, 252f, ink)
