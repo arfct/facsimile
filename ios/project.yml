@@ -55,6 +55,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.artifact.facsimile.poll
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
+        NSBluetoothAlwaysUsageDescription: Facsimile uses Bluetooth to print faxes on a receipt printer.
         # Removed from Release builds by the script below.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
