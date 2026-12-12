@@ -4,7 +4,7 @@ A link that opens the Facsimile app on one person: a fixed prefix, then an
 identifier and a name. Written 2026-12-12 from Nicholas's request in the
 Discord thread; tracked in [issue #22](https://github.com/arfct/facsimile/issues/22).
 
-Nothing here is built. Items marked **Proposed** are defaults until Nicholas
+Items marked **Proposed** are defaults until Nicholas
 settles them.
 
 ## Decisions
@@ -15,6 +15,8 @@ From Nicholas, 2026-12-12:
 2. **The first use is adding a person to reply to.** Other uses may follow.
 3. **Links print on cover sheets,** on some sheets and not others.
 4. **One format.** A standard prefix, then the person's identifier and name.
+5. **The links must be secure.** The identifier is a handle, not the number (below).
+6. **A sheet shows the link both ways:** as a QR code and as text.
 
 ## Why the identifier is not the number
 
@@ -24,11 +26,11 @@ sheet cannot fax the sender back. A link that carried the number would print
 it in full on the same sheet and undo the mask. Decision 2 is the case the
 mask makes impossible today.
 
-**Proposed:** each claimed address gets a **handle**, an opaque identifier
+Each claimed address gets a **handle**, an opaque identifier
 that stands for it. A link carries the handle; anyone holding it can fax the
 address and never learns it.
 
-| | Handle (Proposed) | The number itself |
+| | Handle (chosen) | The number itself |
 |---|---|---|
 | What the link reveals | Nothing beyond the name | The whole number or email address |
 | Server work | A table, a field on the claim, `to` accepting a handle | None |
@@ -45,9 +47,9 @@ facsimile://to/<handle>/<name>
 - **The `https` form is the standard one.** It is what prints and what is shared. It opens the app through Universal Links and Android App Links, and the website when the app is not installed.
 - **The `facsimile://` form** has the same path. The apps use it among themselves (widget taps, shortcuts); it is never printed, because a phone without the app does nothing with it.
 - **`to` is the kind.** The first segment names what the link is. `to` is the only kind for now; a later use (a link to one fax, an invitation) takes its own word and leaves `to` alone. **Proposed** word: `to`, as on the sheet's `TO` field.
-- **The handle** is 8 characters of Crockford base32 (`0-9` and `A-Z` without `I`, `L`, `O`, `U`): 40 bits, made by the server, stable for the address. Read case-insensitively, with `I`/`L` as `1` and `O` as `0`, as Crockford prescribes.
+- **The handle** is 10 characters of Crockford base32 (`0-9` and `A-Z` without `I`, `L`, `O`, `U`): 50 bits from `crypto.getRandomValues`, made by the server, stable for the address. Anyone who has one can fax the address, so it must not be guessable: at 50 bits there are 2^50 handles for each claimed address. Read case-insensitively, with `I`/`L` as `1` and `O` as `0`, as Crockford prescribes.
 - **The name** is the sender's station name, upper case, percent-encoded, 32 characters at most (the limit `POST /stations` already applies). It is a label, not a credential: the app saves it as the person's name, and the user can change it. A link with no name opens with the name field empty.
-- **Upper case throughout** lets a QR code use alphanumeric mode. A version 3 code at level M (29 modules square) holds 61 characters in that mode and 42 in byte mode. `HTTPS://FACSIMILE.FYI/TO/7K3M9QXA/MARGOT` is 40, so either fits; with a 32-character name the link is 62, and both modes need version 4 (33 modules). The server and both apps treat the path case-insensitively.
+- **Upper case throughout** lets a QR code use alphanumeric mode. `HTTPS://FACSIMILE.FYI/TO/7K3M9QXA2F/MARGOT` is 42 characters: version 3 at level M (29 modules square) in either mode, since version 3 holds 61 alphanumeric or 42 bytes. With a 32-character name the link is 68: version 4 (33 modules) in alphanumeric mode, version 5 (37 modules) in byte mode. The server and both apps treat the path case-insensitively.
 
 ## The server
 
@@ -77,9 +79,9 @@ Both apps, the same behaviour.
 
 **Proposed:** a sheet prints the sender's link when the sender ticks the reply check box (`reply` on `standard` and `stamp`). Other sheets print none.
 
-- **Proposed:** both a QR code and the link as text. The code for a phone camera; the text for a person typing it, in Roboto Mono at the footer caption's size.
+- Both a QR code and the link as text (decision 6). The code for a phone camera; the text for a person typing it, in Roboto Mono at the footer caption's size.
 - The template draws it from `from.handle` and `from.name`; the payload still holds no URL, so the payload rules in the first-build plan stand.
-- The QR code is made in the renderer page by a vendored encoder (no network, as the page's Content Security Policy requires), at a whole number of dots per module so it stays sharp at 1-bit: 6 dots a module at 384 dots makes a version 3 code 174 dots square plus its quiet zone.
+- The QR code is made in the renderer page by a vendored encoder (no network, as the page's Content Security Policy requires), at a whole number of dots per module so it stays sharp at 1-bit: 6 dots a module at 384 dots makes a version 3 code 174 dots square, and version 4 198, plus the quiet zone.
 - Its place on each form and the wording of the text line go into `cover-sheets.md` and `wording.md` when the form changes, and on the Figma board.
 
 ## Phases
@@ -93,10 +95,8 @@ Each ends in a test that runs.
 
 ## Open
 
-1. The identifier: a handle (Proposed) or the address itself. See the table above.
-2. The kind's word: `to` (Proposed).
-3. Which sheets print a link: when reply is ticked (Proposed), on every sheet, or chosen per fax.
-4. On paper: a QR code and the text (Proposed), or one of them.
+1. The kind's word: `to` (Proposed).
+2. Which sheets print a link: when reply is ticked (Proposed), on every sheet, or chosen per fax.
 
 ## Not verified
 
