@@ -224,11 +224,11 @@ h3 {
 .mark {
   display: block;
   flex: none;
-  width: 79px;
-  height: 56px;
+  width: 117px;
+  height: 42px;
   background: var(--ink);
-  -webkit-mask: url("/img/wordmark.png") center / contain no-repeat;
-  mask: url("/img/wordmark.png") center / contain no-repeat;
+  -webkit-mask: url("/img/wordmark.svg") center / contain no-repeat;
+  mask: url("/img/wordmark.svg") center / contain no-repeat;
   overflow: hidden;
   text-indent: -200px;
   transform: rotate(-1.5deg);

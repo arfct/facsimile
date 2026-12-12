@@ -102,10 +102,8 @@ def wordmark():
     black |= rng.random(a.shape) < 0.0015  # speckle
     for y in (150, 151, 402, 403, 404):  # rows the head missed, shifted
         black[y] = np.roll(black[y], 5) & (rng.random(a.shape[1]) < 0.6)
-    mask(black, "wordmark.png")
-    clean = lg.convert("RGB")
-    clean.resize((180, 180), Image.LANCZOS).save(OUT / "icon.png", optimize=True)
-    clean.resize((96, 96), Image.LANCZOS).save(OUT.parent / "favicon.png", optimize=True)
+    mask(black, "wordmark.png")  # for the link-preview card only
+    # icon.png and favicon.png come from tools/make-icons.py.
 
 
 def og(src):
