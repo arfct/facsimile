@@ -287,7 +287,7 @@ class Printer private constructor(private val app: Context) {
         l.open()
         link = l
         val dialect = when {
-            p.transport == PrinterTransport.LE -> PrinterDialect.CAT
+            p.transport == PrinterTransport.LE && !(l is BleLink && l.isUart) -> PrinterDialect.CAT
             p.dialect == PrinterDialect.CAT && !p.guessed -> PrinterDialect.CAT
             else -> detect(l)
         }

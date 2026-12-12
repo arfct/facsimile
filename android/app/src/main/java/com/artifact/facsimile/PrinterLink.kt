@@ -150,6 +150,10 @@ abstract class PrinterLink {
 class BleLink(private val context: Context, private val device: BluetoothDevice) : PrinterLink() {
     private var gatt: BluetoothGatt? = null
     private var writer: BluetoothGattCharacteristic? = null
+    @Volatile private var notifyUuid: UUID = NOTIFY
+    /** True when the printer is reached through the ISSC UART service, which carries either dialect. */
+    @Volatile var isUart = false
+        private set
     private var mtu = 23
     private val ops = Mutex()
     private var connected: CompletableDeferred<Boolean>? = null
@@ -194,13 +198,13 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
-            if (c.uuid == NOTIFY) inbox.add(value)
+            if (c.uuid == notifyUuid) inbox.add(value)
         }
 
         @Deprecated("Before API 33")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-            if (Build.VERSION.SDK_INT < 33 && c.uuid == NOTIFY) c.value?.let(inbox::add)
+            if (Build.VERSION.SDK_INT < 33 && c.uuid == notifyUuid) c.value?.let(inbox::add)
         }
     }
 
@@ -217,14 +221,24 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         g.services.forEach { s ->
             logInfo(Tag.PRINTER, "Service ${s.uuid}: " + s.characteristics.joinToString { "${it.uuid} props ${it.properties}" })
         }
+        // The cat printers' AE01/AE02 (in AE30, or AF30 on the P1), else the ISSC transparent UART that
+        // some CTP500s ("Stone Printer") carry over Low Energy instead.
         val all = SERVICES.mapNotNull { g.getService(it) } + g.services
         val service = all.firstOrNull { it.getCharacteristic(WRITE) != null && it.getCharacteristic(NOTIFY) != null }
-        writer = (listOfNotNull(service) + all).firstNotNullOfOrNull { it.getCharacteristic(WRITE) }
-        val notify = (listOfNotNull(service) + all).firstNotNullOfOrNull { it.getCharacteristic(NOTIFY) }
+        val (w, n) = if (service != null) {
+            service.getCharacteristic(WRITE) to service.getCharacteristic(NOTIFY)
+        } else {
+            val uart = g.getService(ISSC_SERVICE)
+            uart?.getCharacteristic(ISSC_WRITE) to uart?.getCharacteristic(ISSC_NOTIFY)
+        }
+        writer = w
+        val notify = n
         if (writer == null || notify == null) {
             close()
             throw PrinterException("not a printer this app knows")
         }
+        notifyUuid = notify.uuid
+        isUart = service == null
         val m = CompletableDeferred<Int>().also { mtuDone = it }
         mtu = if (g.requestMtu(247)) withTimeoutOr(5_000, 23) { m.await() } else 23
         g.setCharacteristicNotification(notify, true)
@@ -240,7 +254,7 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
                 }
             }
         }
-        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, service ${service?.uuid}")
+        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, service ${service?.uuid ?: ISSC_SERVICE}")
     }
 
     override suspend fun send(chunk: ByteArray) {
@@ -289,6 +303,9 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         val WRITE = uuid16("ae01")
         val NOTIFY = uuid16("ae02")
         val CCCD = uuid16("2902")
+        val ISSC_SERVICE: UUID = UUID.fromString("49535343-fe7d-4ae5-8fa9-9fafd205e455")
+        val ISSC_WRITE: UUID = UUID.fromString("49535343-8841-43f4-a8d4-ecbe34729bb3")
+        val ISSC_NOTIFY: UUID = UUID.fromString("49535343-1e4d-4bd9-ba61-23c647249616")
     }
 }
 
