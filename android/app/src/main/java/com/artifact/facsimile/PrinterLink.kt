@@ -214,6 +214,9 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         val d = CompletableDeferred<Boolean>().also { discovered = it }
         if (!g.discoverServices() || !withTimeoutOrFalse(10_000) { d.await() }) throw PrinterException("could not read the printer's services").also { close() }
         // AE30 on most units, but the P1 advertises AF30 with AE30 primary: whichever holds AE01 and AE02.
+        g.services.forEach { s ->
+            logInfo(Tag.PRINTER, "Service ${s.uuid}: " + s.characteristics.joinToString { "${it.uuid} props ${it.properties}" })
+        }
         val all = SERVICES.mapNotNull { g.getService(it) } + g.services
         val service = all.firstOrNull { it.getCharacteristic(WRITE) != null && it.getCharacteristic(NOTIFY) != null }
         writer = (listOfNotNull(service) + all).firstNotNullOfOrNull { it.getCharacteristic(WRITE) }

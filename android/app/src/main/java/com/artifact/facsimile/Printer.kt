@@ -50,7 +50,18 @@ data class SavedPrinter(
     val profile: PrinterProfile = PrinterProfile.forName(name),
 )
 
-/** A device the scan found. [likely] when it advertises the printer service. */
+/**
+ * Names cat printers advertise: "printer" covers the CTP500's "Stone Printer", "Mini Printer"
+ * and the like (the list in CTP500-Print-Server's printers.py), plus CTP, CorePrint, YHK and P1-.
+ */
+internal fun looksLikePrinter(name: String?): Boolean {
+    if (name.isNullOrBlank()) return false
+    val n = name.lowercase()
+    return listOf("printer", "ctp", "coreprint", "core print", "yhk").any { it in n } ||
+        PrinterProfile.forName(name) == PrinterProfile.P1
+}
+
+/** A device the scan found. [likely] when it advertises the printer service or a printer's name. */
 data class FoundDevice(val address: String, val name: String, val transport: PrinterTransport, val likely: Boolean)
 
 data class PrinterStatus(val phase: Phase = Phase.IDLE, val message: String? = null) {
@@ -143,8 +154,8 @@ class Printer private constructor(private val app: Context) {
 
         private fun add(r: ScanResult) {
             val uuids = r.scanRecord?.serviceUuids.orEmpty()
-            val likely = uuids.any { it in SERVICE_UUIDS }
             val name = r.scanRecord?.deviceName ?: runCatching { r.device.name }.getOrNull()
+            val likely = uuids.any { it in SERVICE_UUIDS } || looksLikePrinter(name)
             if (name.isNullOrBlank() && !likely) return
             remember(FoundDevice(r.device.address, name ?: r.device.address, PrinterTransport.LE, likely))
         }
@@ -166,8 +177,7 @@ class Printer private constructor(private val app: Context) {
         runCatching {
             a.bondedDevices.orEmpty().forEach { d ->
                 val name = runCatching { d.name }.getOrNull() ?: d.address
-                val likely = name.contains("printer", ignoreCase = true) || name.contains("ctp", ignoreCase = true) ||
-                    PrinterProfile.forName(name) == PrinterProfile.P1
+                val likely = looksLikePrinter(name)
                 if (d.type == BluetoothDevice.DEVICE_TYPE_CLASSIC || d.type == BluetoothDevice.DEVICE_TYPE_DUAL) {
                     remember(FoundDevice(d.address, name, PrinterTransport.CLASSIC, likely))
                 }
