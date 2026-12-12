@@ -15,8 +15,10 @@ is a P1 mini thermal printer, `P1-85F9` (Dan's protocol notes, 2026-12-12).
 From Nicholas, 2026-12-12:
 
 1. **The CTP500 is the first printer.**
-2. **Nicholas's unit is a recent one that speaks Bluetooth Low Energy**, so it
-   takes the cat dialect. iOS and Android both reach it.
+2. **Nicholas's unit is a recent one that speaks Bluetooth Low Energy.** It
+   turned out to speak ESC/POS over the ISSC UART there, not the cat dialect
+   over AE30 (see "Nicholas's unit" below). iOS and Android both reach it
+   over Low Energy.
 
 Made by the agent while writing this plan, open to change:
 
@@ -63,6 +65,26 @@ channel 1.
 - Job layout: CTP500-Print-Server's `protocol.build_job`, in blocks small
   enough for the printer's buffer as that file sets them.
 
+**Nicholas's unit** (verified on Nicholas's Android phone, 2026-12-12).
+
+- Advertises as `Stone Printer`. Over Low Energy it offers no `AE30` or
+  `AF30` service, only the ISSC (Microchip) transparent UART: service
+  `49535343-fe7d-4ae5-8fa9-9fafd205e455`, write
+  `49535343-8841-43f4-a8d4-ecbe34729bb3` (write, write without response),
+  notify `49535343-1e4d-4bd9-ba61-23c647249616` (read, notify). MTU 512 on
+  Android.
+- It did not answer the cat `A3` state request in 1.5 s or 2.5 s, so the
+  Android app took it for ESC/POS and sent the ESC/POS job over the UART. The
+  test sheet printed correctly (Nicholas: "That worked").
+- So the UART carries either dialect, and the apps detect the dialect there
+  the same way as on RFCOMM. Over `AE01`/`AE02` the dialect is always cat.
+- ESC/POS has no end-of-job reply: a job counts as printed once every byte is
+  written.
+- The scan cannot rely on the advertised service: the apps list every named
+  device, with the ones advertising `AE30`, `AF30` or the ISSC service, or
+  with a printer's name (`printer`, `ctp`, `coreprint`, `core print`, `yhk`,
+  or `P1-` first), at the top.
+
 **Detection:** send the cat state request (`A3`) twice, 1.5 s then 2.5 s; an
 `A3` reply means cat, anything else means ESC/POS. This is
 CTP500-Print-Server's `_detect`.
@@ -102,10 +124,14 @@ notes match the encoder's CRC.
 
 ## Platforms
 
-- **iOS:** Core Bluetooth only, so only the cat dialect over Low Energy. An
-  ESC/POS unit needs MFi on iOS, which it doesn't have; the app says so when
-  it finds an RFCOMM-only printer, and does not offer it.
-- **Android:** the cat dialect over Low Energy, and either dialect over RFCOMM.
+- **iOS:** Core Bluetooth only, so Low Energy only: the cat dialect over
+  `AE01`/`AE02`, and either dialect over the ISSC UART. An ESC/POS unit
+  reachable only over RFCOMM needs MFi on iOS, which it doesn't have; the
+  Printer page says it did not answer.
+- **Android:** the cat dialect over `AE01`/`AE02`, either dialect over the
+  ISSC UART, and either dialect over RFCOMM.
+- Both apps remember the dialect with the printer and show CONNECTION (LOW
+  ENERGY or CLASSIC) and KIND (CAT or ESC/POS) on the Printer page.
 
 ## In the apps
 
@@ -133,16 +159,21 @@ notes match the encoder's CRC.
 
 - The P1 profile is built from Dan's notes, not from a print by this app.
 
-- No CTP500 has been connected. Magritte is not in Bluetooth range of either
-  printer. Nicholas's unit is the Low Energy version (Nicholas,
-  2026-12-12); its service UUID and MTU are not yet read from the unit.
-- The GATT service UUID varies between units (`AE30` or `AF30`); the scan
-  matches either. Other variants may exist.
+- No cat-dialect CTP500 has been connected. Magritte is not in Bluetooth
+  range of either printer. Nicholas's unit printed from Android only, in
+  ESC/POS over the ISSC UART (above).
+- The GATT service varies between units (`AE30`, `AF30`, or only the ISSC
+  UART on Nicholas's); the apps take any of them. Other variants may exist.
 - Print speed over Low Energy: one unit moved a full page in under 2 s at MTU
   247. Not measured here.
 - iOS: the Core Bluetooth service has only run in the Simulator, which has no
   Bluetooth (the Printer page says so). Scan, connect, the A3 check, write
   pacing (about 5.6 KB/s plus AE pause/resume) and the end-of-job state reply
   are untested on a printer. The encoders match the fixtures byte for byte.
-- iOS reaches only the cat dialect. An ESC/POS-only CTP500 will answer
-  nothing on Low Energy, and the Printer page says it cannot be used.
+- iOS over the ISSC UART is unverified on hardware: the unfiltered scan
+  finding the Stone Printer, the dialect check falling to ESC/POS, and the
+  ESC/POS job written in chunks of the write length (iOS may allow less than
+  Android's 512) at about 5.6 KB/s, with no flow control and no reply to
+  confirm the print.
+- A CTP500 reachable only over RFCOMM (no Low Energy at all) cannot be used
+  from iOS.
