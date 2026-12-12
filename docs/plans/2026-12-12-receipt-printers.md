@@ -15,20 +15,22 @@ printer is not yet named; it gets its own section here when it is.
 From Nicholas, 2026-12-12:
 
 1. **The CTP500 is the first printer.**
+2. **Nicholas's unit is a recent one that speaks Bluetooth Low Energy**, so it
+   takes the cat dialect. iOS and Android both reach it.
 
 Made by the agent while writing this plan, open to change:
 
-2. **The phone is the bridge.** A printer is attached to a phone station. The
+3. **The phone is the bridge.** A printer is attached to a phone station. The
    station still renders each fax to its 384-dot PNG and keeps it on the roll;
    when a printer is attached and reachable, the app also prints that PNG.
    This is path 1 in issue #1, and it keeps "the phone as fallback when the
    printer can't print" from issue #1's decisions.
-3. **`printed` still means the station has the fax.** The server learns
+4. **`printed` still means the station has the fax.** The server learns
    nothing about printers. A fax that fails to print stays on the roll and is
    marked unprinted in the app; the app retries it when the printer next
    connects.
-4. **Both CTP500 dialects are supported, and the app detects which one.**
-5. **No new server code.** The station's `width` stays 384.
+5. **Both CTP500 dialects are supported, and the app detects which one.**
+6. **No new server code.** The station's `width` stays 384.
 
 ## The CTP500
 
