@@ -44,8 +44,8 @@ Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator
 
 ## Generated files
 
-- `AppIcon.png` is the logo, made by `../tools/make-icons.py` from
-  `../docs/design/logo/d2-condensed.png`.
+- `Facsimile/AppIcon.icon` is the Icon Composer bundle for the FAX mark,
+  `../docs/design/logo/fax.svg`. Edit it in Icon Composer.
 - `scripts/make-fixtures.py` cuts four fixture sheets out of
   `docs/design/cover-sheets-board-1bit.png` into `Facsimile/Fixtures/` (needs Pillow).
 - `../tools/sounds.py` writes `Facsimile/Sounds/*.wav`.

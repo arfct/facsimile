@@ -1,32 +1,51 @@
 #!/usr/bin/env python3
-"""Make the app icons from the logo, docs/design/logo/d2-condensed.png.
+"""Make the raster icons and the site's wordmark from the logo files.
 
-    uv run --with pillow python tools/make-icons.py
+    uv run --with resvg-py --with pillow python tools/make-icons.py
 
-- iOS: the logo on white, 1024 x 1024, no alpha.
-- Android: an adaptive icon. The foreground is the logo scaled into the
-  middle 61% of 432 x 432, inside the safe zone the launcher's mask keeps;
-  the monochrome layer is the same drawing in black on clear.
+Sources, in docs/design/logo/: fax.svg (the FAX mark) and facsimile.svg
+(the FACSIMILE wordmark). The app icons are not made here:
+
+- iOS uses the Icon Composer bundle ios/Facsimile/AppIcon.icon, which Xcode
+  renders for every appearance.
+- Android uses drawable/ic_launcher_foreground.xml, fax.svg's path as a
+  vector drawable inside the adaptive icon's 66 dp safe circle.
+
+This script writes:
+
+- site/img/wordmark.svg: facsimile.svg, used as the header's mask.
+- site/favicon.png (96), site/img/icon.png (180, the touch icon),
+  .artifact/icon.png (1024) and .artifact/play/icon-512.png (512): FAX in
+  black on white across the same share of the width as the iOS icon, no alpha.
 """
+import io
 import os
-from PIL import Image, ImageOps
+import shutil
+
+import resvg_py
+from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-logo = Image.open(os.path.join(ROOT, "docs/design/logo/d2-condensed.png")).convert("L")
-mark = logo.crop(ImageOps.invert(logo).getbbox())
+LOGO = os.path.join(ROOT, "docs/design/logo")
 
-# iOS: the mark across 84% of the width.
-ios = Image.new("L", (1024, 1024), 255)
-w = round(1024 * 0.84)
-m = mark.resize((w, round(mark.height * w / mark.width)), Image.LANCZOS)
-ios.paste(m, ((1024 - m.width) // 2, (1024 - m.height) // 2))
-ios.convert("RGB").save(os.path.join(ROOT, "ios/Facsimile/Assets.xcassets/AppIcon.appiconset/AppIcon.png"))
+shutil.copy(os.path.join(LOGO, "facsimile.svg"), os.path.join(ROOT, "site/img/wordmark.svg"))
 
-# Android: black with alpha from the mark's ink.
-w = round(432 * 0.61)
-m = mark.resize((w, round(mark.height * w / mark.width)), Image.LANCZOS)
-alpha = Image.new("L", (432, 432), 0)
-alpha.paste(ImageOps.invert(m), ((432 - m.width) // 2, (432 - m.height) // 2))
-fg = Image.new("RGBA", (432, 432), (0, 0, 0, 255))
-fg.putalpha(alpha)
-fg.save(os.path.join(ROOT, "android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png"))
+# The mark rendered once, large, then placed on white at each size.
+mark = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(
+    svg_path=os.path.join(LOGO, "fax.svg"), width=2048)))).convert("RGBA")
+
+# Icon Composer draws the 245-wide mark at scale 2.8 on its 1024 canvas
+# (ios/Facsimile/AppIcon.icon/icon.json): 67% of the width.
+SHARE = 245 * 2.8 / 1024
+
+for path, size in [
+    ("site/favicon.png", 96),
+    ("site/img/icon.png", 180),
+    (".artifact/icon.png", 1024),
+    (".artifact/play/icon-512.png", 512),
+]:
+    w = round(size * SHARE)
+    m = mark.resize((w, round(mark.height * w / mark.width)), Image.LANCZOS)
+    icon = Image.new("RGBA", (size, size), (255, 255, 255, 255))
+    icon.alpha_composite(m, ((size - m.width) // 2, (size - m.height) // 2))
+    icon.convert("RGB").save(os.path.join(ROOT, path))
