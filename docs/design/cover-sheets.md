@@ -210,7 +210,7 @@ Every sheet is built from these. Layer names on the board match the names here.
 | **Pair** | A cell label over a cell value with no box (`08`). |
 | **Table row** | A key on the left and a value on the right (`06`, `09`). |
 | **Check box** | An 11-dot square with a 2-dot stroke and a check label 5 to its right. On is solid black. No tick is drawn. Two to a row. |
-| **Stamp** | A 2-dot box with 4 padding around a 6-dot box with 20 padding around one fitted line (`10`). |
+| **Stamp** | A 2-dot box with 4 padding around a 6-dot box with 12 padding around one fitted line (`10`). Strokes take layout space, so the line's target is 368 less both strokes and both paddings on each side: 320. |
 | **Pages box** | A 2-dot box holding `PAGE` and a fitted `1/3`, 120 wide (`08`). |
 | **Route row** | A 13-dot check box with a name in Roboto Mono 13, and `INITIAL ______` on the right. The addressee's row is on, in Bold, and reads `YOU ARE HERE` (`11`). |
 | **Hazard stripes** | 368 by 20, diagonal bars. Above and below a masthead (`03`). |
