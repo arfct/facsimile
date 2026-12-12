@@ -44,7 +44,8 @@ Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator
 
 ## Generated files
 
-- `scripts/make-icon.py` draws the placeholder `AppIcon.png` (stdlib only).
+- `AppIcon.png` is the logo, made by `../tools/make-icons.py` from
+  `../docs/design/logo/d2-condensed.png`.
 - `scripts/make-fixtures.py` cuts four fixture sheets out of
   `docs/design/cover-sheets-board-1bit.png` into `Facsimile/Fixtures/` (needs Pillow).
 - `../tools/sounds.py` writes `Facsimile/Sounds/*.wav`.
