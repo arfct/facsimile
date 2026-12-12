@@ -10,6 +10,9 @@ struct RollView: View {
 
     var onSetup: () -> Void
     var onCompose: () -> Void
+    /// Long press on a fax with a sender's handle: REPLY and ADD SENDER.
+    var onReply: (Recipient) -> Void = { _ in }
+    var onAddSender: (DeepLink) -> Void = { _ in }
 
     /// Rows of the printing fax out of the slot so far, and blank rows fed after it.
     @State private var printedRows: CGFloat = 0
@@ -126,6 +129,11 @@ struct RollView: View {
         }
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
+            // One menu per fax: REPLY and ADD SENDER when the sender has a handle, PRINT when a printer is chosen.
+            if !isPrinting, let sender = SenderActions.sender(fax.from) {
+                Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
+                Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
+            }
             if station.printer.chosen != nil, !isPrinting {
                 Button("PRINT", systemImage: "printer") { station.sendToPrinter(fax) }
             }
@@ -133,6 +141,7 @@ struct RollView: View {
         .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax, unprinted: unprinted))
+        .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
     }
 
     static func label(for fax: SavedFax, unprinted: Bool = false) -> String {
@@ -205,6 +214,31 @@ struct RollView: View {
             Log.debug.info("Printed \(fax.id, privacy: .public)")
             try? await Task.sleep(for: .milliseconds(400))
             station.finishedPrinting()
+        }
+    }
+}
+
+/// A fax whose sender has a handle offers REPLY and ADD SENDER, in its
+/// long-press menu beside PRINT and to VoiceOver as actions. No `...` buttons.
+struct SenderActions: ViewModifier {
+    var from: Party?
+    var onReply: (Recipient) -> Void
+    var onAddSender: (DeepLink) -> Void
+
+    /// A sender who can be replied to or added: one with a valid handle.
+    static func sender(_ from: Party?) -> (recipient: Recipient, link: DeepLink)? {
+        guard let from, let handle = from.handle.flatMap(DeepLink.normalize(handle:)) else { return nil }
+        return (Recipient(person: handle, name: from.name), DeepLink(handle: handle, name: from.name))
+    }
+
+    /// The long-press menu's sender items, as accessibility actions; the menu itself is on the fax.
+    func body(content: Content) -> some View {
+        if let sender = Self.sender(from) {
+            content
+                .accessibilityAction(named: "REPLY") { onReply(sender.recipient) }
+                .accessibilityAction(named: "ADD SENDER") { onAddSender(sender.link) }
+        } else {
+            content
         }
     }
 }

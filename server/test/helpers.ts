@@ -38,6 +38,7 @@ export interface Station {
   id: string;
   token: string;
   number: string;
+  handle: string;
 }
 
 // Claims with the dev code, or with `token` (and no code) when given.
@@ -51,7 +52,13 @@ export async function claim(name: string, num = number(), token?: string): Promi
   return (await r.json()) as Station;
 }
 
-export async function send(from: Station, to: string[], html: string, photos: string[] = [], id = crypto.randomUUID()) {
+export async function send(
+  from: Pick<Station, "token">,
+  to: string[],
+  html: string,
+  photos: string[] = [],
+  id = crypto.randomUUID(),
+) {
   const r = await call("/api/v1/faxes", { method: "POST", token: from.token, body: { id, to, html, photos } });
   return { status: r.status, id, body: (await r.json()) as Record<string, unknown> };
 }

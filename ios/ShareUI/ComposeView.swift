@@ -33,11 +33,11 @@ final class Composer {
     let store: FaxStore
     let config: StationConfig?
 
-    init(content: SharedContent, store: FaxStore = .shared) {
+    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared) {
         self.content = content
         self.store = store
         self.config = store.loadConfig()
-        self.recipient = store.recentRecipients().first
+        self.recipient = recipient ?? store.recentRecipients().first
     }
 
     var region: String? {
@@ -57,7 +57,7 @@ final class Composer {
         state = .sending
         do {
             let sent = try await Sender(config: config).send(
-                to: [recipient.number], form: form, re: re, message: message, images: content.images)
+                to: [recipient.address], form: form, re: re, message: message, images: content.images)
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -65,7 +65,11 @@ final class Composer {
             state = .failed(Sender.unverifiedText)
         } catch let error as APIError where error.status == 404 {
             Log.share.error("Send 404: \(error.message, privacy: .public)")
-            state = .failed("NO STATION HAS CLAIMED \(PhoneNumber.display(recipient.number)).")
+            if recipient.handle != nil {
+                state = .failed("NO STATION ANSWERS TO \(recipient.displayAddress).")
+            } else {
+                state = .failed("NO STATION HAS CLAIMED \(PhoneNumber.display(recipient.number)).")
+            }
         } catch {
             Log.share.error("Send failed: \(error.localizedDescription, privacy: .public)")
             state = .failed("NOT SENT. \(error.localizedDescription.uppercased())")
@@ -99,7 +103,7 @@ struct ComposeView: View {
                             Text("TO").foregroundStyle(.secondary)
                             Spacer()
                             if let r = composer.recipient {
-                                Text(r.name.map { $0.uppercased() } ?? PhoneNumber.display(r.number))
+                                Text(r.name.map { $0.uppercased() } ?? r.displayAddress)
                                     .lineLimit(1)
                             } else {
                                 Text("CHOOSE").foregroundStyle(.tint)
@@ -168,7 +172,8 @@ struct ComposeView: View {
                 RecipientPicker(
                     region: composer.region,
                     ownNumber: composer.config?.number,
-                    recents: composer.store.recentRecipients()
+                    recents: composer.store.recentRecipients(),
+                    people: composer.store.people().map(\.recipient)
                 ) { r in
                     composer.recipient = r
                     picking = false

@@ -204,3 +204,88 @@ struct ClaimTests {
         #expect(!Sender.isUnverified(URLError(.timedOut)))
     }
 }
+
+/// docs/fixtures/deep-links.json, which the Android tests read as well.
+struct DeepLinkTests {
+    struct Fixture: Decodable, Sendable, CustomTestStringConvertible {
+        var url: String
+        var handle: String?
+        var name: String?
+        var testDescription: String { url }
+    }
+
+    static let fixtures: [Fixture] = {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/fixtures/deep-links.json")
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Fixture].self, from: data)) ?? []
+    }()
+
+    @Test func fixturesAreThere() {
+        #expect(Self.fixtures.count >= 20)
+    }
+
+    @Test(arguments: fixtures)
+    func parses(fixture: Fixture) {
+        let link = DeepLink.parse(fixture.url)
+        #expect(link?.handle == fixture.handle)
+        #expect(link?.name == fixture.name)
+    }
+
+    @Test func printedFormRoundTrips() {
+        let link = DeepLink(handle: "7K3M9QXA2F", name: "Renée Löw")
+        #expect(link.url.absoluteString == "https://facsimile.fyi/to/7K3M9QXA2F/REN%C3%89E%20L%C3%96W")
+        #expect(DeepLink.parse(link.url)?.name == "RENÉE LÖW")
+    }
+}
+
+struct PeopleTests {
+    @Test func savesRenamesAndSendsToHandle() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("people-\(UUID().uuidString)")
+        let store = FaxStore(root: dir)
+        #expect(store.people().isEmpty)
+        store.savePerson(handle: "7K3M9QXA2F", name: "MARGOT")
+        store.savePerson(handle: "4M8RZT2KQB", name: "JO")
+        store.savePerson(handle: "7K3M9QXA2F", name: " MARGOT B ")
+        let people = store.people()
+        #expect(people.map(\.name) == ["JO", "MARGOT B"])
+        let r = try #require(people.last).recipient
+        #expect(r.address == "~7K3M9QXA2F")
+        #expect(r.displayAddress == "~7K3M9QXA2F")
+        store.rememberRecipient(r)
+        #expect(store.recentRecipients().first?.handle == "7K3M9QXA2F")
+        #expect(Recipient(name: nil, number: "+15105550142", label: nil).address == "+15105550142")
+    }
+
+    @Test func oldRecentsStillDecode() throws {
+        let json = #"[{"name":"MARGOT","number":"+15105550188"}]"#
+        let list = try JSONDecoder().decode([Recipient].self, from: Data(json.utf8))
+        #expect(list.first?.handle == nil)
+        #expect(list.first?.address == "+15105550188")
+    }
+}
+
+@MainActor
+struct HandleHeaderTests {
+    @Test func headerIsReadInCanonicalForm() {
+        #expect(APIClient.handle(fromHeader: "7K3M9QXA2F") == "7K3M9QXA2F")
+        #expect(APIClient.handle(fromHeader: " 7k3m9qxa2f ") == "7K3M9QXA2F")
+        #expect(APIClient.handle(fromHeader: nil) == nil)
+        #expect(APIClient.handle(fromHeader: "") == nil)
+        #expect(APIClient.handle(fromHeader: "TOO-SHORT") == nil)
+    }
+
+    @Test func stationClaimedBeforeHandlesLearnsItsHandle() throws {
+        let store = FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        try store.saveConfig(StationConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", stationID: "s", token: "t"))
+        let defaults = try #require(UserDefaults(suiteName: "handle-\(UUID().uuidString)"))
+        let station = Station(store: store, printer: PrinterService(defaults: defaults))
+        #expect(station.config?.handle == nil)
+        station.learn(handle: nil)
+        #expect(station.config?.handle == nil)
+        station.learn(handle: "7K3M9QXA2F")
+        #expect(station.config?.handle == "7K3M9QXA2F")
+        #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
+    }
+}

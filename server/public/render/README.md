@@ -114,16 +114,26 @@ scoped by `#sheet[data-form="<form>"]`. Attributes in a template:
 | `data-check="name"`          | A check box, on when `name` is in the payload's `data-checks`                                                                |
 | `data-if="re"`               | Removed when the payload has no `h1`                                                                                         |
 | `canvas.chart`               | The resolution chart, drawn in device dots                                                                                   |
+| `canvas.qr`                  | The sender's link as a QR code, drawn in whole device dots per module by `qrcodegen.js`                                      |
 
 Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
 `{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
-`{page}` (two digits), `{ref}`. Dates are drawn in the renderer's local time
+`{page}` (two digits), `{ref}`, `{link}` and `{link.text}`. Dates are drawn in the renderer's local time
 zone. Numbers in `+1` E.164 form are grouped as `+1 510 555 0188`; others are
 printed as given. An email address (a hidden kind of station) is printed
 upper case, and one over 24 characters keeps its first 9 and last 12 around
 `...` so it fits the FAX NO. field and the TTI line at any width
 (`scripts/check-render.mjs`). `pages` and `page` are optional transmission fields and
 default to 1.
+
+`{link}` is the sender's link (`HTTPS://FACSIMILE.FYI/TO/<HANDLE>/<NAME>`,
+`formatLink` in `render.js`), built from `from.handle` and `from.name`. It is
+empty when the payload's `data-checks` has no `reply` or the handle is not 10
+characters of Crockford base32, so `data-if="link"` drops the part.
+`{link.text}` is the same with a break opportunity after the handle.
+`window.facsimile.last.qr` reports the code's version, modules, dots per
+module and mode. `qrcodegen.js` is Project Nayuki's QR Code generator, MIT
+License, vendored as a classic script and excluded from Biome.
 
 `_plain.html` is the sheet for a payload with no `data-form`: the TTI line and
 the payload, drawn with the base stylesheet.

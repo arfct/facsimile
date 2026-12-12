@@ -37,6 +37,7 @@ struct APIClient: Sendable {
     struct Registration: Decodable, Sendable {
         var id: String
         var token: String
+        var handle: String?
     }
 
     /// The parts of the send response the app reads.
@@ -80,11 +81,26 @@ struct APIClient: Sendable {
 
     // MARK: Receiving
 
-    /// The transmission's raw JSON, or nil for `204`.
-    func poll(stationID: String, wait: Int = 25) async throws -> Data? {
+    /// The transmission's raw JSON, or nil for `204`, and this station's
+    /// handle from the `Facsimile-Handle` header every poll response carries.
+    func poll(stationID: String, wait: Int = 25) async throws -> (data: Data?, handle: String?) {
         let request = makeRequest("GET", "/v1/stations/\(stationID)/poll?wait=\(wait)", auth: true)
-        let (data, status) = try await perform(request, expect: [200, 204])
-        return status == 204 || data.isEmpty ? nil : data
+        let (data, response) = try await Self.session.data(for: request)
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard status == 200 || status == 204 else {
+            Log.api.error("GET \(request.url?.path ?? "", privacy: .public) -> \(status)")
+            throw APIError(status: status, message: Self.message(from: data))
+        }
+        let handle = Self.handle(fromHeader: http?.value(forHTTPHeaderField: Self.handleHeader))
+        return (status == 204 || data.isEmpty ? nil : data, handle)
+    }
+
+    static let handleHeader = "Facsimile-Handle"
+
+    /// The header's handle in canonical form, or nil when absent or not a handle.
+    static func handle(fromHeader value: String?) -> String? {
+        value.flatMap { DeepLink.normalize(handle: $0.trimmingCharacters(in: .whitespaces)) }
     }
 
     func photo(transmission id: String, index: Int) async throws -> (Data, String?) {

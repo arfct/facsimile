@@ -18,6 +18,9 @@ import WidgetKit
 ///                                  press CLAIM, through the sheet itself
 ///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no station
+///     FACSIMILE_FAKE_STATION=NAME  save a made-up claimed station (no server;
+///                                  polls fail), for screenshots of the sheets
+///     FACSIMILE_LINK=url           open this link as if tapped
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
 ///                                  as if they had arrived, no server needed
@@ -62,6 +65,7 @@ enum DebugHooks {
             try? store.removeAllFaxes()
             try? FileManager.default.removeItem(at: store.configURL)
             try? FileManager.default.removeItem(at: store.recentsURL)
+            try? FileManager.default.removeItem(at: store.peopleURL)
             store.saveUnprinted([])
             station.config = nil
             station.reload()
@@ -78,6 +82,14 @@ enum DebugHooks {
             } catch {
                 Log.debug.error("Register from env failed: \(error.localizedDescription, privacy: .public)")
             }
+        }
+        if let name = env["FACSIMILE_FAKE_STATION"] {
+            let fake = StationConfig(server: env["FACSIMILE_SERVER"] ?? StationConfig.defaultServer, name: name,
+                                     number: "+15105550142", stationID: "fake-station", token: "fake-token",
+                                     handle: "4M8RZT2KQB")
+            try? store.saveConfig(fake)
+            station.config = fake
+            Log.debug.info("Saved a fake claimed station")
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: station)
@@ -97,6 +109,9 @@ enum DebugHooks {
         }
         if let to = env["FACSIMILE_SEND_TEST"], let config = station.config {
             await sendTest(to: to, config: config, store: store)
+        }
+        if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
+            await UIApplication.shared.open(link)
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
@@ -119,7 +134,7 @@ enum DebugHooks {
             guard !station.store.contains(id: id), let data = try? Data(contentsOf: url),
                   let image = UIImage(data: data), let cg = image.cgImage else { continue }
             _ = try? station.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
-                                           ref: "FX-00000\(i + 1)", from: Party(name: "MARGOT", number: nil),
+                                           ref: "FX-00000\(i + 1)", from: Party(name: "MARGOT", number: nil, handle: "7K3M9QXA2F"),
                                            date: nil, receivedAt: base.addingTimeInterval(Double(i) * 60))
         }
         station.reload()

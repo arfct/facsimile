@@ -18,7 +18,7 @@ class ApiError(val status: Int, val body: String) : IOException("$status $body")
 class ApiClient(server: String, private val token: String? = null) {
     private val base = server.trimEnd('/')
 
-    data class Registration(val id: String, val token: String)
+    data class Registration(val id: String, val token: String, val handle: String? = null)
 
     /** One recipient's outcome in the send response. */
     data class RecipientResult(val to: String, val status: String, val error: String?)
@@ -38,7 +38,7 @@ class ApiClient(server: String, private val token: String? = null) {
         val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width).put("code", code)
         val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
-        return Registration(o.getString("id"), o.getString("token"))
+        return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
     }
 
     // Sending
@@ -59,10 +59,12 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Receiving
 
-    /** The transmission's JSON, or null for `204`. */
-    suspend fun poll(stationId: String, wait: Int = 25): String? {
+    /** A poll's transmission JSON (null for `204`) and this station's handle from the `Facsimile-Handle` header. */
+    data class Poll(val text: String?, val handle: String?)
+
+    suspend fun poll(stationId: String, wait: Int = 25): Poll {
         val r = request("GET", "/v1/stations/$stationId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
-        return if (r.status == 204 || r.text.isBlank()) null else r.text
+        return Poll(if (r.status == 204 || r.text.isBlank()) null else r.text, DeepLink.handle(r.handle))
     }
 
     suspend fun photo(transmission: String, index: Int): Pair<ByteArray, String?> {
@@ -80,7 +82,7 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Plumbing
 
-    private class Response(val status: Int, val bytes: ByteArray, val contentType: String?) {
+    private class Response(val status: Int, val bytes: ByteArray, val contentType: String?, val handle: String? = null) {
         val text: String get() = bytes.toString(Charsets.UTF_8)
     }
 
@@ -113,7 +115,7 @@ class ApiClient(server: String, private val token: String? = null) {
                 logError(Tag.API, "$method ${path.substringBefore('?')} -> $status")
                 throw ApiError(status, message(bytes))
             }
-            Response(status, bytes, connection.contentType)
+            Response(status, bytes, connection.contentType, connection.getHeaderField(HANDLE_HEADER))
         } finally {
             connection.disconnect()
         }
@@ -121,6 +123,8 @@ class ApiClient(server: String, private val token: String? = null) {
 
     companion object {
         private const val JSON = "application/json"
+        /** Every poll response, 200 or 204, names the station's own handle here. */
+        const val HANDLE_HEADER = "Facsimile-Handle"
 
         /** The error text from a JSON body `{ "error": … }` or the raw body. */
         fun message(bytes: ByteArray): String {

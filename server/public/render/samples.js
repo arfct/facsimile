@@ -3,12 +3,14 @@
 // date is built in local time so the sheet reads 09:14 wherever it is drawn.
 (() => {
   const date = new Date(2026, 11, 12, 9, 14).toISOString();
-  const margot = { name: "Margot", number: "+15105550188" };
+  // from.handle is the sender's handle (docs/plans/2026-12-12-deep-links.md);
+  // sheets with the reply check print the sender's link from it.
+  const margot = { name: "Margot", number: "+15105550188", handle: "7K3M9QXA2F" };
   const message = "<p>Saturday, 7pm. Bring the good olive oil and nothing else. Reply by fax.</p>";
-  const t = (to, html) => ({
+  const t = (to, html, from) => ({
     id: "00000000-0000-4000-8000-000000000218",
     ref: "FX-000218",
-    from: margot,
+    from: from || margot,
     to: { name: to, number: "+14155550142" },
     date,
     pages: 3,
@@ -46,6 +48,13 @@
       transmission: t(
         "Mike",
         `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
+    },
+    "stamp-long-link": {
+      transmission: t(
+        "Mike",
+        `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
+        { name: "Margot and Bartholomew Featherstone", number: "+15105550188", handle: "Z9Y8X7W6V5" },
       ),
     },
     "addressed-long": {

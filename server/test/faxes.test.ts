@@ -46,7 +46,11 @@ describe("sending and receiving", () => {
     expect(t.ref).toBe(sent.body.ref);
     expect(t.html).toBe(HTML);
     expect(t.photos).toBe(0);
-    expect(t.from).toEqual({ name: "MARGOT", number: `${margot.number.slice(0, 4)}****${margot.number.slice(-4)}` });
+    expect(t.from).toEqual({
+      name: "MARGOT",
+      number: `${margot.number.slice(0, 4)}****${margot.number.slice(-4)}`,
+      handle: margot.handle,
+    });
     expect((t.to as { name: string }).name).toBe("NICHOLAS");
     expect(typeof t.date).toBe("string");
 
