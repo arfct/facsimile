@@ -24,6 +24,8 @@ struct SetupView: View {
     }
 
     var drive: Drive?
+    /// Opens on the Printer page.
+    var openPrinter = false
 
     @State private var name = ""
     @State private var number = ""
@@ -34,9 +36,14 @@ struct SetupView: View {
     @State private var busy = false
     @State private var error: String?
     @FocusState private var codeFocused: Bool
+    @State private var path: [Page] = []
+
+    enum Page: Hashable {
+        case printer
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 switch step {
                 case .number: numberStep
@@ -53,6 +60,17 @@ struct SetupView: View {
                         LabeledContent("STATION", value: PhoneNumber.display(config.number))
                     }
                 }
+                Section {
+                    NavigationLink(value: Page.printer) {
+                        LabeledContent("PRINTER", value: station.printer.chosen?.name ?? "NONE")
+                    }
+                    .accessibilityIdentifier("setup-printer")
+                }
+            }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .printer: PrinterView()
+                }
             }
             .font(.body.monospaced())
             .navigationTitle("STATION")
@@ -66,6 +84,12 @@ struct SetupView: View {
                 number = c.number
                 server = c.server
             }
+        }
+        .task {
+            // A push while the sheet is still coming up is dropped.
+            guard openPrinter, path.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            path = [.printer]
         }
         .task {
             if let drive { await run(drive) }

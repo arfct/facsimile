@@ -94,9 +94,21 @@ struct RollView: View {
         let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
-        piece(TornPaper(top: true, bottom: !isPrinting), width: width) {
+        let unprinted = !isPrinting && station.isUnprinted(fax)
+        let shape = TornPaper(top: true, bottom: !isPrinting)
+        piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
+                    .overlay(alignment: .trailing) {
+                        // A fax the receipt printer did not print.
+                        if unprinted {
+                            Text("NOT PRINTED")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Color(white: 0.45))
+                                .padding(.trailing, CGFloat(Self.marginDots) * pt)
+                                .accessibilityIdentifier("roll-unprinted")
+                        }
+                    }
                 Palette.paper
                     .frame(width: width, height: visibleRows * pt)
                     .overlay(alignment: .top) {
@@ -112,13 +124,19 @@ struct RollView: View {
                 Palette.paper.frame(width: width, height: tail * pt + (isPrinting ? Self.tear + Self.lip : 0))
             }
         }
+        .contentShape(.contextMenuPreview, shape)
+        .contextMenu {
+            if station.printer.chosen != nil, !isPrinting {
+                Button("PRINT", systemImage: "printer") { station.sendToPrinter(fax) }
+            }
+        }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
-        .accessibilityLabel(Self.label(for: fax))
+        .accessibilityLabel(Self.label(for: fax, unprinted: unprinted))
     }
 
-    static func label(for fax: SavedFax) -> String {
-        var parts = ["FAX"]
+    static func label(for fax: SavedFax, unprinted: Bool = false) -> String {
+        var parts = unprinted ? ["FAX NOT PRINTED"] : ["FAX"]
         if let name = fax.from?.name { parts.append("FROM \(name)") }
         if let ref = fax.ref { parts.append(ref) }
         return parts.joined(separator: " ")

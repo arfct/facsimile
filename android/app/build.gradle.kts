@@ -125,6 +125,11 @@ android {
     }
 }
 
+// The printer encoder tests read the expected bytes from tools/printer-fixtures.
+tasks.withType<Test>().configureEach {
+    inputs.dir(repo.dir("tools/printer-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleRenderer, BundleFiles::outputDir)
