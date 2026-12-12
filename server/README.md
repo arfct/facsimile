@@ -45,18 +45,49 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 
 ## Layout
 
-| Path              | What                                                                        |
-| ----------------- | --------------------------------------------------------------------------- |
-| `src/index.ts`    | Routes, accounts, sending, receiving                                        |
-| `src/verify.ts`   | The code provider: Twilio Verify over `fetch`, or the dev code              |
-| `src/email.ts`    | Email-address stations (hidden): codes made, hashed, mailed and checked     |
-| `src/machine.ts`  | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
-| `src/store.ts`    | Finishing a transmission and deleting R2 content                            |
-| `src/sanitize.ts` | Payload filter with HTMLRewriter, to `src/allow.json`                       |
-| `migrations/`     | D1 schema                                                                   |
-| `public/render/`  | The renderer; see its README                                                |
-| `public/forms/`   | Form templates, bundled into `public/render/bundle.js`                      |
-| `test/`           | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                 |
+| Path                        | What                                                                        |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `src/index.ts`              | Routes, accounts, sending, receiving                                        |
+| `src/verify.ts`             | The code provider: Twilio Verify over `fetch`, or the dev code              |
+| `src/email.ts`              | Email-address stations (hidden): codes made, hashed, mailed and checked     |
+| `src/machine.ts`            | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
+| `src/store.ts`              | Finishing a transmission and deleting R2 content                            |
+| `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                       |
+| `migrations/`               | D1 schema                                                                   |
+| `public/render/`            | The renderer; see its README                                                |
+| `public/forms/`             | Form templates, bundled into `public/render/bundle.js`                      |
+| `test/`                     | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                 |
+| `scripts/assemble-site.mjs` | Puts `public/` and `../site` together in `.assets/`, which is served        |
+| `scripts/site-images.py`    | Remakes the site's pictures and textures from the store captures            |
+| `test/site.test.ts`         | The pages, their headers, the 404 page and the print host                   |
+
+## The site
+
+The product's pages are in `../site` at the root of the repository: plain
+HTML and CSS with no build step. This Worker serves them at `facsimile.fyi`.
+
+- Static files are served from `.assets/` (ignored by git), which
+  `scripts/assemble-site.mjs` fills with `public/` and then `../site` over it.
+  Wrangler runs the script before `dev` and `deploy` (`build.command` in
+  `wrangler.jsonc`) and `vitest.config.ts` runs it before the tests. It stops
+  if a name is in both folders.
+- `/`, `/privacy`, `/terms` and `/support` go to the Worker first
+  (`run_worker_first`), which hands them to the static files, except on
+  `print.facsimile.fyi`, where it answers `404 {"error":"not-found"}`. The
+  other site files (`/style.css`, `/img/*`, `/favicon.png`) and an unknown
+  path's 404 page are answered without the Worker, so they are served on
+  both hosts.
+- `html_handling` gives the paths without `.html`, and `/privacy.html`
+  redirects to `/privacy`. `not_found_handling` answers an unknown path with
+  `404.html` and status 404. Unknown `/api/*` and `/v1/*` paths still get the
+  JSON error.
+- `../site/_headers` sets the response headers on every static file: a
+  Content-Security-Policy that allows this origin only, Referrer-Policy,
+  X-Content-Type-Options and Permissions-Policy. `/render/*` is left out of
+  the policy, because the renderer runs scripts.
+
+To preview: `npm run dev`, then open `http://localhost:8791/`. A change in
+`../site` is picked up while it runs.
 
 ## API
 

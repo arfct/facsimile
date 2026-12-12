@@ -14,9 +14,17 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Static files are served from .assets: public/ with the product site from
+  // ../site laid over it, put together by the build command before `dev` and
+  // `deploy`. The four pages go through the Worker so that only facsimile.fyi
+  // answers them; site/_headers sets the response headers.
+  "build": { "command": "node scripts/assemble-site.mjs", "watch_dir": ["src", "public", "../site"] },
   "assets": {
-    "directory": "./public",
-    "run_worker_first": ["/api/*", "/v1/*"]
+    "directory": "./.assets",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/v1/*", "/", "/privacy", "/terms", "/support"]
   },
   "d1_databases": [
     {

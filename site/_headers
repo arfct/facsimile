@@ -1,0 +1,12 @@
+# Response headers for every static file the Worker serves: these pages, and
+# the fonts, forms and renderer beside them. Everything loads from this origin.
+
+/*
+  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+
+# The renderer's pages run scripts and carry their own policy in a meta tag.
+/render/*
+  ! Content-Security-Policy

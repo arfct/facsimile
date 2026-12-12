@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Facsimile</title>
+<meta name="description" content="What Facsimile collects, why, who handles it, how long it is kept, and how to have it deleted.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://facsimile.fyi/privacy">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <!-- Ragged edges with a hard threshold, for display type, bands and stamps. -->
+  <filter id="rough" x="-2%" y="-10%" width="104%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.09 0.5" numOctaves="2" seed="384" result="noise"/>
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    <feComponentTransfer><feFuncA type="discrete" tableValues="0 1"/></feComponentTransfer>
+  </filter>
+</svg>
+<p class="tti" aria-hidden="true"><span>12 DEC 2026</span> <span>FROM: FACSIMILE.FYI</span> <span class="wide">TO: WHOEVER IS READING</span> <span class="wide">REF FX-0002</span> <span>P.02/04</span></p>
+
+<header class="top">
+  <a class="mark" href="/">Facsimile</a>
+  <nav>
+    <a href="/">Home</a>
+  </nav>
+</header>
+
+<!--
+  Written from the code in server/src and the store privacy answers. Values
+  this page could not source, to settle before release (see the site notes in
+  the root README): how long Cloudflare keeps request logs; a minimum age;
+  a postal address for Artifact Creative Foundation.
+-->
+<main class="doc">
+<span class="stamp small" aria-hidden="true">Copy</span>
+<h1>Privacy</h1>
+<p class="updated">Last updated December 12, 2026</p>
+
+<p>Facsimile is published by Artifact Creative Foundation. This page covers the Facsimile apps for iPhone and Android, the server they talk to at facsimile.fyi, and this website. Facsimile is in testing, and this page describes it as it works today.</p>
+
+<h2>The short version</h2>
+<ul>
+  <li>The server keeps your phone number, the name you give your station, and a record of who faxed which number and when.</li>
+  <li>The text and photos of a fax are deleted from the server once the fax has printed, and after three days at most.</li>
+  <li>Your contacts stay on your phone.</li>
+  <li>There are no ads, no analytics and no tracking, in the apps or on this site.</li>
+  <li>Faxes are not encrypted end to end. The server can read a fax while it holds it.</li>
+</ul>
+
+<h2>What is collected, and why</h2>
+<ul>
+  <li><strong>Your phone number.</strong> It is your station's address: the number other people fax. It is sent to the server and kept. It is printed at the top of every fax you send.</li>
+  <li><strong>Your station's name.</strong> You type it at setup, up to 32 characters. It is kept on the server and printed on the faxes you send.</li>
+  <li><strong>The text and photos of a fax.</strong> They are held on the server so the fax can reach the stations it was sent to. Photos are scaled down on your phone before they are uploaded.</li>
+  <li><strong>The record of each fax.</strong> Which station sent it and from which number, the number it was sent to, how many photos it had, when it was sent, how many times it was tried, when it printed or failed, and why it failed if it did. This is how a fax is delivered and how a sender is told what happened.</li>
+  <li><strong>Your station's ID</strong>, the width of its paper in dots, and a hash of the token that signs your phone in. The token itself is kept only on your phone.</li>
+  <li><strong>Requests for a code.</strong> To limit how many codes can be asked for, the server keeps a hash of the phone number and a hash of the network address each request came from, for about an hour.</li>
+</ul>
+<p>An email address can stand in place of a phone number as a station's address; if you use one, it is kept and handled as a phone number is, and its code is kept only as a hash, for ten minutes.</p>
+
+<h2>What is not collected</h2>
+<ul>
+  <li>Your contacts. The apps read them on the phone so you can pick who to fax. Only the number you choose is sent, with that fax. If you refuse the permission you can still type a number.</li>
+  <li>Your location, health or financial information, browsing or search history, purchases, or an advertising identifier.</li>
+  <li>Analytics or usage data. There is no advertising, analytics or other third-party code in the apps.</li>
+  <li>The verification code. For a phone number, Twilio holds the code and the server asks Twilio whether the one you typed is right.</li>
+</ul>
+<p>The server's own logs record events with station and fax IDs and counts. They do not carry phone numbers, names or the contents of a fax.</p>
+
+<h2>What stays on your phone</h2>
+<p>The faxes you have received, as pictures on the roll; the last eight people you faxed; and your station's token. Deleting the app removes them from that phone. A fax you sent stays on the roll of whoever received it, with your name and number on it, and Facsimile cannot take it back.</p>
+
+<h2>Who handles it</h2>
+<ul>
+  <li><strong>Cloudflare</strong> hosts the server, its database and its file storage. Every request from the apps and to this site passes through Cloudflare, which sees the network address it comes from.</li>
+  <li><strong>Twilio</strong> sends the six-digit code to your phone number by text and checks it, through its Verify service. Twilio receives your phone number for that purpose.</li>
+  <li><strong>Cloudflare Email Sending</strong> sends a code that goes by mail instead of by text.</li>
+</ul>
+<p>Nothing is sold, and nothing is shared with anyone else. Each of these companies handles the data under its own privacy policy.</p>
+
+<h2>How long it is kept</h2>
+<ul>
+  <li><strong>A fax's text and photos</strong> are deleted from the server when the fax has printed at every station it was sent to, or has failed three times at those where it did not print. Whatever is left is deleted after three days. A photo that was uploaded but never sent is deleted after three days too.</li>
+  <li><strong>The record of each fax</strong>, without its text or photos, is kept with no expiry.</li>
+  <li><strong>Your phone number, station name, station ID and token hash</strong> are kept until the station is deleted.</li>
+  <li><strong>Hashes kept to limit code requests</strong> are deleted after about an hour.</li>
+</ul>
+
+<h2>Security</h2>
+<p>The apps talk to the server over HTTPS. Faxes are not encrypted end to end: the server can read a fax's text and photos while it holds them. Don't fax anything you would not write on a postcard.</p>
+
+<h2>Deleting your data</h2>
+<p>There is no way yet to delete your station or release your number from inside the app. Email <a href="mailto:support@artifact.com">support@artifact.com</a> from any address, give the phone number of the station, and say what you want removed. You may be asked to show the number is yours.</p>
+
+<h2>This website</h2>
+<p>This site sets no cookies, runs no scripts and loads nothing from any other site. It has no analytics.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, this page will show the new version and its date.</p>
+
+<h2>Contact</h2>
+<p>Email <a href="mailto:support@artifact.com">support@artifact.com</a> with any question about privacy.</p>
+</main>
+
+<footer>
+  <a href="/">Facsimile</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="/support">Support</a>
+  <span class="copyright">© 2026 Artifact</span>
+</footer>
+<div class="trail" aria-hidden="true"></div>
+
+</body>
+</html>
