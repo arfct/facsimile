@@ -100,6 +100,17 @@ export function devVerifier(code: string): Verifier {
 }
 
 /**
+ * The dev code when VERIFY_DEV_CODE is set and the Twilio secrets are not:
+ * then no text or mail is sent, and this code proves any number or address.
+ * A Worker with the Twilio secrets never takes it.
+ */
+export function devCode(env: VerifyEnv): string | null {
+  const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = env;
+  if (sid && token && service) return null;
+  return env.VERIFY_DEV_CODE || null;
+}
+
+/**
  * Twilio when its three secrets are set, whatever VERIFY_DEV_CODE says; the
  * dev code otherwise; null when there is neither, and nobody can claim.
  */

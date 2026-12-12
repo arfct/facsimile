@@ -119,7 +119,10 @@ Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
 `{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
 `{page}` (two digits), `{ref}`. Dates are drawn in the renderer's local time
 zone. Numbers in `+1` E.164 form are grouped as `+1 510 555 0188`; others are
-printed as given. `pages` and `page` are optional transmission fields and
+printed as given. An email address (a hidden kind of station) is printed
+upper case, and one over 24 characters keeps its first 9 and last 12 around
+`...` so it fits the FAX NO. field and the TTI line at any width
+(`scripts/check-render.mjs`). `pages` and `page` are optional transmission fields and
 default to 1.
 
 `_plain.html` is the sheet for a payload with no `data-form`: the TTI line and

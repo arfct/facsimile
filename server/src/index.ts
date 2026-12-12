@@ -1,12 +1,14 @@
 // The Facsimile Worker. `/api/v1` is for sending and accounts, `/v1` for
 // receiving stations. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
+import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import { MAX_WAIT_SECONDS } from "./machine";
 import { MAX_BYTES, sanitize } from "./sanitize";
 import { type Env, htmlKey, log, photoKey } from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
+  devCode,
   VerifierBadNumber,
   VerifierLimited,
   VerifierUnavailable,
@@ -64,8 +66,10 @@ function newToken(): string {
     .replace(/=+$/, "")}`;
 }
 
-// "+15105550188" -> "+151****0188": what one station shows of another's number.
+// What one station shows of another's number ("+1510", stars, the last four)
+// or address ("m***@example.com").
 export function mask(number: string): string {
+  if (isEmail(number)) return maskEmail(number);
   if (number.length <= 8) return number;
   return number.slice(0, 4) + "*".repeat(number.length - 8) + number.slice(-4);
 }
@@ -116,9 +120,18 @@ const stub = (env: Env, stationId: string) => env.MACHINE.get(env.MACHINE.idFrom
 
 // ---------------------------------------------------------------- accounts
 
+// A station's address: a number in E.164, or (hidden) an email address,
+// lower-cased. Both are called "number" on the wire.
+function address(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  if (isEmail(v)) return cleanEmail(v);
+  return NUMBER.test(v) ? v : null;
+}
+
 function cleanNumber(v: unknown): string {
-  if (typeof v !== "string" || !NUMBER.test(v)) throw new HttpError(400, "bad-number");
-  return v;
+  const a = address(v);
+  if (a === null) throw new HttpError(400, "bad-number");
+  return a;
 }
 
 // POST /api/v1/verifications {number}: text a code to the number. Limited to
@@ -127,8 +140,11 @@ function cleanNumber(v: unknown): string {
 async function requestCode(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const number = cleanNumber(b.number);
-  const verifier = verifierFor(env);
-  if (!verifier) throw new HttpError(503, "verification-unavailable");
+  const email = isEmail(number);
+  const dev = devCode(env);
+  // A number needs Twilio (or the dev code); an address needs the EMAIL binding.
+  const verifier = email ? null : verifierFor(env);
+  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
 
   const now = Date.now();
   const since = now - HOUR_MS;
@@ -151,8 +167,13 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
   await env.DB.batch([env.DB.prepare(insert).bind(numberKey, now), env.DB.prepare(insert).bind(addressKey, now)]);
 
   try {
-    await verifier.start(number);
+    if (!email) await (verifier as NonNullable<typeof verifier>).start(number);
+    else if (!dev) await startEmail(env.DB, env.EMAIL, env.SEND_FROM_EMAIL, number);
   } catch (e) {
+    if (e instanceof MailUnavailable) {
+      log("mail-failed", {});
+      throw new HttpError(503, "verification-unavailable");
+    }
     if (e instanceof VerifierBadNumber) throw new HttpError(400, "bad-number");
     if (e instanceof VerifierLimited) throw new HttpError(429, "too-many-requests");
     if (e instanceof VerifierUnavailable) {
@@ -161,7 +182,7 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
     }
     throw e;
   }
-  log("code-sent", {});
+  log("code-sent", { by: email ? "mail" : "text", dev: dev ? 1 : 0 });
   return empty(202);
 }
 
@@ -183,11 +204,14 @@ async function claim(req: Request, env: Env): Promise<Response> {
   let by: "code" | "token";
   if (b.code !== undefined && b.code !== null) {
     if (typeof b.code !== "string" || !CODE.test(b.code)) throw new HttpError(400, "bad-code");
-    const verifier = verifierFor(env);
-    if (!verifier) throw new HttpError(503, "verification-unavailable");
+    const email = isEmail(number);
+    const dev = devCode(env);
+    const verifier = email ? null : verifierFor(env);
+    if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
     let ok: boolean;
     try {
-      ok = await verifier.check(number, b.code);
+      if (!email) ok = await (verifier as NonNullable<typeof verifier>).check(number, b.code);
+      else ok = dev ? b.code === dev : await checkEmail(env.DB, number, b.code);
     } catch (e) {
       if (!(e instanceof VerifierUnavailable)) throw e;
       log("verifier-failed", { step: "check", status: e.status });
@@ -267,8 +291,12 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
 
   const toList = b.to;
   if (!Array.isArray(toList) || toList.length < 1 || toList.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-to");
-  const numbers = [...new Set(toList)];
-  for (const n of numbers) if (typeof n !== "string" || !NUMBER.test(n)) throw new HttpError(400, "bad-to");
+  const numbers: string[] = [];
+  for (const n of toList) {
+    const a = address(n);
+    if (a === null) throw new HttpError(400, "bad-to");
+    if (!numbers.includes(a)) numbers.push(a);
+  }
   const photoIds = b.photos ?? [];
   if (!Array.isArray(photoIds) || photoIds.length > MAX_PHOTOS) throw new HttpError(400, "bad-photos");
   for (const p of photoIds) {
@@ -283,7 +311,7 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   // Who receives: every station on each claimed number.
   const recipients: Recipient[] = [];
   const targets: { station: string; number: string }[] = [];
-  for (const n of numbers as string[]) {
+  for (const n of numbers) {
     const rows = await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
       .bind(n)
       .all<{ id: string }>();

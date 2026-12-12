@@ -12,6 +12,9 @@ declare global {
       TWILIO_VERIFY_SERVICE_SID?: string;
       // .dev.vars and tests only: accepted as the code when Twilio is not set.
       VERIFY_DEV_CODE?: string;
+      // Cloudflare Email Sending: codes for email-address stations.
+      EMAIL?: SendEmail;
+      SEND_FROM_EMAIL?: string;
     }
   }
 }

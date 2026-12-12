@@ -37,12 +37,19 @@ three Twilio secrets are set it is ignored. It is never set in production.
 secrets, so tests never reach Twilio; the Twilio client is tested against a
 stubbed `fetch` (`test/twilio.test.ts`).
 
+Email codes (below) need no secret: they go out through the `EMAIL`
+binding (Cloudflare Email Sending, `send_email` in `wrangler.jsonc`) from the
+var `SEND_FROM_EMAIL` (`hello@facsimile.fyi`), which needs facsimile.fyi
+onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
+(and no Twilio secrets) no mail is sent and the dev code is accepted.
+
 ## Layout
 
 | Path              | What                                                                        |
 | ----------------- | --------------------------------------------------------------------------- |
 | `src/index.ts`    | Routes, accounts, sending, receiving                                        |
 | `src/verify.ts`   | The code provider: Twilio Verify over `fetch`, or the dev code              |
+| `src/email.ts`    | Email-address stations (hidden): codes made, hashed, mailed and checked     |
 | `src/machine.ts`  | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
 | `src/store.ts`    | Finishing a transmission and deleting R2 content                            |
 | `src/sanitize.ts` | Payload filter with HTMLRewriter, to `src/allow.json`                       |
@@ -105,6 +112,28 @@ send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
 The server never stores a code: Twilio holds it, and the Worker asks Twilio
 whether a code is right (`VerificationCheck`, approved when its `status` is
 `approved`).
+
+#### Email addresses (hidden)
+
+An email address works wherever a number does: as `number` in
+`POST /api/v1/verifications` and `POST /api/v1/stations`, and as any `to` in
+`POST /api/v1/faxes`. The apps do not mention it. A value with an `@` is an
+address: checked simply (one `@`, a dotted domain, at most 254 characters),
+stored lower-cased, otherwise `400 bad-number` (`bad-to` in a send). It is
+masked like a number (`m***@example.com`) in every response, printed by the
+renderer where the number would be (cut to 24 characters around `...` when
+longer, to fit the strip), and never logged.
+
+- The Worker makes the code itself: six digits from `crypto.getRandomValues`,
+  mailed as plain text by `env.EMAIL.send(...)`. No Twilio; claiming by email
+  works with no Twilio secrets.
+- D1 keeps only hashes (`email_codes`, migration `0003`): the key is SHA-256 of
+  the address, the code is SHA-256 of the key and the code. A code lives 10
+  minutes, works once, dies at the fifth wrong guess, and is replaced by the
+  next one asked for. Expired rows are deleted whenever a code is asked for.
+- The same hourly limits apply (3 per address, 10 per client).
+- `503` `verification-unavailable` without the `EMAIL` binding (and no dev
+  code), or when the send fails.
 
 ### Sending
 

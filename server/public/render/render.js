@@ -91,8 +91,21 @@
 
   const pad2 = (n) => String(n).padStart(2, "0");
 
+  // An email address prints where the number would, upper-cased. One longer
+  // than ADDRESS_MAX keeps its start and its end around an ellipsis, so it
+  // stays inside the FAX NO. field and the TTI line at every width.
+  const ADDRESS_MAX = 24;
+  function formatAddress(a) {
+    const c = Array.from(a.toUpperCase());
+    if (c.length <= ADDRESS_MAX) return c.join("");
+    const head = 9;
+    const tail = ADDRESS_MAX - head - 3;
+    return `${c.slice(0, head).join("")}...${c.slice(-tail).join("")}`;
+  }
+
   function formatNumber(n) {
     if (typeof n !== "string") return "";
+    if (n.includes("@")) return formatAddress(n);
     const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(n);
     if (m) return `+1 ${m[1]} ${m[2]} ${m[3]}`;
     return n;
@@ -520,7 +533,7 @@
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit: solveFit, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

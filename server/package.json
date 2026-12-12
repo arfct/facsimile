@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev --port ${PORT:-8791}",
     "forms": "node scripts/build-forms.mjs",
-    "check": "biome check . && tsc --noEmit && node scripts/build-forms.mjs --check && vitest run",
+    "check": "biome check . && tsc --noEmit && node scripts/build-forms.mjs --check && node scripts/check-render.mjs && vitest run",
     "test": "vitest run",
     "migrate": "wrangler d1 migrations apply DB --remote",
     "deploy": "npm run migrate && wrangler deploy",
