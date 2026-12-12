@@ -23,6 +23,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Links to a person: https://facsimile.fyi/to/<handle>/<name>, verified
+                 by https://facsimile.fyi/.well-known/assetlinks.json. Paths match
+                 case-sensitively here, so both cases of the kind are listed. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="facsimile.fyi" />
+                <data android:pathPrefix="/to/" />
+                <data android:pathPrefix="/TO/" />
+                <data android:pathPrefix="/To/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="facsimile" />
+                <data android:host="to" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

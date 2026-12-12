@@ -128,5 +128,40 @@
     "url": "https://print.facsimile.fyi/to/7K3M9QXA2F/MARGOT",
     "handle": null,
     "name": null
+  },
+  {
+    "url": "https://facsimile.fyi/to/7k3m9qxaio/MARGOT",
+    "handle": "7K3M9QXA10",
+    "name": "MARGOT"
+  },
+  {
+    "url": "https://facsimile.fyi/to/7K3M9QXA2F/MARGOT?utm=x#top",
+    "handle": "7K3M9QXA2F",
+    "name": "MARGOT"
+  },
+  {
+    "url": "https://facsimile.fyi/to/7K3M9QXA2F/JOS%C3%89%20DE%20LA%20PE%C3%91A",
+    "handle": "7K3M9QXA2F",
+    "name": "JOSÉ DE LA PEÑA"
+  },
+  {
+    "url": "https://facsimile.fyi/to/7K3M9QXA2F/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456",
+    "handle": "7K3M9QXA2F",
+    "name": "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+  },
+  {
+    "url": "https://facsimile.fyi/to/7K3M9QX/MARGOT",
+    "handle": null,
+    "name": null
+  },
+  {
+    "url": "https://facsimile.fyi/to/7K3M9QXA2F0/MARGOT",
+    "handle": null,
+    "name": null
+  },
+  {
+    "url": "facsimile://fax/7K3M9QXA2F/MARGOT",
+    "handle": null,
+    "name": null
   }
 ]

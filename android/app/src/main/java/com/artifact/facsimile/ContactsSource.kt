@@ -82,7 +82,8 @@ object ContactsSource {
         return list.filter { r ->
             r.name.orEmpty().contains(q, ignoreCase = true) ||
                 (qDigits.isNotEmpty() && r.number.contains(qDigits)) ||
-                (PhoneNumber.isEmail(r.number) && r.number.contains(q, ignoreCase = true))
+                (PhoneNumber.isEmail(r.number) && r.number.contains(q, ignoreCase = true)) ||
+                (r.handle != null && r.number.contains(q, ignoreCase = true))
         }
     }
 }

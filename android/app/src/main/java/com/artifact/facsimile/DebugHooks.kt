@@ -30,6 +30,7 @@ import org.json.JSONObject
  *                          000000 when unset, the VERIFY_DEV_CODE of
  *                          server/.dev.vars.example
  *     skip_setup=1         do not open setup when there is no station
+ *     fake_station=1       take a made-up claimed station, offline (for screens, not sending)
  *     fixtures=1           put the bundled fixture faxes on the roll
  *     render_samples=1     render the renderer page's own samples
  *     print_fixture=1      print a fixture a few seconds after launch
@@ -62,6 +63,10 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the station and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        if (e("fake_station") == "1") {
+            station.adopt(StationConfig(Servers.default, "MARGOT", "+151****0142", "debug-station", "debug-token", handle = "7K3M9QXA2F"))
+            logInfo(Tag.DEBUG, "Took a made-up station")
+        }
         val name = e("name")
         val number = e("number")
         val server = e("server") ?: station.config.value?.server ?: Servers.default
@@ -106,7 +111,7 @@ object DebugHooks {
             val bytes = context.assets.open("fixtures/$file").use { it.readBytes() }
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            station.store.saveFax(id, bytes, opts.outWidth, opts.outHeight, "FX-00000${i + 1}", Party("MARGOT", null), null, base + i * 60_000L)
+            station.store.saveFax(id, bytes, opts.outWidth, opts.outHeight, "FX-00000${i + 1}", Party("MARGOT", null, "7K3M9QXA2F"), null, base + i * 60_000L)
         }
         station.reload()
         station.refreshWidgets()

@@ -18,7 +18,7 @@ class ApiError(val status: Int, val body: String) : IOException("$status $body")
 class ApiClient(server: String, private val token: String? = null) {
     private val base = server.trimEnd('/')
 
-    data class Registration(val id: String, val token: String)
+    data class Registration(val id: String, val token: String, val handle: String? = null)
 
     /** One recipient's outcome in the send response. */
     data class RecipientResult(val to: String, val status: String, val error: String?)
@@ -38,7 +38,7 @@ class ApiClient(server: String, private val token: String? = null) {
         val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width).put("code", code)
         val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
-        return Registration(o.getString("id"), o.getString("token"))
+        return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
     }
 
     // Sending

@@ -101,6 +101,21 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   are scaled to 576 px wide. The app is a share target for text and images,
   and publishes recent recipients as sharing shortcuts, so they appear by name
   in Android's share sheet.
+- **Links to a person.** `https://facsimile.fyi/to/<HANDLE>/<NAME>` (an App
+  Link with `autoVerify`, which needs `/.well-known/assetlinks.json` live on
+  facsimile.fyi) and `facsimile://to/<HANDLE>/<NAME>` open the add sheet over
+  the roll: NAME, the handle in small type, ADD and FAX. `DeepLink.kt` parses
+  them case-insensitively (I and L read as 1, O as 0; names cut to 32
+  characters), against `docs/fixtures/deep-links.json`, which the iOS tests
+  read too. Another kind or a bad handle just opens the app. A link opened
+  before setup is kept and opens once the station is claimed. Saved people are
+  `people.json` in the app's storage and the PEOPLE section of the recipient
+  picker; a fax to one is sent to `~HANDLE`. Long press on a fax whose sender
+  has a handle offers REPLY and ADD SENDER.
+
+  ```sh
+  adb shell am start -a android.intent.action.VIEW -d 'facsimile://to/7K3M9QXA2F/MARGOT'
+  ```
 - **Token.** Encrypted with an AES-GCM key held in the Android Keystore, never
   in a plain file. (EncryptedSharedPreferences is deprecated; this is the same
   idea without the library.)
@@ -122,6 +137,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `name=…` `number=…` | Ask for a code for this number (or address), claim it with `code`, and skip setup. |
 | `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
 | `skip_setup=1` | Do not open setup when there is no station. |
+| `fake_station=1` | Take a made-up claimed station without the server, for screens (sending fails). |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |
