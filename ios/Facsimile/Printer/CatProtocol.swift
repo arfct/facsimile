@@ -1,0 +1,249 @@
+//  Ported from CTP500-Print-Server (https://github.com/jamesccupps/CTP500-Print-Server),
+//  ctp500/catproto.py. Its licence:
+//
+//  MIT License
+//
+//  Copyright (c) 2026 James Cupps
+//
+//  Permission is hereby granted, free of charge, to any person obtaining a copy
+//  of this software and associated documentation files (the "Software"), to deal
+//  in the Software without restriction, including without limitation the rights
+//  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//  copies of the Software, and to permit persons to whom the Software is
+//  furnished to do so, subject to the following conditions:
+//
+//  The above copyright notice and this permission notice shall be included in all
+//  copies or substantial portions of the Software.
+//
+//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+//  SOFTWARE.
+
+import Foundation
+
+/// The "cat printer" dialect, which most CTP500 units speak. Every command is
+/// a framed packet:
+///
+///     51 78 <cmd> 00 <len lo> <len hi> <payload> <crc8 of payload> FF
+///
+///     A4 [30+n]      darkness level n = 1...5
+///     AF [lo hi]     heating energy
+///     BE [0|1]       image or text mode
+///     BD [n]         motor speed, sent again every 200 rows
+///     A2 [48 bytes]  one row of dots, LSB = leftmost, 1 = black
+///     BF [runs]      one row run-length coded, (colour << 7) | count, used when shorter than A2
+///     A3 [00]        device state; answered with 51 78 A3 01 ...
+///     AE [10] / [00] printer to host: pause / resume sending
+///
+/// Byte for byte the same as `catproto.build_job`; the unit tests compare
+/// against its output in tools/printer-fixtures.
+enum CatProtocol {
+    static let prefix: [UInt8] = [0x51, 0x78]
+    static let deviceState: UInt8 = 0xA3
+    static let deviceInfo: UInt8 = 0xA8
+    static let flow: UInt8 = 0xAE
+
+    static let speed: UInt8 = 20
+    static let rowFeedEvery = 200
+    static let rowBytes = 48
+
+    /// The reference's presets: (level 1...5, energy).
+    enum Darkness: String, Sendable, CaseIterable {
+        case light, normal, dark, darkest
+
+        var setting: (level: UInt8, energy: UInt16) {
+            switch self {
+            case .light: (2, 10000)
+            case .normal: (3, 14000)
+            case .dark: (4, 19000)
+            case .darkest: (5, 26000)
+            }
+        }
+    }
+
+    struct Packet: Equatable, Sendable {
+        var cmd: UInt8
+        var payload: [UInt8]
+    }
+
+    /// CRC-8, polynomial 0x07, initial value 0.
+    static func crc8<C: Collection>(_ data: C) -> UInt8 where C.Element == UInt8 {
+        var crc: UInt8 = 0
+        for b in data {
+            crc ^= b
+            for _ in 0..<8 {
+                crc = crc & 0x80 != 0 ? (crc << 1) ^ 0x07 : crc << 1
+            }
+        }
+        return crc
+    }
+
+    static func packet(_ cmd: UInt8, _ payload: [UInt8]) -> [UInt8] {
+        var out = [UInt8]()
+        append(cmd, payload, to: &out)
+        return out
+    }
+
+    static func append(_ cmd: UInt8, _ payload: [UInt8], to out: inout [UInt8]) {
+        let n = payload.count
+        out += prefix
+        out += [cmd, 0, UInt8(n & 0xFF), UInt8(n >> 8)]
+        out += payload
+        out += [crc8(payload), 0xFF]
+    }
+
+    /// Every well-formed packet in a byte stream; garbage is skipped.
+    static func parsePackets(_ data: [UInt8]) -> [Packet] {
+        parse(data).packets
+    }
+
+    /// The packets, and how many bytes were used up: a caller buffering a
+    /// stream keeps the bytes from `consumed` on, which may hold the start of
+    /// a packet whose end has not come yet.
+    static func parse(_ data: [UInt8]) -> (packets: [Packet], consumed: Int) {
+        var out: [Packet] = []
+        var i = 0
+        while true {
+            guard let at = find(prefix: data, from: i) else {
+                // Keep a trailing 0x51 that may begin the next packet.
+                let keep = data.last == prefix[0] ? 1 : 0
+                return (out, data.count - keep)
+            }
+            i = at
+            if i + 6 > data.count { return (out, i) }
+            let n = Int(data[i + 4]) | Int(data[i + 5]) << 8
+            let end = i + 6 + n + 2
+            if end > data.count { return (out, i) }
+            let payload = Array(data[(i + 6)..<(i + 6 + n)])
+            if data[end - 1] == 0xFF, data[end - 2] == crc8(payload) {
+                out.append(Packet(cmd: data[i + 2], payload: payload))
+                i = end
+            } else {
+                i += 1
+            }
+        }
+    }
+
+    private static func find(prefix data: [UInt8], from start: Int) -> Int? {
+        var i = start
+        while i + 1 < data.count {
+            if data[i] == prefix[0], data[i + 1] == prefix[1] { return i }
+            i += 1
+        }
+        return nil
+    }
+
+    /// Run-length codes one packed row (MSB first, 1 = black); nil when the
+    /// raw row is no longer.
+    static func rle(_ row: ArraySlice<UInt8>) -> [UInt8]? {
+        var runs = [UInt8]()
+        var colour: UInt8? = nil
+        var count = 0
+        let limit = rowBytes
+        for byte in row {
+            for bit in stride(from: 7, through: 0, by: -1) {
+                let px = (byte >> UInt8(bit)) & 1
+                if px == colour {
+                    count += 1
+                    continue
+                }
+                if let c = colour {
+                    while count > 127 {
+                        runs.append(c << 7 | 127)
+                        count -= 127
+                    }
+                    runs.append(c << 7 | UInt8(count))
+                    if runs.count > limit { return nil }
+                }
+                colour = px
+                count = 1
+            }
+        }
+        guard let c = colour else { return [] }
+        while count > 127 {
+            runs.append(c << 7 | 127)
+            count -= 127
+        }
+        runs.append(c << 7 | UInt8(count))
+        return runs.count <= limit ? runs : nil
+    }
+
+    /// Each byte's bits reversed: the printer wants the leftmost dot in bit 0.
+    static let lsb: [UInt8] = (0..<256).map { i in
+        var v = UInt8(i), r: UInt8 = 0
+        for _ in 0..<8 {
+            r = r << 1 | (v & 1)
+            v >>= 1
+        }
+        return r
+    }
+
+    enum EncodeError: Error, Equatable {
+        case wrongLength(expected: Int, got: Int)
+    }
+
+    /// A complete job from packed rows (MSB = leftmost dot, 1 = black).
+    ///
+    /// `feedDots` blank rows follow the print to push it past the tear bar.
+    /// Blank rows rather than the A1 feed command, which some firmware ignores.
+    static func buildJob(rows: [UInt8], height: Int, darkness: Darkness = .normal,
+                         feedDots: Int = 96, textMode: Bool = false) throws -> [UInt8] {
+        guard rows.count == rowBytes * height else {
+            throw EncodeError.wrongLength(expected: rowBytes * height, got: rows.count)
+        }
+        let feed = max(0, feedDots)
+        let all = rows + [UInt8](repeating: 0, count: rowBytes * feed)
+        let total = height + feed
+        let (level, energy) = darkness.setting
+        var out = [UInt8]()
+        out.reserveCapacity(total * 24 + 64)
+        append(0xA4, [0x30 + level], to: &out)
+        append(0xAF, [UInt8(energy & 0xFF), UInt8(energy >> 8)], to: &out)
+        append(0xBE, [textMode ? 1 : 0], to: &out)
+        append(0xBD, [speed], to: &out)
+        for y in 0..<total {
+            let row = all[(y * rowBytes)..<((y + 1) * rowBytes)]
+            if let coded = rle(row) {
+                append(0xBF, coded, to: &out)
+            } else {
+                append(0xA2, row.map { lsb[Int($0)] }, to: &out)
+            }
+            if (y + 1) % rowFeedEvery == 0 {
+                append(0xBD, [speed], to: &out)
+            }
+        }
+        append(0xBD, [0x00], to: &out)
+        append(deviceState, [0x00], to: &out)
+        return out
+    }
+
+    static func stateRequest() -> [UInt8] { packet(deviceState, [0x00]) }
+    static func infoRequest() -> [UInt8] { packet(deviceInfo, [0x00]) }
+
+    /// A3 reply, first byte: 01 out of paper (an open lid reads the same on
+    /// the reference's printer), 02 lid open, 04 overheated, 08 low battery.
+    struct State: Equatable, Sendable {
+        var flags: UInt8
+        /// Out of paper or lid open: nothing will come out.
+        var blocking: Bool { flags & 0x03 != 0 }
+    }
+
+    /// The last state reply in `data`, if any.
+    static func state(in packets: [Packet]) -> State? {
+        packets.last { $0.cmd == deviceState && !$0.payload.isEmpty }.map { State(flags: $0.payload[0]) }
+    }
+
+    /// True when the printer asked to pause, false to resume, nil when there
+    /// is no flow packet.
+    static func flowSignal(_ packets: [Packet]) -> Bool? {
+        var signal: Bool? = nil
+        for p in packets where p.cmd == flow && !p.payload.isEmpty {
+            signal = p.payload[0] != 0
+        }
+        return signal
+    }
+}

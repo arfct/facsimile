@@ -111,3 +111,9 @@ Swift and Kotlin unit tests compare against.
   matches either. Other variants may exist.
 - Print speed over Low Energy: one unit moved a full page in under 2 s at MTU
   247. Not measured here.
+- iOS: the Core Bluetooth service has only run in the Simulator, which has no
+  Bluetooth (the Printer page says so). Scan, connect, the A3 check, write
+  pacing (about 5.6 KB/s plus AE pause/resume) and the end-of-job state reply
+  are untested on a printer. The encoders match the fixtures byte for byte.
+- iOS reaches only the cat dialect. An ESC/POS-only CTP500 will answer
+  nothing on Low Energy, and the Printer page says it cannot be used.
