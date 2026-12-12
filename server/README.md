@@ -18,14 +18,18 @@ npm run check   # Biome, tsc, forms bundle up to date, Vitest
 
 ## Secrets
 
-Claiming a number is proven by a code texted to it through Twilio Verify. In
-production these are Workers secrets:
+Claiming a number is proven by a code the Worker makes and texts to it
+through Twilio Messaging. In production these are Workers secrets:
 
-| Secret                      | What                                          |
-| --------------------------- | --------------------------------------------- |
-| `TWILIO_ACCOUNT_SID`        | The Twilio account                            |
-| `TWILIO_AUTH_TOKEN`         | Its auth token (HTTP Basic auth with the SID) |
-| `TWILIO_VERIFY_SERVICE_SID` | The Verify service that sends the codes       |
+| Secret               | What                                                  |
+| -------------------- | ----------------------------------------------------- |
+| `TWILIO_ACCOUNT_SID` | The Twilio account                                    |
+| `TWILIO_AUTH_TOKEN`  | Its auth token (HTTP Basic auth with the SID)         |
+| `TWILIO_FROM`        | The verified toll-free number the codes are sent from |
+
+The number must pass Twilio's toll-free verification before texts to US and
+Canadian numbers are delivered; until then Twilio accepts each send and the
+carrier blocks it (error 30032), so the app waits for a code that never comes.
 
 Without all three, `POST /api/v1/verifications` and a claim by code answer
 `503 { "error": "verification-unavailable" }`, and nobody can claim a number.
@@ -54,7 +58,8 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 | Path                        | What                                                                        |
 | --------------------------- | --------------------------------------------------------------------------- |
 | `src/index.ts`              | Routes, accounts, sending, receiving                                        |
-| `src/verify.ts`             | The code provider: Twilio Verify over `fetch`, or the dev code              |
+| `src/verify.ts`             | Codes for numbers: texted by Twilio Messaging over `fetch`, or the dev code |
+| `src/codes.ts`              | Codes the Worker makes: six digits, hashed in D1, checked once              |
 | `src/email.ts`              | Email-address stations (hidden): codes made, hashed, mailed and checked     |
 | `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself          |
 | `src/sample-fax.ts`         | The review account's sample faxes, text and picture                         |
@@ -134,13 +139,16 @@ call except asking for a code and claiming by code needs
 
 **Ask for a code:** `POST /api/v1/verifications` with `{ number }`.
 
-- `202`, no body. Twilio Verify texts a six-digit code to the number.
-- `400` `bad-number` if `number` is not E.164, or Twilio will not text it.
+- `202`, no body. The Worker texts a six-digit code to the number through
+  Twilio Messaging: `FACSIMILE CODE 123456. IT WORKS ONCE, FOR 10 MINUTES.`
+  and a last line `@facsimile.fyi #123456`, for iOS and the browser to offer it.
+- `400` `bad-number` if `number` is not E.164, or Twilio will not text it
+  (not a mobile, a country not allowed, or the number texted STOP).
 - `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
   hour from one client address (`CF-Connecting-IP`), or when Twilio's own
-  limit for the number is reached.
+  request limit is reached.
 - `503` `verification-unavailable` without the Twilio secrets (and no dev
-  code), or when Twilio fails or refuses our credentials.
+  code), or when Twilio fails or refuses our credentials or our number.
 
 The hourly limits are counted in D1 (`verification_requests`), one row per
 request under `number:` or `address:` and a SHA-256 hex digest, never the
@@ -155,8 +163,8 @@ limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
   the digits texted to the number.
 - `201` `{ id, token, number, name, kind, width, handle }`. The token is shown
   once and stored as a SHA-256 hash. `handle` is the address's handle (below).
-- `403` `code-rejected` for a wrong or expired code. Twilio limits wrong
-  guesses per code itself.
+- `403` `code-rejected` for a wrong, used or expired code. A code dies at
+  the fifth wrong guess.
 - `400` `bad-code` if `code` is not a string of 4 to 10 digits.
 - `503` `verification-unavailable` as above.
 
@@ -175,9 +183,12 @@ before verification existed are not. Only a station on a verified number can
 send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
 `403 { "error": "unverified" }` otherwise. Receiving is not restricted.
 
-The server never stores a code: Twilio holds it, and the Worker asks Twilio
-whether a code is right (`VerificationCheck`, approved when its `status` is
-`approved`).
+The server stores no code and no number for it: `email_codes` (migration
+`0003`, named before numbers used it) keys a number's row by SHA-256 of
+`number:` and the number, and keeps SHA-256 of the key and the code. A code
+lives 10 minutes, works once, dies at the fifth wrong guess, and is replaced
+by the next one asked for. A failed send removes it. Checking a code does not
+call Twilio, which bills the text only.
 
 #### Handles
 
@@ -209,8 +220,8 @@ renderer where the number would be (cut to 24 characters around `...` when
 longer, to fit the strip), and never logged.
 
 - The Worker makes the code itself: six digits from `crypto.getRandomValues`,
-  mailed as plain text by `env.EMAIL.send(...)`. No Twilio; claiming by email
-  works with no Twilio secrets.
+  mailed as plain text by `env.EMAIL.send(...)`, as a number's code is texted
+  (`src/codes.ts`). No Twilio; claiming by email works with no Twilio secrets.
 - D1 keeps only hashes (`email_codes`, migration `0003`): the key is SHA-256 of
   the address, the code is SHA-256 of the key and the code. A code lives 10
   minutes, works once, dies at the fifth wrong guess, and is replaced by the

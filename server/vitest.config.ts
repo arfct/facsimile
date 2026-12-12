@@ -18,7 +18,7 @@ export default defineConfig(async () => {
             VERIFY_DEV_CODE: "000000",
             TWILIO_ACCOUNT_SID: "",
             TWILIO_AUTH_TOKEN: "",
-            TWILIO_VERIFY_SERVICE_SID: "",
+            TWILIO_FROM: "",
           },
         },
       }),
