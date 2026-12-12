@@ -568,6 +568,10 @@ figcaption::before {
   max-width: 32em;
 }
 
+.claims.four li::before {
+  content: "REF " counter(claim, decimal-leading-zero) "/04";
+}
+
 .plain {
   max-width: 40em;
   margin: 28px 0 0;
