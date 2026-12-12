@@ -42,7 +42,9 @@ struct FaxWidgetView: View {
 
     var body: some View {
         FaxSheetView(image: entry.image, fit: family == .systemSmall ? .smooth : .hard)
-            .containerBackground(for: .widget) { Palette.ground }
+            // Nothing behind the print: the tile is the system's glass
+            // (`TransparentWidgetBackground.m`).
+            .containerBackground(.clear, for: .widget)
             .accessibilityLabel(entry.ref.map { "FAX \($0)" } ?? "NO FAX")
     }
 }

@@ -180,13 +180,14 @@ struct WidgetPreview: View {
             .padding(.vertical, 40)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(white: 0.3))
+        .background(LinearGradient(colors: [.orange, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     private func tile(_ view: some View, width: CGFloat, height: CGFloat) -> some View {
         view
             .frame(width: width, height: height)
-            .background(Palette.ground)
+            // A stand-in for the glass tile, which only the Home Screen draws.
+            .background(.ultraThinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

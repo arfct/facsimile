@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// Colours shared by the roll and the widget. The paper is white in both
-/// appearances; the ground darkens in dark mode.
+/// appearances; the roll's ground darkens in dark mode.
 enum Palette {
     static let paper = Color.white
     static let ground = Color(uiColor: UIColor { traits in
@@ -23,56 +24,99 @@ enum DotScale {
     }
 }
 
-/// The latest fax as the widget shows it, top of the sheet first, the rest
-/// cut off at the bottom.
+/// A piece of paper torn off the roll on the printer's tear bar: even teeth
+/// along the top, the bottom, or both. The teeth of a bottom edge fit those
+/// of the top edge of the piece below it.
+struct TornPaper: Shape {
+    var top = true
+    var bottom = true
+
+    static let tooth: CGFloat = 5
+    static let depth: CGFloat = 3
+
+    func path(in rect: CGRect) -> Path {
+        // The teeth, as offsets from an edge's outer line: 0 at a point, 1 in a notch.
+        var teeth: [(x: CGFloat, notch: CGFloat)] = [(rect.minX, 1)]
+        var x = rect.minX
+        while x < rect.maxX {
+            teeth.append((min(rect.maxX, x + Self.tooth / 2), 0))
+            teeth.append((min(rect.maxX, x + Self.tooth), 1))
+            x += Self.tooth
+        }
+        var p = Path()
+        if top {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY + Self.depth))
+            for t in teeth.dropFirst() { p.addLine(to: CGPoint(x: t.x, y: rect.minY + t.notch * Self.depth)) }
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        }
+        if bottom {
+            for t in teeth.reversed() { p.addLine(to: CGPoint(x: t.x, y: rect.maxY - Self.depth + t.notch * Self.depth)) }
+        } else {
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The latest fax as the widget shows it: one print torn off the roll, set in
+/// from the widget's edges with a shadow around it and nothing behind it, so
+/// the widget's glass shows. Top of the sheet first.
 ///
+/// - A sheet that fits ends in a torn edge. A longer one runs off the bottom
+///   of the widget.
 /// - `.hard` (medium, large): each dot is a whole number of device pixels, the
-///   largest that fits, drawn with no smoothing; the sheet is a centred strip
-///   of paper on the ground.
-/// - `.smooth` (small): the sheet is scaled down to the full width, smoothed.
+///   largest that fits inside the inset, drawn with no smoothing.
+/// - `.smooth` (small): the sheet is scaled down to the width inside the
+///   inset, smoothed.
 struct FaxSheetView: View {
     enum Fit { case hard, smooth }
 
     var image: UIImage?
     var dots: Int = 384
     var fit: Fit
+    /// The space between the print and the widget's edges.
+    var inset: CGFloat = 14
+
+    /// Blank paper above and below the sheet, clear of the teeth.
+    static let head: CGFloat = 8
 
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            switch fit {
-            case .smooth:
-                paper(width: size.width, height: size.height) {
-                    if let image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .frame(width: size.width,
-                                   height: Self.rows(of: image, dots: dots) * size.width / CGFloat(dots))
-                    }
-                }
-            case .hard:
-                if let pt = DotScale.pointsPerDot(width: size.width, dots: dots, displayScale: displayScale) {
-                    let sheetWidth = CGFloat(dots) * pt
-                    ZStack(alignment: .top) {
-                        Palette.ground
-                        paper(width: sheetWidth, height: size.height) {
-                            if let image {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .interpolation(.none)
-                                    .antialiased(false)
-                                    .frame(width: sheetWidth, height: Self.rows(of: image, dots: dots) * pt)
-                            }
-                        }
-                    }
-                    .frame(width: size.width, height: size.height)
-                } else {
-                    FaxSheetView(image: image, dots: dots, fit: .smooth)
+            let room = max(0, size.width - 2 * inset)
+            let hard = fit == .hard ? DotScale.pointsPerDot(width: room, dots: dots, displayScale: displayScale) : nil
+            let pt = hard ?? room / CGFloat(dots)
+            let width = CGFloat(dots) * pt
+            let rows = image.map { Self.rows(of: $0, dots: dots) * pt }
+            // Blank paper fills the inset; a sheet is as tall as it is.
+            let whole = rows.map { $0 + 2 * Self.head } ?? size.height - 2 * inset
+            let fits = whole <= size.height - 2 * inset
+            let height = fits ? whole : size.height - inset
+            let shape = TornPaper(top: true, bottom: fits)
+            ZStack(alignment: .top) {
+                shape.fill(Palette.paper)
+                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                if let image, let rows {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(hard == nil ? .high : .none)
+                        .antialiased(hard == nil)
+                        .widgetAccentedRenderingMode(.fullColor)
+                        .frame(width: width, height: rows)
+                        .padding(.top, Self.head)
+                        .frame(width: width, height: height, alignment: .top)
+                        .clipShape(shape)
                 }
             }
+            .frame(width: width, height: height)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .offset(y: inset)
         }
     }
 
@@ -82,14 +126,5 @@ struct FaxSheetView: View {
         let w = image.size.width * image.scale
         let h = image.size.height * image.scale
         return w > 0 ? h * CGFloat(dots) / w : 0
-    }
-
-    private func paper(width: CGFloat, height: CGFloat, @ViewBuilder content: () -> some View) -> some View {
-        ZStack(alignment: .top) {
-            Palette.paper
-            content()
-        }
-        .frame(width: width, height: height, alignment: .top)
-        .clipped()
     }
 }

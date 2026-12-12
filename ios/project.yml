@@ -150,17 +150,34 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: YES
 
+  # Places the widget on the simulator's Home Screen through SpringBoard,
+  # for screenshots. Its tests skip unless asked by an env variable.
+  FacsimileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: FacsimileUITests
+    dependencies:
+      - target: Facsimile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.uitests
+        TEST_TARGET_NAME: Facsimile
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   Facsimile:
     build:
       targets:
         Facsimile: all
         FacsimileTests: [test]
+        FacsimileUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - FacsimileTests
+        - FacsimileUITests
     archive:
       config: Release

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The roll: one strip of receipt paper on a plain ground, coming out of a
-/// printer's slot at the bottom of the screen. The newest fax is nearest the
-/// slot. There is nothing else in the feed.
+/// The roll: receipt paper on a plain ground, coming out of a printer's slot
+/// at the bottom of the screen, each fax torn from the next. The newest fax
+/// is nearest the slot. There is nothing else in the feed.
 struct RollView: View {
     @Environment(Station.self) private var station
     @Environment(\.displayScale) private var displayScale
@@ -26,6 +26,11 @@ struct RollView: View {
     static let dotsPerSecond: CGFloat = 200
 
     static let slotHeight: CGFloat = 64
+    /// Blank paper above a fax, left by the feed after the one before it.
+    static let headDots: CGFloat = 16
+    /// The gap between two torn pieces, and the lip of paper above the slot.
+    static let tear: CGFloat = 10
+    static let lip: CGFloat = 12
 
     var body: some View {
         GeometryReader { geo in
@@ -58,50 +63,56 @@ struct RollView: View {
         let waiting = Set(station.printQueue.map(\.id))
         let shown = station.faxes.filter { !waiting.contains($0.id) }
         return VStack(spacing: 0) {
-            // The top of the roll: a torn edge, so the strip reads as paper.
-            TornEdge()
-                .fill(Palette.paper)
-                .frame(width: width, height: 10)
             ForEach(shown) { fax in
                 faxRow(fax, pt: pt, width: width)
             }
-            // The paper still inside the printer, a lip above the slot.
-            Palette.paper.frame(width: width, height: 12)
+            // The paper still inside the printer, a lip above the slot, torn
+            // where the last fax came off. While a fax prints it is part of
+            // that fax's piece.
+            if station.printing == nil {
+                piece(TornPaper(top: true, bottom: false), width: width) {
+                    Palette.paper.frame(width: width, height: Self.lip)
+                }
+            }
         }
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
     }
 
+    /// One piece of paper, with its shadow.
+    private func piece(_ shape: TornPaper, width: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .clipShape(shape)
+            .background(shape.fill(Palette.paper).shadow(color: .black.opacity(0.22), radius: 3, y: 1))
+    }
+
+    /// Each fax is its own piece, torn from the one after it. The one
+    /// printing is still on the roll: its piece runs down into the slot, as
+    /// tall as the torn piece, the gap and the lip will be, so nothing moves
+    /// when it is cut.
     @ViewBuilder
     private func faxRow(_ fax: SavedFax, pt: CGFloat, width: CGFloat) -> some View {
         let isPrinting = station.printing?.id == fax.id
         let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
-        VStack(spacing: 0) {
-            Palette.paper
-                .frame(width: width, height: visibleRows * pt)
-                .overlay(alignment: .top) {
-                    if let image = station.image(for: fax) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .interpolation(.none)
-                            .antialiased(false)
-                            .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
+        piece(TornPaper(top: true, bottom: !isPrinting), width: width) {
+            VStack(spacing: 0) {
+                Palette.paper.frame(width: width, height: Self.headDots * pt)
+                Palette.paper
+                    .frame(width: width, height: visibleRows * pt)
+                    .overlay(alignment: .top) {
+                        if let image = station.image(for: fax) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .interpolation(.none)
+                                .antialiased(false)
+                                .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
+                        }
                     }
-                }
-                .clipped()
-            Palette.paper
-                .frame(width: width, height: tail * pt)
-                .overlay(alignment: .bottom) {
-                    // Where the fax was cut from the roll.
-                    if !isPrinting {
-                        CutLine().stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                            .foregroundStyle(Color.black.opacity(0.18))
-                            .frame(width: width, height: 1)
-                    }
-                }
+                    .clipped()
+                Palette.paper.frame(width: width, height: tail * pt + (isPrinting ? Self.tear + Self.lip : 0))
+            }
         }
+        .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
     }
@@ -180,26 +191,6 @@ struct RollView: View {
     }
 }
 
-/// A torn top edge: small irregular teeth.
-struct TornEdge: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        let step: CGFloat = 6
-        var x = rect.minX
-        var i = 0
-        let depths: [CGFloat] = [0.2, 0.7, 0.35, 0.9, 0.5, 0.15, 0.8, 0.45]
-        while x <= rect.maxX {
-            p.addLine(to: CGPoint(x: x, y: rect.minY + rect.height * depths[i % depths.count]))
-            x += step
-            i += 1
-        }
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// The tear bar's teeth.
 struct TearBar: Shape {
     func path(in rect: CGRect) -> Path {
@@ -213,15 +204,6 @@ struct TearBar: Shape {
             x += tooth
         }
         p.closeSubpath()
-        return p
-    }
-}
-
-struct CutLine: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         return p
     }
 }

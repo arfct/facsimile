@@ -92,7 +92,12 @@ values 0 and 255.
 - Nobody has listened to the sounds.
 - The share extension was built but not driven from another app's share
   sheet. Its compose view and send code were exercised from the app.
-- The widget was not placed on a Home Screen. Its view was drawn in the app at
-  the three family sizes (`FACSIMILE_SHOW=widgets`).
+- The small widget was not seen on a Home Screen; the medium and the large
+  were. To place one on the simulator's Home Screen, where alone the glass
+  tile is drawn:
+  `TEST_RUNNER_FACSIMILE_PLACE_WIDGET=small|medium|large xcodebuild … test-without-building -only-testing:FacsimileUITests/WidgetPlacementUITests/testPlaceWidget`.
+  `FACSIMILE_SHOW=widgets` draws the view in the app at three sizes over a
+  stand-in for the glass.
+- The widget in a tinted Home Screen was not looked at.
 - Background refresh (`BGAppRefreshTask`) is registered and scheduled; it has
   not been seen to run.
