@@ -1,0 +1,333 @@
+package com.artifact.facsimile
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothStatusCodes
+import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.UUID
+import kotlin.concurrent.thread
+
+class PrinterException(message: String) : IOException(message)
+
+/** Bytes the printer has sent and nobody has read yet. */
+class Inbox {
+    private val buffer = ByteArrayOutputStream()
+
+    @Synchronized
+    fun add(bytes: ByteArray) = buffer.write(bytes)
+
+    @Synchronized
+    fun take(): ByteArray = buffer.toByteArray().also { buffer.reset() }
+}
+
+/**
+ * One connection to a printer. Writes are chunked and paced; with [flow] the
+ * printer's cat-dialect pause and resume packets hold sending off. As
+ * CTP500-Print-Server's transport.py.
+ */
+abstract class PrinterLink {
+    protected val inbox = Inbox()
+    private var pending = ByteArray(0)
+    private var pausedSince: Long? = null
+
+    abstract suspend fun open()
+    abstract fun close()
+    protected abstract val chunkSize: Int
+    protected abstract val chunkDelayMs: Long
+    protected abstract suspend fun send(chunk: ByteArray)
+
+    suspend fun write(data: ByteArray, flow: Boolean) {
+        var sent = 0
+        pausedSince = null
+        while (sent < data.size) {
+            if (flow) {
+                readFlow()
+                val since = pausedSince
+                if (since != null) {
+                    if (System.currentTimeMillis() - since > 20_000) throw PrinterException("the printer stopped taking paper (out of paper or lid open?)")
+                    delay(20)
+                    continue
+                }
+            }
+            val end = minOf(data.size, sent + chunkSize)
+            send(data.copyOfRange(sent, end))
+            sent = end
+            if (chunkDelayMs > 0) delay(chunkDelayMs)
+        }
+    }
+
+    /** Reads pause and resume from what came in, keeping a packet cut in half for next time. */
+    private fun readFlow() {
+        val incoming = inbox.take()
+        if (incoming.isEmpty()) return
+        val data = pending + incoming
+        val packets = CatProtocol.parsePackets(data)
+        for (p in packets) {
+            if (p.cmd == CatProtocol.FLOW && p.payload.isNotEmpty()) {
+                pausedSince = if (p.payload[0].toInt() != 0) (pausedSince ?: System.currentTimeMillis()) else null
+            }
+        }
+        val rest = data.copyOfRange(packets.lastOrNull()?.end ?: 0, data.size)
+        pending = if (rest.size > 512) rest.copyOfRange(rest.size - 512, rest.size) else rest
+    }
+
+    /** Sends [command] and collects what comes back until the line goes quiet for 250 ms. */
+    suspend fun request(command: ByteArray, timeoutMs: Long): ByteArray {
+        inbox.take()
+        pending = ByteArray(0)
+        send(command)
+        val reply = ByteArrayOutputStream()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var lastAt = 0L
+        while (System.currentTimeMillis() < deadline) {
+            val got = inbox.take()
+            val now = System.currentTimeMillis()
+            if (got.isNotEmpty()) {
+                reply.write(got)
+                lastAt = now
+            } else if (lastAt > 0 && now - lastAt > 250) {
+                break
+            }
+            delay(20)
+        }
+        return reply.toByteArray()
+    }
+}
+
+/**
+ * Bluetooth Low Energy: service AE30 (some units AF30), write AE01 without
+ * response, notifications on AE02. Cat dialect only.
+ */
+@SuppressLint("MissingPermission")
+class BleLink(private val context: Context, private val device: BluetoothDevice) : PrinterLink() {
+    private var gatt: BluetoothGatt? = null
+    private var writer: BluetoothGattCharacteristic? = null
+    private var mtu = 23
+    private val ops = Mutex()
+    private var connected: CompletableDeferred<Boolean>? = null
+    private var discovered: CompletableDeferred<Boolean>? = null
+    private var op: CompletableDeferred<Int>? = null
+    private var mtuDone: CompletableDeferred<Int>? = null
+
+    override val chunkSize: Int get() = maxOf(20, mtu - 3)
+    // Write without response queues in the stack; a short pause keeps a burst from overflowing the printer.
+    override val chunkDelayMs: Long = 8
+
+    private val callback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                connected?.complete(true)
+            } else {
+                connected?.complete(false)
+                discovered?.complete(false)
+                op?.complete(-1)
+                mtuDone?.complete(23)
+                closed = true
+            }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            discovered?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            mtuDone?.complete(if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23)
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            op?.complete(status)
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            op?.complete(status)
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            if (c.uuid == NOTIFY) inbox.add(value)
+        }
+
+        @Deprecated("Before API 33")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < 33 && c.uuid == NOTIFY) c.value?.let(inbox::add)
+        }
+    }
+
+    @Volatile private var closed = false
+
+    override suspend fun open() {
+        val c = CompletableDeferred<Boolean>().also { connected = it }
+        gatt = withContext(Dispatchers.Main) { connectLe() }
+        val g = gatt ?: throw PrinterException("could not connect")
+        if (!withTimeoutOrFalse(12_000) { c.await() }) throw PrinterException("could not connect").also { close() }
+        val d = CompletableDeferred<Boolean>().also { discovered = it }
+        if (!g.discoverServices() || !withTimeoutOrFalse(10_000) { d.await() }) throw PrinterException("could not read the printer's services").also { close() }
+        val service = SERVICES.firstNotNullOfOrNull { g.getService(it) }
+        val all = listOfNotNull(service) + g.services
+        writer = all.firstNotNullOfOrNull { it.getCharacteristic(WRITE) }
+        val notify = all.firstNotNullOfOrNull { it.getCharacteristic(NOTIFY) }
+        if (writer == null || notify == null) {
+            close()
+            throw PrinterException("not a printer this app knows")
+        }
+        val m = CompletableDeferred<Int>().also { mtuDone = it }
+        mtu = if (g.requestMtu(247)) withTimeoutOr(5_000, 23) { m.await() } else 23
+        g.setCharacteristicNotification(notify, true)
+        notify.getDescriptor(CCCD)?.let { desc ->
+            gattOp {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    g.writeDescriptor(desc, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    desc.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    @Suppress("DEPRECATION")
+                    g.writeDescriptor(desc)
+                }
+            }
+        }
+        logInfo(Tag.PRINTER, "LE connected, MTU $mtu")
+    }
+
+    override suspend fun send(chunk: ByteArray) {
+        val g = gatt ?: throw PrinterException("not connected")
+        val c = writer ?: throw PrinterException("not connected")
+        if (closed) throw PrinterException("lost the printer")
+        val status = gattOp {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, chunk, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                @Suppress("DEPRECATION")
+                c.value = chunk
+                @Suppress("DEPRECATION")
+                g.writeCharacteristic(c)
+            }
+        }
+        if (status != BluetoothGatt.GATT_SUCCESS) throw PrinterException("lost the printer while sending")
+    }
+
+    /** One GATT operation at a time: start it, then wait for its callback. Retries while the stack is busy. */
+    private suspend fun gattOp(start: () -> Boolean): Int = ops.withLock {
+        repeat(50) {
+            val d = CompletableDeferred<Int>().also { op = it }
+            if (start()) return@withLock withTimeoutOr(5_000, -1) { d.await() }
+            if (closed) return@withLock -1
+            delay(10)
+        }
+        -1
+    }
+
+    @Suppress("DEPRECATION") // its replacement is newer than minSdk
+    private fun connectLe(): BluetoothGatt? = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+
+    override fun close() {
+        closed = true
+        runCatching { gatt?.disconnect() }
+        runCatching { gatt?.close() }
+        gatt = null
+    }
+
+    companion object {
+        private fun uuid16(short: String): UUID = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
+        val SERVICES = listOf(uuid16("ae30"), uuid16("af30"))
+        val WRITE = uuid16("ae01")
+        val NOTIFY = uuid16("ae02")
+        val CCCD = uuid16("2902")
+    }
+}
+
+/**
+ * Bluetooth Classic RFCOMM, either dialect: the SPP service, or channel 1
+ * when the printer does not publish it. 180-byte chunks, 10 ms apart.
+ */
+@SuppressLint("MissingPermission")
+class RfcommLink(private val adapter: BluetoothAdapter, private val device: BluetoothDevice) : PrinterLink() {
+    private var socket: BluetoothSocket? = null
+    override val chunkSize = EscPos.CHUNK_SIZE
+    override val chunkDelayMs = EscPos.CHUNK_DELAY_MS
+
+    override suspend fun open() = withContext(Dispatchers.IO) {
+        runCatching { adapter.cancelDiscovery() }
+        val tries: List<() -> BluetoothSocket> = listOf(
+            { device.createInsecureRfcommSocketToServiceRecord(SPP) },
+            {
+                // Channel 1 directly; a hidden method, so it may not be there.
+                device.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType).invoke(device, 1) as BluetoothSocket
+            },
+        )
+        var last: Exception? = null
+        for (make in tries) {
+            val s = try { make() } catch (e: Exception) { last = e; continue }
+            try {
+                s.connect()
+                socket = s
+                break
+            } catch (e: IOException) {
+                last = e
+                runCatching { s.close() }
+            }
+        }
+        val s = socket ?: throw PrinterException("could not connect (${last?.message ?: "no answer"})")
+        thread(name = "printer-rfcomm-read", isDaemon = true) {
+            val buf = ByteArray(256)
+            try {
+                val input = s.inputStream
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (n > 0) inbox.add(buf.copyOf(n))
+                }
+            } catch (_: IOException) {
+            }
+        }
+        logInfo(Tag.PRINTER, "RFCOMM connected")
+    }
+
+    override suspend fun send(chunk: ByteArray) = withContext(Dispatchers.IO) {
+        val s = socket ?: throw PrinterException("not connected")
+        try {
+            s.outputStream.write(chunk)
+            s.outputStream.flush()
+        } catch (e: IOException) {
+            close()
+            throw PrinterException("lost the printer while sending")
+        }
+    }
+
+    override fun close() {
+        runCatching { socket?.close() }
+        socket = null
+    }
+
+    companion object {
+        val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    }
+}
+
+private suspend fun withTimeoutOrFalse(ms: Long, block: suspend () -> Boolean): Boolean =
+    withTimeoutOr(ms, false, block)
+
+private suspend fun <T> withTimeoutOr(ms: Long, fallback: T, block: suspend () -> T): T =
+    try {
+        withTimeout(ms) { block() }
+    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+        fallback
+    }

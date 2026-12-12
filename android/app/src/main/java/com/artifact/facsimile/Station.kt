@@ -187,6 +187,8 @@ class Station private constructor(private val app: Context) {
             logInfo(Tag.STATION, "Confirmed ${t.id} printed: $status")
             refreshWidgets()
             arrive(saved)
+            // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
+            Printer.get(app).received(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
