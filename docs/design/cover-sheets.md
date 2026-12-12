@@ -29,6 +29,30 @@ Figma's antialiased render of the same board.
 A design that needs grey uses a pattern of whole dots, as the resolution chart
 and the hazard stripes do.
 
+### Units and scale
+
+The product's unit is 1/192 of the sheet's width, and a station draws a form
+at the scale its head allows (Nicholas, 2026-12-12; [issue #3](https://github.com/arfct/facsimile/issues/3)).
+
+| Head | Scale | One unit |
+|---|---|---|
+| 384 dots | 2x | 2 dots |
+| 576 dots | 3x | 3 dots |
+| 512 dots | 2.67x | 2.67 dots |
+| 360 dots | 1.875x | 1.875 dots |
+
+**This document and the board are at 2x.** Every figure here is in dots on a
+384-dot head, and `tools/fit.py` works in the same dots. Halve a figure to get
+units: the live width of 368 is 184 units, and the message at 13 is 6.5.
+
+The figures were not rewritten in units. The board's layer names and the
+fitter's output record sizes in 384ths, and halving the document alone would
+leave the three disagreeing.
+
+A 1-dot rule is half a unit at 2x and a third of a unit at 3x. A rule's weight
+is therefore given in the head's own dots, and a form draws a "1 dot" rule as
+one dot at every scale. The 3-dot and 6-dot rules scale with the sheet.
+
 ## The sheet
 
 - A sheet is a vertical stack 384 wide. Padding is 12 top, 8 left and right, 20 bottom.
@@ -110,7 +134,8 @@ so the widths of the label column are not known yet.
 The test was a threshold at 50% of Figma's antialiased export. The product's
 renderer may draw small type better than that, by hinting or by drawing at the
 printer's own dot count. Until it is shown to, 10 is the floor. On a 576-dot
-head the same layout is drawn at 1.5 times the size, so a 10 there is 15 dots.
+head the same layout is drawn at 3x where this document is 2x, so a 10 there
+is 15 dots.
 
 ## Fitted lines
 
@@ -264,7 +289,7 @@ line can be, and how to word a new form are in [`wording.md`](wording.md).
 - **Nothing has been printed.** Every claim about legibility comes from thresholding Figma's export, not from paper.
 - **The smallest-size rule is from one test**, described under [Smallest size](#smallest-size). The board has not been redrawn to meet it.
 - **The TTI line with a long station name.** With `MARGOT AND BARTHOLOMEW` as the sender, the fitter lands on size 12 at `wdth` 42.9, where the line was designed at 17 and the smallest-size rule asks for 10 on live text. The station name needs a length limit, or the line needs a second layout. Neither is decided.
-- **Wider heads.** Issue #1 proposes drawing the same layout at 1.5 times on 576-dot heads and 4/3 on 512. No sheet has been drawn at either.
-- **The product's renderer.** The board is drawn in Figma. Whether a Cloudflare Worker can shape Roboto Flex and solve the width axis within its limits is not tested.
+- **Other scales.** No sheet has been drawn at 3x for a 576-dot head, or at the two scales that aren't whole numbers. Whether the 3-dot and 6-dot rules should scale or stay fixed is a guess until one is.
+- **The product's renderer.** The board is drawn in Figma. In the product the receiving station draws the form in a browser or web view (issue #3). Whether a browser's text measurement solves a fitted line to the same `wdth` as `tools/fit.py`, and whether Safari and Chrome threshold to the same dots, is not tested.
 - **`tools/fit.py`** reproduces the board's settings for `MIKE`, `NICHOLAS`, `BARTHOLOMEW`, `A FAX FOR` and the TTI line. The other lines were not re-run after the tool was tidied for the repo.
 - **Photos and dithering** are not covered. No sheet has an image.
