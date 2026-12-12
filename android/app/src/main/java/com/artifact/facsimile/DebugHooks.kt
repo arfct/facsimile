@@ -1,0 +1,165 @@
+package com.artifact.facsimile
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Debug-build hooks, the Android form of iOS's FACSIMILE_* environment
+ * variables. Pass them as string extras to MainActivity:
+ *
+ *     adb shell am start -n com.artifact.facsimile/.MainActivity \
+ *       -e reset 1 -e name MARGOT -e number +15105550142 -e server http://10.0.2.2:8791
+ *
+ *     reset=1              forget the station, every saved fax and the recents
+ *     server=url           the server to register with
+ *     name=… number=…      register and skip setup
+ *     skip_setup=1         do not open setup when there is no station
+ *     fixtures=1           put the bundled fixture faxes on the roll
+ *     render_samples=1     render the renderer page's own samples
+ *     print_fixture=1      print a fixture a few seconds after launch
+ *     send_test=number     send a test fax with a photo through Sender
+ *     pin_widget=1         ask the launcher to add the widget (system dialog)
+ *     show=setup|compose|widgets   open that screen
+ *
+ * See android/README.md.
+ */
+object DebugHooks {
+    var skipSetup = false
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    fun run(context: Context, station: Station, intent: Intent, show: (String) -> Unit) {
+        val e = { key: String -> intent.getStringExtra(key) }
+        if (e("reset") == "1") {
+            station.reset()
+            logInfo(Tag.DEBUG, "Reset the station and the roll")
+        }
+        skipSetup = e("skip_setup") == "1"
+        val name = e("name")
+        val number = e("number")
+        val server = e("server") ?: station.config.value?.server ?: Servers.default
+        scope.launch {
+            if (name != null && number != null) {
+                skipSetup = true
+                try {
+                    station.register(name, number, server)
+                    logInfo(Tag.DEBUG, "Registered from launch extras")
+                    station.startPolling()
+                } catch (x: Exception) {
+                    logError(Tag.DEBUG, "Register from extras failed: ${x.message}")
+                }
+            }
+            if (e("fixtures") == "1") loadFixtures(context, station)
+            if (e("render_samples") == "1") renderSamples(context, station)
+            if (e("print_fixture") == "1") {
+                delay(3_000)
+                printFixture(context, station)
+            }
+            e("send_test")?.let { sendTest(it, station) }
+            if (e("pin_widget") == "1") {
+                val ok = androidx.glance.appwidget.GlanceAppWidgetManager(context)
+                    .requestPinGlanceAppWidget(FaxWidgetReceiver::class.java)
+                logInfo(Tag.DEBUG, "Asked the launcher to pin the widget: $ok")
+            }
+            e("show")?.let(show)
+        }
+    }
+
+    private fun fixtureNames(context: Context): List<String> =
+        context.assets.list("fixtures").orEmpty().filter { it.endsWith(".png") }.sorted()
+
+    fun loadFixtures(context: Context, station: Station) {
+        val names = fixtureNames(context)
+        val base = System.currentTimeMillis() - 3_600_000
+        names.forEachIndexed { i, file ->
+            val id = "fixture-${i + 1}"
+            if (station.store.contains(id)) return@forEachIndexed
+            val bytes = context.assets.open("fixtures/$file").use { it.readBytes() }
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            station.store.saveFax(id, bytes, opts.outWidth, opts.outHeight, "FX-00000${i + 1}", Party("MARGOT", null), null, base + i * 60_000L)
+        }
+        station.reload()
+        station.refreshWidgets()
+        logInfo(Tag.DEBUG, "Loaded ${names.size} fixtures; roll has ${station.faxes.value.size}")
+    }
+
+    /** Renders each of `window.facsimileSamples` through the path a received transmission takes, minus the server. */
+    suspend fun renderSamples(context: Context, station: Station) {
+        try {
+            val samples = JSONObject(FaxRenderer.evaluate(context, "window.facsimileSamples || {}"))
+            val names = samples.keys().asSequence().sorted().toList()
+            logInfo(Tag.DEBUG, "Renderer samples: ${names.joinToString(",")}")
+            for (name in names) {
+                val sample = samples.optJSONObject(name) ?: continue
+                val transmission = sample.optJSONObject("transmission") ?: continue
+                val id = "sample-$name"
+                transmission.put("id", id)
+                val photosJson = sample.optJSONArray("photos") ?: JSONArray()
+                val photos = (0 until photosJson.length()).map { photosJson.getString(it) }
+                try {
+                    val r = FaxRenderer.render(context, transmission, photos)
+                    station.store.remove(id)
+                    val saved = station.store.saveFax(
+                        id, r.png, r.bitmap.width, r.bitmap.height,
+                        transmission.optStringOrNull("ref"), Party(name.uppercase(), null), null,
+                    )
+                    logInfo(Tag.DEBUG, "Rendered sample $name: ${saved.width}x${saved.height}")
+                } catch (x: Exception) {
+                    logError(Tag.DEBUG, "Sample $name failed: ${x.message}")
+                }
+            }
+            station.reload()
+            station.refreshWidgets()
+        } catch (x: Exception) {
+            logError(Tag.DEBUG, "Samples failed: ${x.message}")
+        }
+    }
+
+    fun printFixture(context: Context, station: Station) {
+        val file = fixtureNames(context).firstOrNull() ?: return
+        val bytes = context.assets.open("fixtures/$file").use { it.readBytes() }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        val id = "print-${System.currentTimeMillis() / 1000}"
+        val saved = station.store.saveFax(id, bytes, opts.outWidth, opts.outHeight, "FX-TEST", Party("MARGOT", null), null)
+        logInfo(Tag.DEBUG, "Printing fixture as $id")
+        station.arrive(saved)
+        station.refreshWidgets()
+    }
+
+    /** A fax with a test photo (bars of black), sent as the FAX sheet sends one. */
+    suspend fun sendTest(raw: String, station: Station) {
+        val number = PhoneNumber.e164(raw, station.region())
+        if (number == null) {
+            logError(Tag.DEBUG, "send_test: not a number")
+            return
+        }
+        val image = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
+        Canvas(image).apply {
+            drawColor(Color.WHITE)
+            val paint = Paint().apply { color = Color.BLACK }
+            for (i in 0 until 9) drawRect(40f + i * 95, 60f + i * 50, 100f + i * 95, 540f, paint)
+        }
+        try {
+            val sent = Sender(station.config.value).send(listOf(number), FaxForm.STAMP, "TEST", "A TEST FROM THE ANDROID STATION.", listOf(image))
+            station.remember(Recipient(null, number))
+            logInfo(Tag.DEBUG, "send_test sent ref ${sent.ref}, recipients ${sent.recipients.map { it.status }}")
+        } catch (x: Exception) {
+            logError(Tag.DEBUG, "send_test failed: ${x.message}")
+        }
+    }
+}

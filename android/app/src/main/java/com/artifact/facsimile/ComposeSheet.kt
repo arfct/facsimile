@@ -1,0 +1,327 @@
+package com.artifact.facsimile
+
+import android.Manifest
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** What another app shared: text, a link, photos. */
+data class SharedContent(val text: String? = null, val images: List<Bitmap> = emptyList()) {
+    val message: String get() = Payload.message(text, null)
+}
+
+/** The state of one compose sheet, as iOS's Composer. */
+sealed interface SendState {
+    data object Editing : SendState
+    data object Sending : SendState
+    data class Sent(val ref: String) : SendState
+    data class Failed(val message: String) : SendState
+}
+
+/** The message shown when sending fails; a 404 for the recipient is said plainly. */
+fun sendFailure(e: Throwable, recipient: Recipient): String = when {
+    e is ApiError && e.status == 404 -> "NO STATION HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
+    else -> "NOT SENT. ${(e.message ?: e.javaClass.simpleName).uppercase()}"
+}
+
+/**
+ * The FAX sheet: TO, FORM, RE and the message. The in-app FAX button and the
+ * share target both open it. It renders nothing; the receiving station does.
+ */
+@Composable
+fun ComposeSheet(
+    station: Station,
+    content: SharedContent,
+    initialTo: String?,
+    onDone: () -> Unit,
+) {
+    val config by station.config.collectAsState()
+    val scope = rememberCoroutineScope()
+    val recents = remember { station.store.recentRecipients() }
+    var recipient by remember {
+        mutableStateOf(
+            initialTo?.let { to -> recents.firstOrNull { it.number == to } ?: Recipient(null, to) } ?: recents.firstOrNull(),
+        )
+    }
+    var form by remember { mutableStateOf(FaxForm.NONE) }
+    var re by remember { mutableStateOf("") }
+    var typed by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<SendState>(SendState.Editing) }
+    var picking by remember { mutableStateOf(false) }
+    val typesMessage = content.message.isEmpty() && content.images.isEmpty()
+    val registered = config?.isRegistered == true
+    val canSend = recipient != null && registered && state != SendState.Sending
+
+    if (picking) {
+        RecipientPicker(
+            region = station.region(),
+            recents = recents,
+            onPick = {
+                recipient = it
+                picking = false
+            },
+            onBack = { picking = false },
+        )
+        return
+    }
+    BackHandler(onBack = onDone)
+
+    fun send() {
+        val r = recipient ?: return
+        state = SendState.Sending
+        scope.launch {
+            state = try {
+                val sent = Sender(config).send(
+                    to = listOf(r.number),
+                    form = form,
+                    re = re,
+                    message = if (typesMessage) typed else content.message,
+                    images = content.images,
+                )
+                val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
+                if (refused == null) station.remember(r)
+                if (refused != null) {
+                    SendState.Failed("NO STATION HAS CLAIMED ${PhoneNumber.display(r.number)}.")
+                } else {
+                    SendState.Sent(sent.ref)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.SHARE, "Send failed: ${e.message}")
+                SendState.Failed(sendFailure(e, r))
+            }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding(),
+    ) {
+        val sent = state is SendState.Sent
+        SheetBar(
+            title = "FAX",
+            leading = if (sent) null else "CANCEL" to onDone,
+            trailing = if (sent) "DONE" to onDone else "SEND" to { send() },
+            trailingEnabled = sent || canSend,
+        )
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(
+                Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("TO", color = MaterialTheme.colorScheme.secondary)
+                val r = recipient
+                if (r != null) {
+                    Text(r.name?.uppercase() ?: PhoneNumber.display(r.number), maxLines = 1)
+                } else {
+                    Text("CHOOSE", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider()
+            SectionLabel("FORM")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                FaxForm.entries.forEachIndexed { i, f ->
+                    SegmentedButton(
+                        selected = form == f,
+                        onClick = { form = f },
+                        shape = SegmentedButtonDefaults.itemShape(i, FaxForm.entries.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = Palette.ink,
+                            activeContentColor = Palette.paper,
+                        ),
+                        icon = {},
+                    ) { Text(f.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                }
+            }
+            OutlinedTextField(
+                value = re,
+                onValueChange = { re = it },
+                label = { Text("RE") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            SectionLabel("MESSAGE")
+            if (typesMessage) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    minLines = 3,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+            }
+            if (content.message.isNotEmpty()) {
+                Text(
+                    content.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 8,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            if (content.images.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (image in content.images) {
+                        val bitmap = remember(image) { image.asImageBitmap() }
+                        Image(bitmap, contentDescription = "PHOTO", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp))
+                    }
+                }
+            }
+            if (!registered) {
+                Notice("THIS STATION IS NOT SET UP. OPEN FACSIMILE FIRST.")
+            }
+            when (val s = state) {
+                SendState.Editing -> Unit
+                SendState.Sending -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(12.dp))
+                    Text("SENDING")
+                }
+                is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
+                is SendState.Failed -> Notice(s.message)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String) {
+    Text(text, modifier = Modifier.fillMaxWidth().padding(16.dp))
+}
+
+/**
+ * A searchable list of the phone's contacts, one row per number, recent
+ * recipients first and a row for a typed number. Asks for READ_CONTACTS the
+ * first time it opens; denied, typing still works and it says so.
+ */
+@Composable
+fun RecipientPicker(region: String?, recents: List<Recipient>, onPick: (Recipient) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var search by remember { mutableStateOf("") }
+    var canRead by remember { mutableStateOf(ContactsSource.canRead(context)) }
+    var asked by remember { mutableStateOf(canRead) }
+    var contacts by remember { mutableStateOf<List<Recipient>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        canRead = granted
+        asked = true
+        logInfo(Tag.SHARE, "READ_CONTACTS ${if (granted) "granted" else "denied"}")
+    }
+    LaunchedEffect(Unit) {
+        if (!canRead) launcher.launch(Manifest.permission.READ_CONTACTS)
+    }
+    LaunchedEffect(canRead) {
+        contacts = if (canRead) ContactsSource.recipients(context, region) else emptyList()
+        loaded = true
+        logInfo(Tag.SHARE, "Picker shows ${contacts.size} numbers, access $canRead")
+    }
+    BackHandler(onBack = onBack)
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        SheetBar(title = "TO", leading = "CANCEL" to onBack, trailing = null)
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("NAME OR FAX NO.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        val typed = PhoneNumber.e164(search, region)
+        val recent = ContactsSource.filter(recents, search)
+        val shown = ContactsSource.filter(contacts, search)
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (typed != null) {
+                item("typed") { RecipientRow(Recipient(null, typed)) { onPick(it) } }
+            }
+            if (recent.isNotEmpty()) {
+                item("recent-h") { SectionLabel("RECENT") }
+                items(recent, key = { "r:" + it.key }) { RecipientRow(it) { r -> onPick(r) } }
+            }
+            item("contacts-h") { SectionLabel("CONTACTS") }
+            items(shown, key = { "c:" + it.key }) { RecipientRow(it) { r -> onPick(r) } }
+            item("footer") {
+                val footer = when {
+                    !canRead && asked -> "NO ACCESS TO CONTACTS. TYPE A FAX NO. ABOVE."
+                    canRead && loaded && contacts.isEmpty() -> "NO CONTACTS WITH A FAX NO."
+                    else -> null
+                }
+                if (footer != null) {
+                    Text(
+                        footer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecipientRow(recipient: Recipient, onPick: (Recipient) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onPick(recipient) }.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        recipient.name?.let { Text(it.uppercase(), fontWeight = FontWeight.SemiBold) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            recipient.label?.let {
+                Text(it.uppercase(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+            Text(PhoneNumber.display(recipient.number), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    HorizontalDivider(Modifier.padding(start = 16.dp))
+}

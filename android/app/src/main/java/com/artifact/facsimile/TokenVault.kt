@@ -1,0 +1,81 @@
+package com.artifact.facsimile
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Encrypts the station token with an AES key held in the Android Keystore,
+ * so the token is never in a plain file. (EncryptedSharedPreferences is
+ * deprecated; this is the same idea with no library.)
+ */
+object TokenVault {
+    private const val ALIAS = "facsimile-station-token"
+    private const val PROVIDER = "AndroidKeyStore"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.iv + cipher.doFinal(plain.toByteArray())
+        return Base64.encodeToString(sealed, Base64.NO_WRAP)
+    }
+
+    fun open(sealed: String): String? = runCatching {
+        val bytes = Base64.decode(sealed, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+        String(cipher.doFinal(bytes, 12, bytes.size - 12))
+    }.getOrNull()
+}
+
+/** The station's config in shared preferences; the token sealed by [TokenVault]. */
+class StationPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("station", Context.MODE_PRIVATE)
+
+    fun load(): StationConfig? {
+        val number = prefs.getString("number", null) ?: return null
+        return StationConfig(
+            server = prefs.getString("server", null) ?: Servers.default,
+            name = prefs.getString("name", "").orEmpty(),
+            number = number,
+            stationId = prefs.getString("stationId", null),
+            token = prefs.getString("token", null)?.let { TokenVault.open(it) },
+            width = prefs.getInt("width", 384),
+        )
+    }
+
+    fun save(config: StationConfig) {
+        prefs.edit()
+            .putString("server", config.server)
+            .putString("name", config.name)
+            .putString("number", config.number)
+            .putString("stationId", config.stationId)
+            .putString("token", config.token?.let { TokenVault.seal(it) })
+            .putInt("width", config.width)
+            .commit()
+    }
+
+    fun clear() {
+        prefs.edit().clear().commit()
+    }
+}
