@@ -40,13 +40,47 @@ class PrinterEncoderTest {
     }
 
     @Test fun fixturesAreThere() {
-        assertEquals(7, fixtures.size)
+        assertEquals(8, fixtures.size)
+        assertTrue(fixtures.any { it.first == "rle48" })
     }
 
     @Test fun catJobsMatch() {
         for ((name, height) in fixtures) {
             assertSame("$name.cat", bytes("$name.cat"), CatProtocol.buildJob(bytes("$name.rows"), height))
         }
+    }
+
+    @Test fun p1JobsMatch() {
+        for ((name, height) in fixtures) {
+            assertSame("$name.p1", bytes("$name.p1"), CatProtocol.buildJob(bytes("$name.rows"), height, PrinterProfile.P1))
+        }
+    }
+
+    @Test fun rle48IsBfOnTheCtp500AndA2OnTheP1() {
+        val rows = bytes("rle48.rows")
+        val cat = CatProtocol.parsePackets(CatProtocol.buildJob(rows, 1, PrinterProfile.CTP500))
+        val p1 = CatProtocol.parsePackets(CatProtocol.buildJob(rows, 1, PrinterProfile.P1))
+        assertEquals(48, cat.first { it.cmd == 0xBF }.payload.size)
+        assertTrue(p1.none { it.cmd == 0xBF })
+        assertEquals(1, p1.count { it.cmd == 0xA2 })
+    }
+
+    @Test fun p1JobLayout() {
+        val cmds = CatProtocol.parsePackets(CatProtocol.buildJob(bytes("long.rows"), 300, PrinterProfile.P1)).map { it.cmd }
+        assertEquals(listOf(0xA8, 0xAF, 0xBE, 0xBD), cmds.take(4))
+        assertEquals(listOf(0xA1, 0xA8, 0xA3), cmds.takeLast(3))
+        assertEquals(1, cmds.count { it == 0xBD })
+        assertEquals(0, cmds.count { it == 0xA4 })
+        assertEquals(300, cmds.count { it == 0xA2 || it == 0xBF })
+    }
+
+    @Test fun profileByName() {
+        assertEquals(PrinterProfile.P1, PrinterProfile.forName("P1-85F9"))
+        assertEquals(PrinterProfile.CTP500, PrinterProfile.forName("CTP500"))
+        assertEquals(PrinterProfile.CTP500, PrinterProfile.forName("MP1-85F9"))
+        assertEquals(PrinterProfile.CTP500, PrinterProfile.forName(null))
+        assertEquals("P1", PrinterProfile.P1.label)
+        assertEquals("CTP500", PrinterProfile.CTP500.label)
     }
 
     @Test fun escPosJobsMatch() {
@@ -64,6 +98,18 @@ class PrinterEncoderTest {
         assertEquals(0x07, CatProtocol.crc8(byteArrayOf(1)))
         // CRC-8/SMBUS check value.
         assertEquals(0xF4, CatProtocol.crc8("123456789".toByteArray()))
+    }
+
+    /** The CRC vectors in Dan's P1 notes: payload -> CRC. */
+    @Test fun crc8P1Vectors() {
+        val vectors = mapOf(
+            "00" to 0x00, "0100" to 0x15, "3000" to 0xF9, "4800" to 0xF3, "6000" to 0xF5,
+            "000926" to 0x4F, "a00003332e302e343900" to 0x5E,
+        )
+        for ((hex, crc) in vectors) {
+            val payload = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+            assertEquals(hex, crc, CatProtocol.crc8(payload))
+        }
     }
 
     @Test fun parsesPacketsAmongGarbage() {

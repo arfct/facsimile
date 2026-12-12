@@ -42,7 +42,8 @@ import java.io.ByteArrayOutputStream
  *     A3 [00]        device state; answered with 51 78 A3 01 ...
  *     AE [10] / [00] printer -> host: pause / resume sending
  *
- * Job layout as catproto.build_job: energy 14000, speed 20 ("normal").
+ * Job layout as catproto.build_job: energy 14000, speed 20 ("normal"). The P1
+ * takes the same packets laid out differently: see [PrinterProfile.P1].
  */
 object CatProtocol {
     const val DEVICE_STATE = 0xA3
@@ -164,8 +165,14 @@ object CatProtocol {
 
     private val LSB = ByteArray(256) { i -> (Integer.reverse(i) ushr 24).toByte() }
 
-    /** A complete job from packed rows (MSB = leftmost, 1 = black), then [feedDots] blank rows. */
-    fun buildJob(rows: ByteArray, height: Int, feedDots: Int = FEED_DOTS): ByteArray {
+    /** A complete job from packed rows (MSB = leftmost, 1 = black), laid out for [profile]. */
+    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile = PrinterProfile.CTP500): ByteArray = when (profile) {
+        PrinterProfile.CTP500 -> buildCtp500Job(rows, height)
+        PrinterProfile.P1 -> buildP1Job(rows, height)
+    }
+
+    /** The CTP500 job: rows, then [feedDots] blank rows. */
+    fun buildCtp500Job(rows: ByteArray, height: Int, feedDots: Int = FEED_DOTS): ByteArray {
         val rb = PrinterRaster.ROW_BYTES
         require(rows.size == rb * height) { "expected ${rb * height} bytes for $height rows, got ${rows.size}" }
         val feed = maxOf(0, feedDots)
@@ -188,5 +195,51 @@ object CatProtocol {
         out.write(packet(0xBD, byteArrayOf(0)))
         out.write(packet(DEVICE_STATE, byteArrayOf(0)))
         return out.toByteArray()
+    }
+
+    /** The P1's energy, speed and feed, from Dan's protocol notes. */
+    const val P1_ENERGY = 5000
+    const val P1_SPEED = 10
+    const val P1_FEED_DOTS = 96
+
+    /**
+     * The P1 job (tools/printer-fixtures.py p1_job): A8, energy, image mode, speed once,
+     * the rows (BF only when the run-length row is under 48 bytes, else A2), A1 to feed,
+     * then A8 and A3 so the printer answers when it gets there. No A4, no BD repeats.
+     */
+    fun buildP1Job(rows: ByteArray, height: Int): ByteArray {
+        val rb = PrinterRaster.ROW_BYTES
+        require(rows.size == rb * height) { "expected ${rb * height} bytes for $height rows, got ${rows.size}" }
+        val out = ByteArrayOutputStream(rows.size + height * 8 + 64)
+        out.write(packet(0xA8, byteArrayOf(0)))
+        out.write(packet(0xAF, byteArrayOf((P1_ENERGY and 0xFF).toByte(), (P1_ENERGY shr 8).toByte())))
+        out.write(packet(0xBE, byteArrayOf(0)))
+        out.write(packet(0xBD, byteArrayOf(P1_SPEED.toByte())))
+        for (y in 0 until height) {
+            val coded = rle(rows, y * rb, rb)
+            if (coded != null && coded.size < rb) {
+                out.write(packet(0xBF, coded))
+            } else {
+                out.write(packet(0xA2, ByteArray(rb) { x -> LSB[rows[y * rb + x].toInt() and 0xFF] }))
+            }
+        }
+        out.write(packet(0xA1, byteArrayOf((P1_FEED_DOTS and 0xFF).toByte(), (P1_FEED_DOTS shr 8).toByte())))
+        out.write(packet(0xA8, byteArrayOf(0)))
+        out.write(packet(DEVICE_STATE, byteArrayOf(0)))
+        return out.toByteArray()
+    }
+}
+
+/**
+ * Which cat-dialect printer this is, by its advertised name: `P1-…` is the P1
+ * (Dan's P1-85F9), anything else the CTP500. The profile sets the job layout
+ * and the write pacing.
+ */
+enum class PrinterProfile(val label: String) {
+    CTP500("CTP500"),
+    P1("P1");
+
+    companion object {
+        fun forName(name: String?): PrinterProfile = if (name?.startsWith("P1-") == true) P1 else CTP500
     }
 }

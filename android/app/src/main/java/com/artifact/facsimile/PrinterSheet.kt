@@ -96,6 +96,7 @@ fun PrinterSheet(onDone: () -> Unit) {
                 Note("NO PRINTER. A CTP500 RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN.")
             } else {
                 Field("PRINTER", p.name.uppercase())
+                Field("MODEL", p.profile.label)
                 Field("CONNECTION", p.transport.label)
                 Field("KIND", p.dialect?.label ?: "NOT KNOWN YET")
                 Field("STATUS", status.label, Modifier.testTag("printer-status"))
