@@ -1,0 +1,192 @@
+/*
+ * Ported from CTP500-Print-Server's ctp500/catproto.py
+ * (https://github.com/jamesccupps/CTP500-Print-Server).
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 James Cupps
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+package com.artifact.facsimile
+
+import java.io.ByteArrayOutputStream
+
+/**
+ * The "cat printer" dialect most CTP500 units speak. Every command is a framed packet:
+ *
+ *     51 78 <cmd> 00 <len lo> <len hi> <payload> <crc8 of payload> FF
+ *
+ *     A4 [30+n]      darkness level n = 1..5
+ *     AF [lo hi]     heating energy
+ *     BE [0|1]       image or text mode
+ *     BD [n]         motor speed (also sent every 200 rows)
+ *     A2 [48 bytes]  one row, LSB = leftmost dot, 1 = black
+ *     BF [runs]      one row run-length coded: (colour << 7) | count, used when shorter than A2
+ *     A3 [00]        device state; answered with 51 78 A3 01 ...
+ *     AE [10] / [00] printer -> host: pause / resume sending
+ *
+ * Job layout as catproto.build_job: energy 14000, speed 20 ("normal").
+ */
+object CatProtocol {
+    const val DEVICE_STATE = 0xA3
+    const val FLOW = 0xAE
+    const val SPEED = 20
+    const val ROW_FEED_EVERY = 200
+
+    /** The "normal" darkness preset: level 3, energy 14000. */
+    const val LEVEL = 3
+    const val ENERGY = 14000
+
+    /** Blank rows fed after a job to clear the tear bar (the reference's default). */
+    const val FEED_DOTS = 96
+
+    private val PREFIX = byteArrayOf(0x51, 0x78)
+
+    /** CRC-8, polynomial 0x07, initial value 0. */
+    fun crc8(data: ByteArray, from: Int = 0, to: Int = data.size): Int {
+        var crc = 0
+        for (i in from until to) {
+            crc = crc xor (data[i].toInt() and 0xFF)
+            repeat(8) {
+                crc = if (crc and 0x80 != 0) ((crc shl 1) xor 0x07) and 0xFF else (crc shl 1) and 0xFF
+            }
+        }
+        return crc
+    }
+
+    fun packet(cmd: Int, payload: ByteArray): ByteArray {
+        val n = payload.size
+        val out = ByteArray(n + 8)
+        out[0] = 0x51
+        out[1] = 0x78
+        out[2] = cmd.toByte()
+        out[3] = 0
+        out[4] = (n and 0xFF).toByte()
+        out[5] = (n shr 8).toByte()
+        payload.copyInto(out, 6)
+        out[6 + n] = crc8(payload).toByte()
+        out[7 + n] = 0xFF.toByte()
+        return out
+    }
+
+    class Packet(val cmd: Int, val payload: ByteArray, val end: Int)
+
+    /** Every well-formed packet in a byte stream, in order; garbage is skipped. */
+    fun parsePackets(data: ByteArray): List<Packet> {
+        val out = ArrayList<Packet>()
+        var i = 0
+        while (true) {
+            i = indexOfPrefix(data, i)
+            if (i < 0 || i + 6 > data.size) return out
+            val n = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
+            val end = i + 6 + n + 2
+            if (end > data.size) return out
+            if ((data[end - 1].toInt() and 0xFF) == 0xFF && (data[end - 2].toInt() and 0xFF) == crc8(data, i + 6, i + 6 + n)) {
+                out.add(Packet(data[i + 2].toInt() and 0xFF, data.copyOfRange(i + 6, i + 6 + n), end))
+                i = end
+            } else {
+                i += 1
+            }
+        }
+    }
+
+    private fun indexOfPrefix(data: ByteArray, from: Int): Int {
+        for (i in from until data.size - 1) if (data[i] == PREFIX[0] && data[i + 1] == PREFIX[1]) return i
+        return -1
+    }
+
+    /** True when [data] holds a state reply: the printer speaks this dialect. */
+    fun isStateReply(data: ByteArray): Boolean = parsePackets(data).any { it.cmd == DEVICE_STATE }
+
+    /** True = the printer asked to pause, false = resume, null = no flow packet in [data]. */
+    fun flowSignal(data: ByteArray): Boolean? {
+        var signal: Boolean? = null
+        for (p in parsePackets(data)) if (p.cmd == FLOW && p.payload.isNotEmpty()) signal = p.payload[0].toInt() != 0
+        return signal
+    }
+
+    /** The first byte of an A3 reply: 0x01 out of paper or lid open, 0x04 too hot, 0x08 battery low. */
+    fun stateFlags(data: ByteArray): Int? =
+        parsePackets(data).firstOrNull { it.cmd == DEVICE_STATE && it.payload.isNotEmpty() }?.let { it.payload[0].toInt() and 0xFF }
+
+    fun stateRequest(): ByteArray = packet(DEVICE_STATE, byteArrayOf(0))
+
+    /** One packed row (MSB first, 1 = black) run-length coded, or null when the raw row is shorter. */
+    internal fun rle(row: ByteArray, from: Int, rowBytes: Int): ByteArray? {
+        val runs = ByteArrayOutputStream()
+        var color = -1
+        var count = 0
+        val limit = rowBytes
+        for (i in from until from + rowBytes) {
+            val byte = row[i].toInt() and 0xFF
+            for (bit in 7 downTo 0) {
+                val px = (byte shr bit) and 1
+                if (px == color) {
+                    count++
+                    continue
+                }
+                if (color >= 0) {
+                    while (count > 127) {
+                        runs.write((color shl 7) or 127)
+                        count -= 127
+                    }
+                    runs.write((color shl 7) or count)
+                    if (runs.size() > limit) return null
+                }
+                color = px
+                count = 1
+            }
+        }
+        while (count > 127) {
+            runs.write((color shl 7) or 127)
+            count -= 127
+        }
+        runs.write((color shl 7) or count)
+        return if (runs.size() <= limit) runs.toByteArray() else null
+    }
+
+    private val LSB = ByteArray(256) { i -> (Integer.reverse(i) ushr 24).toByte() }
+
+    /** A complete job from packed rows (MSB = leftmost, 1 = black), then [feedDots] blank rows. */
+    fun buildJob(rows: ByteArray, height: Int, feedDots: Int = FEED_DOTS): ByteArray {
+        val rb = PrinterRaster.ROW_BYTES
+        require(rows.size == rb * height) { "expected ${rb * height} bytes for $height rows, got ${rows.size}" }
+        val feed = maxOf(0, feedDots)
+        val all = rows.copyOf(rows.size + rb * feed)
+        val total = height + feed
+        val out = ByteArrayOutputStream(all.size + 1024)
+        out.write(packet(0xA4, byteArrayOf((0x30 + LEVEL).toByte())))
+        out.write(packet(0xAF, byteArrayOf((ENERGY and 0xFF).toByte(), (ENERGY shr 8).toByte())))
+        out.write(packet(0xBE, byteArrayOf(0)))
+        out.write(packet(0xBD, byteArrayOf(SPEED.toByte())))
+        for (y in 0 until total) {
+            val coded = rle(all, y * rb, rb)
+            if (coded != null) {
+                out.write(packet(0xBF, coded))
+            } else {
+                out.write(packet(0xA2, ByteArray(rb) { x -> LSB[all[y * rb + x].toInt() and 0xFF] }))
+            }
+            if ((y + 1) % ROW_FEED_EVERY == 0) out.write(packet(0xBD, byteArrayOf(SPEED.toByte())))
+        }
+        out.write(packet(0xBD, byteArrayOf(0)))
+        out.write(packet(DEVICE_STATE, byteArrayOf(0)))
+        return out.toByteArray()
+    }
+}
