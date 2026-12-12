@@ -24,8 +24,8 @@ object PhoneNumber {
     /**
      * A station's address as typed: a number, made E.164 as [e164] does, or an
      * email address (a station kind the app does not mention), checked simply
-     * as the server does and lower-cased. Contacts stay phone-only and call
-     * [e164] directly. As `PhoneNumber.address` on iOS.
+     * as the server does and lower-cased. The contact picker lists a contact's
+     * email addresses through it too. As `PhoneNumber.address` on iOS.
      */
     fun address(raw: String, region: String?): String? {
         val trimmed = raw.trim()

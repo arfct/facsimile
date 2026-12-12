@@ -60,7 +60,7 @@ struct RootView: View {
         RollView(onSetup: { showSetup = true }, onCompose: { showCompose = true })
             .sheet(isPresented: $showSetup) {
                 #if DEBUG
-                SetupView(drive: DebugHooks.setupDrive(station: station))
+                SetupView(drive: DebugHooks.setupDrive(station: station), openPrinter: DebugHooks.opensPrinter)
                 #else
                 SetupView()
                 #endif
@@ -72,7 +72,8 @@ struct RootView: View {
                 guard !debugStarted else { return }
                 debugStarted = true
                 #if DEBUG
-                await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { showCompose = true })
+                await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { showCompose = true },
+                                    showPrinter: { showSetup = true })
                 #endif
                 var skip = false
                 #if DEBUG

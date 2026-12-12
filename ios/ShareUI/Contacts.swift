@@ -44,7 +44,8 @@ enum ContactsSource {
         return after
     }
 
-    /// One row per phone number that converts to E.164, sorted by name. Rows
+    /// One row per phone number that converts to E.164 and one per email
+    /// address, since an address is a station too, sorted by name. Rows
     /// that would read the same (one number saved twice, or two contacts with
     /// the same name, number and label) are one row: the list is keyed by
     /// `Recipient.id`, and a key seen twice is undefined in a SwiftUI list.
@@ -53,6 +54,7 @@ enum ContactsSource {
             let keys: [CNKeyDescriptor] = [
                 CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
                 CNContactPhoneNumbersKey as CNKeyDescriptor,
+                CNContactEmailAddressesKey as CNKeyDescriptor,
                 CNContactOrganizationNameKey as CNKeyDescriptor,
             ]
             let request = CNContactFetchRequest(keysToFetch: keys)
@@ -67,6 +69,14 @@ enum ContactsSource {
                         guard let number = PhoneNumber.e164(labeled.value.stringValue, region: region) else { continue }
                         let label = labeled.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) }
                         let row = Recipient(name: name.isEmpty ? nil : name, number: number, label: label)
+                        if seen.insert(row.id).inserted { rows.append(row) }
+                    }
+                    for labeled in contact.emailAddresses {
+                        // `address` also takes numbers; an email row holds only an address.
+                        guard let address = PhoneNumber.address(labeled.value as String, region: region),
+                              PhoneNumber.isEmail(address) else { continue }
+                        let label = labeled.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) }
+                        let row = Recipient(name: name.isEmpty ? nil : name, number: address, label: label)
                         if seen.insert(row.id).inserted { rows.append(row) }
                     }
                 }

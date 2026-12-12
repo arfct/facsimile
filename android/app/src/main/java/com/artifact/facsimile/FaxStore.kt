@@ -39,6 +39,17 @@ class FaxStore(val root: File) {
         return record
     }
 
+    /** Marks a saved fax printed or not on the receipt printer. Returns the new record. */
+    @Synchronized
+    fun setUnprinted(id: String, unprinted: Boolean): SavedFax? {
+        val file = File(faxesDirectory, "${fileSafe(id)}.json")
+        val record = runCatching { SavedFax.fromJson(JSONObject(file.readText())) }.getOrNull() ?: return null
+        if (record.unprinted == unprinted) return record
+        val next = record.copy(unprinted = unprinted)
+        writeAtomic(file, next.toJson().toString(2).toByteArray())
+        return next
+    }
+
     /** Every saved fax, oldest first. */
     fun listFaxes(): List<SavedFax> {
         val files = faxesDirectory.listFiles { f -> f.name.endsWith(".json") } ?: return emptyList()

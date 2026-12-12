@@ -1,3 +1,4 @@
+import java.util.Properties
 import javax.inject.Inject
 
 // AGP 9 has built-in Kotlin; the kotlin-android plugin must not be applied.
@@ -5,6 +6,12 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Play upload key. android/keystore/ is gitignored. Release builds stay
+// unsigned when it's absent (CI, fresh clones).
+val keystoreProperties = rootProject.file("keystore/keystore.properties")
+    .takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
 /**
  * Copies files from elsewhere in the repository into a generated assets
@@ -75,6 +82,17 @@ android {
         buildConfigField("String", "PUBLIC_SERVER", "\"https://facsimile.fyi\"")
     }
 
+    signingConfigs {
+        if (keystoreProperties != null) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // On an emulator a debug build talks to `npm run dev` on the host
@@ -84,6 +102,9 @@ android {
         release {
             buildConfigField("String", "EMULATOR_SERVER", "\"\"")
             isMinifyEnabled = false
+            if (keystoreProperties != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -102,6 +123,11 @@ android {
         abortOnError = true
         warningsAsErrors = false
     }
+}
+
+// The printer encoder tests read the expected bytes from tools/printer-fixtures.
+tasks.withType<Test>().configureEach {
+    inputs.dir(repo.dir("tools/printer-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 androidComponents {
