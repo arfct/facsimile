@@ -47,8 +47,15 @@ struct APIClient: Sendable {
 
     // MARK: Accounts
 
-    func register(name: String, number: String, kind: String = "phone", width: Int = 384) async throws -> Registration {
-        let body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width]
+    /// Asks the server to text a code to `number`. 202 when it is on its way.
+    func requestCode(number: String) async throws {
+        _ = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+    }
+
+    /// Claims `number` with the code texted to it. 403 `code-rejected` for a
+    /// wrong or expired code.
+    func register(name: String, number: String, code: String, kind: String = "phone", width: Int = 384) async throws -> Registration {
+        let body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width, "code": code]
         let data = try await send("POST", "/api/v1/stations", json: body, auth: false, expect: [200, 201])
         return try JSONDecoder().decode(Registration.self, from: data)
     }

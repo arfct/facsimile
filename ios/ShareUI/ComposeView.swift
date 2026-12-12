@@ -60,6 +60,9 @@ final class Composer {
                 to: [recipient.number], form: form, re: re, message: message, images: content.images)
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
+        } catch where Sender.isUnverified(error) {
+            Log.share.error("Send 403: unverified")
+            state = .failed(Sender.unverifiedText)
         } catch let error as APIError where error.status == 404 {
             Log.share.error("Send 404: \(error.message, privacy: .public)")
             state = .failed("NO STATION HAS CLAIMED \(PhoneNumber.display(recipient.number)).")

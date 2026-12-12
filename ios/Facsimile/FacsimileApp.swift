@@ -59,7 +59,11 @@ struct RootView: View {
     var body: some View {
         RollView(onSetup: { showSetup = true }, onCompose: { showCompose = true })
             .sheet(isPresented: $showSetup) {
+                #if DEBUG
+                SetupView(drive: DebugHooks.setupDrive(station: station))
+                #else
                 SetupView()
+                #endif
             }
             .sheet(isPresented: $showCompose) {
                 ComposeView(composer: Composer(content: SharedContent())) { showCompose = false }

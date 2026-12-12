@@ -8,8 +8,15 @@ import WidgetKit
 ///
 ///     FACSIMILE_RESET=1            forget the station and every saved fax
 ///     FACSIMILE_SERVER=url         the server to register with
-///     FACSIMILE_STATION_NAME=…     with _NUMBER: register and skip setup
-///     FACSIMILE_STATION_NUMBER=…
+///     FACSIMILE_STATION_NAME=…     with _NUMBER: ask for a code and claim
+///     FACSIMILE_STATION_NUMBER=…   with FACSIMILE_CODE, without the sheet
+///     FACSIMILE_CODE=digits        the code to claim with; on the simulator
+///                                  it is 000000 when unset, the
+///                                  VERIFY_DEV_CODE of server/.dev.vars.example
+///     FACSIMILE_SETUP_NAME=…       with _NUMBER: fill in the setup sheet,
+///     FACSIMILE_SETUP_NUMBER=…     press SEND CODE, type FACSIMILE_CODE and
+///                                  press CLAIM, through the sheet itself
+///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no station
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
@@ -20,6 +27,26 @@ import WidgetKit
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
+
+    /// FACSIMILE_CODE, or 000000 on the simulator when it is unset.
+    static var code: String? {
+        if let c = env["FACSIMILE_CODE"] { return c }
+        #if targetEnvironment(simulator)
+        return "000000"
+        #else
+        return nil
+        #endif
+    }
+
+    /// FACSIMILE_SETUP_NAME and _NUMBER: the setup sheet fills itself in and
+    /// presses its own buttons.
+    static func setupDrive(station: Station) -> SetupView.Drive? {
+        guard let name = env["FACSIMILE_SETUP_NAME"], let number = env["FACSIMILE_SETUP_NUMBER"],
+              let code else { return nil }
+        let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
+        let pause = env["FACSIMILE_SETUP_PAUSE"].flatMap(Double.init) ?? 3
+        return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
+    }
 
     static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void) async {
         let env = env
@@ -36,7 +63,9 @@ enum DebugHooks {
         if let name = env["FACSIMILE_STATION_NAME"], let number = env["FACSIMILE_STATION_NUMBER"] {
             let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
             do {
-                try await station.register(name: name, number: number, server: server)
+                guard let code = code else { throw ClaimFailure.other("set FACSIMILE_CODE") }
+                let e164 = try await station.requestCode(number: number, server: server)
+                try await station.register(name: name, number: e164, server: server, code: code)
                 Log.debug.info("Registered from env: \(station.config?.stationID ?? "-", privacy: .public)")
             } catch {
                 Log.debug.error("Register from env failed: \(error.localizedDescription, privacy: .public)")

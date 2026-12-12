@@ -28,52 +28,62 @@ final class Station {
 
     // MARK: Setup
 
-    enum RegisterFailure: LocalizedError {
-        case claimed(String)
-        case badNumber
-        case badServer
-        case other(String)
-
-        var errorDescription: String? {
-            switch self {
-            case .claimed(let n): "\(PhoneNumber.display(n)) IS ALREADY CLAIMED BY ANOTHER STATION."
-            case .badNumber: "NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142."
-            case .badServer: "BAD SERVER ADDRESS."
-            case .other(let s): "NOT REGISTERED. \(s.uppercased())"
-            }
+    /// Step 1 of setup: checks the number and server and asks the server to
+    /// text a code to the number. Returns the number in E.164.
+    func requestCode(number rawNumber: String, server: String) async throws -> String {
+        let (number, url) = try Self.validate(number: rawNumber, server: server)
+        do {
+            try await APIClient(server: url).requestCode(number: number)
+            Log.station.info("Code requested")
+            return number
+        } catch {
+            let failure = ClaimFailure.from(error)
+            Log.station.error("Code request failed: \(String(describing: failure), privacy: .public)")
+            throw failure
         }
     }
 
-    /// Claims `number` for this phone. A `409` means another station holds it.
-    func register(name: String, number rawNumber: String, server: String) async throws {
-        guard let number = PhoneNumber.e164(rawNumber, region: PhoneNumber.localeRegion) else {
-            throw RegisterFailure.badNumber
-        }
-        guard let url = URL(string: server), url.scheme != nil else { throw RegisterFailure.badServer }
+    /// True when saving changes only the name of the station already set up:
+    /// no code is needed for that.
+    func isRename(number rawNumber: String, server: String) -> Bool {
+        guard let current = config, current.isRegistered,
+              let number = PhoneNumber.e164(rawNumber, region: PhoneNumber.localeRegion) else { return false }
+        return current.number == number && current.server == server
+    }
+
+    /// Renames the station set up already, keeping its claim.
+    func rename(_ name: String) throws {
+        guard var current = config else { return }
+        current.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try store.saveConfig(current)
+        config = current
+    }
+
+    /// Step 2 of setup: claims `number` for this phone with the code texted to it.
+    func register(name: String, number rawNumber: String, server: String, code: String) async throws {
+        let (number, url) = try Self.validate(number: rawNumber, server: server)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The same station re-saving its own name keeps its claim.
-        if var current = config, current.isRegistered, current.number == number, current.server == server {
-            current.name = name
-            try store.saveConfig(current)
-            config = current
-            return
-        }
         do {
-            let reg = try await APIClient(server: url).register(name: name, number: number)
+            let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
             let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token)
             try store.saveConfig(next)
+            stopPolling()
             config = next
-            Log.station.info("Registered station \(reg.id, privacy: .public) as \(number, privacy: .public)")
+            Log.station.info("Registered station \(reg.id, privacy: .public)")
             startPolling()
-        } catch let error as APIError where error.status == 409 {
-            Log.station.error("Register 409 for \(number, privacy: .public)")
-            throw RegisterFailure.claimed(number)
-        } catch let error as RegisterFailure {
-            throw error
         } catch {
-            Log.station.error("Register failed: \(error.localizedDescription, privacy: .public)")
-            throw RegisterFailure.other(error.localizedDescription)
+            let failure = ClaimFailure.from(error)
+            Log.station.error("Register failed: \(String(describing: failure), privacy: .public)")
+            throw failure
         }
+    }
+
+    private static func validate(number rawNumber: String, server: String) throws -> (String, URL) {
+        guard let number = PhoneNumber.e164(rawNumber, region: PhoneNumber.localeRegion) else {
+            throw ClaimFailure.badNumber
+        }
+        guard let url = URL(string: server), url.scheme != nil else { throw ClaimFailure.badServer }
+        return (number, url)
     }
 
     // MARK: Receiving

@@ -125,3 +125,64 @@ struct DotScaleTests {
         #expect(DotScale.pointsPerDot(width: 100, dots: 384, displayScale: 3) == nil)
     }
 }
+
+struct ClaimTests {
+    @Test func codeFieldKeepsSixDigits() {
+        #expect(CodeEntry.clean("123 456") == "123456")
+        #expect(CodeEntry.clean("12-34-56-78") == "123456")
+        #expect(CodeEntry.clean("Your code is 482913") == "482913")
+        #expect(CodeEntry.clean("abc") == "")
+        #expect(CodeEntry.clean("١٢٣") == "")
+        #expect(CodeEntry.isComplete("000000"))
+        #expect(!CodeEntry.isComplete("00000"))
+        #expect(!CodeEntry.isComplete("00000a"))
+    }
+
+    @Test func sendAgainWaitsThirtySeconds() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        let clock = ResendClock(sentAt: sent)
+        #expect(!clock.canResend(now: sent))
+        #expect(clock.label(now: sent) == "SEND AGAIN IN 30")
+        #expect(clock.label(now: sent.addingTimeInterval(2.5)) == "SEND AGAIN IN 28")
+        #expect(!clock.canResend(now: sent.addingTimeInterval(29.9)))
+        #expect(clock.canResend(now: sent.addingTimeInterval(30)))
+        #expect(clock.label(now: sent.addingTimeInterval(31)) == "SEND AGAIN")
+        #expect(ResendClock().canResend())
+    }
+
+    @Test func serverAnswersBecomePlainMessages() {
+        #expect(ClaimFailure.from(APIError(status: 403, message: "code-rejected")) == .codeRejected)
+        #expect(ClaimFailure.from(APIError(status: 400, message: "bad-code")) == .codeRejected)
+        #expect(ClaimFailure.from(APIError(status: 400, message: "bad-number")) == .badNumber)
+        #expect(ClaimFailure.from(APIError(status: 429, message: "too-many-requests")) == .tooManyTries)
+        #expect(ClaimFailure.from(APIError(status: 503, message: "verification-unavailable")) == .unavailable)
+        #expect(ClaimFailure.from(URLError(.notConnectedToInternet)) == .offline)
+        #expect(ClaimFailure.from(URLError(.cannotConnectToHost)) == .offline)
+        #expect(ClaimFailure.from(URLError(.timedOut)) == .offline)
+        if case .other = ClaimFailure.from(APIError(status: 500, message: "internal")) {} else {
+            Issue.record("500 should be .other")
+        }
+        #expect(ClaimFailure.codeRejected.errorDescription == "WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.")
+        #expect(ClaimFailure.tooManyTries.errorDescription == "TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.")
+        #expect(ClaimFailure.unavailable.errorDescription == "CODES CANNOT BE SENT NOW. TRY AGAIN LATER.")
+        #expect(ClaimFailure.offline.errorDescription == "NO CONNECTION. TRY AGAIN WHEN THERE IS ONE.")
+    }
+
+    @Test func messagesNameNoAppPhoneScreenOrLink() {
+        let all: [ClaimFailure] = [.badNumber, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
+        let texts = all.compactMap(\.errorDescription) + [Sender.unverifiedText]
+        for text in texts {
+            for word in ["APP", "PHONE", "SCREEN", "LINK", "TAP"] {
+                #expect(!text.split(whereSeparator: { !$0.isLetter }).contains { $0 == word }, "\(text) says \(word)")
+            }
+            #expect(text == text.uppercased())
+        }
+    }
+
+    @Test func unverifiedSendIsRecognised() {
+        #expect(Sender.isUnverified(APIError(status: 403, message: "unverified")))
+        #expect(!Sender.isUnverified(APIError(status: 403, message: "forbidden")))
+        #expect(!Sender.isUnverified(APIError(status: 404, message: "unverified")))
+        #expect(!Sender.isUnverified(URLError(.timedOut)))
+    }
+}

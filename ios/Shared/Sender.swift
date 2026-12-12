@@ -22,6 +22,15 @@ struct Sender: Sendable {
         }
     }
 
+    /// A 403 `unverified` from the server: this station was claimed before
+    /// claims needed a code, and may receive but not send.
+    static let unverifiedText = "NOT SENT. THIS STATION'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
+
+    static func isUnverified(_ error: Error) -> Bool {
+        guard let api = error as? APIError else { return false }
+        return api.status == 403 && api.message == "unverified"
+    }
+
     func send(to numbers: [String], form: FaxForm, re: String?, message: String?, images: [UIImage]) async throws -> APIClient.Sent {
         guard config.isRegistered else { throw Failure.notRegistered }
         let to = numbers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

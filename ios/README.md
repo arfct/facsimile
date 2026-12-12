@@ -65,12 +65,41 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 |---|---|
 | `FACSIMILE_RESET=1` | Forget the station, the saved faxes and the recent recipients |
 | `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791` on the simulator, `https://facsimile.fyi` on a phone) |
-| `FACSIMILE_STATION_NAME`, `FACSIMILE_STATION_NUMBER` | Register as this station and skip setup |
+| `FACSIMILE_STATION_NAME`, `FACSIMILE_STATION_NUMBER` | Ask for a code, claim this number with `FACSIMILE_CODE` and skip setup |
+| `FACSIMILE_CODE=digits` | The code to claim with. Unset, it is `000000` on the simulator (the `VERIFY_DEV_CODE` of `server/.dev.vars.example`) and nothing on a phone, where the hooks cannot claim |
+| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press SEND CODE, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
+| `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no station |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
 | `FACSIMILE_SHOW=setup\|compose\|widgets` | Open setup, the FAX sheet, or an in-app drawing of the widget at three sizes |
+
+Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
+(copy `server/.dev.vars.example`); with it no text is sent and that code
+claims any number.
+
+## Claiming a number
+
+Setup is one sheet in two steps. Step 1: NAME, FAX NO. (and SERVER in debug
+builds), then SEND CODE, which calls `POST /api/v1/verifications`. Step 2:
+CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
+offers the code), then CLAIM, which calls `POST /api/v1/stations` with the
+code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to
+step 1. Changing only the name of the station already set up is SAVE, with no
+code. The sheet's messages (`Facsimile/Claim.swift`):
+
+| Answer | Message |
+|---|---|
+| 403 `code-rejected` | WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN. |
+| 429 | TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR. |
+| 503 | CODES CANNOT BE SENT NOW. TRY AGAIN LATER. |
+| no connection | NO CONNECTION. TRY AGAIN WHEN THERE IS ONE. |
+| 400 `bad-number` | NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142. |
+
+A station claimed before codes existed can receive but not send: a send
+answered 403 `unverified` shows "NOT SENT. THIS STATION'S FAX NO. IS NOT
+VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
 
 Logs: `xcrun simctl spawn <udid> log show --last 5m --info --predicate 'subsystem == "com.artifact.facsimile"'`.
 
