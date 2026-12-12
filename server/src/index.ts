@@ -2,6 +2,8 @@
 // receiving stations. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
+import { ensureHandle, readHandle, resolveHandle } from "./handle";
+import { APPLE_APP_SITE_ASSOCIATION, ASSET_LINKS, linkName, personPage, wellKnown } from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
 import { MAX_BYTES, sanitize } from "./sanitize";
 import { type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
@@ -242,9 +244,10 @@ async function claim(req: Request, env: Env): Promise<Response> {
   )
     .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
+  const handle = await ensureHandle(env, number);
   log("station-created", { station: id, by, verified: verified === null ? 0 : 1 });
   await deliverHeld(env, id, number, now);
-  return json({ id, token, number, name, kind, width }, 201);
+  return json({ id, token, number, name, kind, width, handle }, 201);
 }
 
 // A station claimed on a number also gets the faxes to that number that are
@@ -253,24 +256,20 @@ async function claim(req: Request, env: Env): Promise<Response> {
 // reaches the new station.
 async function deliverHeld(env: Env, stationId: string, number: string, now: number): Promise<void> {
   const held = await env.DB.prepare(
-    `SELECT DISTINCT f.id, f.seq FROM faxes f JOIN transmissions t ON t.fax_id = f.id
+    `SELECT f.id, MAX(t.to_handle) AS to_handle FROM faxes f JOIN transmissions t ON t.fax_id = f.id
      WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
        AND EXISTS (SELECT 1 FROM transmissions o WHERE o.fax_id = f.id AND o.state != 'done')
-     ORDER BY f.seq`,
+     GROUP BY f.id ORDER BY f.seq`,
   )
     .bind(number, now - HOLD_MS)
-    .all<{ id: string }>();
+    .all<{ id: string; to_handle: string | null }>();
   if (held.results.length === 0) return;
   const tids = held.results.map(() => crypto.randomUUID());
   await env.DB.batch(
     held.results.map((f, i) =>
-      env.DB.prepare("INSERT INTO transmissions (id, fax_id, station, to_number, created) VALUES (?, ?, ?, ?, ?)").bind(
-        tids[i],
-        f.id,
-        stationId,
-        number,
-        now,
-      ),
+      env.DB.prepare(
+        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(tids[i], f.id, stationId, number, f.to_handle, now),
     ),
   );
   const machine = stub(env, stationId);
@@ -348,11 +347,23 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
 
   const toList = b.to;
   if (!Array.isArray(toList) || toList.length < 1 || toList.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-to");
-  const numbers: string[] = [];
+  // Each entry is an address, or `~` and a handle. A handle is resolved here
+  // and never given back as its address: the recipient, the transmission and
+  // the report all say `~HANDLE`, in canonical form.
+  const entries: { to: string; number: string | null; handle: string | null }[] = [];
   for (const n of toList) {
-    const a = address(n);
-    if (a === null) throw new HttpError(400, "bad-to");
-    if (!numbers.includes(a)) numbers.push(a);
+    let entry: (typeof entries)[number];
+    if (typeof n === "string" && n.startsWith("~")) {
+      const h = readHandle(n.slice(1));
+      if (h === null) throw new HttpError(400, "bad-to");
+      entry = { to: `~${h}`, number: await resolveHandle(env, h), handle: h };
+    } else {
+      const a = address(n);
+      if (a === null) throw new HttpError(400, "bad-to");
+      entry = { to: a, number: a, handle: null };
+    }
+    const dup = entries.some((e) => e.to === entry.to || (entry.number !== null && e.number === entry.number));
+    if (!dup) entries.push(entry);
   }
   const photoIds = b.photos ?? [];
   if (!Array.isArray(photoIds) || photoIds.length > MAX_PHOTOS) throw new HttpError(400, "bad-photos");
@@ -367,17 +378,20 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
 
   // Who receives: every station on each claimed number.
   const recipients: Recipient[] = [];
-  const targets: { station: string; number: string }[] = [];
-  for (const n of numbers) {
-    const rows = await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
-      .bind(n)
-      .all<{ id: string }>();
-    if (rows.results.length === 0) {
-      recipients.push({ to: n, status: 404, error: "unclaimed" });
+  const targets: { station: string; number: string; handle: string | null }[] = [];
+  for (const e of entries) {
+    const rows =
+      e.number === null
+        ? { results: [] }
+        : await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
+            .bind(e.number)
+            .all<{ id: string }>();
+    if (e.number === null || rows.results.length === 0) {
+      recipients.push({ to: e.to, status: 404, error: "unclaimed" });
       continue;
     }
-    recipients.push({ to: n, status: 201 });
-    for (const r of rows.results) targets.push({ station: r.id, number: n });
+    recipients.push({ to: e.to, status: 201 });
+    for (const r of rows.results) targets.push({ station: r.id, number: e.number, handle: e.handle });
   }
   if (targets.length === 0) {
     log("fax-refused", { station: me.id, fax: id, recipients: recipients.length });
@@ -385,6 +399,8 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   }
 
   const now = Date.now();
+  // The sender's handle goes out as from.handle, so it must exist.
+  await ensureHandle(env, me.number);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
     env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
@@ -401,13 +417,9 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   const tids = targets.map(() => crypto.randomUUID());
   targets.forEach((t, i) => {
     stmts.push(
-      env.DB.prepare("INSERT INTO transmissions (id, fax_id, station, to_number, created) VALUES (?, ?, ?, ?, ?)").bind(
-        tids[i],
-        id,
-        t.station,
-        t.number,
-        now,
-      ),
+      env.DB.prepare(
+        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(tids[i], id, t.station, t.number, t.handle, now),
     );
   });
   await env.DB.batch(stmts);
@@ -424,15 +436,22 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
 
 async function sendResult(env: Env, faxId: string) {
   const fax = await env.DB.prepare("SELECT seq FROM faxes WHERE id = ?").bind(faxId).first<{ seq: number }>();
-  const rows = await env.DB.prepare("SELECT id, to_number FROM transmissions WHERE fax_id = ? ORDER BY rowid")
+  const rows = await env.DB.prepare(
+    "SELECT id, to_number, to_handle FROM transmissions WHERE fax_id = ? ORDER BY rowid",
+  )
     .bind(faxId)
-    .all<{ id: string; to_number: string }>();
+    .all<{ id: string; to_number: string; to_handle: string | null }>();
   return {
     id: faxId,
     ref: ref(fax?.seq ?? 0),
-    transmissions: rows.results.map((r) => ({ id: r.id, to: r.to_number })),
+    transmissions: rows.results.map((r) => ({ id: r.id, to: sentTo(r) })),
   };
 }
+
+// What a sender is told a transmission went to: what they gave. A handle is
+// never turned back into its address.
+const sentTo = (r: { to_number: string; to_handle: string | null }) =>
+  r.to_handle === null ? r.to_number : `~${r.to_handle}`;
 
 const ref = (seq: number) => `FX-${String(seq).padStart(6, "0")}`;
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -444,12 +463,13 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
     .first<{ seq: number; sender_number: string }>();
   if (!fax || fax.sender_number !== me.number) throw new HttpError(404, "not-found");
   const rows = await env.DB.prepare(
-    "SELECT id, to_number, start, finish, state, result, reason, attempts FROM transmissions WHERE fax_id = ? ORDER BY rowid",
+    "SELECT id, to_number, to_handle, start, finish, state, result, reason, attempts FROM transmissions WHERE fax_id = ? ORDER BY rowid",
   )
     .bind(faxId)
     .all<{
       id: string;
       to_number: string;
+      to_handle: string | null;
       start: number | null;
       finish: number | null;
       state: string;
@@ -462,7 +482,7 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
     ref: ref(fax.seq),
     transmissions: rows.results.map((r) => ({
       id: r.id,
-      to: r.to_number,
+      to: sentTo(r),
       start: iso(r.start),
       duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
       state: r.state,
@@ -491,6 +511,7 @@ interface TransmissionRow {
   photos: number;
   from_name: string;
   from_number: string;
+  from_handle: string | null;
   to_name: string;
   to_number: string;
 }
@@ -498,32 +519,46 @@ interface TransmissionRow {
 async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
   return env.DB.prepare(
     `SELECT t.id, t.fax_id, t.station, t.state, f.seq, f.created, f.photos,
-            s.name AS from_name, s.number AS from_number, r.name AS to_name, r.number AS to_number
+            s.name AS from_name, s.number AS from_number, h.handle AS from_handle,
+            r.name AS to_name, r.number AS to_number
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id
      JOIN stations s ON s.id = f.sender JOIN stations r ON r.id = t.station
+     LEFT JOIN handles h ON h.number = s.number
      WHERE t.id = ?`,
   )
     .bind(tid)
     .first<TransmissionRow>();
 }
 
+// Every poll response, 200 or 204, carries the station's own handle in the
+// Facsimile-Handle header, made then if the address has none. That is how a
+// station claimed before handles existed gets one.
+const HANDLE_HEADER = "facsimile-handle";
+
 async function poll(req: Request, env: Env, stationId: string, url: URL): Promise<Response> {
-  await ownStation(req, env, stationId);
+  const me = await ownStation(req, env, stationId);
+  const handle = await ensureHandle(env, me.number);
+  const withHandle = (r: Response) => {
+    r.headers.set(HANDLE_HEADER, handle);
+    return r;
+  };
   const wait = Number(url.searchParams.get("wait") ?? 0);
   const tid = await stub(env, stationId).poll(Number.isFinite(wait) ? Math.min(wait, MAX_WAIT_SECONDS) : 0);
-  if (!tid) return empty(204);
+  if (!tid) return withHandle(empty(204));
   const t = await transmissionRow(env, tid);
-  if (!t) return empty(204);
+  if (!t) return withHandle(empty(204));
   const obj = await env.CONTENT.get(htmlKey(t.fax_id));
-  return json({
-    id: t.id,
-    ref: ref(t.seq),
-    from: { name: t.from_name.toUpperCase(), number: mask(t.from_number) },
-    to: { name: t.to_name.toUpperCase(), number: mask(t.to_number) },
-    date: new Date(t.created).toISOString(),
-    html: obj ? await obj.text() : "",
-    photos: t.photos,
-  });
+  return withHandle(
+    json({
+      id: t.id,
+      ref: ref(t.seq),
+      from: { name: t.from_name.toUpperCase(), number: mask(t.from_number), handle: t.from_handle },
+      to: { name: t.to_name.toUpperCase(), number: mask(t.to_number), handle },
+      date: new Date(t.created).toISOString(),
+      html: obj ? await obj.text() : "",
+      photos: t.photos,
+    }),
+  );
 }
 
 async function photo(req: Request, env: Env, tid: string, n: number): Promise<Response> {
@@ -566,17 +601,26 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
 async function journal(req: Request, env: Env, stationId: string): Promise<Response> {
   await ownStation(req, env, stationId);
   const rows = await env.DB.prepare(
-    `SELECT t.id, f.seq, s.name, s.number, t.start, t.result
+    `SELECT t.id, f.seq, s.name, s.number, h.handle, t.start, t.result
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN stations s ON s.id = f.sender
+     LEFT JOIN handles h ON h.number = s.number
      WHERE t.station = ? ORDER BY t.created DESC LIMIT 100`,
   )
     .bind(stationId)
-    .all<{ id: string; seq: number; name: string; number: string; start: number | null; result: string | null }>();
+    .all<{
+      id: string;
+      seq: number;
+      name: string;
+      number: string;
+      handle: string | null;
+      start: number | null;
+      result: string | null;
+    }>();
   return json({
     transmissions: rows.results.map((r) => ({
       id: r.id,
       ref: ref(r.seq),
-      from: { name: r.name.toUpperCase(), number: mask(r.number) },
+      from: { name: r.name.toUpperCase(), number: mask(r.number), handle: r.handle },
       start: iso(r.start),
       result: r.result,
     })),
@@ -607,13 +651,29 @@ const ROUTES: [string, RegExp, Handler][] = [
 // The product site's pages (../site), which wrangler.jsonc sends here first.
 // Everything else static is served without the Worker.
 const PAGES = new Set(["/", "/privacy", "/terms", "/support"]);
+// A link to a person, /to/<handle>/<name> in any case. The handle is not read:
+// the page is the same for every handle, known or not.
+const PERSON = /^\/to\/[^/]+(?:\/([^/]*))?\/?$/i;
+const WELL_KNOWN: Record<string, unknown> = {
+  "/.well-known/apple-app-site-association": APPLE_APP_SITE_ASSOCIATION,
+  "/.well-known/assetlinks.json": ASSET_LINKS,
+};
 
 async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
+  // Only the bare domain serves the product's pages and links;
+  // print.facsimile.fyi does not.
+  const site = !url.hostname.startsWith("print.");
   if (PAGES.has(url.pathname)) {
-    // Only the bare domain is the product's page; print.facsimile.fyi is not.
-    if (url.hostname.startsWith("print.")) throw new HttpError(404, "not-found");
+    if (!site) throw new HttpError(404, "not-found");
     return env.ASSETS.fetch(req);
+  }
+  const known = WELL_KNOWN[url.pathname];
+  const person = PERSON.exec(url.pathname);
+  if (known !== undefined || person) {
+    if (!site) throw new HttpError(404, "not-found");
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method-not-allowed");
+    return known !== undefined ? wellKnown(known) : personPage(linkName(person?.[1]));
   }
   let pathMatched = false;
   for (const [method, re, handler] of ROUTES) {

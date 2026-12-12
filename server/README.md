@@ -54,6 +54,8 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 | `src/machine.ts`            | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
 | `src/store.ts`              | Finishing a transmission and deleting R2 content                            |
 | `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                       |
+| `src/handle.ts`             | Handles: made, read and resolved                                            |
+| `src/links.ts`              | The page for a link to a person, and the two `.well-known` files            |
 | `migrations/`               | D1 schema                                                                   |
 | `public/render/`            | The renderer; see its README                                                |
 | `public/forms/`             | Form templates, bundled into `public/render/bundle.js`                      |
@@ -61,6 +63,7 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 | `scripts/assemble-site.mjs` | Puts `public/` and `../site` together in `.assets/`, which is served        |
 | `scripts/site-images.py`    | Remakes the site's pictures and textures from the store captures            |
 | `test/site.test.ts`         | The pages, their headers, the 404 page and the print host                   |
+| `test/links.test.ts`        | Handles, `~` recipients, the link page and the `.well-known` files          |
 
 ## The site
 
@@ -86,6 +89,30 @@ HTML and CSS with no build step. This Worker serves them at `facsimile.fyi`.
   Content-Security-Policy that allows this origin only, Referrer-Policy,
   X-Content-Type-Options and Permissions-Policy. `/render/*` is left out of
   the policy, because the renderer runs scripts.
+
+### Links to a person
+
+`docs/plans/2026-12-12-deep-links.md` is the design. The Worker answers these
+on `facsimile.fyi` and answers `404 {"error":"not-found"}` on
+`print.facsimile.fyi`. They are in `run_worker_first`; `/to/*` is listed in
+all four cases of `to`, since the patterns are case-sensitive and the links
+are not.
+
+- `GET /to/<handle>/<name>`, in any case, with or without the name: a page in
+  the site's look with the name, a line on what Facsimile is, and where to get
+  the app. No script; the Worker sets the same headers as `site/_headers`.
+  The name is percent-decoded, upper-cased and HTML-escaped, and left out when
+  it is over 32 characters. The handle is never looked up, so the page is the
+  same for a known and an unknown handle.
+- `GET /.well-known/apple-app-site-association`: `application/json`, app ID
+  `TVA9Z8LD95.com.artifact.facsimile`, component `/to/*` with
+  `caseSensitive: false`.
+- `GET /.well-known/assetlinks.json`: `application/json`, package
+  `com.artifact.facsimile`, with the SHA-256 of the debug keystore
+  (`~/.android/debug.keystore`, alias `androiddebugkey`) only. The Play app
+  signing key's and the upload key's fingerprints are not in it yet: they are
+  read from the Play Console and added to `ASSET_LINKS` in `src/links.ts`
+  (issue #22). Until then App Links verify for debug builds only.
 
 To preview: `npm run dev`, then open `http://localhost:8791/`. A change in
 `../site` is picked up while it runs.
@@ -119,8 +146,8 @@ limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
 - `number` is E.164 (`+14155550142`), `kind` is `phone` or `bridge`, `width`
   is the station's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
   the digits texted to the number.
-- `201` `{ id, token, number, name, kind, width }`. The token is shown once and
-  stored as a SHA-256 hash.
+- `201` `{ id, token, number, name, kind, width, handle }`. The token is shown
+  once and stored as a SHA-256 hash. `handle` is the address's handle (below).
 - `403` `code-rejected` for a wrong or expired code. Twilio limits wrong
   guesses per code itself.
 - `400` `bad-code` if `code` is not a string of 4 to 10 digits.
@@ -144,6 +171,24 @@ send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
 The server never stores a code: Twilio holds it, and the Worker asks Twilio
 whether a code is right (`VerificationCheck`, approved when its `status` is
 `approved`).
+
+#### Handles
+
+Each claimed address has one handle: 10 characters of Crockford base32
+(`0-9A-Z` without `I`, `L`, `O`, `U`), 50 bits from `crypto.getRandomValues`,
+in the table `handles` (migration `0004`). Every station on the address shares
+it. Anyone holding it can fax the address without learning it.
+
+- **Delivery to stations.** The claim response has `handle`, made then if the
+  address has none. Every poll response, `200` or `204`, carries the
+  station's handle in the `Facsimile-Handle` header, made then if the address
+  has none: that is how a station claimed before handles gets one. A
+  transmission's `to.handle` is the same value.
+- **Read case-insensitively,** with `I` and `L` as `1` and `O` as `0`. The
+  server gives a handle back in canonical form: upper case, no substitutes.
+- **No lookup.** No endpoint turns a handle into an address or a name.
+- A sender's handle is made when it sends, if it has none, so `from.handle`
+  is always set on its faxes.
 
 #### Email addresses (hidden)
 
@@ -172,7 +217,7 @@ longer, to fit the strip), and never logged.
 | Request                                                                                          | Response                                                                                     |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `PUT /api/v1/photos/{uuid}`, body the image, `content-type` jpeg/png/webp/gif/heic, 2 MB at most | `201`                                                                                        |
-| `POST /api/v1/faxes` `{ id, to: [numbers], html, photos: [uuids] }`                              | see below                                                                                    |
+| `POST /api/v1/faxes` `{ id, to: [addresses or ~handles], html, photos: [uuids] }`                | see below                                                                                    |
 | `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
 
 `POST /api/v1/faxes`:
@@ -183,6 +228,14 @@ longer, to fit the strip), and never logged.
   `error: "unclaimed"`.
 - `404` `{ error: "unclaimed", recipients }` when no number in `to` is claimed.
   Nothing is stored.
+- An entry of `to` may be `~` and a handle (`~7K3M9QXA2F`, any case, `I`/`L`
+  for `1` and `O` for `0` accepted). It goes to every station on the address
+  the handle stands for. An unknown handle is `404` `unclaimed` for that
+  recipient, as an unclaimed number is; a malformed one is `400` `bad-to`.
+  `recipients[].to`, `transmissions[].to` and the report's `to` say
+  `~HANDLE` in canonical form, never the address. An address named twice,
+  once by number and once by handle, gets one transmission per station,
+  under the first form given.
 - `id` is the client's UUID. Sending the same `id` again returns `200` with
   the first result (without `recipients`); a different sender gets `409`.
 - `html` is filtered to the allowlist; over 16 KB after filtering is `413`.
@@ -198,9 +251,13 @@ longer, to fit the strip), and never logged.
 | `POST /v1/transmissions/{id}/failed`, optional `{ reason }` | `204`                                                                |
 | `GET /v1/stations/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
 
-A transmission is as in the plan:
-`{ id, ref, from: { name, number }, to: { name, number }, date, html, photos }`.
-Names are upper case; numbers are masked (`+151****0188`).
+A transmission is as in the plan, with handles:
+`{ id, ref, from: { name, number, handle }, to: { name, number, handle }, date, html, photos }`.
+Names are upper case; numbers are masked (`+151****0188`). `from.handle` is
+the sender's handle, for replying (`~` and it in `to`) and for the link on a
+cover sheet; `to.handle` is the receiving station's own. The journal's `from`
+has `handle` too. Every poll response carries the station's handle in the
+`Facsimile-Handle` header.
 
 Each poll that hands out a transmission is an attempt. A `failed` report, or
 a poll while a transmission is still out unconfirmed, puts it back at the end
