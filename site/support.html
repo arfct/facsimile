@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Support · Facsimile</title>
-<meta name="description" content="How to get help with Facsimile: codes that do not arrive, a second phone, a receipt printer, a fax that did not print, and where to write.">
+<meta name="description" content="How to get help with Facsimile: codes that do not arrive, a second phone, a receipt printer, a fax that did not print, deleting your station, and where to write.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://facsimile.fyi/support">
@@ -66,8 +66,33 @@
 <h2>There is no sound</h2>
 <p>With the phone on silent, a fax prints without sound.</p>
 
-<h2>Removing a phone or releasing a number</h2>
-<p>This cannot be done in the app yet. Email <a href="mailto:support@artifact.com">support@artifact.com</a> with the phone number. The <a href="/privacy">privacy policy</a> says what is kept.</p>
+<h2 id="delete">Deleting your station and your faxes</h2>
+<p>A station is Facsimile's word for an account: the phones set up on your number. It cannot be deleted in the app yet. Email <a href="mailto:support@artifact.com">support@artifact.com</a>, from any address, and give the phone number the station is claimed on, or the email address if it is claimed on one. Say that you want it deleted. You may be asked to show the number is yours.</p>
+<p>What is deleted from the server:</p>
+<ul>
+  <li>Every phone set up on the number: the name given at setup, the phone's ID, the hash of its token and the width of its paper. Those phones can no longer send or receive faxes for the number.</li>
+  <li>The claim on the number, and the code that stands for the number in links to you. The number can then be claimed again by whoever can receive a code on it.</li>
+  <li>Any faxes waiting for the number: their text, their photos and the record of who sent them and when.</li>
+  <li>Any faxes you sent that have not printed yet, in the same way.</li>
+</ul>
+<p>What is not on the server, and so is not deleted by this:</p>
+<ul>
+  <li>The prints on your phone's roll, the last eight people you faxed and the people you saved. They are on your phone. Deleting the app removes them.</li>
+  <li>Paper your printer has printed.</li>
+  <li>Faxes you sent that have already printed. They are on the other person's phone, and on their paper if they have a printer, with your name and number at the top. Facsimile cannot take them back.</li>
+</ul>
+<p>What is kept:</p>
+<ul>
+  <li>The ID and reference number of a fax, for 99 hours from when it was sent. They name no one.</li>
+  <li>The hashes kept to limit requests for a code, for about an hour.</li>
+  <li>The server's logs, which carry the IDs of phones and faxes and no phone numbers, names or contents.</li>
+  <li>What Twilio and Cloudflare keep under their own policies, as the <a href="/privacy">privacy policy</a> says.</li>
+  <li>The email you sent to ask.</li>
+</ul>
+<p>The server keeps no record of a fax once it has printed, so there is no history of your faxes to delete. No time limit is set for a deletion. It is done by hand, and you get a reply by email when it is done.</p>
+
+<h2>Removing one phone from a number</h2>
+<p>This cannot be done in the app yet. Email <a href="mailto:support@artifact.com">support@artifact.com</a> with the phone number and say which phone. The other phones on the number stay set up.</p>
 
 <h2>Reporting a fax</h2>
 <p>To report a fax or the number that sent it, email <a href="mailto:support@artifact.com">support@artifact.com</a> with the sender's number as it is printed at the top of the fax.</p>
