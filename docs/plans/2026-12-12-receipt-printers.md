@@ -106,7 +106,8 @@ Swift and Kotlin unit tests compare against.
 ## Not verified
 
 - No CTP500 has been connected. Magritte is not in Bluetooth range of either
-  printer. Which dialect Nicholas's unit speaks is unknown.
+  printer. Nicholas's unit is the Low Energy version (Nicholas,
+  2026-12-12); its service UUID and MTU are not yet read from the unit.
 - The GATT service UUID varies between units (`AE30` or `AF30`); the scan
   matches either. Other variants may exist.
 - Print speed over Low Energy: one unit moved a full page in under 2 s at MTU
