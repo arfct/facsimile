@@ -1,8 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("migrations");
+  // The Worker's static files, as wrangler builds them before dev and deploy.
+  execFileSync("node", ["scripts/assemble-site.mjs"], { stdio: "inherit" });
   return {
     plugins: [
       cloudflareTest({
