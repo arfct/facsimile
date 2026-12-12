@@ -1,0 +1,185 @@
+# First build: the server and the iOS app
+
+The plan for the first code in this repository: one Cloudflare Worker and one
+iOS app with a widget and a share extension. Written 2026-12-12 from Nicholas's
+instructions in the Discord thread. It builds on
+[issue #3](https://github.com/arfct/facsimile/issues/3) and its
+[protocol comment](https://github.com/arfct/facsimile/issues/3#issuecomment-7653163747),
+and replaces them where the two differ.
+
+Nothing here is deployed. The first build runs on `wrangler dev` and the iOS
+Simulator.
+
+## Decisions
+
+From Nicholas, 2026-12-12:
+
+1. **The payload is HTML.** A fax travels as a small HTML fragment. It names a template and carries only what the template doesn't already hold.
+2. **Text is pixelated by CSS.** The renderer is a web page. Its stylesheets produce the 1-bit look.
+3. **The iOS app is a feed, as a printer is.** It shows the faxes this phone received as one roll of paper.
+4. **A widget extension** shows a preview of the latest fax received.
+5. **A share extension** sends content from other apps.
+6. **Sounds and a printing animation** play when a fax arrives.
+
+Decision 3 changes a decision in [issue #1](https://github.com/arfct/facsimile/issues/1):
+"On a phone the widget holds the only copy until it is torn off, and the app
+keeps no roll." The app now keeps a roll. The roll is on the phone only. The
+server still deletes a fax's content when the station confirms it.
+
+Carried over from the thread: the receiving station renders; 1x is 192 units
+wide; bridges and phones come before printers that poll the server themselves.
+
+## Layout of the repository
+
+| Path | Holds |
+|---|---|
+| `server/` | The Worker: `src/`, `migrations/`, `test/`, `wrangler.jsonc`, `package.json` |
+| `server/public/` | Static assets the Worker serves. The iOS app bundles a copy at build time. |
+| `server/public/render/` | The renderer page |
+| `server/public/forms/` | One HTML template and one stylesheet per form |
+| `server/public/fonts/` | Roboto Flex and Roboto Mono, with their OFL licences |
+| `ios/` | `project.yml` for XcodeGen, and the three targets' sources |
+| `tools/` | `fit.py`, and the script that makes the sounds |
+
+## The payload
+
+A fax's content is one HTML fragment, 16 KB at most, with one root element:
+
+```html
+<article data-form="stamp" data-checks="reply">
+  <h1>Noodles</h1>
+  <p>Thursday at 12:30? The place with the long tables.</p>
+  <img src="photo:0">
+</article>
+```
+
+- `data-form` names a template under `/forms`. The template holds the masthead, the fields, the check boxes, the chart and the footer. The payload holds none of them.
+- Without `data-form` the fragment is drawn with the base stylesheet alone, under the TTI line. Shared links and photos use this.
+- `h1` is the `RE` line. Everything after it is the message.
+- `data-checks` lists the check boxes that are on, by the names the template gives them.
+- `img` is allowed only as `photo:N`, the Nth photo uploaded with the fax.
+- Names, numbers, the date, the reference and the page count are not in the payload. The server puts them in the transmission, and the template draws them.
+
+### What a payload may contain
+
+| | Allowed |
+|---|---|
+| Elements | `article`, `h1`, `h2`, `h3`, `p`, `br`, `hr`, `b`, `strong`, `i`, `em`, `u`, `s`, `small`, `ul`, `ol`, `li`, `blockquote`, `pre`, `code`, `table`, `tr`, `th`, `td`, `img` |
+| Attributes | `data-form` and `data-checks` on the root; `src` on `img`, matching `photo:<digits>`; `class`, holding names from the base stylesheet's published list |
+| Refused | Every other element and attribute, including `style`, `script`, `link`, `iframe`, `svg`, `a`, event handlers and any URL |
+
+The Worker filters to this list when it accepts a fax, and rejects a fax over
+16 KB after filtering. The renderer filters again before it draws, and its page
+sets a Content Security Policy that allows no network request and no inline
+script. A payload is another person's text drawn inside the recipient's app,
+so both checks stay.
+
+## The renderer
+
+`server/public/render/` is one page with no build step. A station loads it,
+hands it a transmission, and gets back a sheet drawn at its own width.
+
+```js
+// Resolves when fonts are loaded, fitted lines are solved and photos are dithered.
+await window.facsimile.render(transmission, { dots: 384, photos: [url, ...] })
+// -> { width: 384, height: 1260 }
+```
+
+- The page lays the sheet out 192 units wide and scales it by `dots / 192`, so one layout serves 2x and 3x. Rules given as "1 dot" in the design system are one device dot at every scale.
+- After `render` resolves, the document is exactly `dots` CSS pixels wide and `height` tall. The station captures it at one image pixel per CSS pixel.
+- In a `WKWebView` the page also posts `{ width, height }` to the `facsimile` message handler.
+- **Pixelated text.** The stylesheets make the sheet black and white with no grey. The first method to try is an SVG threshold filter applied from CSS; the method chosen and what was rejected are recorded in `server/public/render/README.md`. The station thresholds its capture as well, so a browser that ignores the CSS still prints 1-bit.
+- **Fitted lines** are solved in the page: bisect `font-variation-settings: "wdth"` until the line's ink is the target width, with the steps and limits in [`cover-sheets.md`](../design/cover-sheets.md).
+- **Photos** are dithered in the page at the station's dots, with Atkinson dithering.
+- **Templates.** `/forms/<form>.html` holds a `<template>` whose slots are named for the transmission's fields; `/forms/<form>.css` styles it. The first build has the base sheet and forms `01 Standard`, `05 Addressed` and `10 Stamp`. Every fixed string comes from [`wording.md`](../design/wording.md).
+
+## The wire
+
+Both sets of paths are served on any hostname, so `wrangler dev` needs one
+origin. In production `/api/v1` is on `facsimile.fyi` and `/v1` is on
+`print.facsimile.fyi`.
+
+### Accounts in the first build
+
+Sign-in is not decided (issue #3, decision 1). Until it is:
+
+- `POST /api/v1/stations` with `name`, `number`, `kind` (`phone` or `bridge`) and `width` returns the station's `id` and a bearer `token`. The number is claimed, not verified. The token is stored hashed.
+- A station's token authorises both sending and receiving.
+- There are no Connections. Any registered station can fax any registered number.
+
+**This is fit for `wrangler dev` only.** Deploying it would let anyone who finds
+the API claim a number and fax every station. Accounts and Connections (step 3
+in issue #3) come before the first deploy.
+
+### Sending: `/api/v1`
+
+| Step | Request | Response |
+|---|---|---|
+| Photos, if any | `PUT /photos/{id}` with a client-made UUID and the image, 2 MB at most | `201` |
+| Send | `POST /faxes` with a client-made `id` (UUID), `to` (numbers), `html` and `photos` (IDs) | `ref`, and one transmission per station: `id`, `to` |
+| Report | `GET /faxes/{id}/report` | Per transmission: `to`, `start`, `duration`, `state`, `result` |
+
+### Receiving: `/v1`
+
+| Step | Request | Response |
+|---|---|---|
+| Poll | `GET /stations/{id}/poll?wait=25` | `200` with a transmission, or `204` |
+| Photos | `GET /transmissions/{id}/photos/{n}` | The image |
+| Confirm | `POST /transmissions/{id}/printed`, or `/failed` with a reason | `204` |
+| Journal | `GET /stations/{id}/journal` | Past transmissions: `from`, `start`, `result`. No content. |
+
+A transmission:
+
+```json
+{
+  "id": "…", "ref": "FX-000218",
+  "from": { "name": "MARGOT", "number": "+15105550188" },
+  "to": { "name": "NICHOLAS", "number": "+15105550142" },
+  "date": "2026-12-12T09:14:00Z",
+  "html": "<article data-form=\"stamp\">…</article>",
+  "photos": 1
+}
+```
+
+The rules from the protocol comment stand: a polled transmission is `sent`; it
+becomes `OK` on `printed`, and its content is deleted from R2 then; a `failed`
+report or an unconfirmed poll offers it again, three times, then `FAIL`.
+
+### Storage
+
+As issue #3 has it. D1 holds stations, faxes and transmissions without
+content. R2 holds each fax's HTML and photos. The `Machine` Durable Object, one
+per station, holds that station's queue and answers its polls. Bindings are
+named `DB`, `CONTENT` and `MACHINE`.
+
+## The iOS app
+
+| Target | Bundle ID | Job |
+|---|---|---|
+| App | `com.artifact.facsimile` | The roll, setup, rendering |
+| Widget | `com.artifact.facsimile.widget` | The latest fax |
+| Share extension | `com.artifact.facsimile.share` | Send text, a link or a photo |
+
+iOS 26 minimum, SwiftUI, team `TVA9Z8LD95`, app group
+`group.com.artifact.facsimile`. The project is generated by XcodeGen from a
+committed `project.yml`.
+
+- **The roll.** One strip of paper, the width of a receipt, on a plain ground. The printer's slot is at the bottom of the screen and the newest fax is nearest it; older faxes are above. Each fax is the 1-bit bitmap the renderer produced, drawn with no smoothing. There is no other chrome in the feed.
+- **Receiving.** The app registers as a `phone` station 384 dots wide. While it is open it polls with `wait=25`. For each transmission it renders in an off-screen `WKWebView` using the bundled copy of `server/public/`, thresholds the capture, saves the PNG to the app group, confirms `printed`, and reloads the widget.
+- **Printing animation.** A new fax feeds out of the slot row by row at a thermal printer's pace, pushing the roll up, and ends with a short feed past the tear bar.
+- **Sounds.** A short handshake tone when a fax arrives, the printer's motor while it feeds, and a cut at the end. They are synthesised by `tools/sounds.py`, so the repository holds no recording it has no licence for. They play in the ambient audio category and follow the silent switch.
+- **The widget** draws the latest PNG from the app group as a strip of paper, in the small, medium and large families. A widget can't run a web view, so it shows what the app last rendered.
+- **The share extension** accepts text, a URL and images. It asks for a recipient from the numbers saved in the app and an optional form, builds the HTML, uploads the photos scaled to 576 pixels wide, and sends. It renders nothing.
+- **Setup** is one sheet: the station's name and number, the recipients' numbers, and in debug builds the server's address.
+
+### Not in the first build
+
+- **Push.** There is no APNs key for Facsimile. A fax arrives when the app is open, or when iOS runs a background refresh. The widget is as fresh as the app's last poll.
+- **Rendering outside the app.** Whether a notification service extension can run a `WKWebView` to render a fax is not tested.
+- **A TestFlight build.** The App ID, the App Store Connect record and an icon beyond a placeholder wait until there is a server to point a build at.
+
+## Not verified
+
+- Whether WebKit applies an SVG threshold filter from CSS to a whole sheet, and how its dots compare with Chrome's.
+- Whether measuring in the page solves a fitted line to the same `wdth` as `tools/fit.py`.
+- Everything on the "Not verified" list in the protocol comment on issue #3.
