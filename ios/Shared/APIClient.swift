@@ -37,6 +37,7 @@ struct APIClient: Sendable {
     struct Registration: Decodable, Sendable {
         var id: String
         var token: String
+        var handle: String?
     }
 
     /// The parts of the send response the app reads.

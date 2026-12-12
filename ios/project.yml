@@ -40,10 +40,18 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.artifact.facsimile
+        # Universal Links for https://facsimile.fyi/to/* (deep-links plan).
+        com.apple.developer.associated-domains:
+          - applinks:facsimile.fyi
     info:
       path: Facsimile/Info.plist
       properties:
         CFBundleDisplayName: Facsimile
+        # facsimile://to/<HANDLE>/<NAME>, the same links without the web.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.artifact.facsimile
+            CFBundleURLSchemes:
+              - facsimile
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: ""

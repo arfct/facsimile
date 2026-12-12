@@ -53,33 +53,104 @@ struct FacsimileApp: App {
 struct RootView: View {
     @Environment(Station.self) private var station
     @State private var showSetup = false
-    @State private var showCompose = false
+    /// The FAX sheet, with the recipient it opens on (from the add sheet or
+    /// REPLY), or nil for the last recipient.
+    @State private var composing: ComposeRequest?
+    /// The link the add sheet is showing.
+    @State private var adding: DeepLink?
+    /// A link opened before setup, kept until the station is claimed.
+    @State private var pendingLink: DeepLink?
+    /// What to do once the add sheet has gone: FAX opens the FAX sheet.
+    @State private var afterAdd: Recipient?
     @State private var debugStarted = false
 
     var body: some View {
-        RollView(onSetup: { showSetup = true }, onCompose: { showCompose = true })
-            .sheet(isPresented: $showSetup) {
+        RollView(
+            onSetup: { showSetup = true },
+            onCompose: { compose(to: nil) },
+            onReply: { compose(to: $0) },
+            onAddSender: { open($0) }
+        )
+            .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
                 #if DEBUG
                 SetupView(drive: DebugHooks.setupDrive(station: station))
                 #else
                 SetupView()
                 #endif
             }
-            .sheet(isPresented: $showCompose) {
-                ComposeView(composer: Composer(content: SharedContent())) { showCompose = false }
+            .sheet(item: $composing) { request in
+                ComposeView(composer: Composer(content: SharedContent(), recipient: request.recipient)) { composing = nil }
+            }
+            .sheet(item: $adding, onDismiss: {
+                if let r = afterAdd {
+                    afterAdd = nil
+                    compose(to: r)
+                }
+            }) { link in
+                AddPersonView(
+                    link: link,
+                    onAdd: { _ in adding = nil },
+                    onFax: { person in
+                        afterAdd = person.recipient
+                        adding = nil
+                    },
+                    onCancel: { adding = nil }
+                )
+            }
+            .onOpenURL { url in
+                guard let link = DeepLink.parse(url) else {
+                    Log.station.info("Ignored link \(url.absoluteString, privacy: .public)")
+                    return
+                }
+                Log.station.info("Link to \(link.handle, privacy: .public)")
+                open(link)
+            }
+            .onChange(of: station.config?.isRegistered == true) { _, registered in
+                if registered, !showSetup { openPendingLink() }
             }
             .task {
                 guard !debugStarted else { return }
                 debugStarted = true
                 #if DEBUG
-                await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { showCompose = true })
+                await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { compose(to: nil) })
                 #endif
                 var skip = false
                 #if DEBUG
                 skip = DebugHooks.env["FACSIMILE_SKIP_SETUP"] == "1"
                 #endif
-                if station.needsSetup, !skip, !showCompose { showSetup = true }
+                if station.needsSetup, !skip, composing == nil, adding == nil { showSetup = true }
                 station.startPolling()
             }
     }
+
+    private func compose(to recipient: Recipient?) {
+        composing = ComposeRequest(recipient: recipient)
+    }
+
+    /// Shows the add sheet for a link, or keeps it until setup is done.
+    private func open(_ link: DeepLink) {
+        if station.needsSetup {
+            pendingLink = link
+            Log.station.info("Link kept until setup")
+            return
+        }
+        composing = nil
+        adding = link
+    }
+
+    private func openPendingLink() {
+        guard let link = pendingLink, !station.needsSetup else { return }
+        pendingLink = nil
+        Task {
+            // Let the setup sheet finish going before the next comes up.
+            try? await Task.sleep(for: .milliseconds(500))
+            adding = link
+        }
+    }
+}
+
+/// One opening of the FAX sheet.
+struct ComposeRequest: Identifiable {
+    let id = UUID()
+    var recipient: Recipient?
 }
