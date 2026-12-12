@@ -80,7 +80,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   The widget has no background of its own: the wallpaper shows around the
   print.
 - **Sending and sharing.** The compose sheet picks a recipient from contacts
-  (each number its own row, recent recipients first) or takes a typed number.
+  (each number its own row: MYSELF, the station's own number, first, then
+  recent recipients; rows that read the same are shown once) or takes a typed
+  number.
   Contacts permission is asked the first time a recipient is chosen; refused,
   typing still works. Numbers become E.164 using the region of the station's
   own number. Only the number a fax is addressed to leaves the phone. Photos
