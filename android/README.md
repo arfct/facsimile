@@ -57,6 +57,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   smoothing; narrower, it is scaled down to fit, smoothed. Bottom teeth only
   when the whole sheet fits; otherwise it runs off the bottom. The bitmap is
   cropped to the widget's size before it goes to RemoteViews.
+  The widget has no background of its own: the wallpaper shows around the
+  print.
 - **Sending and sharing.** The compose sheet picks a recipient from contacts
   (each number its own row, recent recipients first) or takes a typed number.
   Contacts permission is asked the first time a recipient is chosen; refused,

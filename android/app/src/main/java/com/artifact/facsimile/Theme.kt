@@ -30,8 +30,6 @@ object Palette {
     val housing = Color(0xFF121212)
     val ink = Color.Black
 
-    /** The widget's ordinary background (res/drawable/widget_background.xml). */
-    val widgetGround = Color(0xFFE6E6E3)
 }
 
 private val mono = FontFamily.Monospace

@@ -212,7 +212,7 @@ Started once the server and the iOS app were checked (Nicholas, 2026-12-12). It 
 - **Package** `com.artifact.facsimile`. Kotlin and Jetpack Compose; the widget is Glance.
 - **Rendering** is the same bundled copy of `server/public/`, loaded in an off-screen `WebView` at 384 dots, captured, thresholded and saved as a PNG.
 - **The roll, the printing animation, the sounds and setup** are as on iOS. The sounds are the same WAV files from `tools/sounds.py`.
-- **The widget** follows the iOS rule: one 384-dot picture, whole device pixels a dot with padding where the widget is wide enough for at least one multiple, scaled down with smoothing where it is narrower, the top of the sheet showing.
+- **The widget** follows the iOS rule: one 384-dot picture, whole device pixels a dot with padding where the widget is wide enough for at least one multiple, scaled down with smoothing where it is narrower, the top of the sheet showing. Its background is transparent, so the wallpaper shows around the print (Nicholas, 2026-12-12); Android has no glass tile.
 - **Sharing matches contacts** (Nicholas, 2026-12-12). The app is a share target for text, links and images, and it publishes the recent recipients as sharing shortcuts, so the people last faxed appear in Android's share sheet by name. The compose sheet picks a recipient from the phone's contacts (`READ_CONTACTS`), offers each number of a contact, and still takes a typed number. Contacts stay on the phone.
 - **No push.** There is no Firebase project for Facsimile. A fax arrives while the app is open or when WorkManager runs a periodic poll.
 

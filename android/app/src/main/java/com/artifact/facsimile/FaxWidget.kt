@@ -64,7 +64,6 @@ class FaxWidget : GlanceAppWidget() {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ImageProvider(R.drawable.widget_background))
                 .clickable(actionStartActivity<MainActivity>())
                 .semantics { contentDescription = ref?.let { "FAX $it" } ?: "NO FAX" },
             contentAlignment = Alignment.TopStart,
@@ -96,8 +95,8 @@ class FaxWidgetReceiver : GlanceAppWidgetReceiver() {
  * shadow, teeth on top, and teeth at the bottom only when the whole sheet
  * fits (else it runs off the bottom). Only the visible rows of the source are
  * drawn, so the bitmap is no bigger than the widget, well under RemoteViews'
- * bitmap memory limit. The background behind it is transparent; the widget's
- * own background shows.
+ * bitmap memory limit. The background behind it is transparent, and the widget
+ * paints nothing of its own, so the wallpaper shows around the print.
  */
 object WidgetPicture {
     const val INSET_DP = 14f
