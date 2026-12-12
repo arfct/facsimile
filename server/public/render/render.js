@@ -132,8 +132,32 @@
       pages,
       page,
     };
+    v.link = formatLink(from.handle, from.name);
     v.tti = `${day} ${time}   FROM: ${v["from.name"]}  ${v["from.number"]}   P.${page}/${pages}`;
     return v;
+  }
+
+  // The sender's link (docs/plans/2026-12-12-deep-links.md, "The format"),
+  // upper case so a QR code can use alphanumeric mode. The handle is 10
+  // characters of Crockford base32; anything else prints no link. The name is
+  // cut to 32 characters and percent-encoded, with the characters
+  // encodeURIComponent leaves alone that fall outside the QR alphanumeric set
+  // encoded as well. A missing name leaves the name segment off.
+  const HANDLE = /^[0-9A-HJKMNP-TV-Z]{10}$/;
+  const LINK_NAME_MAX = 32;
+  function formatLink(handle, name) {
+    const h = String(handle || "").toUpperCase();
+    if (!HANDLE.test(h)) return "";
+    const n = Array.from(
+      String(name || "")
+        .toUpperCase()
+        .trim(),
+    )
+      .slice(0, LINK_NAME_MAX)
+      .join("")
+      .trim();
+    const enc = encodeURIComponent(n).replace(/[!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `HTTPS://FACSIMILE.FYI/TO/${h}${enc ? `/${enc}` : ""}`;
   }
 
   const fill = (pattern, v) => pattern.replace(/\{([a-z.]+)\}/g, (_, k) => (k in v ? v[k] : ""));
@@ -392,6 +416,48 @@
     }
   }
 
+  // The sender's link as a QR code: ECC level M, the smallest version that
+  // holds it, alphanumeric mode when the text allows, a 4-module quiet zone,
+  // and a whole number of device dots per module: 6 at 384 dots (3 units).
+  const QR_MODULE = 6;
+  const QR_QUIET = 4;
+  function drawQr(canvas, text, dots) {
+    const q = window.qrcodegen;
+    if (!q || !text) {
+      canvas.parentElement.remove();
+      return null;
+    }
+    const segs = q.QrSegment.makeSegments(text);
+    const code = q.QrCode.encodeSegments(segs, q.QrCode.Ecc.MEDIUM, 1, 40, -1, false);
+    const m = Math.max(1, Math.round((QR_MODULE * dots) / BOARD));
+    const n = code.size + QR_QUIET * 2;
+    const px = n * m;
+    canvas.width = px;
+    canvas.height = px;
+    canvas.style.width = `${px}px`;
+    canvas.style.height = `${px}px`;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, px, px);
+    ctx.fillStyle = "#000";
+    for (let y = 0; y < code.size; y++) {
+      for (let x = 0; x < code.size; x++) {
+        if (code.getModule(x, y)) ctx.fillRect((x + QR_QUIET) * m, (y + QR_QUIET) * m, m, m);
+      }
+    }
+    const mode = segs.length === 1 ? segs[0].mode : null;
+    const info = {
+      text,
+      version: code.version,
+      modules: code.size,
+      dotsPerModule: m,
+      mode: mode === q.QrSegment.Mode.ALPHANUMERIC ? "alphanumeric" : "byte",
+    };
+    canvas.setAttribute("data-qr", `version ${info.version} modules ${info.modules} dots ${m} ${info.mode}`);
+    return info;
+  }
+
   function loadImage(url) {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -471,6 +537,10 @@
     }
     while (rest.length && rest[0].nodeType === Node.TEXT_NODE && !rest[0].nodeValue.trim()) rest.shift();
     v.re = re.toUpperCase();
+    // The sender's link prints only when the sender asks for a reply.
+    if (!payload.checks.has("reply")) v.link = "";
+    // The text line may break after the handle, and only there.
+    v["link.text"] = v.link.replace(/^(HTTPS:\/\/FACSIMILE\.FYI\/TO\/[^/]+\/)/, "$1\u200b");
 
     for (const el of root.querySelectorAll("[data-if]")) {
       if (!v[el.getAttribute("data-if")]) el.remove();
@@ -510,6 +580,8 @@
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
+    let qr = null;
+    for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
     const live = sheet.clientWidth - Number.parseFloat(getComputedStyle(sheet).paddingLeft) * 2;
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
@@ -525,7 +597,7 @@
     html.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
     const result = { width: dots, height };
-    window.facsimile.last = { result, fits: fits.filter(Boolean) };
+    window.facsimile.last = { result, fits: fits.filter(Boolean), qr };
     const handler = window.webkit?.messageHandlers?.facsimile;
     if (handler) handler.postMessage(result);
     if (window.parent !== window)
@@ -533,7 +605,7 @@
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, formatLink, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

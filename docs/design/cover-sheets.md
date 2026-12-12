@@ -243,6 +243,7 @@ Every sheet is built from these. Layer names on the board match the names here.
 | **Message** | The sender's text in the message style, full width. |
 | **Resolution chart** | 368 by 28: groups of vertical bars 8, 6, 4, 3, 2 and 1 dots wide. It shows on paper what the head resolved. Last but one on every sheet. |
 | **Footer caption** | `END OF COVER  /  PAGE 01 OF 03`, centred, 5 under the chart. |
+| **Sender's link** | The sender's link as a QR code, centred, with the link as text directly under it. Printed only when the reply check box is on (`01`, `10`). See [The sender's link](#the-senders-link). |
 
 ## Forms
 
@@ -262,6 +263,45 @@ One sheet is one form. The number is its place on the board.
 | `10 Stamp` | Addressed | `MIKE` at 1000 in a stamp | Read-and-reply check boxes |
 | `11 Routing slip` | Circulation | `ROUTING SLIP` on a band, `JONATHAN` at 400 | A route row for each of six names |
 | `12 While you were out` | Phone message | `WHILE YOU WERE OUT`, `JOSH` at 200, `MARGOT SENT A FAX` | Message-pad check boxes |
+
+### The sender's link
+
+A sheet whose sender ticks the reply check box (`reply`: `PLEASE REPLY` on
+`01`, `READ AND REPLY` on `10`) prints the sender's link, so the recipient can
+fax back from a phone. The link and its rules are in
+[the deep-links plan](../plans/2026-12-12-deep-links.md#the-format):
+
+```
+HTTPS://FACSIMILE.FYI/TO/7K3M9QXA2F/MARGOT
+```
+
+The renderer builds it from the transmission's `from.handle` and `from.name`.
+With no handle, or with the box off, the part and its gap are left out and the
+sheet is as before. Other forms print no link.
+
+| Property | Rule |
+|---|---|
+| Code | QR, error correction level M, the smallest version that holds the link. Alphanumeric mode when the link is all upper case, digits and `%`, which a percent-encoded name always is unless it has characters outside A to Z. |
+| Module | 6 dots at 2x (3 units). At other heads, the nearest whole number of device dots to 3 units, never less than 1: 9 at 576, 8 at 512, 6 at 360. |
+| Quiet zone | 4 modules of white on every side, drawn as part of the code. It is the space around the code; no gap is added inside it. |
+| Size | Version 3 holds a link of up to 61 alphanumeric characters (an encoded name of up to 25) and is 29 modules: 174 dots, 222 with the quiet zone. Version 4 holds 90 (any 32-letter name) and is 33 modules: 198 dots, 246 with the quiet zone. |
+| Colour | Black modules on white, drawn in device dots with no smoothing. |
+| Text line | The link, Roboto Mono Bold 10, line height 12, centred, directly under the quiet zone. |
+| Wrapping | One line when it fits: 61 characters at 10. A longer link breaks after the handle's `/`, so the name starts the second line. A name too long for its own line breaks anywhere. |
+
+The text line is at the footer caption's size, raised to 10 by the
+[smallest-size rule](#smallest-size), and set in Bold where the caption is
+Regular. At Regular, thresholded at 384 dots, `H` reads `II`, `T` loses its
+bar and `E` reads `L`. At Bold every character of the sample link reads. A
+person types this line, so it is set to be read, not to match the caption.
+
+Placement, with gaps from the scale:
+
+- **`01 Standard`:** after the notice and its gap of 12, then a gap of 16 before the chart.
+- **`10 Stamp`:** after the message and its gap of 16, then a gap of 16 before the chart.
+
+The code and the text sit between the sheet's last written content and the
+resolution chart, which keeps the chart and the caption last on the sheet.
 
 ### Adding a form
 
@@ -293,3 +333,5 @@ line can be, and how to word a new form are in [`wording.md`](wording.md).
 - **The product's renderer.** The board is drawn in Figma. In the product the receiving station draws the form in a browser or web view (issue #3). Whether a browser's text measurement solves a fitted line to the same `wdth` as `tools/fit.py`, and whether Safari and Chrome threshold to the same dots, is not tested.
 - **`tools/fit.py`** reproduces the board's settings for `MIKE`, `NICHOLAS`, `BARTHOLOMEW`, `A FAX FOR` and the TTI line. The other lines were not re-run after the tool was tidied for the repo.
 - **Photos and dithering** are not covered. No sheet has an image.
+- **The sender's link on paper.** The QR code decodes from the renderer's 1-bit capture at 360, 384, 512 and 576 dots (jsQR, 2026-12-12). It has not been printed or scanned with a phone camera. The text line's `S` and `5` are close at 1-bit; a handle can hold both.
+- **The sender's link on the board.** The part is in the renderer and in this document, not yet on the Figma board.
