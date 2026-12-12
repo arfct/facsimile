@@ -31,7 +31,7 @@ struct PrinterFixtureTests {
     }
 
     @Test func allFixturesArePresent() {
-        #expect(Self.fixtures.map(\.name) == ["blank", "black", "stripes", "checker", "edges", "noise", "long"])
+        #expect(Self.fixtures.map(\.name) == ["blank", "black", "stripes", "checker", "edges", "rle48", "noise", "long"])
     }
 
     @Test(arguments: fixtures)
@@ -42,6 +42,41 @@ struct PrinterFixtureTests {
         #expect(job.count == expected.count)
         #expect(job == expected, "first difference at \(job.indices.first { job[$0] != expected[$0] } ?? -1)")
         #expect(PrintRows(rows: rows, height: fixture.height).catJob() == expected)
+    }
+
+    @Test(arguments: fixtures)
+    func p1JobMatchesReference(_ fixture: Fixture) throws {
+        let rows = try Self.bytes("\(fixture.name).rows")
+        let expected = try Self.bytes("\(fixture.name).p1")
+        let job = try CatProtocol.buildP1Job(rows: rows, height: fixture.height, feedDots: 96)
+        #expect(job.count == expected.count)
+        #expect(job == expected, "first difference at \(job.indices.first { job[$0] != expected[$0] } ?? -1)")
+        #expect(PrintRows(rows: rows, height: fixture.height).job(for: .p1) == expected)
+    }
+
+    /// The row whose run-length coding is exactly 48 bytes: BF on the
+    /// CTP500, A2 on the P1.
+    @Test func rle48IsBFOnCTP500AndA2OnP1() throws {
+        let cat = CatProtocol.parsePackets(try Self.bytes("rle48.cat")).filter { $0.cmd == 0xA2 || $0.cmd == 0xBF }
+        let p1 = CatProtocol.parsePackets(try Self.bytes("rle48.p1")).filter { $0.cmd == 0xA2 || $0.cmd == 0xBF }
+        #expect(cat.first?.cmd == 0xBF)
+        #expect(cat.first?.payload.count == 48)
+        #expect(p1.map(\.cmd) == [0xA2])
+    }
+
+    /// The P1 job's order: A8, AF 5000, BE 00, BD 0A, the rows, A1 96, A8, A3.
+    @Test(arguments: fixtures)
+    func p1JobsParseBack(_ fixture: Fixture) throws {
+        let job = try Self.bytes("\(fixture.name).p1")
+        let (packets, consumed) = CatProtocol.parse(job)
+        #expect(consumed == job.count)
+        typealias P = CatProtocol.Packet
+        #expect(Array(packets.prefix(4)) == [P(cmd: 0xA8, payload: [0]), P(cmd: 0xAF, payload: [0x88, 0x13]),
+                                             P(cmd: 0xBE, payload: [0]), P(cmd: 0xBD, payload: [0x0A])])
+        #expect(Array(packets.suffix(3)) == [P(cmd: 0xA1, payload: [96, 0]), P(cmd: 0xA8, payload: [0]),
+                                             P(cmd: 0xA3, payload: [0])])
+        #expect(packets.dropFirst(4).dropLast(3).allSatisfy { $0.cmd == 0xA2 || $0.cmd == 0xBF })
+        #expect(packets.count == fixture.height + 7)
     }
 
     @Test(arguments: fixtures)
@@ -86,6 +121,42 @@ struct CatProtocolTests {
     @Test func crc8IsPolynomial07() {
         #expect(CatProtocol.crc8(Array("123456789".utf8)) == 0xF4)
         #expect(CatProtocol.crc8([UInt8]()) == 0)
+    }
+
+    /// The vectors in Dan's P1 notes.
+    @Test(arguments: [
+        ([0x00], 0x00), ([0x01, 0x00], 0x15), ([0x30, 0x00], 0xF9), ([0x48, 0x00], 0xF3),
+        ([0x60, 0x00], 0xF5), ([0x00, 0x09, 0x26], 0x4F),
+        ([0xA0, 0x00, 0x03, 0x33, 0x2E, 0x30, 0x2E, 0x34, 0x39, 0x00], 0x5E),
+    ] as [([UInt8], UInt8)])
+    func crc8MatchesP1Notes(_ payload: [UInt8], _ crc: UInt8) {
+        #expect(CatProtocol.crc8(payload) == crc)
+    }
+
+    @Test func profileFromName() {
+        #expect(CatProtocol.Profile(name: "P1-85F9") == .p1)
+        #expect(CatProtocol.Profile(name: "p1-85f9") == .p1)
+        #expect(CatProtocol.Profile(name: "CTP500") == .ctp500)
+        #expect(CatProtocol.Profile(name: "P1") == .ctp500)
+        #expect(CatProtocol.Profile(name: "MXW01") == .ctp500)
+        #expect(CatProtocol.Profile.p1.label == "P1")
+        #expect(CatProtocol.Profile.ctp500.label == "CTP500")
+    }
+
+    @Test func choiceKeepsItsProfile() throws {
+        let id = UUID()
+        let p1 = PrinterChoice(id: id, name: "P1-85F9")
+        #expect(p1.profile == .p1)
+        let back = try JSONDecoder().decode(PrinterChoice.self, from: JSONEncoder().encode(p1))
+        #expect(back == p1)
+        // Remembered before profiles: taken from the name.
+        let old = Data(#"{"id":"\#(id.uuidString)","name":"P1-85F9"}"#.utf8)
+        #expect(try JSONDecoder().decode(PrinterChoice.self, from: old).profile == .p1)
+        let ctp = Data(#"{"id":"\#(id.uuidString)","name":"CTP500"}"#.utf8)
+        #expect(try JSONDecoder().decode(PrinterChoice.self, from: ctp).profile == .ctp500)
+        // A stored profile wins over the name.
+        let stored = Data(#"{"id":"\#(id.uuidString)","name":"PRINTER","profile":"p1"}"#.utf8)
+        #expect(try JSONDecoder().decode(PrinterChoice.self, from: stored).profile == .p1)
     }
 
     @Test func packetFraming() {

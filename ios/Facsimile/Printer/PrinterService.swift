@@ -34,6 +34,21 @@ import OSLog
 struct PrinterChoice: Codable, Equatable, Sendable {
     var id: UUID
     var name: String
+    var profile: CatProtocol.Profile
+
+    init(id: UUID, name: String, profile: CatProtocol.Profile? = nil) {
+        self.id = id
+        self.name = name
+        self.profile = profile ?? CatProtocol.Profile(name: name)
+    }
+
+    /// A printer remembered before profiles takes its profile from its name.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try c.decode(String.self, forKey: .name)
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
+                  profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile))
+    }
 }
 
 enum PrinterError: LocalizedError, Equatable {
@@ -95,13 +110,18 @@ final class PrinterService: NSObject {
         var name: String
     }
 
-    /// Advertised by cat printers: AE30 on most, AF30 on some. Either is matched.
+    /// Advertised by cat printers: AE30 on most, AF30 on some (the P1
+    /// advertises AF30 and serves AE30). Either is matched, and the one
+    /// holding AE01 and AE02 is used.
     static let services = [CBUUID(string: "AE30"), CBUUID(string: "AF30")]
     static let writeID = CBUUID(string: "AE01")
     static let notifyID = CBUUID(string: "AE02")
     /// About what the reference found a printer takes over Low Energy before
     /// its buffer overflows (112 bytes each 20 ms); flow control does the rest.
     static let bytesPerSecond = 5600.0
+    /// The P1 takes chunks of at most 180 bytes, 4 ms apart (iPrint's pacing).
+    static let p1Chunk = 180
+    static let p1Gap = Duration.milliseconds(4)
 
     private(set) var radio = Radio.unknown
     private(set) var status = Status.idle
@@ -231,19 +251,23 @@ final class PrinterService: NSObject {
         defer { if status == .printing { status = .ready } }
         // Out of paper or an open lid would swallow the job without a word.
         if let state = await askState(timeout: 1.5), state.blocking { throw PrinterError.notReady }
-        let job = await Task.detached(priority: .userInitiated) { rows.catJob() }.value
+        let profile = chosen?.profile ?? .ctp500
+        let job = await Task.detached(priority: .userInitiated) { rows.job(for: profile) }.value
         let before = stateReplies
-        log.info("Sending \(job.count) bytes, \(rows.height) rows")
-        try await send(job, to: p, via: w)
-        // The job ends with a state request, answered when the printer gets there.
+        log.info("Sending \(job.count) bytes, \(rows.height) rows, \(profile.rawValue, privacy: .public)")
+        try await send(job, to: p, via: w, profile: profile)
+        // The job ends with a state request (after A8 on the P1), answered
+        // when the printer gets there.
         let limit = 8 + Double(rows.height + 96) * 0.025
         guard await waitForState(after: before, timeout: limit) else { throw PrinterError.unconfirmed }
         if lastState?.blocking == true { throw PrinterError.notReady }
         log.info("Printed \(rows.height) rows")
     }
 
-    private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
-        let chunk = max(20, p.maximumWriteValueLength(for: .withoutResponse))
+    private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
+                      profile: CatProtocol.Profile) async throws {
+        let mtu = max(20, p.maximumWriteValueLength(for: .withoutResponse))
+        let chunk = profile == .p1 ? min(Self.p1Chunk, mtu) : mtu
         var i = 0
         while i < bytes.count {
             var waited = 0.0
@@ -257,7 +281,10 @@ final class PrinterService: NSObject {
             let n = min(chunk, bytes.count - i)
             p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withoutResponse)
             i += n
-            try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
+            switch profile {
+            case .ctp500: try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
+            case .p1: try await Task.sleep(for: Self.p1Gap)
+            }
         }
     }
 
@@ -366,7 +393,7 @@ final class PrinterService: NSObject {
         }
         trying = nil
         status = .ready
-        log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public)")
+        log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public), \(self.chosen?.profile.rawValue ?? "-", privacy: .public)")
         if !scanning { central?.stopScan() }
         onReady?()
     }
@@ -453,6 +480,20 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
     }
 }
 
+extension PrinterService {
+    /// AE01 and AE02 from the first service holding both, else from
+    /// wherever each is.
+    static func pair<C: Collection>(in services: [C]) -> (write: C.Element?, notify: C.Element?)
+    where C.Element: CBAttribute {
+        func first(_ id: CBUUID, in s: C) -> C.Element? { s.first { $0.uuid == id } }
+        for s in services {
+            if let w = first(writeID, in: s), let n = first(notifyID, in: s) { return (w, n) }
+        }
+        return (services.lazy.compactMap { first(writeID, in: $0) }.first,
+                services.lazy.compactMap { first(notifyID, in: $0) }.first)
+    }
+}
+
 extension PrinterService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
@@ -467,11 +508,9 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peripheral === self.peripheral else { return }
         servicesLeft -= 1
-        for c in service.characteristics ?? [] {
-            if c.uuid == Self.writeID, writer == nil { writer = c }
-            if c.uuid == Self.notifyID, notifier == nil { notifier = c }
-        }
         guard servicesLeft == 0 else { return }
+        let services = (peripheral.services ?? []).filter { Self.services.contains($0.uuid) }
+        (writer, notifier) = Self.pair(in: services.map { $0.characteristics ?? [] })
         guard writer != nil, let notifier else { return fail(.noService) }
         peripheral.setNotifyValue(true, for: notifier)
     }

@@ -68,4 +68,12 @@ struct PrintRows: Equatable, Sendable {
         // The rows are always whole, so this cannot throw.
         (try? CatProtocol.buildJob(rows: rows, height: height, darkness: .normal, feedDots: 96)) ?? []
     }
+
+    /// The whole job for a printer profile, each with 96 dots of paper after.
+    func job(for profile: CatProtocol.Profile) -> [UInt8] {
+        switch profile {
+        case .ctp500: catJob()
+        case .p1: (try? CatProtocol.buildP1Job(rows: rows, height: height, feedDots: 96)) ?? []
+        }
+    }
 }

@@ -34,17 +34,21 @@ import Foundation
 ///     AF [lo hi]     heating energy
 ///     BE [0|1]       image or text mode
 ///     BD [n]         motor speed, sent again every 200 rows
+///     A1 [lo hi]     feed paper by n dots (the P1)
 ///     A2 [48 bytes]  one row of dots, LSB = leftmost, 1 = black
 ///     BF [runs]      one row run-length coded, (colour << 7) | count, used when shorter than A2
 ///     A3 [00]        device state; answered with 51 78 A3 01 ...
+///     A8 [00]        device info
 ///     AE [10] / [00] printer to host: pause / resume sending
 ///
-/// Byte for byte the same as `catproto.build_job`; the unit tests compare
-/// against its output in tools/printer-fixtures.
+/// Byte for byte the same as `catproto.build_job` (the CTP500) and
+/// `printer-fixtures.py p1_job` (the P1); the unit tests compare against
+/// their output in tools/printer-fixtures.
 enum CatProtocol {
     static let prefix: [UInt8] = [0x51, 0x78]
     static let deviceState: UInt8 = 0xA3
     static let deviceInfo: UInt8 = 0xA8
+    static let feedPaper: UInt8 = 0xA1
     static let flow: UInt8 = 0xAE
 
     static let speed: UInt8 = 20
@@ -64,6 +68,33 @@ enum CatProtocol {
             }
         }
     }
+
+    /// Which printer a job is for. Both speak the dialect; the job and the
+    /// write pacing differ.
+    enum Profile: String, Codable, Sendable, CaseIterable {
+        /// The CTP500 and the reference's other printers.
+        case ctp500
+        /// The P1 (iPrint's `PrintModelUtils.p1`), advertising as `P1-…`.
+        case p1
+
+        /// By advertised name: `P1-` is the P1, anything else the CTP500.
+        init(name: String) {
+            self = name.uppercased().hasPrefix("P1-") ? .p1 : .ctp500
+        }
+
+        /// The model, as shown on the Printer page.
+        var label: String {
+            switch self {
+            case .ctp500: "CTP500"
+            case .p1: "P1"
+            }
+        }
+    }
+
+    /// The P1's settings, from iPrint: energy 5000, speed 10, no darkness
+    /// packet, and paper fed with A1 rather than blank rows.
+    static let p1Energy: UInt16 = 5000
+    static let p1Speed: UInt8 = 10
 
     struct Packet: Equatable, Sendable {
         var cmd: UInt8
@@ -217,6 +248,38 @@ enum CatProtocol {
             }
         }
         append(0xBD, [0x00], to: &out)
+        append(deviceState, [0x00], to: &out)
+        return out
+    }
+
+    /// A complete P1 job from packed rows (MSB = leftmost dot, 1 = black):
+    ///
+    ///     A8 00, AF 5000, BE 00, BD 0A, the rows, A1 feedDots, A8 00, A3 00
+    ///
+    /// A row is BF only when its run-length coding is under 48 bytes, else
+    /// A2; no BD repeats. The closing A3 is answered when the printer gets
+    /// there.
+    static func buildP1Job(rows: [UInt8], height: Int, feedDots: Int = 96) throws -> [UInt8] {
+        guard rows.count == rowBytes * height else {
+            throw EncodeError.wrongLength(expected: rowBytes * height, got: rows.count)
+        }
+        let feed = UInt16(clamping: max(0, feedDots))
+        var out = [UInt8]()
+        out.reserveCapacity(height * 24 + 64)
+        append(deviceInfo, [0x00], to: &out)
+        append(0xAF, [UInt8(p1Energy & 0xFF), UInt8(p1Energy >> 8)], to: &out)
+        append(0xBE, [0x00], to: &out)
+        append(0xBD, [p1Speed], to: &out)
+        for y in 0..<height {
+            let row = rows[(y * rowBytes)..<((y + 1) * rowBytes)]
+            if let coded = rle(row), coded.count < rowBytes {
+                append(0xBF, coded, to: &out)
+            } else {
+                append(0xA2, row.map { lsb[Int($0)] }, to: &out)
+            }
+        }
+        append(feedPaper, [UInt8(feed & 0xFF), UInt8(feed >> 8)], to: &out)
+        append(deviceInfo, [0x00], to: &out)
         append(deviceState, [0x00], to: &out)
         return out
     }
