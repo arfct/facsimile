@@ -23,6 +23,8 @@ From Nicholas, 2026-12-12:
 
 7. **Claiming a number is the whole account.** Anyone can fax any number they know. There are no Connections, pairing codes or invitations.
 
+8. **Recipients come from the phone's contacts.** With no Connections, a contact's phone number is the address, so the app asks for contact access.
+
 Decision 7 replaces the Connection and Pairing code records and the "Who can
 fax you" section in issue #1.
 
@@ -174,8 +176,10 @@ committed `project.yml`.
 - **Printing animation.** A new fax feeds out of the slot row by row at a thermal printer's pace, pushing the roll up, and ends with a short feed past the tear bar.
 - **Sounds.** A short handshake tone when a fax arrives, the printer's motor while it feeds, and a cut at the end. They are synthesised by `tools/sounds.py`, so the repository holds no recording it has no licence for. They play in the ambient audio category and follow the silent switch.
 - **The widget** shows the latest fax as a web view's picture, the way Quicksilver's Web Page widget does (`alchemy/plans/20-web-widgets.md`). WebKit runs in the app, not the extension: the extension records the size WidgetKit gave each family in the app group, the app draws the renderer page at exactly that size, and the extension shows the picture. The app draws on each fax received, on coming forward, in its background refresh, and when the widget's refresh button runs its intent in the app's process. Small, medium and large families.
-- **The share extension** accepts text, a URL and images. It asks for a recipient from the numbers saved in the app and an optional form, builds the HTML, uploads the photos scaled to 576 pixels wide, and sends. It renders nothing.
-- **Setup** is one sheet: the station's name and number, the recipients' numbers, and in debug builds the server's address.
+- **The share extension** accepts text, a URL and images. It asks for a recipient and an optional form, builds the HTML, uploads the photos scaled to 576 pixels wide, and sends. It renders nothing.
+- **Recipients** are picked from the phone's contacts, in the app and in the share extension. The app asks for contact access (`NSContactsUsageDescription`) the first time a recipient is chosen. A contact's number is converted to E.164 using the region of the station's own number, and a contact with several numbers offers each. A number can also be typed. The last recipients faxed are kept in the app group, so the share extension can offer them first.
+- **Contacts stay on the phone.** The server receives the one number a fax is addressed to. It is never sent the address book, so the app can't mark which contacts have claimed a number; a fax to one who hasn't returns `404`.
+- **Setup** is one sheet: the station's name and number, and in debug builds the server's address.
 
 ### Not in the first build
 
@@ -184,6 +188,9 @@ committed `project.yml`.
 - **A TestFlight build.** The App ID, the App Store Connect record and an icon beyond a placeholder wait until there is a server to point a build at.
 
 ## Not verified
+
+- Whether a share extension can read contacts under the access granted to the app, and whether it can show the permission prompt itself.
+- Number conversion outside the US and Canada. The first build handles `+1` numbers and numbers already written with a country code.
 
 - Whether WebKit applies an SVG threshold filter from CSS to a whole sheet, and how its dots compare with Chrome's.
 - Whether measuring in the page solves a fitted line to the same `wdth` as `tools/fit.py`.
