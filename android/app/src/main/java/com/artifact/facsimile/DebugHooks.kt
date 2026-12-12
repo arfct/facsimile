@@ -76,8 +76,8 @@ object DebugHooks {
                 skipSetup = true
                 try {
                     val claimCode = code(e("code")) ?: throw IllegalStateException("set the code extra")
-                    val sentTo = station.requestCode(number, server)
-                    station.register(name, sentTo, server, claimCode)
+                    val sent = station.requestCode(number, server)
+                    station.register(name, sent.number, server, if (sent.codeRequired) claimCode else null)
                     logInfo(Tag.DEBUG, "Registered from launch extras")
                     station.startPolling()
                 } catch (x: Exception) {

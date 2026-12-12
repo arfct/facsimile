@@ -76,8 +76,8 @@ enum DebugHooks {
             let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
             do {
                 guard let code = code else { throw ClaimFailure.other("set FACSIMILE_CODE") }
-                let e164 = try await station.requestCode(number: number, server: server)
-                try await station.register(name: name, number: e164, server: server, code: code)
+                let sent = try await station.requestCode(number: number, server: server)
+                try await station.register(name: name, number: sent.number, server: server, code: sent.codeRequired ? code : nil)
                 Log.debug.info("Registered from env: \(station.config?.stationID ?? "-", privacy: .public)")
             } catch {
                 Log.debug.error("Register from env failed: \(error.localizedDescription, privacy: .public)")

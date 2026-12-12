@@ -38,6 +38,11 @@ three Twilio secrets are set it is ignored. It is never set in production.
 secrets, so tests never reach Twilio; the Twilio client is tested against a
 stubbed `fetch` (`test/twilio.test.ts`).
 
+**The review account** is not a secret: the var `REVIEW_ADDRESS` in
+`wrangler.jsonc` (`arfct.test@gmail.com`), for Apple's and Google's app
+review. It signs in with no code and needs neither Twilio nor `EMAIL`; see
+[The review account](#the-review-account). Remove the var to turn it off.
+
 Email codes (below) need no secret: they go out through the `EMAIL`
 binding (Cloudflare Email Sending, `send_email` in `wrangler.jsonc`) from the
 var `SEND_FROM_EMAIL` (`hello@facsimile.fyi`), which needs facsimile.fyi
@@ -51,6 +56,8 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 | `src/index.ts`              | Routes, accounts, sending, receiving                                        |
 | `src/verify.ts`             | The code provider: Twilio Verify over `fetch`, or the dev code              |
 | `src/email.ts`              | Email-address stations (hidden): codes made, hashed, mailed and checked     |
+| `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself          |
+| `src/sample-fax.ts`         | The review account's sample faxes, text and picture                         |
 | `src/machine.ts`            | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
 | `src/store.ts`              | Finishing a transmission and deleting R2 content                            |
 | `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                       |
@@ -211,6 +218,26 @@ longer, to fit the strip), and never logged.
 - The same hourly limits apply (3 per address, 10 per client).
 - `503` `verification-unavailable` without the `EMAIL` binding (and no dev
   code), or when the send fails.
+
+#### The review account
+
+`REVIEW_ADDRESS` (a var, `arfct.test@gmail.com`) is for Apple's Beta App
+Review and App Review and Google Play's review. In `src/review.ts`:
+
+- `POST /api/v1/verifications` for it sends nothing, counts nothing and
+  answers `200 { "codeRequired": false }`. The apps then claim at once with
+  no `code`. Other numbers and addresses still answer `202`, no body.
+- `POST /api/v1/stations` for it needs no `code` and accepts any (older
+  builds show the code step). Limited to 10 claims an hour per client address
+  (`verification_requests`, `review:` keys), then `429 too-many-requests`.
+- Each station claimed on it receives the faxes in `src/sample-fax.ts`, in
+  order, from the house station (`FACSIMILE.FYI`, id `house`, made on first
+  use; it can never be claimed or faxed and no token matches it), and nothing
+  held from earlier. So every sign-in shows the same roll. The samples are
+  ordinary faxes: deleted once printed, and a new sign-in gets new copies.
+- It faxes only itself (any other `to` is `403 review-only`), and only the
+  sending station receives it, so two reviewers' devices do not mix. Nobody
+  else can fax it: from anyone else it is `404 unclaimed`, by number or handle.
 
 ### Sending
 

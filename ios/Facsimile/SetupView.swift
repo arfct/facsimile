@@ -208,21 +208,26 @@ struct SetupView: View {
         error = nil
         defer { busy = false }
         do {
-            let sentTo = try await station.requestCode(number: number, server: server)
+            let sent = try await station.requestCode(number: number, server: server)
+            // The review account needs no code: claim at once.
+            if !sent.codeRequired {
+                await claim(sent.number, withCode: false)
+                return
+            }
             clock = ResendClock(sentAt: Date())
             code = ""
-            step = .code(sentTo)
+            step = .code(sent.number)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    private func claim(_ sentTo: String) async {
+    private func claim(_ sentTo: String, withCode: Bool = true) async {
         busy = true
         error = nil
         defer { busy = false }
         do {
-            try await station.register(name: name, number: sentTo, server: server, code: code)
+            try await station.register(name: name, number: sentTo, server: server, code: withCode ? code : nil)
             dismiss()
         } catch {
             self.error = error.localizedDescription

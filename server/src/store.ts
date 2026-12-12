@@ -16,6 +16,8 @@ declare global {
       // Cloudflare Email Sending: codes for email-address stations.
       EMAIL?: SendEmail;
       SEND_FROM_EMAIL?: string;
+      // The review account's email address (src/review.ts), a var in wrangler.jsonc.
+      REVIEW_ADDRESS?: string;
     }
   }
 }
