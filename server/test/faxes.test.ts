@@ -12,8 +12,19 @@ async function report(s: { token: string }, faxId: string) {
   return (await r.json()) as { ref: string; transmissions: Record<string, unknown>[] };
 }
 
+// Nothing about the fax is left in D1 but its ID and reference number.
+async function expectForgotten(faxId: string) {
+  const rows = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n FROM faxes WHERE id = ?").bind(faxId),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM transmissions WHERE fax_id = ?").bind(faxId),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM fax_photos WHERE fax_id = ?").bind(faxId),
+  ]);
+  expect(rows.map((r) => (r.results[0] as { n: number }).n)).toEqual([0, 0, 0]);
+  expect(await env.DB.prepare("SELECT * FROM fax_ids WHERE id = ?").bind(faxId).first()).toMatchObject({ id: faxId });
+}
+
 describe("sending and receiving", () => {
-  it("registers two stations, sends, polls, prints, and deletes the content", async () => {
+  it("registers two stations, sends, polls, prints, and deletes the fax", async () => {
     const margot = await claim(
       "Margot",
       "+15105550188".replace("0188", String(1000 + Math.floor(Math.random() * 8999))),
@@ -44,20 +55,28 @@ describe("sending and receiving", () => {
     const p = await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token });
     expect(p.status).toBe(204);
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
-    // Printed twice is still fine; nothing more is offered.
+    // Once printed everywhere the fax is deleted: no report, no journal entry.
+    await expectForgotten(sent.id);
     expect((await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token })).status).toBe(
-      204,
+      404,
     );
     expect((await poll(nicholas)).status).toBe(204);
+    expect((await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).status).toBe(404);
+    const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
+    expect(((await j.json()) as { transmissions: unknown[] }).transmissions).toEqual([]);
+  });
 
+  it("reports a transmission while the fax is held, without its text", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    const t = (await (await poll(nicholas)).json()) as { id: string };
     const rep = await report(margot, sent.id);
-    expect(rep.transmissions[0]).toMatchObject({ to: nicholas.number, state: "done", result: "OK", attempts: 1 });
+    expect(rep.transmissions[0]).toMatchObject({ to: nicholas.number, state: "sent", result: null, attempts: 1 });
     expect(typeof rep.transmissions[0]?.start).toBe("string");
-    expect(typeof rep.transmissions[0]?.duration).toBe("number");
-
     const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
     const journal = (await j.json()) as { transmissions: Record<string, unknown>[] };
-    expect(journal.transmissions[0]).toMatchObject({ id: t.id, result: "OK", from: { name: "MARGOT" } });
+    expect(journal.transmissions[0]).toMatchObject({ id: t.id, result: null, from: { name: "MARGOT" } });
     expect(JSON.stringify(journal)).not.toContain("Noodles");
   });
 
@@ -121,9 +140,8 @@ describe("sending and receiving", () => {
     expect((await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token })).status).toBe(
       204,
     );
-    const rep = await report(margot, sent.id);
-    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "OK", attempts: 6 });
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    await expectForgotten(sent.id);
   });
 
   it("offers an unconfirmed transmission again on every poll, and keeps it", async () => {
@@ -182,7 +200,7 @@ describe("sending and receiving", () => {
     expect((await poll(second)).status).toBe(204);
   });
 
-  it("ends a fax held 99 hours as FAIL expired, deletes its content and stale photos", async () => {
+  it("ends a fax held 99 hours as FAIL expired, deletes it and stale photos", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const sent = await send(margot, [nicholas.number], HTML);
@@ -201,8 +219,17 @@ describe("sending and receiving", () => {
     expect((await report(margot, sent.id)).transmissions[0]).toMatchObject({ state: "sent" });
 
     await expireHeld(env, Date.now() + HOLD_MS + 1000);
-    const rep = await report(margot, sent.id);
-    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "FAIL", reason: "expired" });
+    // Past the hold, even its ID is forgotten: a retry that late is not expected.
+    expect((await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).status).toBe(404);
+    for (const [table, column] of [
+      ["faxes", "id"],
+      ["transmissions", "fax_id"],
+      ["fax_ids", "id"],
+    ]) {
+      const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).bind(sent.id).first("n");
+      expect(n, table).toBe(0);
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE id = ?").bind(photoId).first("n")).toBe(0);
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
     expect(await env.CONTENT.head(`photos/${photoId}`)).toBeNull();
     expect((await poll(nicholas)).status).toBe(204);
@@ -241,6 +268,19 @@ describe("sending and receiving", () => {
     expect(two.body.transmissions).toEqual(one.body.transmissions);
     const other = await claim("Other");
     expect((await send(other, [nicholas.number], HTML, [], id)).status).toBe(409);
+  });
+
+  it("does not send a fax again when a retry arrives after it was deleted", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const id = crypto.randomUUID();
+    const one = await send(margot, [nicholas.number], HTML, [], id);
+    const t = (await (await poll(nicholas)).json()) as { id: string };
+    await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token });
+    const two = await send(margot, [nicholas.number], HTML, [], id);
+    expect(two.status).toBe(200);
+    expect(two.body).toEqual({ id, ref: one.body.ref, transmissions: [] });
+    expect((await poll(nicholas)).status).toBe(204);
   });
 
   it("filters the payload and rejects one over 16 KB", async () => {
@@ -288,6 +328,7 @@ describe("sending and receiving", () => {
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(png);
     await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token });
     expect(await env.CONTENT.head(`photos/${photoId}`)).toBeNull();
-    expect((await call(`/v1/transmissions/${t.id}/photos/0`, { token: nicholas.token })).status).toBe(410);
+    expect((await call(`/v1/transmissions/${t.id}/photos/0`, { token: nicholas.token })).status).toBe(404);
+    await expectForgotten(sent.id);
   });
 });
