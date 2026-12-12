@@ -1,0 +1,206 @@
+import Foundation
+import Testing
+@testable import Facsimile
+
+struct PayloadTests {
+    @Test func escapesText() {
+        let html = Payload.html(form: .stamp, re: "Fish & <chips>", message: "\"Hi\" it's\n<b>me</b>", photoCount: 0)
+        #expect(html.contains("<article data-form=\"stamp\">"))
+        #expect(html.contains("<h1>Fish &amp; &lt;chips&gt;</h1>"))
+        #expect(html.contains("<p>&quot;Hi&quot; it&#39;s<br>&lt;b&gt;me&lt;/b&gt;</p>"))
+        #expect(!html.contains("<b>"))
+    }
+
+    @Test func noFormNoREAndPhotos() {
+        let html = Payload.html(form: .none, re: "  ", message: "one\n\n\ntwo", photoCount: 2)
+        #expect(html.hasPrefix("<article>\n"))
+        #expect(!html.contains("<h1>"))
+        #expect(html.contains("<p>one</p>\n<p>two</p>"))
+        #expect(html.contains("<img src=\"photo:0\">\n<img src=\"photo:1\">"))
+        #expect(html.hasSuffix("</article>"))
+    }
+
+    @Test func urlGoesInAsText() {
+        let message = Payload.message(text: "Look", url: URL(string: "https://example.com/?a=1&b=2"))
+        let html = Payload.html(form: .standard, re: nil, message: message, photoCount: 0)
+        #expect(html.contains("<p>https://example.com/?a=1&amp;b=2</p>"))
+        #expect(!html.contains("href"))
+    }
+}
+
+struct PhoneNumberTests {
+    @Test(arguments: [
+        ("(510) 555-0142", "+15105550142"),
+        ("510-555-0142", "+15105550142"),
+        ("1 510 555 0142", "+15105550142"),
+        ("+1 510 555 0142", "+15105550142"),
+        ("+44 20 7946 0958", "+442079460958"),
+        ("0044 20 7946 0958", "+442079460958"),
+    ])
+    func converts(raw: String, expected: String) {
+        #expect(PhoneNumber.e164(raw, region: "1") == expected)
+    }
+
+    @Test(arguments: ["", "hello", "555-0142", "12345", "+0 123 456 789", "510-555-014a", "+1234567890123456", "(010) 555-0142"])
+    func rejectsJunk(raw: String) {
+        #expect(PhoneNumber.e164(raw, region: "1") == nil)
+    }
+
+    @Test func nationalNumberNeedsARegion() {
+        #expect(PhoneNumber.e164("(510) 555-0142", region: nil) == nil)
+        #expect(PhoneNumber.e164("+44 20 7946 0958", region: nil) == "+442079460958")
+    }
+
+    @Test func addressTakesNumbersAndEmail() {
+        #expect(PhoneNumber.address("(510) 555-0142", region: "1") == PhoneNumber.e164("(510) 555-0142", region: "1"))
+        #expect(PhoneNumber.address(" Margot@Example.COM ", region: "1") == "margot@example.com")
+        #expect(PhoneNumber.address("m.o+fax@mail.example.co.uk", region: nil) == "m.o+fax@mail.example.co.uk")
+        for bad in ["@example.com", "margot@", "margot@example", "a b@example.com", "a@b@example.com", "m@-x.com"] {
+            #expect(PhoneNumber.address(bad, region: "1") == nil)
+        }
+        #expect(PhoneNumber.e164("margot@example.com", region: "1") == nil)
+        #expect(PhoneNumber.isEmail("margot@example.com"))
+        #expect(PhoneNumber.display("m***@example.com") == "m***@example.com")
+    }
+
+    @Test func regionAndDisplay() {
+        #expect(PhoneNumber.region(ofE164: "+15105550142") == "1")
+        #expect(PhoneNumber.region(ofE164: "+442079460958") == nil)
+        #expect(PhoneNumber.display("+15105550142") == "+1 510 555 0142")
+    }
+}
+
+struct ThresholdTests {
+    @Test func cutsAtMidGrey() {
+        var pixels: [UInt8] = [0, 1, 127, 128, 200, 255]
+        Threshold.apply(&pixels)
+        #expect(pixels == [0, 0, 0, 255, 255, 255])
+    }
+
+    @Test func bitmapIsOnlyBlackAndWhiteAndRightSize() throws {
+        // A 2x capture of a 4-dot-wide sheet: grey ramp, top row dark.
+        let w = 8, h = 6
+        var grey = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h { for x in 0..<w { grey[y * w + x] = y < 2 ? 20 : UInt8(x * 32) } }
+        let image = try #require(Threshold.cgImage(.init(width: w, height: h, pixels: grey)))
+        let bitmap = try #require(Threshold.bitmap(from: image, width: 4, height: 3))
+        #expect(bitmap.width == 4 && bitmap.height == 3)
+        #expect(Set(bitmap.pixels).isSubset(of: [0, 255]))
+        #expect(bitmap.pixels[0..<4].allSatisfy { $0 == 0 })   // top row stays black
+        let png = try #require(Threshold.png(bitmap))
+        #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+    }
+}
+
+struct StoreTests {
+    func tempStore() -> FaxStore {
+        FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    @Test func savesAndListsOldestFirst() throws {
+        let store = tempStore()
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        try store.saveFax(id: "b/../2", png: Data([1]), width: 384, height: 10, ref: "FX-2", from: nil, date: nil, receivedAt: t.addingTimeInterval(5))
+        try store.saveFax(id: "a1", png: Data([1]), width: 384, height: 20, ref: "FX-1", from: Party(name: "M", number: nil), date: nil, receivedAt: t)
+        let list = store.listFaxes()
+        #expect(list.map(\.ref) == ["FX-1", "FX-2"])
+        #expect(list[1].file == "b____2.png")
+        #expect(store.latest()?.ref == "FX-2")
+        #expect(store.contains(id: "a1"))
+        #expect(FileManager.default.fileExists(atPath: store.imageURL(for: list[1]).path))
+        try store.removeAllFaxes()
+        #expect(store.listFaxes().isEmpty)
+    }
+
+    @Test func configRoundTrip() throws {
+        let store = tempStore()
+        #expect(store.loadConfig() == nil)
+        let c = StationConfig(server: "http://localhost:8791", name: "N", number: "+15105550142", stationID: "s", token: "t")
+        try store.saveConfig(c)
+        #expect(store.loadConfig() == c)
+    }
+
+    @Test func recentsNewestFirstNoDuplicates() {
+        let store = tempStore()
+        store.rememberRecipient(Recipient(name: "A", number: "+15105550001"))
+        store.rememberRecipient(Recipient(name: "B", number: "+15105550002"))
+        store.rememberRecipient(Recipient(name: "A", number: "+15105550001"))
+        #expect(store.recentRecipients().map(\.number) == ["+15105550001", "+15105550002"])
+    }
+}
+
+struct DotScaleTests {
+    @Test func wholePixelsPerDot() {
+        // A 3x medium widget about 338 pt wide: 2 px a dot, 256 pt.
+        let pt = DotScale.pointsPerDot(width: 338, dots: 384, displayScale: 3)
+        #expect(pt.map { $0 * 384 } == 256)
+        #expect(DotScale.pointsPerDot(width: 100, dots: 384, displayScale: 3) == nil)
+    }
+}
+
+struct ClaimTests {
+    @Test func sentNoteNamesTextOnlyForNumbers() {
+        #expect(CodeEntry.sentNote(to: "+15105550142") == "SIX DIGITS, SENT BY TEXT MESSAGE TO +1 510 555 0142.")
+        #expect(CodeEntry.sentNote(to: "margot@example.com") == "SIX DIGITS, SENT TO MARGOT@EXAMPLE.COM.")
+        #expect(!CodeEntry.sentNote(to: "margot@example.com").localizedCaseInsensitiveContains("mail"))
+    }
+
+    @Test func codeFieldKeepsSixDigits() {
+        #expect(CodeEntry.clean("123 456") == "123456")
+        #expect(CodeEntry.clean("12-34-56-78") == "123456")
+        #expect(CodeEntry.clean("Your code is 482913") == "482913")
+        #expect(CodeEntry.clean("abc") == "")
+        #expect(CodeEntry.clean("١٢٣") == "")
+        #expect(CodeEntry.isComplete("000000"))
+        #expect(!CodeEntry.isComplete("00000"))
+        #expect(!CodeEntry.isComplete("00000a"))
+    }
+
+    @Test func sendAgainWaitsThirtySeconds() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        let clock = ResendClock(sentAt: sent)
+        #expect(!clock.canResend(now: sent))
+        #expect(clock.label(now: sent) == "SEND AGAIN IN 30")
+        #expect(clock.label(now: sent.addingTimeInterval(2.5)) == "SEND AGAIN IN 28")
+        #expect(!clock.canResend(now: sent.addingTimeInterval(29.9)))
+        #expect(clock.canResend(now: sent.addingTimeInterval(30)))
+        #expect(clock.label(now: sent.addingTimeInterval(31)) == "SEND AGAIN")
+        #expect(ResendClock().canResend())
+    }
+
+    @Test func serverAnswersBecomePlainMessages() {
+        #expect(ClaimFailure.from(APIError(status: 403, message: "code-rejected")) == .codeRejected)
+        #expect(ClaimFailure.from(APIError(status: 400, message: "bad-code")) == .codeRejected)
+        #expect(ClaimFailure.from(APIError(status: 400, message: "bad-number")) == .badNumber)
+        #expect(ClaimFailure.from(APIError(status: 429, message: "too-many-requests")) == .tooManyTries)
+        #expect(ClaimFailure.from(APIError(status: 503, message: "verification-unavailable")) == .unavailable)
+        #expect(ClaimFailure.from(URLError(.notConnectedToInternet)) == .offline)
+        #expect(ClaimFailure.from(URLError(.cannotConnectToHost)) == .offline)
+        #expect(ClaimFailure.from(URLError(.timedOut)) == .offline)
+        if case .other = ClaimFailure.from(APIError(status: 500, message: "internal")) {} else {
+            Issue.record("500 should be .other")
+        }
+        #expect(ClaimFailure.codeRejected.errorDescription == "WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.")
+        #expect(ClaimFailure.tooManyTries.errorDescription == "TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.")
+        #expect(ClaimFailure.unavailable.errorDescription == "CODES CANNOT BE SENT NOW. TRY AGAIN LATER.")
+        #expect(ClaimFailure.offline.errorDescription == "NO CONNECTION. TRY AGAIN WHEN THERE IS ONE.")
+    }
+
+    @Test func messagesNameNoAppPhoneScreenOrLink() {
+        let all: [ClaimFailure] = [.badNumber, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
+        let texts = all.compactMap(\.errorDescription) + [Sender.unverifiedText]
+        for text in texts {
+            for word in ["APP", "PHONE", "SCREEN", "LINK", "TAP"] {
+                #expect(!text.split(whereSeparator: { !$0.isLetter }).contains { $0 == word }, "\(text) says \(word)")
+            }
+            #expect(text == text.uppercased())
+        }
+    }
+
+    @Test func unverifiedSendIsRecognised() {
+        #expect(Sender.isUnverified(APIError(status: 403, message: "unverified")))
+        #expect(!Sender.isUnverified(APIError(status: 403, message: "forbidden")))
+        #expect(!Sender.isUnverified(APIError(status: 404, message: "unverified")))
+        #expect(!Sender.isUnverified(URLError(.timedOut)))
+    }
+}

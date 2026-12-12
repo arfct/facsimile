@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recent recipients are published at run time as sharing shortcuts in this category (Shortcuts.kt). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.artifact.facsimile.ShareActivity">
+        <data android:mimeType="text/plain" />
+        <data android:mimeType="image/*" />
+        <category android:name="com.artifact.facsimile.category.FAX_RECIPIENT" />
+    </share-target>
+</shortcuts>

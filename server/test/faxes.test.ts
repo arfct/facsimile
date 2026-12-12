@@ -1,0 +1,214 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { call, claim, number, poll, send } from "./helpers";
+
+const HTML = '<article data-form="stamp" data-checks="reply"><h1>Noodles</h1><p>Thursday at 12:30?</p></article>';
+
+async function report(s: { token: string }, faxId: string) {
+  const r = await call(`/api/v1/faxes/${faxId}/report`, { token: s.token });
+  expect(r.status).toBe(200);
+  return (await r.json()) as { ref: string; transmissions: Record<string, unknown>[] };
+}
+
+describe("sending and receiving", () => {
+  it("registers two stations, sends, polls, prints, and deletes the content", async () => {
+    const margot = await claim(
+      "Margot",
+      "+15105550188".replace("0188", String(1000 + Math.floor(Math.random() * 8999))),
+    );
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    expect(sent.status).toBe(201);
+    expect(sent.body.ref).toMatch(/^FX-\d{6}$/);
+    const tx = sent.body.transmissions as { id: string; to: string }[];
+    expect(tx).toHaveLength(1);
+    expect(tx[0]?.to).toBe(nicholas.number);
+    expect(sent.body.recipients).toEqual([{ to: nicholas.number, status: 201 }]);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+
+    const r = await poll(nicholas);
+    expect(r.status).toBe(200);
+    const t = (await r.json()) as Record<string, unknown>;
+    expect(t.id).toBe(tx[0]?.id);
+    expect(t.ref).toBe(sent.body.ref);
+    expect(t.html).toBe(HTML);
+    expect(t.photos).toBe(0);
+    expect(t.from).toEqual({ name: "MARGOT", number: `${margot.number.slice(0, 4)}****${margot.number.slice(-4)}` });
+    expect((t.to as { name: string }).name).toBe("NICHOLAS");
+    expect(typeof t.date).toBe("string");
+
+    expect((await poll(margot)).status).toBe(204);
+
+    const p = await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token });
+    expect(p.status).toBe(204);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    // Printed twice is still fine; nothing more is offered.
+    expect((await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token })).status).toBe(
+      204,
+    );
+    expect((await poll(nicholas)).status).toBe(204);
+
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions[0]).toMatchObject({ to: nicholas.number, state: "done", result: "OK", attempts: 1 });
+    expect(typeof rep.transmissions[0]?.start).toBe("string");
+    expect(typeof rep.transmissions[0]?.duration).toBe("number");
+
+    const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
+    const journal = (await j.json()) as { transmissions: Record<string, unknown>[] };
+    expect(journal.transmissions[0]).toMatchObject({ id: t.id, result: "OK", from: { name: "MARGOT" } });
+    expect(JSON.stringify(journal)).not.toContain("Noodles");
+  });
+
+  it("returns 404 for an unclaimed number", async () => {
+    const margot = await claim("Margot");
+    const nobody = number();
+    const sent = await send(margot, [nobody], HTML);
+    expect(sent.status).toBe(404);
+    expect(sent.body).toEqual({ error: "unclaimed", recipients: [{ to: nobody, status: 404, error: "unclaimed" }] });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+  });
+
+  it("reports per recipient when some numbers are unclaimed", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const nobody = number();
+    const sent = await send(margot, [nicholas.number, nobody], HTML);
+    expect(sent.status).toBe(201);
+    expect(sent.body.recipients).toEqual([
+      { to: nicholas.number, status: 201 },
+      { to: nobody, status: 404, error: "unclaimed" },
+    ]);
+    expect(sent.body.transmissions).toHaveLength(1);
+  });
+
+  it("sends one transmission to each station on a number, and keeps content until both are done", async () => {
+    const margot = await claim("Margot");
+    const phone = await claim("Nicholas");
+    const printer = await claim("Nicholas printer", phone.number, phone.token);
+    const sent = await send(margot, [phone.number], HTML);
+    expect(sent.body.transmissions).toHaveLength(2);
+    const a = (await (await poll(phone)).json()) as { id: string };
+    const b = (await (await poll(printer)).json()) as { id: string };
+    expect(a.id).not.toBe(b.id);
+    await call(`/v1/transmissions/${a.id}/printed`, { method: "POST", token: phone.token });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+    // A station cannot confirm another station's transmission.
+    expect((await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: phone.token })).status).toBe(404);
+    await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: printer.token });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+  });
+
+  it("offers a failed transmission three times, then ends it as FAIL", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    for (let i = 1; i <= 3; i++) {
+      const r = await poll(nicholas);
+      expect(r.status, `attempt ${i}`).toBe(200);
+      const t = (await r.json()) as { id: string };
+      const f = await call(`/v1/transmissions/${t.id}/failed`, {
+        method: "POST",
+        token: nicholas.token,
+        body: { reason: "paper out" },
+      });
+      expect(f.status).toBe(204);
+    }
+    expect((await poll(nicholas)).status).toBe(204);
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "FAIL", reason: "paper out", attempts: 3 });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+  });
+
+  it("offers an unconfirmed transmission again on the next poll", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push(((await (await poll(nicholas)).json()) as { id: string }).id);
+    expect(new Set(ids).size).toBe(1);
+    expect((await poll(nicholas)).status).toBe(204);
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions[0]).toMatchObject({ result: "FAIL", reason: "unconfirmed", attempts: 3 });
+  });
+
+  it("answers a long poll when a fax arrives", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const started = Date.now();
+    const waiting = poll(nicholas, 10);
+    await new Promise((r) => setTimeout(r, 300));
+    await send(margot, [nicholas.number], HTML);
+    const r = await waiting;
+    expect(r.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("returns 204 when a long poll times out", async () => {
+    const nicholas = await claim("Nicholas");
+    const started = Date.now();
+    const r = await poll(nicholas, 1);
+    expect(r.status).toBe(204);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+  });
+
+  it("is idempotent on the client's fax id", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const id = crypto.randomUUID();
+    const one = await send(margot, [nicholas.number], HTML, [], id);
+    const two = await send(margot, [nicholas.number], HTML, [], id);
+    expect(one.status).toBe(201);
+    expect(two.status).toBe(200);
+    expect(two.body.transmissions).toEqual(one.body.transmissions);
+    const other = await claim("Other");
+    expect((await send(other, [nicholas.number], HTML, [], id)).status).toBe(409);
+  });
+
+  it("filters the payload and rejects one over 16 KB", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(
+      margot,
+      [nicholas.number],
+      '<article><p onclick="x()">hi<script>alert(1)</script></p></article>',
+    );
+    expect(sent.status).toBe(201);
+    const t = (await (await poll(nicholas)).json()) as { html: string };
+    expect(t.html).toBe("<article><p>hi</p></article>");
+    const big = await send(margot, [nicholas.number], `<article><p>${"x".repeat(17000)}</p></article>`);
+    expect(big.status).toBe(413);
+  });
+
+  it("carries photos to the recipient and deletes them after printing", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const photoId = crypto.randomUUID();
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const put = await call(`/api/v1/photos/${photoId}`, {
+      method: "PUT",
+      token: margot.token,
+      body: png,
+      headers: { "content-type": "image/png" },
+    });
+    expect(put.status).toBe(201);
+    // Someone else cannot attach Margot's photo.
+    const other = await claim("Other");
+    expect((await send(other, [nicholas.number], HTML, [photoId])).status).toBe(400);
+
+    const sent = await send(margot, [nicholas.number], '<article><img src="photo:0"><img src="photo:1"></article>', [
+      photoId,
+    ]);
+    expect(sent.status).toBe(201);
+    const t = (await (await poll(nicholas)).json()) as { id: string; html: string; photos: number };
+    expect(t.photos).toBe(1);
+    expect(t.html).toBe('<article><img src="photo:0"></article>');
+    expect((await call(`/v1/transmissions/${t.id}/photos/0`, { token: margot.token })).status).toBe(404);
+    const img = await call(`/v1/transmissions/${t.id}/photos/0`, { token: nicholas.token });
+    expect(img.status).toBe(200);
+    expect(img.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await img.arrayBuffer())).toEqual(png);
+    await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token });
+    expect(await env.CONTENT.head(`photos/${photoId}`)).toBeNull();
+    expect((await call(`/v1/transmissions/${t.id}/photos/0`, { token: nicholas.token })).status).toBe(410);
+  });
+});

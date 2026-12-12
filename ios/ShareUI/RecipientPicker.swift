@@ -1,0 +1,115 @@
+import ContactsUI
+import SwiftUI
+
+/// A searchable list of the phone's contacts, one row per number, with the
+/// recent recipients first and a row for a typed number. Asks for contact
+/// access when it first appears.
+struct RecipientPicker: View {
+    var region: String?
+    var recents: [Recipient]
+    var onPick: (Recipient) -> Void
+
+    @State private var access = ContactsAccess.current
+    @State private var contacts: [Recipient] = []
+    @State private var search = ""
+    @State private var loaded = false
+    @State private var showAccessPicker = false
+
+    var body: some View {
+        List {
+            if let typed = PhoneNumber.address(search, region: region) {
+                Section {
+                    row(Recipient(name: nil, number: typed, label: nil))
+                }
+            }
+            let recent = filtered(recents)
+            if !recent.isEmpty {
+                Section("RECENT") {
+                    ForEach(recent) { row($0) }
+                }
+            }
+            Section {
+                ForEach(filtered(contacts)) { row($0) }
+            } header: {
+                Text("CONTACTS")
+            } footer: {
+                footer
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "NAME OR FAX NO.")
+        .keyboardType(.default)
+        .navigationTitle("TO")
+        .navigationBarTitleDisplayMode(.inline)
+        .contactAccessPicker(isPresented: $showAccessPicker) { _ in
+            Task { await load() }
+        }
+        .task {
+            guard !loaded else { return }
+            loaded = true
+            access = await ContactsSource.requestAccess()
+            await load()
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        switch access {
+        case .denied:
+            Text("NO ACCESS TO CONTACTS. TYPE A FAX NO. ABOVE.")
+        case .limited:
+            Button("CHOOSE MORE CONTACTS") { showAccessPicker = true }
+                .font(.footnote.monospaced())
+        case .notDetermined, .full:
+            if loaded, contacts.isEmpty {
+                Text("NO CONTACTS WITH A FAX NO.")
+            }
+        }
+    }
+
+    private func load() async {
+        access = ContactsAccess.current
+        guard access.canRead else { contacts = []; return }
+        contacts = await ContactsSource.recipients(region: region)
+        Log.share.info("Picker shows \(contacts.count) numbers, access \(access.logName, privacy: .public)")
+    }
+
+    private func filtered(_ list: [Recipient]) -> [Recipient] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return list }
+        let qDigits = q.filter(\.isNumber)
+        return list.filter { r in
+            (r.name ?? "").localizedCaseInsensitiveContains(q)
+                || (!qDigits.isEmpty && r.number.contains(qDigits))
+        }
+    }
+
+    private func row(_ r: Recipient) -> some View {
+        Button {
+            onPick(r)
+        } label: {
+            RecipientRow(recipient: r)
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+struct RecipientRow: View {
+    var recipient: Recipient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let name = recipient.name {
+                Text(name.uppercased())
+                    .font(.body.monospaced().weight(.semibold))
+            }
+            HStack(spacing: 8) {
+                if let label = recipient.label {
+                    Text(label.uppercased())
+                        .foregroundStyle(.secondary)
+                }
+                Text(PhoneNumber.display(recipient.number))
+            }
+            .font(.footnote.monospaced())
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

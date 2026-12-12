@@ -1,0 +1,293 @@
+package com.artifact.facsimile
+
+import android.graphics.Bitmap
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * The roll: one strip of receipt paper on a plain ground, coming out of a
+ * printer's slot at the bottom of the screen. The newest fax is nearest the
+ * slot. There is nothing else in the feed.
+ */
+object Roll {
+    /** The paper is 58 mm with 48 mm printed: 384 dots and 24 dots each side. */
+    const val PRINT_DOTS = 384
+    const val MARGIN_DOTS = 24
+    const val PAPER_DOTS = PRINT_DOTS + 2 * MARGIN_DOTS
+
+    /** Blank paper fed past the tear bar after each fax. */
+    const val TAIL_DOTS = 56f
+
+    /** Dots a second: about 25 mm/s at 8 dots/mm, a calm thermal printer. */
+    const val DOTS_PER_SECOND = 200f
+
+    val slotHeight = 64.dp
+
+    /** Blank paper above a fax, left by the feed after the one before it. */
+    const val HEAD_DOTS = 16f
+
+    /** The gap between two torn pieces, and the lip of paper above the slot. */
+    val TEAR = 10.dp
+    val LIP = 12.dp
+
+    fun label(fax: SavedFax): String = buildList {
+        add("FAX")
+        fax.from?.name?.let { add("FROM $it") }
+        fax.ref?.let { add(it) }
+    }.joinToString(" ")
+}
+
+@Composable
+fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
+    val faxes by station.faxes.collectAsState()
+    val printing by station.printing.collectAsState()
+    val queue by station.queue.collectAsState()
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
+
+    var printedRows by remember { mutableFloatStateOf(0f) }
+    var tailRows by remember { mutableFloatStateOf(0f) }
+
+    // Feeding: the handshake, then rows at the printer's pace, then the cut.
+    LaunchedEffect(printing?.id) {
+        val fax = printing ?: return@LaunchedEffect
+        val rows = fax.rows(Roll.PRINT_DOTS)
+        printedRows = 0f
+        tailRows = 0f
+        val sounds = PrinterSounds.get(context)
+        val reduceMotion = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        sounds.handshake()
+        logInfo(Tag.DEBUG, "Printing ${fax.id}, ${rows.roundToInt()} rows, reduce motion $reduceMotion")
+        delay(sounds.handshakeMs)
+        if (reduceMotion) {
+            printedRows = rows
+            tailRows = Roll.TAIL_DOTS
+        } else {
+            sounds.startMotor()
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val total = rows + Roll.TAIL_DOTS
+            val start = withFrameNanos { it }
+            try {
+                while (true) {
+                    val now = withFrameNanos { it }
+                    val fed = minOf(total, (now - start) / 1e9f * Roll.DOTS_PER_SECOND)
+                    printedRows = minOf(fed, rows)
+                    tailRows = maxOf(0f, fed - rows)
+                    if (fed >= total) break
+                }
+            } finally {
+                sounds.stopMotor()
+            }
+        }
+        sounds.cut()
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        logInfo(Tag.DEBUG, "Printed ${fax.id}")
+        delay(400)
+        station.finishedPrinting()
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(ground)) {
+        val widthPx = with(density) { maxWidth.toPx() }
+        val gutterPx = with(density) { 24.dp.toPx() }
+        // Whole device pixels per dot where possible.
+        val ppd: Float = DotScale.pixelsPerDot(widthPx - gutterPx, Roll.PAPER_DOTS)?.toFloat()
+            ?: (widthPx / Roll.PAPER_DOTS)
+        val paperWidthPx = floor(Roll.PAPER_DOTS * ppd)
+        val paperWidth = with(density) { paperWidthPx.toDp() }
+        val viewport = maxHeight - Roll.slotHeight
+        val scroll = rememberScrollState()
+        // Stay at the slot: the roll grows upward.
+        LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+
+        val waiting = queue.map { it.id }.toSet()
+        val shown = faxes.filter { it.id !in waiting }
+
+        Box(Modifier.fillMaxSize().padding(bottom = Roll.slotHeight).navigationBarsPadding().verticalScroll(scroll)) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = viewport),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                for (fax in shown) {
+                    val isPrinting = printing?.id == fax.id
+                    FaxPiece(
+                        image = station.image(fax),
+                        fax = fax,
+                        ppd = ppd,
+                        paperWidth = paperWidth,
+                        visibleRows = if (isPrinting) minOf(printedRows, fax.rows()) else fax.rows(),
+                        tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
+                        printing = isPrinting,
+                    )
+                }
+                // The paper still inside the printer, a lip above the slot, torn
+                // where the last fax came off. While a fax prints it is part of
+                // that fax's piece.
+                if (printing == null) {
+                    Piece(TornPaperShape(top = true, bottom = false)) {
+                        Spacer(Modifier.width(paperWidth).height(Roll.LIP).background(Palette.paper))
+                    }
+                }
+            }
+        }
+        Slot(
+            paperWidth = paperWidth,
+            onSetup = onSetup,
+            onCompose = onCompose,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+/** One piece of paper, with its soft shadow. */
+@Composable
+private fun Piece(shape: TornPaperShape, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .shadow(3.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+            .background(Palette.paper, shape)
+            .clip(shape),
+    ) { content() }
+}
+
+/**
+ * Each fax is its own piece, torn from the one after it. The one printing is
+ * still on the roll: its piece runs down into the slot, as tall as the torn
+ * piece, the gap and the lip will be, so nothing moves when it is cut.
+ */
+@Composable
+private fun FaxPiece(
+    image: Bitmap?,
+    fax: SavedFax,
+    ppd: Float,
+    paperWidth: Dp,
+    visibleRows: Float,
+    tailRows: Float,
+    printing: Boolean,
+) {
+    val density = LocalDensity.current
+    val imageBitmap = remember(image) { image?.asImageBitmap() }
+    val rows = fax.rows()
+    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = Roll.label(fax) }) {
+        Piece(TornPaperShape(top = true, bottom = !printing)) {
+            Column(Modifier.width(paperWidth)) {
+                Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
+                val visiblePx = (visibleRows * ppd).roundToInt()
+                Canvas(
+                    Modifier
+                        .width(paperWidth)
+                        .height(with(density) { visiblePx.toDp() })
+                        .clipToBounds(),
+                ) {
+                    if (imageBitmap != null) {
+                        // The sheet's top at the top; rows not yet out of the slot are clipped.
+                        drawImage(
+                            image = imageBitmap,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(imageBitmap.width, imageBitmap.height),
+                            dstOffset = IntOffset((Roll.MARGIN_DOTS * ppd).roundToInt(), 0),
+                            dstSize = IntSize((Roll.PRINT_DOTS * ppd).roundToInt(), (rows * ppd).roundToInt()),
+                            filterQuality = FilterQuality.None,
+                        )
+                    }
+                }
+                val tail = with(density) { (tailRows * ppd).roundToInt().toDp() } + if (printing) Roll.TEAR + Roll.LIP else 0.dp
+                Spacer(Modifier.height(tail))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Slot(paperWidth: Dp, onSetup: () -> Unit, onCompose: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+            .background(Palette.housing)
+            .navigationBarsPadding()
+            .height(Roll.slotHeight),
+    ) {
+        // The tear bar: a serrated edge across the paper's path.
+        Canvas(Modifier.align(Alignment.TopCenter).width(paperWidth + 16.dp).height(6.dp).offset(y = (-3).dp)) {
+            val tooth = 5.dp.toPx()
+            val p = Path()
+            p.moveTo(0f, size.height)
+            var x = 0f
+            while (x < size.width) {
+                p.lineTo(x + tooth / 2, 0f)
+                p.lineTo(minOf(size.width, x + tooth), size.height)
+                x += tooth
+            }
+            p.close()
+            drawPath(p, Color(0xFF8C8C8C))
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(top = 10.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+        ) {
+            IconButton(onClick = onCompose) {
+                Icon(Icons.Filled.Edit, contentDescription = "SEND A FAX", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onSetup) {
+                Icon(Icons.Filled.Settings, contentDescription = "STATION", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}

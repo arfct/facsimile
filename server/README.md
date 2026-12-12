@@ -1,0 +1,179 @@
+# Server
+
+The `facsimile` Cloudflare Worker: accounts, sending, the per-station queue,
+and the renderer in `public/`. `npm run dev` runs it
+locally. `npm run deploy` applies the D1 migrations and deploys it to
+`facsimile.fyi` and `print.facsimile.fyi` in the Artifact Cloudflare account,
+with the D1 database `facsimile` and the R2 bucket `facsimile-content`, whose
+lifecycle rule deletes objects after 3 days.
+
+```
+cp .dev.vars.example .dev.vars   # VERIFY_DEV_CODE=000000, no Twilio
+npm install
+npm run dev     # applies D1 migrations locally, then wrangler dev on :8791
+PORT=8797 npm run dev            # the same on another port
+npm run check   # Biome, tsc, forms bundle up to date, Vitest
+```
+
+## Secrets
+
+Claiming a number is proven by a code texted to it through Twilio Verify. In
+production these are Workers secrets:
+
+| Secret                      | What                                          |
+| --------------------------- | --------------------------------------------- |
+| `TWILIO_ACCOUNT_SID`        | The Twilio account                            |
+| `TWILIO_AUTH_TOKEN`         | Its auth token (HTTP Basic auth with the SID) |
+| `TWILIO_VERIFY_SERVICE_SID` | The Verify service that sends the codes       |
+
+Without all three, `POST /api/v1/verifications` and a claim by code answer
+`503 { "error": "verification-unavailable" }`, and nobody can claim a number.
+
+**Local development and tests** use `VERIFY_DEV_CODE` instead. Put it in
+`.dev.vars` (not committed; `.dev.vars.example` has the names): with it set and
+the Twilio secrets blank, no text is sent and that code is accepted. When all
+three Twilio secrets are set it is ignored. It is never set in production.
+`vitest.config.ts` sets `VERIFY_DEV_CODE=000000` and blanks the Twilio
+secrets, so tests never reach Twilio; the Twilio client is tested against a
+stubbed `fetch` (`test/twilio.test.ts`).
+
+Email codes (below) need no secret: they go out through the `EMAIL`
+binding (Cloudflare Email Sending, `send_email` in `wrangler.jsonc`) from the
+var `SEND_FROM_EMAIL` (`hello@facsimile.fyi`), which needs facsimile.fyi
+onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
+(and no Twilio secrets) no mail is sent and the dev code is accepted.
+
+## Layout
+
+| Path              | What                                                                        |
+| ----------------- | --------------------------------------------------------------------------- |
+| `src/index.ts`    | Routes, accounts, sending, receiving                                        |
+| `src/verify.ts`   | The code provider: Twilio Verify over `fetch`, or the dev code              |
+| `src/email.ts`    | Email-address stations (hidden): codes made, hashed, mailed and checked     |
+| `src/machine.ts`  | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
+| `src/store.ts`    | Finishing a transmission and deleting R2 content                            |
+| `src/sanitize.ts` | Payload filter with HTMLRewriter, to `src/allow.json`                       |
+| `migrations/`     | D1 schema                                                                   |
+| `public/render/`  | The renderer; see its README                                                |
+| `public/forms/`   | Form templates, bundled into `public/render/bundle.js`                      |
+| `test/`           | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                 |
+
+## API
+
+Requests and responses are JSON. Errors are `{ "error": "<code>" }`. Every
+call except asking for a code and claiming by code needs
+`Authorization: Bearer <token>`.
+
+### Accounts
+
+**Ask for a code:** `POST /api/v1/verifications` with `{ number }`.
+
+- `202`, no body. Twilio Verify texts a six-digit code to the number.
+- `400` `bad-number` if `number` is not E.164, or Twilio will not text it.
+- `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
+  hour from one client address (`CF-Connecting-IP`), or when Twilio's own
+  limit for the number is reached.
+- `503` `verification-unavailable` without the Twilio secrets (and no dev
+  code), or when Twilio fails or refuses our credentials.
+
+The hourly limits are counted in D1 (`verification_requests`), one row per
+request under `number:` or `address:` and a SHA-256 hex digest, never the
+number or the address itself. Rows older than an hour are deleted on each
+request. A request counts before the text is sent. Not the Workers rate
+limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
+
+**Claim:** `POST /api/v1/stations` with `{ name, number, kind, width, code }`.
+
+- `number` is E.164 (`+14155550142`), `kind` is `phone` or `bridge`, `width`
+  is the station's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
+  the digits texted to the number.
+- `201` `{ id, token, number, name, kind, width }`. The token is shown once and
+  stored as a SHA-256 hash.
+- `403` `code-rejected` for a wrong or expired code. Twilio limits wrong
+  guesses per code itself.
+- `400` `bad-code` if `code` is not a string of 4 to 10 digits.
+- `503` `verification-unavailable` as above.
+
+A claimed number takes another station with a fresh code; that is how a
+second phone joins. A machine that cannot read a text (a bridge, a printer)
+is added with no `code` and the token of a station already on that number.
+Without a code:
+
+- `401` `verification-required` with no token, or a token that is no
+  station's.
+- `403` `forbidden` with the token of a station on another number.
+
+**Verified numbers.** A station made with a code is verified; one added with
+a token is verified if the station whose token it used is. Stations claimed
+before verification existed are not. Only a station on a verified number can
+send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
+`403 { "error": "unverified" }` otherwise. Receiving is not restricted.
+
+The server never stores a code: Twilio holds it, and the Worker asks Twilio
+whether a code is right (`VerificationCheck`, approved when its `status` is
+`approved`).
+
+#### Email addresses (hidden)
+
+An email address works wherever a number does: as `number` in
+`POST /api/v1/verifications` and `POST /api/v1/stations`, and as any `to` in
+`POST /api/v1/faxes`. The apps do not mention it. A value with an `@` is an
+address: checked simply (one `@`, a dotted domain, at most 254 characters),
+stored lower-cased, otherwise `400 bad-number` (`bad-to` in a send). It is
+masked like a number (`m***@example.com`) in every response, printed by the
+renderer where the number would be (cut to 24 characters around `...` when
+longer, to fit the strip), and never logged.
+
+- The Worker makes the code itself: six digits from `crypto.getRandomValues`,
+  mailed as plain text by `env.EMAIL.send(...)`. No Twilio; claiming by email
+  works with no Twilio secrets.
+- D1 keeps only hashes (`email_codes`, migration `0003`): the key is SHA-256 of
+  the address, the code is SHA-256 of the key and the code. A code lives 10
+  minutes, works once, dies at the fifth wrong guess, and is replaced by the
+  next one asked for. Expired rows are deleted whenever a code is asked for.
+- The same hourly limits apply (3 per address, 10 per client).
+- `503` `verification-unavailable` without the `EMAIL` binding (and no dev
+  code), or when the send fails.
+
+### Sending
+
+| Request                                                                                          | Response                                                                                     |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `PUT /api/v1/photos/{uuid}`, body the image, `content-type` jpeg/png/webp/gif/heic, 2 MB at most | `201`                                                                                        |
+| `POST /api/v1/faxes` `{ id, to: [numbers], html, photos: [uuids] }`                              | see below                                                                                    |
+| `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
+
+`POST /api/v1/faxes`:
+
+- Every station on each claimed number in `to` gets one transmission.
+- `201` `{ id, ref, transmissions: [{ id, to }], recipients: [{ to, status }] }`.
+  `recipients` has one entry per distinct number: `status` 201, or 404 with
+  `error: "unclaimed"`.
+- `404` `{ error: "unclaimed", recipients }` when no number in `to` is claimed.
+  Nothing is stored.
+- `id` is the client's UUID. Sending the same `id` again returns `200` with
+  the first result (without `recipients`); a different sender gets `409`.
+- `html` is filtered to the allowlist; over 16 KB after filtering is `413`.
+  `img src` must be `photo:N` with N below the number of `photos`.
+
+### Receiving
+
+| Request                                                     | Response                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| `GET /v1/stations/{id}/poll?wait=25`                        | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
+| `GET /v1/transmissions/{id}/photos/{n}`                     | the image; `410` after the transmission is done                      |
+| `POST /v1/transmissions/{id}/printed`                       | `204`                                                                |
+| `POST /v1/transmissions/{id}/failed`, optional `{ reason }` | `204`                                                                |
+| `GET /v1/stations/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
+
+A transmission is as in the plan:
+`{ id, ref, from: { name, number }, to: { name, number }, date, html, photos }`.
+Names are upper case; numbers are masked (`+151****0188`).
+
+Each poll that hands out a transmission is an attempt. A `failed` report, or
+a poll while a transmission is still out unconfirmed, offers it again. After
+the third attempt the next failure ends it as `FAIL`. When every transmission
+of a fax is done (OK or FAIL), its HTML and photos are deleted from R2.
+
+Logs are JSON lines with IDs and counts only: never a number, a name, a
+code or a token.

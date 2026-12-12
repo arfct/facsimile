@@ -1,0 +1,549 @@
+// Facsimile renderer.
+//
+//   await window.facsimile.render(transmission, { dots: 384, photos: [url, ...] })
+//   // -> { width: 384, height: 1260 }
+//
+// Classic script, no modules and no fetch(), so the page works from a
+// file:// URL in a WKWebView as well as over http. The form templates and the
+// payload allowlist arrive in bundle.js (window.facsimileBundle), which
+// scripts/build-forms.mjs generates from public/forms/*.html and
+// src/allow.json.
+(() => {
+  const BUNDLE = window.facsimileBundle;
+  const ALLOW = BUNDLE.allow;
+  const ELEMENTS = new Set(ALLOW.elements);
+  const DROP = new Set(ALLOW.dropWithContent);
+  const CLASSES = new Set(ALLOW.classes);
+  const NAME = new RegExp(ALLOW.namePattern);
+  const PHOTO = new RegExp(ALLOW.photoPattern);
+
+  const BOARD = 384; // the design board's dots; figures in templates are in these
+  const CAP = 0.712; // fitted-line height: round(size * CAP) + 2
+  const FLEX_URL = "../fonts/RobotoFlex.woff2";
+  const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+  // Board chart: groups of bars 8, 6, 4, 3, 2 and 1 dots wide, start and end in board dots.
+  const CHART = [
+    [8, 0, 56],
+    [6, 62, 116],
+    [4, 124, 176],
+    [3, 186, 237],
+    [2, 248, 302],
+    [1, 310, 365],
+  ];
+
+  // ---------------------------------------------------------------- sanitising
+
+  // Filters a payload to the allowlist. Returns detached nodes built in this
+  // document; nothing from the parsed document is inserted directly.
+  function sanitize(html, photoCount) {
+    const out = { form: null, checks: new Set(), nodes: [] };
+    if (typeof html !== "string") return out;
+    if (new TextEncoder().encode(html).length > ALLOW.maxBytes * 4) return out;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const body = doc.body;
+    if (!body) return out;
+    const root = Array.from(body.children).find((e) => e.localName === "article");
+    if (root) {
+      const form = root.getAttribute("data-form");
+      if (form && NAME.test(form)) out.form = form;
+      const checks = (root.getAttribute("data-checks") || "").split(/\s+/).filter((c) => NAME.test(c));
+      for (const c of checks.slice(0, ALLOW.maxChecks)) out.checks.add(c);
+    }
+    const copy = (src, into) => {
+      for (const node of Array.from(src.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          into.push(document.createTextNode(node.nodeValue));
+          continue;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (node.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
+        const tag = node.localName;
+        if (DROP.has(tag)) continue;
+        if (!ELEMENTS.has(tag) || tag === "article") {
+          copy(node, into);
+          continue;
+        }
+        let el;
+        if (tag === "img") {
+          const m = PHOTO.exec(node.getAttribute("src") || "");
+          if (!m || Number(m[1]) >= photoCount) continue;
+          el = document.createElement("img");
+          el.setAttribute("data-photo", m[1]);
+        } else {
+          el = document.createElement(tag);
+        }
+        const cls = (node.getAttribute("class") || "").split(/\s+/).filter((c) => CLASSES.has(c));
+        if (cls.length) el.className = cls.join(" ");
+        if (tag !== "img") {
+          const kids = [];
+          copy(node, kids);
+          el.append(...kids);
+        }
+        into.push(el);
+      }
+    };
+    copy(body, out.nodes);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- filled text
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  // An email address prints where the number would, upper-cased. One longer
+  // than ADDRESS_MAX keeps its start and its end around an ellipsis, so it
+  // stays inside the FAX NO. field and the TTI line at every width.
+  const ADDRESS_MAX = 24;
+  function formatAddress(a) {
+    const c = Array.from(a.toUpperCase());
+    if (c.length <= ADDRESS_MAX) return c.join("");
+    const head = 9;
+    const tail = ADDRESS_MAX - head - 3;
+    return `${c.slice(0, head).join("")}...${c.slice(-tail).join("")}`;
+  }
+
+  function formatNumber(n) {
+    if (typeof n !== "string") return "";
+    if (n.includes("@")) return formatAddress(n);
+    const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(n);
+    if (m) return `+1 ${m[1]} ${m[2]} ${m[3]}`;
+    return n;
+  }
+
+  function values(t) {
+    const date = new Date(t.date);
+    const ok = !Number.isNaN(date.getTime());
+    const day = ok ? `${pad2(date.getDate())} ${MONTHS[date.getMonth()]} ${date.getFullYear()}` : "";
+    const time = ok ? `${pad2(date.getHours())}:${pad2(date.getMinutes())}` : "";
+    const pages = pad2(Math.max(1, Math.min(99, Number(t.pages) || 1)));
+    const page = pad2(Math.max(1, Math.min(99, Number(t.page) || 1)));
+    const from = t.from || {};
+    const to = t.to || {};
+    const up = (s) => String(s || "").toUpperCase();
+    const v = {
+      ref: up(t.ref),
+      "from.name": up(from.name),
+      "from.number": formatNumber(from.number),
+      "to.name": up(to.name),
+      "to.number": formatNumber(to.number),
+      day,
+      date: `${day}  ${time}`,
+      pages,
+      page,
+    };
+    v.tti = `${day} ${time}   FROM: ${v["from.name"]}  ${v["from.number"]}   P.${page}/${pages}`;
+    return v;
+  }
+
+  const fill = (pattern, v) => pattern.replace(/\{([a-z.]+)\}/g, (_, k) => (k in v ? v[k] : ""));
+
+  // ---------------------------------------------------------------- fitted lines
+
+  let measureSpan = null;
+  let baselineEm = null;
+  const faces = new Map();
+  const bearings = new Map();
+  const solved = new Map();
+
+  function measurer() {
+    if (measureSpan) return measureSpan;
+    const box = document.createElement("div");
+    box.id = "measure";
+    measureSpan = document.createElement("span");
+    box.append(measureSpan);
+    document.body.append(box);
+    return measureSpan;
+  }
+
+  function setVariation(el, size, wght, wdth, opsz) {
+    el.style.fontSize = `${size}px`;
+    el.style.fontWeight = String(wght);
+    el.style.fontVariationSettings = `"wght" ${wght}, "wdth" ${wdth}, "opsz" ${opsz}`;
+  }
+
+  // Advance width of the shaped line, kerning on, in board dots.
+  function advance(text, size, wght, wdth, opsz) {
+    const s = measurer();
+    setVariation(s, size, wght, wdth, opsz);
+    s.style.letterSpacing = "0px";
+    s.textContent = text;
+    return s.getBoundingClientRect().width;
+  }
+
+  // Where the baseline sits in a line-height: 1 span, as a fraction of the size.
+  function baseline() {
+    if (baselineEm !== null) return baselineEm;
+    const s = measurer();
+    setVariation(s, 1000, 400, 100, 144);
+    s.textContent = "H";
+    const probe = document.createElement("span");
+    probe.style.display = "inline-block";
+    probe.style.width = "0px";
+    probe.style.height = "0px";
+    probe.style.verticalAlign = "baseline";
+    s.append(probe);
+    baselineEm = (probe.getBoundingClientRect().top - s.getBoundingClientRect().top) / 1000;
+    probe.remove();
+    return baselineEm;
+  }
+
+  async function face(wght, wdth) {
+    const fam = `fx-${wght}-${Math.round(wdth * 1000)}`;
+    if (!faces.has(fam)) {
+      const f = new FontFace(fam, `url(${FLEX_URL})`, { weight: String(wght), stretch: `${wdth}%` });
+      faces.set(
+        fam,
+        f.load().then(() => {
+          document.fonts.add(f);
+          return fam;
+        }),
+      );
+    }
+    return faces.get(fam);
+  }
+
+  // Left and right side bearings of one character, in ems, read from a
+  // canvas raster so that it works where measureText's bounding box does not
+  // (WebKit reports the advance there).
+  async function sideBearings(ch, wght, wdth, opsz) {
+    const key = `${ch}|${wght}|${wdth}|${opsz}`;
+    if (bearings.has(key)) return bearings.get(key);
+    const fam = await face(wght, wdth);
+    const F = opsz;
+    const k = Math.max(1, Math.ceil(600 / F));
+    const W = F * 3 * k;
+    const H = F * 2 * k;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.scale(k, k);
+    ctx.font = `${wght} ${F}px "${fam}"`;
+    ctx.fillStyle = "#000";
+    ctx.textBaseline = "alphabetic";
+    const x0 = F;
+    ctx.fillText(ch, x0, F * 1.3);
+    const adv = ctx.measureText(ch).width;
+    const data = ctx.getImageData(0, 0, W, H).data;
+    let left = -1;
+    let right = -1;
+    for (let x = 0; x < W && left < 0; x++) {
+      for (let y = 0; y < H; y++) {
+        if (data[(y * W + x) * 4 + 3] > 0) {
+          left = x;
+          break;
+        }
+      }
+    }
+    for (let x = W - 1; x >= 0 && right < 0; x--) {
+      for (let y = 0; y < H; y++) {
+        if (data[(y * W + x) * 4 + 3] > 0) {
+          right = x + 1;
+          break;
+        }
+      }
+    }
+    const r = left < 0 ? { lsb: 0, rsb: 0 } : { lsb: (left / k - x0) / F, rsb: (x0 + adv - right / k) / F };
+    bearings.set(key, r);
+    return r;
+  }
+
+  // Ink width: first glyph's left edge to last glyph's right edge, in board dots.
+  async function ink(text, size, wght, wdth, opsz) {
+    const chars = Array.from(text.replace(/\s+$/, "").replace(/^\s+/, ""));
+    const a = await sideBearings(chars[0], wght, wdth, opsz);
+    const b = await sideBearings(chars[chars.length - 1], wght, wdth, opsz);
+    return { ink: advance(text, size, wght, wdth, opsz) - (a.lsb + b.rsb) * size, lsb: a.lsb * size };
+  }
+
+  // Bearings change little with wdth, so the bisection uses bearings at the
+  // current bracket's ends interpolated, then one exact check at the end.
+  async function solveWdth(text, target, size, wght, opsz, lo, hi) {
+    const at = async (w) => (await ink(text, size, wght, w, opsz)).ink;
+    if ((await at(lo)) > target) return { wdth: lo, state: "wide" };
+    if ((await at(hi)) < target) return { wdth: hi, state: "narrow" };
+    const chars = Array.from(text.trim());
+    const a = chars[0];
+    const z = chars[chars.length - 1];
+    const bLo = await sideBearings(a, wght, lo, opsz);
+    const bHi = await sideBearings(a, wght, hi, opsz);
+    const zLo = await sideBearings(z, wght, lo, opsz);
+    const zHi = await sideBearings(z, wght, hi, opsz);
+    const approx = (w) => {
+      const t = (w - lo) / (hi - lo);
+      const lsb = bLo.lsb + (bHi.lsb - bLo.lsb) * t;
+      const rsb = zLo.rsb + (zHi.rsb - zLo.rsb) * t;
+      return advance(text, size, wght, w, opsz) - (lsb + rsb) * size;
+    };
+    let l = lo;
+    let h = hi;
+    for (let i = 0; i < 24; i++) {
+      const mid = (l + h) / 2;
+      if (approx(mid) < target) l = mid;
+      else h = mid;
+    }
+    // Refine with exact bearings at the answer: a secant step on the true ink.
+    let w = Math.round(l * 100) / 100;
+    for (let i = 0; i < 3; i++) {
+      const i0 = await at(w);
+      const err = target - i0;
+      if (Math.abs(err) < 0.05) break;
+      const w2 = Math.min(hi, Math.max(lo, w + 0.5));
+      const i1 = await at(w2);
+      const slope = (i1 - i0) / (w2 - w) || 1;
+      w = Math.min(hi, Math.max(lo, Math.round((w + err / slope) * 100) / 100));
+    }
+    return { wdth: w, state: "ok" };
+  }
+
+  // cover-sheets.md, "A fitted line is solved, not scaled", steps 1 to 4.
+  async function solveFit(spec) {
+    const key = JSON.stringify(spec);
+    if (solved.has(key)) return solved.get(key);
+    const { text, target, wght, opsz } = spec;
+    const lo = spec.minWdth ?? 25;
+    const hi = spec.maxWdth ?? 151;
+    let size = spec.size;
+    let r = await solveWdth(text, target, size, wght, opsz, lo, hi);
+    while (r.state === "wide" && size > 8) {
+      size -= 1;
+      r = await solveWdth(text, target, size, wght, opsz, lo, hi);
+    }
+    while (r.state === "narrow" && spec.grow && size < spec.grow) {
+      size += 1;
+      r = await solveWdth(text, target, size, wght, opsz, lo, hi);
+    }
+    let track = 0;
+    const n = Array.from(text).length;
+    const m = await ink(text, size, wght, r.wdth, opsz);
+    if (r.state === "narrow" && n > 1) track = (target - m.ink) / (n - 1);
+    const out = {
+      text,
+      size,
+      wght,
+      wdth: Math.round(r.wdth * 10) / 10,
+      wdthExact: r.wdth,
+      opsz,
+      track: Math.round(track * 100) / 100,
+      trackExact: track,
+      lsb: m.lsb,
+      ink: Math.round((m.ink + track * (n - 1)) * 100) / 100,
+      target,
+      height: Math.round(size * CAP) + 2,
+    };
+    solved.set(key, out);
+    return out;
+  }
+
+  function opszFor(size) {
+    if (size >= 30) return 144;
+    if (size >= 22) return 60;
+    return 30;
+  }
+
+  async function drawFit(el, v, d) {
+    const text = fill(el.getAttribute("data-fit"), v).replace(/\s+$/, "");
+    if (!text.trim()) {
+      el.remove();
+      return null;
+    }
+    const size = Number(el.getAttribute("data-size") || 96);
+    const spec = {
+      text,
+      target: Math.round((el.clientWidth / d) * 100) / 100,
+      size,
+      wght: Number(el.getAttribute("data-wght") || 700),
+      opsz: Number(el.getAttribute("data-opsz") || opszFor(size)),
+      grow: el.hasAttribute("data-grow") ? Number(el.getAttribute("data-grow")) : null,
+      maxWdth: el.hasAttribute("data-max-wdth") ? Number(el.getAttribute("data-max-wdth")) : null,
+    };
+    const f = await solveFit(spec);
+    el.style.height = `${Math.round(f.height * d)}px`;
+    const span = document.createElement("span");
+    setVariation(span, f.size * d, f.wght, f.wdthExact, f.opsz);
+    span.style.letterSpacing = `${f.trackExact * d}px`;
+    span.style.left = `${-f.lsb * d}px`;
+    span.style.top = `${(f.height - 1 - baseline() * f.size) * d}px`;
+    span.textContent = text;
+    el.replaceChildren(span);
+    el.setAttribute("data-solved", `wght ${f.wght} wdth ${f.wdth} opsz ${f.opsz} size ${f.size} track ${f.track}`);
+    return f;
+  }
+
+  // ---------------------------------------------------------------- chart and photos
+
+  function drawChart(canvas, dots) {
+    const w = canvas.parentElement.clientWidth;
+    const h = Math.round((28 * dots) / BOARD);
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#000";
+    const s = dots / BOARD;
+    for (const [bar, start, end] of CHART) {
+      const x0 = Math.round(start * s);
+      const x1 = Math.min(w, Math.round(end * s));
+      for (let x = x0; x + bar <= x1; x += bar * 2) ctx.fillRect(x, 0, bar, h);
+    }
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("photo did not load"));
+      img.src = url;
+    });
+  }
+
+  // Atkinson dithering to 1-bit at the station's own dots.
+  async function drawPhoto(el, url, width) {
+    const img = await loadImage(url);
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round((img.naturalHeight * w) / img.naturalWidth));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h);
+    const d = px.data;
+    const lum = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) lum[i] = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
+    const spread = [
+      [1, 0],
+      [2, 0],
+      [-1, 1],
+      [0, 1],
+      [1, 1],
+      [0, 2],
+    ];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const old = lum[i];
+        const v = old < 128 ? 0 : 255;
+        const err = (old - v) / 8;
+        lum[i] = v;
+        for (const [dx, dy] of spread) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && nx < w && ny < h) lum[ny * w + nx] += err;
+        }
+      }
+    }
+    for (let i = 0; i < w * h; i++) {
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = lum[i];
+      d[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(px, 0, 0);
+    c.className = "photo";
+    c.style.width = `${w}px`;
+    c.style.height = `${h}px`;
+    el.replaceWith(c);
+  }
+
+  // ---------------------------------------------------------------- render
+
+  function buildSheet(payload, v) {
+    const tpl = payload.form && BUNDLE.forms[payload.form];
+    const frag = document.createElement("template");
+    if (tpl) frag.innerHTML = tpl;
+    else frag.innerHTML = BUNDLE.forms._plain || "";
+    const root = frag.content;
+
+    // h1 is the RE line; everything else is the message.
+    let re = "";
+    const rest = [];
+    for (const node of payload.nodes) {
+      if (!re && tpl && node.nodeType === Node.ELEMENT_NODE && node.localName === "h1") {
+        re = node.textContent.trim();
+        continue;
+      }
+      rest.push(node);
+    }
+    while (rest.length && rest[0].nodeType === Node.TEXT_NODE && !rest[0].nodeValue.trim()) rest.shift();
+    v.re = re.toUpperCase();
+
+    for (const el of root.querySelectorAll("[data-if]")) {
+      if (!v[el.getAttribute("data-if")]) el.remove();
+    }
+    for (const el of root.querySelectorAll("[data-text]")) el.textContent = fill(el.getAttribute("data-text"), v);
+    for (const el of root.querySelectorAll("[data-check]")) {
+      el.classList.toggle("on", payload.checks.has(el.getAttribute("data-check")));
+    }
+    for (const el of root.querySelectorAll('[data-slot="re"]')) el.textContent = v.re;
+    for (const el of root.querySelectorAll('[data-slot="message"]')) el.append(...rest);
+    return root;
+  }
+
+  async function render(transmission, options) {
+    const opts = options || {};
+    const dots = Math.round(Number(opts.dots) || 384);
+    if (!(dots >= 32 && dots <= 4096)) throw new RangeError("dots must be between 32 and 4096");
+    const photos = Array.isArray(opts.photos) ? opts.photos : [];
+    const t = transmission || {};
+    const d = dots / BOARD;
+    const html = document.documentElement;
+    html.style.setProperty("--d", `${d}px`);
+    html.style.setProperty("--dots", `${dots}px`);
+
+    await document.fonts.load('700 100px "Roboto Flex"');
+    await document.fonts.load('400 100px "Roboto Mono"');
+    await document.fonts.ready;
+
+    const payload = sanitize(t.html, photos.length);
+    const v = values(t);
+    const sheet = document.getElementById("sheet");
+    sheet.className = "mono";
+    sheet.setAttribute("data-form", payload.form && BUNDLE.forms[payload.form] ? payload.form : "plain");
+    sheet.style.height = "";
+    sheet.replaceChildren(buildSheet(payload, v));
+
+    const fits = [];
+    for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
+    for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
+    const live = sheet.clientWidth - Number.parseFloat(getComputedStyle(sheet).paddingLeft) * 2;
+    for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
+      const url = photos[Number(img.getAttribute("data-photo"))];
+      try {
+        await drawPhoto(img, url, live);
+      } catch {
+        img.remove();
+      }
+    }
+
+    const height = Math.ceil(sheet.getBoundingClientRect().height);
+    sheet.style.height = `${height}px`;
+    html.style.height = `${height}px`;
+    document.body.style.height = `${height}px`;
+    const result = { width: dots, height };
+    window.facsimile.last = { result, fits: fits.filter(Boolean) };
+    const handler = window.webkit?.messageHandlers?.facsimile;
+    if (handler) handler.postMessage(result);
+    if (window.parent !== window)
+      window.parent.postMessage({ facsimile: result, fits: window.facsimile.last.fits }, "*");
+    return result;
+  }
+
+  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, version: 1 };
+
+  // Development: index.html?sample=standard&dots=576 renders a built-in sample.
+  const q = new URLSearchParams(location.search);
+  if (q.has("sample") && window.facsimileSamples) {
+    const s = window.facsimileSamples[q.get("sample")];
+    if (s) {
+      render(s.transmission, { dots: Number(q.get("dots")) || 384, photos: s.photos || [] }).then(
+        () => document.documentElement.setAttribute("data-rendered", "1"),
+        (e) => document.documentElement.setAttribute("data-error", String(e)),
+      );
+    }
+  }
+})();

@@ -1,0 +1,144 @@
+# Facsimile for iOS
+
+The app, a widget extension and a share extension, as described in
+`docs/plans/2026-12-12-first-build.md` ("The iOS app"). iOS 26 or later,
+Swift 6, SwiftUI. The Xcode project is generated from `project.yml` and is not
+committed.
+
+| Target | Bundle ID | Sources |
+|---|---|---|
+| Facsimile (app) | `com.artifact.facsimile` | `Facsimile/`, `Shared/`, `ShareUI/`, `../server/public` |
+| FacsimileWidget | `com.artifact.facsimile.widget` | `FacsimileWidget/`, `Shared/` |
+| FacsimileShare | `com.artifact.facsimile.share` | `FacsimileShare/`, `Shared/`, `ShareUI/` |
+| FacsimileTests | | `FacsimileTests/` |
+
+- `Shared/`: models, the API client, the app group store, the HTML payload
+  builder, phone number conversion, the sheet view the widget draws.
+- `ShareUI/`: the compose sheet and the contact picker, used by the share
+  extension and by the app's own FAX sheet.
+- `../server/public` is copied into the app as a folder named `public`. The
+  app loads `public/render/index.html` in an off-screen `WKWebView`.
+
+## Build
+
+```sh
+cd ios
+xcodegen generate
+xcodebuild -project Facsimile.xcodeproj -scheme Facsimile \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -derivedDataPath /tmp/facsimile-dd \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+```
+
+Sign ad hoc (`CODE_SIGN_IDENTITY=-`) for the Simulator. Xcode then writes the
+app group entitlement into each binary's `__TEXT,__entitlements` section and
+`xcrun simctl get_app_container <udid> com.artifact.facsimile groups` finds the
+shared container. With `CODE_SIGNING_ALLOWED=NO` the build succeeds but the
+binaries carry no entitlements, so the app group is not guaranteed; the store
+then falls back to the app's own Application Support and logs it.
+
+A device build needs the App ID, the app group and profiles registered for team
+`TVA9Z8LD95`. None of that exists yet.
+
+Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator,id=<udid>'`.
+
+## Generated files
+
+- `AppIcon.png` is the logo, made by `../tools/make-icons.py` from
+  `../docs/design/logo/d2-condensed.png`.
+- `scripts/make-fixtures.py` cuts four fixture sheets out of
+  `docs/design/cover-sheets-board-1bit.png` into `Facsimile/Fixtures/` (needs Pillow).
+- `../tools/sounds.py` writes `Facsimile/Sounds/*.wav`.
+
+## Debug hooks
+
+Debug builds read these from the environment. Pass them through `simctl` with
+the `SIMCTL_CHILD_` prefix:
+
+```sh
+SIMCTL_CHILD_FACSIMILE_STATION_NAME=NICHOLAS \
+SIMCTL_CHILD_FACSIMILE_STATION_NUMBER=+15105550142 \
+xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
+```
+
+| Variable | Effect |
+|---|---|
+| `FACSIMILE_RESET=1` | Forget the station, the saved faxes and the recent recipients |
+| `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791` on the simulator, `https://facsimile.fyi` on a phone) |
+| `FACSIMILE_STATION_NAME`, `FACSIMILE_STATION_NUMBER` | Ask for a code, claim this number with `FACSIMILE_CODE` and skip setup |
+| `FACSIMILE_CODE=digits` | The code to claim with. Unset, it is `000000` on the simulator (the `VERIFY_DEV_CODE` of `server/.dev.vars.example`) and nothing on a phone, where the hooks cannot claim |
+| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press SEND CODE, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
+| `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
+| `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no station |
+| `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll |
+| `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
+| `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
+| `FACSIMILE_SHOW=setup\|compose\|widgets` | Open setup, the FAX sheet, or an in-app drawing of the widget at three sizes |
+
+Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
+(copy `server/.dev.vars.example`); with it no text is sent and that code
+claims any number.
+
+## Claiming a number
+
+Setup is one sheet in two steps. Step 1: NAME, FAX NO. (and SERVER in debug
+builds), then SEND CODE, which calls `POST /api/v1/verifications`. Step 2:
+CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
+offers the code), then CLAIM, which calls `POST /api/v1/stations` with the
+code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to
+step 1. Changing only the name of the station already set up is SAVE, with no
+code. The sheet's messages (`Facsimile/Claim.swift`):
+
+| Answer | Message |
+|---|---|
+| 403 `code-rejected` | WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN. |
+| 429 | TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR. |
+| 503 | CODES CANNOT BE SENT NOW. TRY AGAIN LATER. |
+| no connection | NO CONNECTION. TRY AGAIN WHEN THERE IS ONE. |
+| 400 `bad-number` | NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142. |
+
+**Email addresses (hidden; developers only).** The server takes an email
+address wherever it takes a number (`server/README.md`, "Email addresses").
+The app accepts one, without saying so, in FAX NO. at setup and as a typed
+recipient in the picker: `PhoneNumber.address(_:region:)` returns an E.164
+number or a lower-cased address (checked simply, as the server does). FAX NO.
+uses the numbers-and-punctuation keyboard so `@` can be typed; the phone pad
+has none. Contacts stay phone-only (`PhoneNumber.e164`). Under CODE the note
+for an address says "SIX DIGITS, SENT TO …" instead of "BY TEXT MESSAGE".
+Nothing the user reads mentions email; keep it that way. With the dev code a
+debug launch can claim one: `FACSIMILE_SETUP_NUMBER=margot@example.com`.
+
+A station claimed before codes existed can receive but not send: a send
+answered 403 `unverified` shows "NOT SENT. THIS STATION'S FAX NO. IS NOT
+VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
+
+Logs: `xcrun simctl spawn <udid> log show --last 5m --info --predicate 'subsystem == "com.artifact.facsimile"'`.
+
+## Verified in the Simulator
+
+On iPhone 18 Pro (iOS Simulator) against `npm run dev` in `server/`:
+registering as a `phone` station, receiving one fax of each form (none,
+standard, addressed, stamp) and one with a photo, rendering each with the real
+`server/public/render` page, confirming `printed` (204 in the server log), and
+sending a fax with a photo through the share extension's code
+(`FACSIMILE_SEND_TEST`). Every saved PNG was 384 px wide and contained only the
+values 0 and 255.
+
+## Not done or not verified
+
+- The station's token is kept in a plain file in the app group container, not
+  the keychain.
+- The `NSAppTransportSecurity` localhost exception is removed from Release
+  builds by a build phase; no Release build has been checked.
+- Nobody has listened to the sounds.
+- The share extension was built but not driven from another app's share
+  sheet. Its compose view and send code were exercised from the app.
+- The small widget was not seen on a Home Screen; the medium and the large
+  were. To place one on the simulator's Home Screen, where alone the glass
+  tile is drawn:
+  `TEST_RUNNER_FACSIMILE_PLACE_WIDGET=small|medium|large xcodebuild … test-without-building -only-testing:FacsimileUITests/WidgetPlacementUITests/testPlaceWidget`.
+  `FACSIMILE_SHOW=widgets` draws the view in the app at three sizes over a
+  stand-in for the glass.
+- The widget in a tinted Home Screen was not looked at.
+- Background refresh (`BGAppRefreshTask`) is registered and scheduled; it has
+  not been seen to run.

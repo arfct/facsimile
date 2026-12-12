@@ -1,0 +1,5 @@
+/* 01 Standard. Lines to write on under the message, one per message line (20). */
+#sheet[data-form="standard"] .writing {
+  height: calc(round(calc(20 * var(--d)), 1px) - 1px);
+  border-bottom: 1px solid #000;
+}

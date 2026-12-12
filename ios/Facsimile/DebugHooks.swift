@@ -1,0 +1,223 @@
+#if DEBUG
+import SwiftUI
+import UIKit
+import WidgetKit
+
+/// Environment hooks so a debug build can be driven without taps. Pass them
+/// with `SIMCTL_CHILD_<NAME>=… xcrun simctl launch …`. See ios/README.md.
+///
+///     FACSIMILE_RESET=1            forget the station and every saved fax
+///     FACSIMILE_SERVER=url         the server to register with
+///     FACSIMILE_STATION_NAME=…     with _NUMBER: ask for a code and claim
+///     FACSIMILE_STATION_NUMBER=…   with FACSIMILE_CODE, without the sheet
+///     FACSIMILE_CODE=digits        the code to claim with; on the simulator
+///                                  it is 000000 when unset, the
+///                                  VERIFY_DEV_CODE of server/.dev.vars.example
+///     FACSIMILE_SETUP_NAME=…       with _NUMBER: fill in the setup sheet,
+///     FACSIMILE_SETUP_NUMBER=…     press SEND CODE, type FACSIMILE_CODE and
+///                                  press CLAIM, through the sheet itself
+///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
+///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no station
+///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
+///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
+///                                  as if they had arrived, no server needed
+///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
+///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
+///     FACSIMILE_SHOW=setup|compose|widgets   open that screen
+@MainActor
+enum DebugHooks {
+    static var env: [String: String] { ProcessInfo.processInfo.environment }
+
+    /// FACSIMILE_CODE, or 000000 on the simulator when it is unset.
+    static var code: String? {
+        if let c = env["FACSIMILE_CODE"] { return c }
+        #if targetEnvironment(simulator)
+        return "000000"
+        #else
+        return nil
+        #endif
+    }
+
+    /// FACSIMILE_SETUP_NAME and _NUMBER: the setup sheet fills itself in and
+    /// presses its own buttons.
+    static func setupDrive(station: Station) -> SetupView.Drive? {
+        guard let name = env["FACSIMILE_SETUP_NAME"], let number = env["FACSIMILE_SETUP_NUMBER"],
+              let code else { return nil }
+        let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
+        let pause = env["FACSIMILE_SETUP_PAUSE"].flatMap(Double.init) ?? 3
+        return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
+    }
+
+    static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void) async {
+        let env = env
+        let store = station.store
+        if env["FACSIMILE_RESET"] == "1" {
+            try? store.removeAllFaxes()
+            try? FileManager.default.removeItem(at: store.configURL)
+            try? FileManager.default.removeItem(at: store.recentsURL)
+            station.config = nil
+            station.reload()
+            WidgetCenter.shared.reloadAllTimelines()
+            Log.debug.info("Reset station and faxes")
+        }
+        if let name = env["FACSIMILE_STATION_NAME"], let number = env["FACSIMILE_STATION_NUMBER"] {
+            let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
+            do {
+                guard let code = code else { throw ClaimFailure.other("set FACSIMILE_CODE") }
+                let e164 = try await station.requestCode(number: number, server: server)
+                try await station.register(name: name, number: e164, server: server, code: code)
+                Log.debug.info("Registered from env: \(station.config?.stationID ?? "-", privacy: .public)")
+            } catch {
+                Log.debug.error("Register from env failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if env["FACSIMILE_FIXTURES"] == "1" {
+            loadFixtures(into: station)
+        }
+        if env["FACSIMILE_RENDER_SAMPLES"] == "1" {
+            await renderSamples(station: station)
+        }
+        if env["FACSIMILE_PRINT_FIXTURE"] == "1" {
+            Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                printFixture(station: station)
+            }
+        }
+        if let to = env["FACSIMILE_SEND_TEST"], let config = station.config {
+            await sendTest(to: to, config: config, store: store)
+        }
+        switch env["FACSIMILE_SHOW"] {
+        case "setup": showSetup()
+        case "compose": showCompose()
+        case "widgets": showWidgets()
+        default: break
+        }
+    }
+
+    static func fixtureURLs() -> [URL] {
+        (1...8).compactMap { Bundle.main.url(forResource: "fixture-\($0)", withExtension: "png") }
+    }
+
+    static func loadFixtures(into station: Station) {
+        let urls = fixtureURLs()
+        let base = Date().addingTimeInterval(-3600)
+        for (i, url) in urls.enumerated() {
+            let id = "fixture-\(i + 1)"
+            guard !station.store.contains(id: id), let data = try? Data(contentsOf: url),
+                  let image = UIImage(data: data), let cg = image.cgImage else { continue }
+            _ = try? station.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
+                                           ref: "FX-00000\(i + 1)", from: Party(name: "MARGOT", number: nil),
+                                           date: nil, receivedAt: base.addingTimeInterval(Double(i) * 60))
+        }
+        station.reload()
+        WidgetCenter.shared.reloadAllTimelines()
+        Log.debug.info("Loaded \(urls.count) fixtures; roll has \(station.faxes.count)")
+    }
+
+    /// Renders each of `window.facsimileSamples` through the same path a
+    /// received transmission takes, minus the server.
+    static func renderSamples(station: Station) async {
+        do {
+            let json = try await FaxRenderer.shared.evaluate("return JSON.stringify(window.facsimileSamples || {});") as? String ?? "{}"
+            let samples = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
+            Log.debug.info("Renderer samples: \(samples.keys.sorted().joined(separator: ","), privacy: .public)")
+            for name in samples.keys.sorted() {
+                guard let sample = samples[name] as? [String: Any],
+                      var transmission = sample["transmission"] as? [String: Any] else { continue }
+                let id = "sample-\(name)"
+                transmission["id"] = id
+                let photos = sample["photos"] as? [String] ?? []
+                do {
+                    let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos)
+                    try? FileManager.default.removeItem(at: station.store.faxesDirectory.appendingPathComponent("\(id).json"))
+                    let saved = try station.store.saveFax(id: id, png: result.png, width: result.bitmap.width,
+                                                          height: result.bitmap.height, ref: transmission["ref"] as? String,
+                                                          from: Party(name: name.uppercased(), number: nil), date: nil)
+                    Log.debug.info("Rendered sample \(name, privacy: .public): \(saved.width)x\(saved.height)")
+                } catch {
+                    Log.debug.error("Sample \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            station.reload()
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            Log.debug.error("Samples failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    static func printFixture(station: Station) {
+        guard let url = fixtureURLs().first, let data = try? Data(contentsOf: url),
+              let cg = UIImage(data: data)?.cgImage else { return }
+        let id = "print-\(Int(Date().timeIntervalSince1970))"
+        guard let saved = try? station.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
+                                                     ref: "FX-TEST", from: Party(name: "MARGOT", number: nil), date: nil)
+        else { return }
+        Log.debug.info("Printing fixture as \(id, privacy: .public)")
+        station.arrive(saved)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func sendTest(to raw: String, config: StationConfig, store: FaxStore) async {
+        let region = PhoneNumber.region(ofE164: config.number) ?? PhoneNumber.localeRegion
+        guard let number = PhoneNumber.address(raw, region: region) else {
+            Log.debug.error("SEND_TEST: \(raw, privacy: .public) is not a number")
+            return
+        }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+            UIColor.black.setFill()
+            for i in 0..<9 { ctx.fill(CGRect(x: 40 + i * 95, y: 60 + i * 50, width: 60, height: 480 - i * 50)) }
+        }
+        do {
+            let sent = try await Sender(config: config).send(
+                to: [number], form: .standard, re: "TEST <& \"QUOTES\">",
+                message: "A test from the debug hook.\nSecond line.\n\nhttps://example.com/a?b=1&c=2",
+                images: [image])
+            store.rememberRecipient(Recipient(name: nil, number: number, label: nil))
+            Log.debug.info("SEND_TEST sent ref \(sent.ref, privacy: .public), \(sent.transmissions) transmissions")
+        } catch {
+            Log.debug.error("SEND_TEST failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: Widget preview
+
+    static func showWidgets() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let root = scene.windows.first?.rootViewController else { return }
+        let host = UIHostingController(rootView: WidgetPreview())
+        host.modalPresentationStyle = .fullScreen
+        root.present(host, animated: false)
+    }
+}
+
+/// The widget's view at the iPhone's small, medium and large sizes, drawn in
+/// the app so it can be screenshotted. Sizes are those of a 402 pt wide phone.
+struct WidgetPreview: View {
+    var body: some View {
+        let store = FaxStore.shared
+        let image = store.latest().flatMap { UIImage(contentsOfFile: store.imageURL(for: $0).path) }
+        ScrollView {
+            VStack(spacing: 24) {
+                HStack(spacing: 24) {
+                    tile(FaxSheetView(image: image, fit: .smooth), width: 170, height: 170)
+                    tile(FaxSheetView(image: nil, fit: .smooth), width: 170, height: 170)
+                }
+                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 170)
+                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 382)
+            }
+            .padding(.vertical, 40)
+            .frame(maxWidth: .infinity)
+        }
+        .background(LinearGradient(colors: [.orange, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private func tile(_ view: some View, width: CGFloat, height: CGFloat) -> some View {
+        view
+            .frame(width: width, height: height)
+            // A stand-in for the glass tile, which only the Home Screen draws.
+            .background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+#endif

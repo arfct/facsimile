@@ -1,0 +1,83 @@
+import Foundation
+
+/// Builds the HTML fragment a fax carries (plan, "The payload"):
+///
+///     <article data-form="stamp">
+///       <h1>Noodles</h1>
+///       <p>Thursday at 12:30?</p>
+///       <img src="photo:0">
+///     </article>
+///
+/// Text is escaped. Blank lines split paragraphs; a single line break is a
+/// `<br>`. A link goes in as text, since a payload may hold no URL attribute.
+enum Payload {
+    static func html(form: FaxForm, re: String?, message: String?, photoCount: Int) -> String {
+        var parts: [String] = []
+        if let dataForm = form.dataForm {
+            parts.append("<article data-form=\"\(escape(dataForm))\">")
+        } else {
+            parts.append("<article>")
+        }
+        let re = re?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !re.isEmpty {
+            parts.append("<h1>\(escape(re))</h1>")
+        }
+        for paragraph in paragraphs(message ?? "") {
+            let lines = paragraph.components(separatedBy: "\n").map(escape)
+            parts.append("<p>\(lines.joined(separator: "<br>"))</p>")
+        }
+        for n in 0..<max(0, photoCount) {
+            parts.append("<img src=\"photo:\(n)\">")
+        }
+        parts.append("</article>")
+        return parts.joined(separator: "\n")
+    }
+
+    static func paragraphs(_ text: String) -> [String] {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var result: [String] = []
+        var current: [String] = []
+        for line in normalized.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !current.isEmpty { result.append(current.joined(separator: "\n")) }
+                current = []
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { result.append(current.joined(separator: "\n")) }
+        return result
+    }
+
+    /// Escapes text for an HTML element's content or a quoted attribute.
+    static func escape(_ s: String) -> String {
+        var out = ""
+        out.reserveCapacity(s.count)
+        for ch in s {
+            switch ch {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            case "\"": out += "&quot;"
+            case "'": out += "&#39;"
+            default: out.append(ch)
+            }
+        }
+        return out
+    }
+
+    /// Joins shared text and a shared URL into one message.
+    static func message(text: String?, url: URL?) -> String {
+        var pieces: [String] = []
+        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pieces.append(text)
+        }
+        if let url {
+            let s = url.absoluteString
+            if !pieces.contains(where: { $0.contains(s) }) { pieces.append(s) }
+        }
+        return pieces.joined(separator: "\n\n")
+    }
+}
