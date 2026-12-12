@@ -24,7 +24,7 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|printer|compose|widgets   open that screen
+///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets   open that screen (picker: the FAX sheet on TO)
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -101,7 +101,7 @@ enum DebugHooks {
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
         case "printer": showPrinter()
-        case "compose": showCompose()
+        case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         default: break
         }

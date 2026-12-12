@@ -51,7 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What another app shared: text, a link, photos. */
 data class SharedContent(val text: String? = null, val images: List<Bitmap> = emptyList()) {
@@ -112,6 +114,7 @@ fun ComposeSheet(
     if (picking) {
         RecipientPicker(
             region = station.region(),
+            ownNumber = config?.number,
             recents = recents,
             onPick = {
                 recipient = it
@@ -250,12 +253,19 @@ private fun Notice(text: String) {
 }
 
 /**
- * A searchable list of the phone's contacts, one row per number, recent
- * recipients first and a row for a typed number. Asks for READ_CONTACTS the
- * first time it opens; denied, typing still works and it says so.
+ * A searchable list of the phone's contacts, one row per number: MYSELF (this
+ * station's own number) first, then the recent recipients, and a row for a
+ * typed number. Asks for READ_CONTACTS the first time it opens; denied, typing
+ * still works and it says so.
  */
 @Composable
-fun RecipientPicker(region: String?, recents: List<Recipient>, onPick: (Recipient) -> Unit, onBack: () -> Unit) {
+fun RecipientPicker(
+    region: String?,
+    ownNumber: String?,
+    recents: List<Recipient>,
+    onPick: (Recipient) -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     var search by remember { mutableStateOf("") }
     var canRead by remember { mutableStateOf(ContactsSource.canRead(context)) }
@@ -271,7 +281,7 @@ fun RecipientPicker(region: String?, recents: List<Recipient>, onPick: (Recipien
         if (!canRead) launcher.launch(Manifest.permission.READ_CONTACTS)
     }
     LaunchedEffect(canRead) {
-        contacts = if (canRead) ContactsSource.recipients(context, region) else emptyList()
+        contacts = if (canRead) withContext(Dispatchers.IO) { ContactsSource.recipients(context, region) } else emptyList()
         loaded = true
         logInfo(Tag.SHARE, "Picker shows ${contacts.size} numbers, access $canRead")
     }
@@ -286,13 +296,20 @@ fun RecipientPicker(region: String?, recents: List<Recipient>, onPick: (Recipien
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        // A number, or (unannounced) an address. Contacts stay phone-only.
+        // A number, or (unannounced) an email address.
         val typed = PhoneNumber.address(search, region)
-        val recent = ContactsSource.filter(recents, search)
-        val shown = ContactsSource.filter(contacts, search)
+        val me = ownNumber?.takeIf { it.isNotEmpty() }
+            ?.let { ContactsSource.filter(listOf(Recipient(Recipient.MYSELF_NAME, it)), search).firstOrNull() }
+        // Keys are unique within each list (ContactsSource, FaxStore); the
+        // distinctBy keeps a key used twice from crashing the LazyColumn.
+        val recent = ContactsSource.filter(recents, search).filter { it.number != ownNumber }.distinctBy { it.key }
+        val shown = ContactsSource.filter(contacts, search).filter { it.number != ownNumber }.distinctBy { it.key }
         LazyColumn(Modifier.fillMaxSize()) {
             if (typed != null) {
                 item("typed") { RecipientRow(Recipient(null, typed)) { onPick(it) } }
+            }
+            if (me != null) {
+                item("myself") { RecipientRow(me) { onPick(it) } }
             }
             if (recent.isNotEmpty()) {
                 item("recent-h") { SectionLabel("RECENT") }

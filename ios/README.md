@@ -73,7 +73,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|compose\|widgets` | Open setup, the FAX sheet, or an in-app drawing of the widget at three sizes |
+| `FACSIMILE_SHOW=setup\|compose\|picker\|widgets` | Open setup, the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code
@@ -103,7 +103,8 @@ The app accepts one, without saying so, in FAX NO. at setup and as a typed
 recipient in the picker: `PhoneNumber.address(_:region:)` returns an E.164
 number or a lower-cased address (checked simply, as the server does). FAX NO.
 uses the numbers-and-punctuation keyboard so `@` can be typed; the phone pad
-has none. Contacts stay phone-only (`PhoneNumber.e164`). Under CODE the note
+has none. The contact picker lists a contact's email addresses as well as its
+numbers, as rows like any other, with no word for them. Under CODE the note
 for an address says "SIX DIGITS, SENT TO …" instead of "BY TEXT MESSAGE".
 Nothing the user reads mentions email; keep it that way. With the dev code a
 debug launch can claim one: `FACSIMILE_SETUP_NUMBER=margot@example.com`.

@@ -8,6 +8,9 @@ struct Recipient: Codable, Sendable, Hashable, Identifiable {
     var label: String?
 
     var id: String { number + "|" + (name ?? "") + "|" + (label ?? "") }
+
+    /// The name of the picker's first row, this station's own number.
+    static let myselfName = "Myself"
 }
 
 /// The last recipients faxed, newest first, in `recents.json` in the container.

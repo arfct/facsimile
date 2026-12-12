@@ -46,7 +46,7 @@
 <h2>The short version</h2>
 <ul>
   <li>The server keeps your phone number, the name you give your station, and a record of who faxed which number and when.</li>
-  <li>The text and photos of a fax are deleted from the server once the fax has printed, and after three days at most.</li>
+  <li>The text and photos of a fax are deleted from the server once the fax has printed, and after 99 hours if it has not.</li>
   <li>Your contacts stay on your phone.</li>
   <li>There are no ads, no analytics and no tracking, in the apps or on this site.</li>
   <li>Faxes are not encrypted end to end. The server can read a fax while it holds it.</li>
@@ -54,14 +54,14 @@
 
 <h2>What is collected, and why</h2>
 <ul>
-  <li><strong>Your phone number.</strong> It is your station's address: the number other people fax. It is sent to the server and kept. It is printed at the top of every fax you send.</li>
-  <li><strong>Your station's name.</strong> You type it at setup, up to 32 characters. It is kept on the server and printed on the faxes you send.</li>
-  <li><strong>The text and photos of a fax.</strong> They are held on the server so the fax can reach the stations it was sent to. Photos are scaled down on your phone before they are uploaded.</li>
-  <li><strong>The record of each fax.</strong> Which station sent it and from which number, the number it was sent to, how many photos it had, when it was sent, how many times it was tried, when it printed or failed, and why it failed if it did. This is how a fax is delivered and how a sender is told what happened.</li>
+  <li><strong>Your phone number</strong> is your station's address: the number other people fax. It is sent to the server and kept, and it is printed at the top of every fax you send.</li>
+  <li><strong>Your station's name</strong> is what you type at setup, up to 32 characters. It is kept on the server and printed on the faxes you send.</li>
+  <li><strong>The text and photos of a fax</strong> are held on the server so the fax can reach the stations it was sent to. Photos are scaled down on your phone before they are uploaded.</li>
+  <li><strong>The record of each fax</strong> says which station sent it and from which number, the number it was sent to, how many photos it had, when it was sent, how many times it was tried, when it printed or failed, and why it failed if it did. This is how a fax is delivered and how a sender is told what happened.</li>
   <li><strong>Your station's ID</strong>, the width of its paper in dots, and a hash of the token that signs your phone in. The token itself is kept only on your phone.</li>
   <li><strong>Requests for a code.</strong> To limit how many codes can be asked for, the server keeps a hash of the phone number and a hash of the network address each request came from, for about an hour.</li>
 </ul>
-<p>An email address can stand in place of a phone number as a station's address; if you use one, it is kept and handled as a phone number is, and its code is kept only as a hash, for ten minutes.</p>
+<p>A station's address can be an email address instead of a phone number. If you use one, it is kept and handled as a phone number is, and its code is kept only as a hash, for ten minutes.</p>
 
 <h2>What is not collected</h2>
 <ul>
@@ -79,13 +79,13 @@
 <ul>
   <li><strong>Cloudflare</strong> hosts the server, its database and its file storage. Every request from the apps and to this site passes through Cloudflare, which sees the network address it comes from.</li>
   <li><strong>Twilio</strong> sends the six-digit code to your phone number by text and checks it, through its Verify service. Twilio receives your phone number for that purpose.</li>
-  <li><strong>Cloudflare Email Sending</strong> sends a code that goes by mail instead of by text.</li>
+  <li><strong>Cloudflare Email Sending</strong> sends a code that goes by email instead of by text.</li>
 </ul>
 <p>Nothing is sold, and nothing is shared with anyone else. Each of these companies handles the data under its own privacy policy.</p>
 
 <h2>How long it is kept</h2>
 <ul>
-  <li><strong>A fax's text and photos</strong> are deleted from the server when the fax has printed at every station it was sent to, or has failed three times at those where it did not print. Whatever is left is deleted after three days. A photo that was uploaded but never sent is deleted after three days too.</li>
+  <li><strong>A fax's text and photos</strong> are deleted from the server when the fax has printed at every station it was sent to. Until then the server holds them, for up to 99 hours from when the fax was sent, and a station that fails or does not confirm is sent the fax again. A phone or printer set up on the number in that time gets the faxes still being held. After 99 hours, whatever has not printed is ended and its text and photos are deleted. A photo that was uploaded but never sent is deleted after 99 hours too. Anything still stored after 5 days is deleted.</li>
   <li><strong>The record of each fax</strong>, without its text or photos, is kept with no expiry.</li>
   <li><strong>Your phone number, station name, station ID and token hash</strong> are kept until the station is deleted.</li>
   <li><strong>Hashes kept to limit code requests</strong> are deleted after about an hour.</li>

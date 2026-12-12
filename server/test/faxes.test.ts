@@ -1,5 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { expireHeld } from "../src/index";
+import { HOLD_MS } from "../src/store";
 import { call, claim, number, poll, send } from "./helpers";
 
 const HTML = '<article data-form="stamp" data-checks="reply"><h1>Noodles</h1><p>Thursday at 12:30?</p></article>';
@@ -98,11 +100,11 @@ describe("sending and receiving", () => {
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
   });
 
-  it("offers a failed transmission three times, then ends it as FAIL", async () => {
+  it("offers a failed transmission again with no limit on attempts", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const sent = await send(margot, [nicholas.number], HTML);
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 5; i++) {
       const r = await poll(nicholas);
       expect(r.status, `attempt ${i}`).toBe(200);
       const t = (await r.json()) as { id: string };
@@ -113,22 +115,99 @@ describe("sending and receiving", () => {
       });
       expect(f.status).toBe(204);
     }
-    expect((await poll(nicholas)).status).toBe(204);
+    const r = await poll(nicholas);
+    expect(r.status).toBe(200);
+    const t = (await r.json()) as { id: string };
+    expect((await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: nicholas.token })).status).toBe(
+      204,
+    );
     const rep = await report(margot, sent.id);
-    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "FAIL", reason: "paper out", attempts: 3 });
+    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "OK", attempts: 6 });
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
   });
 
-  it("offers an unconfirmed transmission again on the next poll", async () => {
+  it("offers an unconfirmed transmission again on every poll, and keeps it", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const sent = await send(margot, [nicholas.number], HTML);
     const ids = [];
-    for (let i = 0; i < 3; i++) ids.push(((await (await poll(nicholas)).json()) as { id: string }).id);
+    for (let i = 0; i < 5; i++) ids.push(((await (await poll(nicholas)).json()) as { id: string }).id);
     expect(new Set(ids).size).toBe(1);
-    expect((await poll(nicholas)).status).toBe(204);
     const rep = await report(margot, sent.id);
-    expect(rep.transmissions[0]).toMatchObject({ result: "FAIL", reason: "unconfirmed", attempts: 3 });
+    expect(rep.transmissions[0]).toMatchObject({ state: "sent", result: null, attempts: 5 });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+  });
+
+  it("puts a transmission that fails at the back of the queue", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const first = await send(margot, [nicholas.number], HTML);
+    const second = await send(margot, [nicholas.number], HTML);
+    const a = (await (await poll(nicholas)).json()) as { id: string };
+    expect(a.id).toBe((first.body.transmissions as { id: string }[])[0]?.id);
+    // Not confirmed: the next poll hands out the second fax, not the first again.
+    const b = (await (await poll(nicholas)).json()) as { id: string };
+    expect(b.id).toBe((second.body.transmissions as { id: string }[])[0]?.id);
+    await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: nicholas.token });
+    const c = (await (await poll(nicholas)).json()) as { id: string };
+    expect(c.id).toBe(a.id);
+  });
+
+  it("gives a station claimed later the faxes still held for its number", async () => {
+    const margot = await claim("Margot");
+    const oldPhone = await claim("Nicholas");
+    const sent = await send(margot, [oldPhone.number], HTML);
+    // The old station takes it and never confirms.
+    expect((await poll(oldPhone)).status).toBe(200);
+    const newPhone = await claim("Nicholas", oldPhone.number);
+    const r = await poll(newPhone);
+    expect(r.status).toBe(200);
+    const t = (await r.json()) as { id: string; html: string };
+    expect(t.html).toBe(HTML);
+    await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: newPhone.token });
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions).toHaveLength(2);
+    expect(rep.transmissions[1]).toMatchObject({ result: "OK" });
+    // The old station's copy is still held for it.
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+  });
+
+  it("gives a station claimed later nothing that has printed everywhere", async () => {
+    const margot = await claim("Margot");
+    const phone = await claim("Nicholas");
+    await send(margot, [phone.number], HTML);
+    const t = (await (await poll(phone)).json()) as { id: string };
+    await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: phone.token });
+    const second = await claim("Nicholas", phone.number);
+    expect((await poll(second)).status).toBe(204);
+  });
+
+  it("ends a fax held 99 hours as FAIL expired, deletes its content and stale photos", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    expect((await poll(nicholas)).status).toBe(200);
+    const photoId = crypto.randomUUID();
+    const put = await call(`/api/v1/photos/${photoId}`, {
+      method: "PUT",
+      token: margot.token,
+      body: new Uint8Array([0xff, 0xd8, 0xff]),
+      headers: { "content-type": "image/jpeg" },
+    });
+    expect(put.status).toBe(201);
+
+    // Not yet: an hour short of 99.
+    await expireHeld(env, Date.now() + HOLD_MS - 60 * 60 * 1000);
+    expect((await report(margot, sent.id)).transmissions[0]).toMatchObject({ state: "sent" });
+
+    await expireHeld(env, Date.now() + HOLD_MS + 1000);
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "FAIL", reason: "expired" });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    expect(await env.CONTENT.head(`photos/${photoId}`)).toBeNull();
+    expect((await poll(nicholas)).status).toBe(204);
+    // A station claimed now gets nothing from it.
+    expect((await poll(await claim("Nicholas", nicholas.number))).status).toBe(204);
   });
 
   it("answers a long poll when a fax arrives", async () => {

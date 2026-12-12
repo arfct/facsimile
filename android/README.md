@@ -18,6 +18,17 @@ committed twice: `server/public/` (the renderer page), the printer WAVs from
 `ios/Facsimile/Sounds/` (made by `tools/sounds.py`) and the fixture faxes from
 `ios/Facsimile/Fixtures/`.
 
+## Release builds
+
+`./gradlew bundleRelease` signs with the Play upload key when
+`android/keystore/keystore.properties` exists (gitignored, mode 600):
+`storeFile=keystore/upload-keystore.jks`, `storePassword`, `keyAlias=upload`,
+`keyPassword`. Without it the bundle is unsigned. The key was made on Magritte
+on 2026-12-12; its certificate's SHA-256 is
+`E6:D4:D6:59:CE:B3:A3:6C:20:33:26:21:69:44:2A:34:15:A2:4A:D5:1F:C0:66:03:84:9D:B0:AC:DE:56:6E:20`.
+Play App Signing holds the app signing key, so a lost upload key is reset
+through Play Console, not lost with the app.
+
 ## Server
 
 The default server is `https://facsimile.fyi`. A debug build running on an
@@ -57,7 +68,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   mailed rather than texted, and the note under CODE reads
   `SIX DIGITS, SENT TO PAT@EXAMPLE.COM.` No label, placeholder, hint or error
   mentions email; the FAX NO. field's keyboard can type an `@`. The contact
-  picker stays phone-only.
+  picker lists a contact's email addresses as rows beside its numbers, so a
+  contact with no phone number is listed too.
 - **Receiving.** The station registers as a `phone` station 384 dots wide.
   While the app is open it long-polls `/v1/stations/{id}/poll?wait=25`; when
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
@@ -80,7 +92,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   The widget has no background of its own: the wallpaper shows around the
   print.
 - **Sending and sharing.** The compose sheet picks a recipient from contacts
-  (each number its own row, recent recipients first) or takes a typed number.
+  (each number and email address its own row: MYSELF, the station's own number, first, then
+  recent recipients; rows that read the same are shown once) or takes a typed
+  number.
   Contacts permission is asked the first time a recipient is chosen; refused,
   typing still works. Numbers become E.164 using the region of the station's
   own number. Only the number a fax is addressed to leaves the phone. Photos
