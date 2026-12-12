@@ -1,2 +1,30 @@
 # facsimile
 A small social network of faxes: friends send content to each other's thermal receipt printers, addressed by phone number.
+
+## Site
+
+`site/` is the product's website, served at `facsimile.fyi` by the Worker in
+`server/`. It is plain HTML and CSS with no build step and no script, and it
+loads nothing from another origin. It is set to look like a document that has
+been through a fax machine: two colours, with dot screens in place of grey.
+
+| Path                | What                                                                       |
+| ------------------- | -------------------------------------------------------------------------- |
+| `site/index.html`   | `/`: what Facsimile is, its features, what leaves the phone, how to get it |
+| `site/privacy.html` | `/privacy`: the privacy policy                                             |
+| `site/terms.html`   | `/terms`: the terms of service                                             |
+| `site/support.html` | `/support`: common questions and the contact address                       |
+| `site/404.html`     | Served with status 404 for any unknown path                                |
+| `site/style.css`    | The one stylesheet                                                         |
+| `site/_headers`     | Response headers, read by Cloudflare's static assets                       |
+| `site/img/`         | Product captures put through a halftone, the textures, the link-preview card |
+| `site/favicon.png`  | The icon                                                                   |
+
+The fonts are the renderer's, at `/fonts`. To preview, run `npm run dev` in
+`server/` and open `http://localhost:8791/`; see "The site" in
+`server/README.md` for how it is served. The pictures and textures are made by
+`server/scripts/site-images.py` from the store captures.
+
+Not settled, and to settle before release: the privacy policy and the terms
+were drafted from the code and need a legal read; the terms name no governing
+law; neither page gives a postal address or a minimum age.
