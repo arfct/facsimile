@@ -49,7 +49,13 @@ struct StationConfig: Codable, Sendable, Equatable {
 
     var isRegistered: Bool { stationID != nil && token != nil }
 
+    /// The simulator talks to `npm run dev` on the Mac; a phone talks to
+    /// the deployed Worker.
+    #if targetEnvironment(simulator)
     static let defaultServer = "http://localhost:8791"
+    #else
+    static let defaultServer = "https://facsimile.fyi"
+    #endif
 }
 
 /// A fax this phone received and rendered. The PNG lies beside this record.

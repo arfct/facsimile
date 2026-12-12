@@ -1,8 +1,16 @@
-// Local development only. Nothing here has been deployed; database_id is a
-// placeholder and the R2 bucket does not exist on any account.
+// Production, in the Artifact account. `npm run deploy` applies the D1
+// migrations and deploys; `npm run dev` runs the same Worker locally with
+// local copies of D1, R2 and the Durable Objects. The R2 bucket has a
+// lifecycle rule that deletes objects after 3 days.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "facsimile",
+  "account_id": "c0912e10eadeaa117b0067ab29b55da6",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "facsimile.fyi", "custom_domain": true },
+    { "pattern": "print.facsimile.fyi", "custom_domain": true }
+  ],
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
@@ -14,7 +22,7 @@
     {
       "binding": "DB",
       "database_name": "facsimile",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "239c6d5b-8963-49e1-9cc0-e28ca7f8dee5",
       "migrations_dir": "migrations"
     }
   ],

@@ -1,9 +1,11 @@
 # Server
 
 The `facsimile` Cloudflare Worker: accounts, sending, the per-station queue,
-and the renderer in `public/`. It has only been run locally with
-`wrangler dev`. Nothing is deployed; `database_id` in `wrangler.jsonc` is a
-placeholder.
+and the renderer in `public/`. `npm run dev` runs it
+locally. `npm run deploy` applies the D1 migrations and deploys it to
+`facsimile.fyi` and `print.facsimile.fyi` in the Artifact Cloudflare account,
+with the D1 database `facsimile` and the R2 bucket `facsimile-content`, whose
+lifecycle rule deletes objects after 3 days.
 
 ```
 npm install

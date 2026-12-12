@@ -63,7 +63,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | Variable | Effect |
 |---|---|
 | `FACSIMILE_RESET=1` | Forget the station, the saved faxes and the recent recipients |
-| `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791`) |
+| `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791` on the simulator, `https://facsimile.fyi` on a phone) |
 | `FACSIMILE_STATION_NAME`, `FACSIMILE_STATION_NUMBER` | Register as this station and skip setup |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no station |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll |
