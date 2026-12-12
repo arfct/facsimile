@@ -40,7 +40,7 @@ struct PrinterView: View {
                     } label: {
                         HStack {
                             Text(found.name)
-                                .foregroundStyle(found.likely ? .primary : .secondary)
+                                .foregroundStyle(found.likely ? Color.primary : Color.secondary)
                             Spacer()
                             if printer.trying == found.id { ProgressView() }
                         }
