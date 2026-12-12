@@ -3,6 +3,7 @@ package com.artifact.facsimile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,7 @@ import kotlinx.coroutines.launch
  * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(station: Station, onDone: () -> Unit) {
+fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
     val config by station.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
@@ -70,6 +71,7 @@ fun SetupSheet(station: Station, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
+    val printer by Printer.get(androidx.compose.ui.platform.LocalContext.current).saved.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // SEND AGAIN counts down while step 2 shows.
@@ -216,6 +218,19 @@ fun SetupSheet(station: Station, onDone: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("STATION", color = MaterialTheme.colorScheme.secondary)
                     Text(PhoneNumber.display(c.number))
+                }
+            }
+            if (to == null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !busy, onClick = onPrinter)
+                        .padding(vertical = 20.dp)
+                        .testTag("setup-printer"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("PRINTER", color = MaterialTheme.colorScheme.secondary)
+                    Text(printer?.name?.uppercase() ?: "NONE")
                 }
             }
         }

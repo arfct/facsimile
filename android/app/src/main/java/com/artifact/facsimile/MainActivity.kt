@@ -10,9 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The roll, and the sheets over it: STATION, FAX and (debug) WIDGETS. */
+/** The roll, and the sheets over it: STATION, PRINTER, FAX and (debug) WIDGETS. */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, WIDGETS }
+    enum class Sheet { NONE, SETUP, COMPOSE, WIDGETS, PRINTER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     private lateinit var station: Station
@@ -31,9 +31,10 @@ class MainActivity : ComponentActivity() {
                 RollScreen(station, onSetup = { sheet = Sheet.SETUP }, onCompose = { sheet = Sheet.COMPOSE })
                 when (sheet) {
                     Sheet.NONE -> Unit
-                    Sheet.SETUP -> SetupSheet(station) { sheet = Sheet.NONE }
+                    Sheet.SETUP -> SetupSheet(station, onPrinter = { sheet = Sheet.PRINTER }) { sheet = Sheet.NONE }
                     Sheet.COMPOSE -> ComposeSheet(station, SharedContent(), null) { sheet = Sheet.NONE }
                     Sheet.WIDGETS -> WidgetPreviews(station) { sheet = Sheet.NONE }
+                    Sheet.PRINTER -> PrinterSheet { sheet = if (station.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
         }
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
                 "setup" -> Sheet.SETUP
                 "compose" -> Sheet.COMPOSE
                 "widgets" -> Sheet.WIDGETS
+                "printer" -> Sheet.PRINTER
                 else -> sheet
             }
         }
@@ -60,6 +62,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         station.reload()
         station.startPolling()
+        // A fax that did not print is printed now if the printer is there.
+        Printer.get(this).connectIfWaiting()
     }
 
     override fun onPause() {
