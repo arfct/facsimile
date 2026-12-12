@@ -1,0 +1,30 @@
+[
+  {
+    "name": "blank",
+    "height": 3
+  },
+  {
+    "name": "black",
+    "height": 2
+  },
+  {
+    "name": "stripes",
+    "height": 4
+  },
+  {
+    "name": "checker",
+    "height": 2
+  },
+  {
+    "name": "edges",
+    "height": 3
+  },
+  {
+    "name": "noise",
+    "height": 5
+  },
+  {
+    "name": "long",
+    "height": 300
+  }
+]
