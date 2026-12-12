@@ -160,8 +160,9 @@ notes match the encoder's CRC.
 - The P1 profile is built from Dan's notes, not from a print by this app.
 
 - No cat-dialect CTP500 has been connected. Magritte is not in Bluetooth
-  range of either printer. Nicholas's unit printed from Android only, in
-  ESC/POS over the ISSC UART (above).
+  range of either printer. Nicholas's unit printed in ESC/POS over the
+  ISSC UART (above), from Android and from iOS (Nicholas's iPhone,
+  2026-12-12: "It printed.").
 - The GATT service varies between units (`AE30`, `AF30`, or only the ISSC
   UART on Nicholas's); the apps take any of them. Other variants may exist.
 - Print speed over Low Energy: one unit moved a full page in under 2 s at MTU
@@ -170,10 +171,8 @@ notes match the encoder's CRC.
   Bluetooth (the Printer page says so). Scan, connect, the A3 check, write
   pacing (about 5.6 KB/s plus AE pause/resume) and the end-of-job state reply
   are untested on a printer. The encoders match the fixtures byte for byte.
-- iOS over the ISSC UART is unverified on hardware: the unfiltered scan
-  finding the Stone Printer, the dialect check falling to ESC/POS, and the
-  ESC/POS job written in chunks of the write length (iOS may allow less than
-  Android's 512) at about 5.6 KB/s, with no flow control and no reply to
-  confirm the print.
+- iOS over the ISSC UART printed on Nicholas's unit (2026-12-12). Not
+  measured: the write length iOS allowed, and whether long jobs arrive whole
+  at about 5.6 KB/s with no flow control and no reply to confirm the print.
 - A CTP500 reachable only over RFCOMM (no Low Energy at all) cannot be used
   from iOS.
