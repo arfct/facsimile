@@ -1,0 +1,149 @@
+package com.artifact.facsimile
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** An HTTP error from the server, with the body's text when it has one. */
+class ApiError(val status: Int, val body: String) : IOException("$status $body")
+
+/**
+ * The wire in docs/plans/2026-12-12-first-build.md, "The wire".
+ * `/api/v1` is for sending, `/v1` for receiving; in `wrangler dev` both are on one origin.
+ */
+class ApiClient(server: String, private val token: String? = null) {
+    private val base = server.trimEnd('/')
+
+    data class Registration(val id: String, val token: String)
+
+    /** One recipient's outcome in the send response. */
+    data class RecipientResult(val to: String, val status: String, val error: String?)
+
+    data class Sent(val ref: String, val transmissions: Int, val recipients: List<RecipientResult>)
+
+    // Accounts
+
+    /** Asks the server to text a six-digit code to [number] (or mail it to an address). `202`, no body. */
+    suspend fun requestCode(number: String) {
+        val body = JSONObject().put("number", number)
+        request("POST", "/api/v1/verifications", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 202, 204))
+    }
+
+    /** Claims [number] with the [code] texted to it. */
+    suspend fun register(name: String, number: String, code: String, kind: String = "phone", width: Int = 384): Registration {
+        val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width).put("code", code)
+        val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
+        val o = JSONObject(text)
+        return Registration(o.getString("id"), o.getString("token"))
+    }
+
+    // Sending
+
+    suspend fun uploadPhoto(id: String, jpeg: ByteArray) {
+        request("PUT", "/api/v1/photos/$id", jpeg, "image/jpeg", auth = true, expect = setOf(200, 201, 204))
+    }
+
+    suspend fun sendFax(id: String, to: List<String>, html: String, photos: List<String>): Sent {
+        val body = JSONObject()
+            .put("id", id)
+            .put("to", JSONArray(to))
+            .put("html", html)
+            .put("photos", JSONArray(photos))
+        val text = request("POST", "/api/v1/faxes", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 201, 202)).text
+        return parseSent(text)
+    }
+
+    // Receiving
+
+    /** The transmission's JSON, or null for `204`. */
+    suspend fun poll(stationId: String, wait: Int = 25): String? {
+        val r = request("GET", "/v1/stations/$stationId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
+        return if (r.status == 204 || r.text.isBlank()) null else r.text
+    }
+
+    suspend fun photo(transmission: String, index: Int): Pair<ByteArray, String?> {
+        val r = request("GET", "/v1/transmissions/$transmission/photos/$index", null, null, auth = true, expect = setOf(200))
+        return r.bytes to r.contentType
+    }
+
+    suspend fun confirmPrinted(transmission: String): Int =
+        request("POST", "/v1/transmissions/$transmission/printed", null, null, auth = true, expect = setOf(200, 204)).status
+
+    suspend fun reportFailed(transmission: String, reason: String): Int {
+        val body = JSONObject().put("reason", reason.take(500))
+        return request("POST", "/v1/transmissions/$transmission/failed", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204)).status
+    }
+
+    // Plumbing
+
+    private class Response(val status: Int, val bytes: ByteArray, val contentType: String?) {
+        val text: String get() = bytes.toString(Charsets.UTF_8)
+    }
+
+    private suspend fun request(
+        method: String,
+        path: String,
+        body: ByteArray?,
+        contentType: String?,
+        auth: Boolean,
+        expect: Set<Int>,
+        readTimeoutMs: Int = 30_000,
+    ): Response = withContext(Dispatchers.IO) {
+        val connection = URL(base + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10_000
+            connection.readTimeout = readTimeoutMs
+            connection.useCaches = false
+            if (auth && token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                connection.doOutput = true
+                contentType?.let { connection.setRequestProperty("Content-Type", it) }
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { it.write(body) }
+            }
+            val status = connection.responseCode
+            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            if (status !in expect) {
+                logError(Tag.API, "$method ${path.substringBefore('?')} -> $status")
+                throw ApiError(status, message(bytes))
+            }
+            Response(status, bytes, connection.contentType)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    companion object {
+        private const val JSON = "application/json"
+
+        /** The error text from a JSON body `{ "error": … }` or the raw body. */
+        fun message(bytes: ByteArray): String {
+            val text = bytes.toString(Charsets.UTF_8)
+            runCatching {
+                val o = JSONObject(text)
+                o.optStringOrNull("error")?.let { return it }
+                o.optStringOrNull("message")?.let { return it }
+            }
+            val trimmed = text.take(300).trim()
+            return trimmed.ifEmpty { "NO RESPONSE BODY" }
+        }
+
+        fun parseSent(text: String): Sent {
+            val o = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+            val recipients = o.optJSONArray("recipients")?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    a.optJSONObject(i)?.let {
+                        RecipientResult(it.optString("to"), it.optString("status"), it.optStringOrNull("error"))
+                    }
+                }
+            }.orEmpty()
+            return Sent(o.optString("ref"), o.optJSONArray("transmissions")?.length() ?: 0, recipients)
+        }
+    }
+}

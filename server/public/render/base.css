@@ -1,0 +1,387 @@
+/*
+ * Base stylesheet for every sheet.
+ *
+ * Measures are written in the design board's figures: --d is one board dot,
+ * that is half a unit, and render.js sets it to dots / 384 CSS pixels. The
+ * document is `dots` CSS pixels wide and is captured at one image pixel per
+ * CSS pixel, so 1px here is one device dot. A "1 dot" rule is therefore 1px at
+ * every scale; everything else is a multiple of --d. Box heights are rounded
+ * to whole device dots with round() so rules and boxes stay sharp when
+ * dots / 192 is not a whole number.
+ *
+ * Classes a payload may use (the published list, mirrored in
+ * src/allow.json): .center, .right
+ */
+
+@font-face {
+  font-family: "Roboto Flex";
+  src: url("../fonts/RobotoFlex.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-stretch: 25% 151%;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Roboto Mono";
+  src: url("../fonts/RobotoMono.woff2") format("woff2");
+  font-weight: 100 700;
+  font-display: block;
+}
+
+:root {
+  --d: 1px;
+  --dots: 384px;
+  --flex: "Roboto Flex", sans-serif;
+  --mono: "Roboto Mono", monospace;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #fff;
+  color: #000;
+}
+
+html,
+body {
+  width: var(--dots);
+  overflow: hidden;
+}
+
+.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* The sheet. Padding 12 top, 8 left and right, 20 bottom. */
+#sheet {
+  box-sizing: border-box;
+  overflow: hidden;
+  width: var(--dots);
+  padding: round(calc(12 * var(--d)), 1px) round(calc(8 * var(--d)), 1px) round(calc(20 * var(--d)), 1px);
+  background: #fff;
+  color: #000;
+  font-family: var(--mono);
+  font-optical-sizing: none;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+/* The 1-bit look: luminance, then a 50% threshold. See README.md. */
+#sheet.mono {
+  filter: url("#mono");
+}
+
+#sheet > * {
+  margin: 0;
+}
+
+/* Gaps from the scale: 4, 6, 8, 10, 12, 14, 16, and 5 under the chart. */
+.g4 {
+  height: round(calc(4 * var(--d)), 1px);
+}
+.g5 {
+  height: round(calc(5 * var(--d)), 1px);
+}
+.g6 {
+  height: round(calc(6 * var(--d)), 1px);
+}
+.g8 {
+  height: round(calc(8 * var(--d)), 1px);
+}
+.g10 {
+  height: round(calc(10 * var(--d)), 1px);
+}
+.g12 {
+  height: round(calc(12 * var(--d)), 1px);
+}
+.g14 {
+  height: round(calc(14 * var(--d)), 1px);
+}
+.g16 {
+  height: round(calc(16 * var(--d)), 1px);
+}
+.g19 {
+  height: round(calc(19 * var(--d)), 1px);
+}
+
+/* Rules. A 1-dot rule is one device dot at every scale; 3 and 6 scale. */
+.r1 {
+  height: 1px;
+  background: #000;
+}
+.r3 {
+  height: round(calc(3 * var(--d)), 1px);
+  background: #000;
+}
+.r6 {
+  height: round(calc(6 * var(--d)), 1px);
+  background: #000;
+}
+
+/* Fitted line: a box of the solved height; render.js places the text. */
+.fit {
+  position: relative;
+  white-space: pre;
+  overflow: visible;
+}
+.fit > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--flex);
+  line-height: 1;
+  white-space: pre;
+  font-kerning: normal;
+}
+
+/* Field: a label and a value on one baseline, 9 above and 3 below. */
+.field {
+  display: flex;
+  align-items: baseline;
+  gap: round(calc(8 * var(--d)), 1px);
+  padding-top: round(calc(9 * var(--d)), 1px);
+  padding-bottom: round(calc(3 * var(--d)), 1px);
+  height: round(calc(20 * var(--d)), 1px);
+  overflow: hidden;
+}
+
+/* Label: Roboto Flex Bold, tracking 8%. Board 9, set at 10 by the smallest-size rule. */
+.label {
+  font-family: var(--flex);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: pre;
+  line-height: 1;
+}
+
+/* Value: Roboto Mono Medium 15. */
+.value {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: calc(15 * var(--d));
+  line-height: round(calc(20 * var(--d)), 1px);
+  text-transform: uppercase;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+/* Check boxes: two to a row, 11-dot square with a 2-dot stroke, label 5 to the right. */
+.checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: round(calc(6 * var(--d)), 1px);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: round(calc(5 * var(--d)), 1px);
+  height: round(calc(12 * var(--d)), 1px);
+}
+.check::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  width: round(calc(11 * var(--d)), 1px);
+  height: round(calc(11 * var(--d)), 1px);
+  border: round(calc(2 * var(--d)), 1px) solid #000;
+  background: #fff;
+}
+.check.on::before {
+  background: #000;
+}
+.check > span {
+  font-family: var(--flex);
+  font-weight: 500;
+  font-size: calc(10 * var(--d));
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: pre;
+  text-transform: uppercase;
+}
+
+/* Kicker: Roboto Flex Bold, 12, wide tracking, centred. */
+.kicker {
+  font-family: var(--flex);
+  font-weight: 700;
+  font-size: calc(12 * var(--d));
+  font-variation-settings: "opsz" 12;
+  letter-spacing: 0.6em;
+  text-indent: 0.6em;
+  text-align: center;
+  line-height: round(calc(14 * var(--d)), 1px);
+  white-space: pre;
+}
+
+/* Notice: Roboto Flex Bold, tracking 6%. Board 9, set at 10. */
+.notice {
+  font-family: var(--flex);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.06em;
+  line-height: round(calc(12 * var(--d)), 1px);
+  text-transform: uppercase;
+}
+
+/* A line of mono text centred, as under the stamp. */
+.mono-line {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(10 * var(--d));
+  line-height: round(calc(13 * var(--d)), 1px);
+  text-align: center;
+  white-space: pre;
+  text-transform: uppercase;
+}
+
+/* Resolution chart, drawn by render.js in device dots. */
+.chart {
+  display: block;
+  height: round(calc(28 * var(--d)), 1px);
+  image-rendering: pixelated;
+}
+
+/* Footer caption: Roboto Mono, centred. Board 8, set at 10. */
+.caption {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(10 * var(--d));
+  line-height: round(calc(12 * var(--d)), 1px);
+  text-align: center;
+  white-space: pre;
+}
+
+/* The message: Roboto Mono Regular 13 on 20, sentence case. */
+.message {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(13 * var(--d));
+  line-height: round(calc(20 * var(--d)), 1px);
+  overflow-wrap: anywhere;
+}
+.message > :first-child {
+  margin-top: 0;
+}
+.message > :last-child {
+  margin-bottom: 0;
+}
+.message p,
+.message ul,
+.message ol,
+.message blockquote,
+.message pre,
+.message table {
+  margin: round(calc(20 * var(--d)), 1px) 0;
+}
+.message h2,
+.message h3 {
+  font-family: var(--flex);
+  font-weight: 800;
+  font-size: calc(15 * var(--d));
+  font-variation-settings: "opsz" 15;
+  line-height: round(calc(20 * var(--d)), 1px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: round(calc(20 * var(--d)), 1px) 0 0;
+}
+.message h3 {
+  font-weight: 600;
+}
+.message b,
+.message strong {
+  font-weight: 700;
+}
+.message small {
+  font-size: calc(11 * var(--d));
+}
+.message u {
+  text-decoration-thickness: 1px;
+}
+.message s {
+  text-decoration-thickness: 1px;
+}
+.message ul,
+.message ol {
+  padding-left: round(calc(24 * var(--d)), 1px);
+}
+.message blockquote {
+  padding-left: round(calc(12 * var(--d)), 1px);
+  border-left: round(calc(3 * var(--d)), 1px) solid #000;
+  margin-left: 0;
+  margin-right: 0;
+}
+.message pre,
+.message code {
+  font-family: var(--mono);
+  font-size: inherit;
+  white-space: pre-wrap;
+}
+.message hr {
+  border: 0;
+  height: 1px;
+  background: #000;
+  margin: round(calc(10 * var(--d)), 1px) 0 round(calc(9 * var(--d)), 1px);
+}
+.message table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.message th,
+.message td {
+  padding: 0;
+  text-align: left;
+  vertical-align: top;
+}
+.message th {
+  font-weight: 700;
+}
+.message td:last-child:not(:first-child),
+.message th:last-child:not(:first-child) {
+  text-align: right;
+}
+.message .center {
+  text-align: center;
+}
+.message .right {
+  text-align: right;
+}
+.message .photo {
+  display: block;
+  margin: round(calc(20 * var(--d)), 1px) 0;
+  image-rendering: pixelated;
+}
+.message h1 {
+  font-family: var(--flex);
+  font-weight: 800;
+  font-size: calc(20 * var(--d));
+  font-variation-settings: "opsz" 20;
+  line-height: round(calc(24 * var(--d)), 1px);
+  text-transform: uppercase;
+  margin: 0 0 round(calc(12 * var(--d)), 1px);
+}
+
+/* Measuring area for fitted lines, off the sheet and not filtered. */
+#measure {
+  position: absolute;
+  left: -100000px;
+  top: 0;
+  visibility: hidden;
+  white-space: pre;
+}
+#measure span {
+  font-family: var(--flex);
+  line-height: 1;
+  white-space: pre;
+  font-kerning: normal;
+}

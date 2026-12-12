@@ -1,0 +1,149 @@
+import Foundation
+
+/// An HTTP error from the server, with the body's text when it has one.
+struct APIError: LocalizedError, Sendable {
+    var status: Int
+    var message: String
+
+    var errorDescription: String? { "\(status) \(message)" }
+}
+
+/// The wire in docs/plans/2026-12-12-first-build.md, "The wire".
+/// `/api/v1` is for sending, `/v1` for receiving; in `wrangler dev` both are
+/// on one origin.
+struct APIClient: Sendable {
+    var server: URL
+    var token: String?
+
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        // The poll holds the request for up to 25 s.
+        c.timeoutIntervalForRequest = 45
+        c.timeoutIntervalForResource = 120
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
+
+    init(server: URL, token: String? = nil) {
+        self.server = server
+        self.token = token
+    }
+
+    init?(config: StationConfig) {
+        guard let url = URL(string: config.server) else { return nil }
+        self.init(server: url, token: config.token)
+    }
+
+    struct Registration: Decodable, Sendable {
+        var id: String
+        var token: String
+    }
+
+    /// The parts of the send response the app reads.
+    struct Sent: Sendable {
+        var ref: String
+        var transmissions: Int
+    }
+
+    // MARK: Accounts
+
+    /// Asks the server to text a code to `number`. 202 when it is on its way.
+    func requestCode(number: String) async throws {
+        _ = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+    }
+
+    /// Claims `number` with the code texted to it. 403 `code-rejected` for a
+    /// wrong or expired code.
+    func register(name: String, number: String, code: String, kind: String = "phone", width: Int = 384) async throws -> Registration {
+        let body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width, "code": code]
+        let data = try await send("POST", "/api/v1/stations", json: body, auth: false, expect: [200, 201])
+        return try JSONDecoder().decode(Registration.self, from: data)
+    }
+
+    // MARK: Sending
+
+    func uploadPhoto(id: String, jpeg: Data) async throws {
+        var request = makeRequest("PUT", "/api/v1/photos/\(id)", auth: true)
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.httpBody = jpeg
+        _ = try await perform(request, expect: [200, 201, 204])
+    }
+
+    func sendFax(id: String, to: [String], html: String, photos: [String]) async throws -> Sent {
+        let body: [String: Any] = ["id": id, "to": to, "html": html, "photos": photos]
+        let data = try await send("POST", "/api/v1/faxes", json: body, auth: true, expect: [200, 201, 202])
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let ref = object["ref"] as? String ?? ""
+        let count = (object["transmissions"] as? [Any])?.count ?? 0
+        return Sent(ref: ref, transmissions: count)
+    }
+
+    // MARK: Receiving
+
+    /// The transmission's raw JSON, or nil for `204`.
+    func poll(stationID: String, wait: Int = 25) async throws -> Data? {
+        let request = makeRequest("GET", "/v1/stations/\(stationID)/poll?wait=\(wait)", auth: true)
+        let (data, status) = try await perform(request, expect: [200, 204])
+        return status == 204 || data.isEmpty ? nil : data
+    }
+
+    func photo(transmission id: String, index: Int) async throws -> (Data, String?) {
+        let request = makeRequest("GET", "/v1/transmissions/\(id)/photos/\(index)", auth: true)
+        let (data, response) = try await Self.session.data(for: request)
+        let http = response as? HTTPURLResponse
+        guard let http, http.statusCode == 200 else {
+            throw APIError(status: http?.statusCode ?? 0, message: String(decoding: data.prefix(300), as: UTF8.self))
+        }
+        return (data, http.value(forHTTPHeaderField: "Content-Type"))
+    }
+
+    func confirmPrinted(transmission id: String) async throws {
+        _ = try await send("POST", "/v1/transmissions/\(id)/printed", json: nil, auth: true, expect: [200, 204])
+    }
+
+    func reportFailed(transmission id: String, reason: String) async throws {
+        _ = try await send("POST", "/v1/transmissions/\(id)/failed", json: ["reason": reason], auth: true, expect: [200, 204])
+    }
+
+    // MARK: Plumbing
+
+    private func makeRequest(_ method: String, _ path: String, auth: Bool) -> URLRequest {
+        // Paths carry their own query, so join as a string.
+        let base = server.absoluteString.hasSuffix("/") ? String(server.absoluteString.dropLast()) : server.absoluteString
+        var request = URLRequest(url: URL(string: base + path)!)
+        request.httpMethod = method
+        if auth, let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func send(_ method: String, _ path: String, json: [String: Any]?, auth: Bool, expect: Set<Int>) async throws -> Data {
+        var request = makeRequest(method, path, auth: auth)
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        return try await perform(request, expect: expect).0
+    }
+
+    private func perform(_ request: URLRequest, expect: Set<Int>) async throws -> (Data, Int) {
+        let (data, response) = try await Self.session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard expect.contains(status) else {
+            Log.api.error("\(request.httpMethod ?? "", privacy: .public) \(request.url?.path ?? "", privacy: .public) -> \(status)")
+            throw APIError(status: status, message: Self.message(from: data))
+        }
+        return (data, status)
+    }
+
+    /// The error text from a JSON body `{ "error": … }` or the raw body.
+    static func message(from data: Data) -> String {
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let s = object["error"] as? String { return s }
+            if let s = object["message"] as? String { return s }
+        }
+        let text = String(decoding: data.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "NO RESPONSE BODY" : text
+    }
+}

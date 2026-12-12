@@ -1,0 +1,135 @@
+# Facsimile for Android
+
+The Android app: a station that receives faxes onto a roll of receipt paper,
+sends them, a home-screen widget, and a share target. Kotlin, Jetpack Compose,
+Glance. Package `com.artifact.facsimile`, minSdk 29.
+
+## Build
+
+```sh
+cd android
+export JAVA_HOME=$(/usr/libexec/java_home -v 17+)   # any JDK 17 or later
+./gradlew assembleDebug testDebugUnitTest lint
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The build copies three things into the app's assets, so they are not
+committed twice: `server/public/` (the renderer page), the printer WAVs from
+`ios/Facsimile/Sounds/` (made by `tools/sounds.py`) and the fixture faxes from
+`ios/Facsimile/Fixtures/`.
+
+## Server
+
+The default server is `https://facsimile.fyi`. A debug build running on an
+emulator (detected at run time from `Build.FINGERPRINT`, `Build.HARDWARE` and
+`Build.PRODUCT`) uses `http://10.0.2.2:8791` instead, which is `npm run dev`
+on the host. Debug builds show the address in setup so it can be changed.
+
+Cleartext HTTP is allowed in debug builds only, and only to `10.0.2.2`,
+`localhost` and `127.0.0.1` (`app/src/debug/res/xml/network_security_config.xml`).
+
+If the app cannot reach `10.0.2.2` on an emulator, forward the port and use
+localhost:
+
+```sh
+adb reverse tcp:8791 tcp:8791
+adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://localhost:8791
+```
+
+## How it works
+
+- **Claiming a number.** Setup has two steps on one sheet, as on iOS. Step 1:
+  NAME and FAX NO. (and SERVER in debug builds), then SEND CODE, which asks
+  `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
+  only, numeric keyboard, marked as a one-time code for autofill; no SMS
+  permission, no SMS Retriever), then CLAIM, which sends it with
+  `POST /api/v1/stations`. SEND AGAIN waits 30 seconds after each send
+  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. The server's
+  answers map to the iOS sheet's messages (`ClaimFailure` in `Claim.kt`):
+  `403 code-rejected` and `400 bad-code` are a wrong or expired code, `429`
+  too many codes, `503` codes cannot be sent, `400 bad-number` not a fax no.,
+  and a network failure no connection. A send answered `403 unverified` (a
+  station claimed before verification) says to claim the number again.
+- **Email addresses (hidden).** Anything with an `@` typed as the FAX NO. in
+  setup, or as a typed recipient in the compose sheet, is taken as an email
+  address: checked simply (one `@`, a dotted domain, at most 254 characters)
+  and lower-cased, as the server does (`PhoneNumber.address`). The code is then
+  mailed rather than texted, and the note under CODE reads
+  `SIX DIGITS, SENT TO PAT@EXAMPLE.COM.` No label, placeholder, hint or error
+  mentions email; the FAX NO. field's keyboard can type an `@`. The contact
+  picker stays phone-only.
+- **Receiving.** The station registers as a `phone` station 384 dots wide.
+  While the app is open it long-polls `/v1/stations/{id}/poll?wait=25`; when
+  it is closed a WorkManager job polls every 15 minutes. Each transmission is
+  rendered in an off-screen WebView loading the bundled renderer, captured at
+  384 dots, thresholded to black and white, saved as a PNG, and confirmed with
+  `printed` (or `failed` with a reason). No push: there is no Firebase project.
+- **The roll.** Each fax is its own torn piece of paper (teeth 5 dp wide, 3 dp
+  deep, top and bottom), 10 dp apart, with a soft shadow, drawn at a whole
+  number of pixels per dot with no smoothing. A new fax feeds out of the slot
+  row by row, joined to the paper in the slot until it is cut. With animations
+  removed in system settings it appears at once.
+- **Sounds.** Handshake, motor and cut, played with the assistance-sonification
+  usage, and silent unless the ringer is on normal.
+- **Widget.** One picture per fax: the print as a torn piece set in 14 dp from
+  the edges, with a shadow. Where the width inside the inset allows a whole
+  number of pixels per dot it is drawn at the largest one, centred, without
+  smoothing; narrower, it is scaled down to fit, smoothed. Bottom teeth only
+  when the whole sheet fits; otherwise it runs off the bottom. The bitmap is
+  cropped to the widget's size before it goes to RemoteViews.
+  The widget has no background of its own: the wallpaper shows around the
+  print.
+- **Sending and sharing.** The compose sheet picks a recipient from contacts
+  (each number its own row, recent recipients first) or takes a typed number.
+  Contacts permission is asked the first time a recipient is chosen; refused,
+  typing still works. Numbers become E.164 using the region of the station's
+  own number. Only the number a fax is addressed to leaves the phone. Photos
+  are scaled to 576 px wide. The app is a share target for text and images,
+  and publishes recent recipients as sharing shortcuts, so they appear by name
+  in Android's share sheet.
+- **Token.** Encrypted with an AES-GCM key held in the Android Keystore, never
+  in a plain file. (EncryptedSharedPreferences is deprecated; this is the same
+  idea without the library.)
+
+## Debug hooks
+
+Debug builds only. Pass them as string extras to `MainActivity`; they are the
+Android form of the iOS app's `FACSIMILE_*` environment variables.
+
+```sh
+adb shell am start -n com.artifact.facsimile/.MainActivity \
+  -e reset 1 -e name MARGOT -e number +15105550142 -e server http://10.0.2.2:8791
+```
+
+| Extra | Does |
+|---|---|
+| `reset=1` | Forget the station, every saved fax and the recent recipients. |
+| `server=URL` | The server to register with. |
+| `name=…` `number=…` | Ask for a code for this number (or address), claim it with `code`, and skip setup. |
+| `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
+| `skip_setup=1` | Do not open setup when there is no station. |
+| `fixtures=1` | Put the bundled fixture faxes on the roll. |
+| `render_samples=1` | Render the renderer page's own samples onto the roll. |
+| `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |
+| `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
+| `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
+| `show=setup\|compose\|widgets` | Open setup, the compose sheet, or the widget at three sizes. |
+
+A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
+text or mail and accepts that code, so automated launches on an emulator work
+as before:
+
+```sh
+adb reverse tcp:8791 tcp:8791
+adb shell am start -n com.artifact.facsimile/.MainActivity \
+  -e reset 1 -e name MARGOT -e number +15105550142 -e server http://localhost:8791
+```
+
+Share target, as the share sheet would call it:
+
+```sh
+adb shell am start -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT 'hello' -n com.artifact.facsimile/.ShareActivity
+```
+
+Logs are tagged `Facsimile.*`: `adb logcat | grep Facsimile`.

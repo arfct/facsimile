@@ -1,0 +1,47 @@
+<!-- 01 Standard: office cover sheet. Board frame "01 Standard". Wording from docs/design/wording.md. -->
+<template>
+<div class="fit" data-fit="{tti}" data-wght="560" data-size="17" data-opsz="30"></div>
+<div class="g8"></div>
+<div class="r1"></div>
+<div class="g14"></div>
+<div class="fit" data-fit="FAX" data-wght="900" data-size="150"></div>
+<div class="g10"></div>
+<div class="fit" data-fit="TRANSMITTAL COVER SHEET" data-wght="600" data-size="18" data-opsz="30"></div>
+<div class="g10"></div>
+<div class="r3"></div>
+<div class="field"><span class="label">TO</span><span class="value" data-text="{to.name}"></span></div>
+<div class="r1"></div>
+<div class="field"><span class="label">FAX NO.</span><span class="value" data-text="{to.number}"></span></div>
+<div class="r1"></div>
+<div class="field"><span class="label">FROM</span><span class="value" data-text="{from.name}"></span></div>
+<div class="r1"></div>
+<div class="field"><span class="label">DATE</span><span class="value" data-text="{date}"></span></div>
+<div class="r1"></div>
+<div class="field"><span class="label">PAGES</span><span class="value" data-text="{pages} INCL. COVER"></span></div>
+<div class="r1"></div>
+<div class="field" data-if="re"><span class="label">RE</span><span class="value" data-slot="re"></span></div>
+<div class="r1" data-if="re"></div>
+<div class="g12"></div>
+<div class="checks">
+<div class="check" data-check="urgent"><span>URGENT</span></div>
+<div class="check" data-check="reply"><span>PLEASE REPLY</span></div>
+<div class="check" data-check="review"><span>FOR REVIEW</span></div>
+<div class="check" data-check="no-reply"><span>NO REPLY NEEDED</span></div>
+</div>
+<div class="g12"></div>
+<div class="r1"></div>
+<div class="g8"></div>
+<div class="label">MESSAGE</div>
+<div class="g6"></div>
+<div class="message" data-slot="message"></div>
+<div class="writing"></div>
+<div class="writing"></div>
+<div class="g16"></div>
+<div class="r3"></div>
+<div class="g6"></div>
+<div class="notice">THIS FACSIMILE IS INTENDED ONLY FOR THE PERSON NAMED ABOVE. IF IT REACHED YOU BY MISTAKE, KEEP THE PAPER AND TELL NOBODY.</div>
+<div class="g12"></div>
+<div><canvas class="chart"></canvas></div>
+<div class="g5"></div>
+<div class="caption" data-text="END OF COVER  /  PAGE {page} OF {pages}"></div>
+</template>
