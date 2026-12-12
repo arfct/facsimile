@@ -78,10 +78,14 @@ fun isUnverified(e: Throwable): Boolean = e is ApiError && e.status == 403 && e.
 
 /** The message shown when sending fails; a 404 for the recipient is said plainly. */
 fun sendFailure(e: Throwable, recipient: Recipient): String = when {
-    e is ApiError && e.status == 404 -> "NO STATION HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
+    e is ApiError && e.status == 404 -> unclaimed(recipient)
     isUnverified(e) -> UNVERIFIED_TEXT
     else -> "NOT SENT. ${(e.message ?: e.javaClass.simpleName).uppercase()}"
 }
+
+/** A recipient no station answers to: a number nobody claimed, or a handle the server does not know. */
+fun unclaimed(recipient: Recipient): String =
+    if (recipient.handle != null) "NO STATION HAS THE HANDLE ${recipient.handle}." else "NO STATION HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
 
 /**
  * The FAX sheet: TO, FORM, RE and the message. The in-app FAX button and the
@@ -92,14 +96,18 @@ fun ComposeSheet(
     station: Station,
     content: SharedContent,
     initialTo: String?,
+    initial: Recipient? = null,
     onDone: () -> Unit,
 ) {
     val config by station.config.collectAsState()
+    val people by station.people.collectAsState()
     val scope = rememberCoroutineScope()
     val recents = remember { station.store.recentRecipients() }
     var recipient by remember {
         mutableStateOf(
-            initialTo?.let { to -> recents.firstOrNull { it.number == to } ?: Recipient(null, to) } ?: recents.firstOrNull(),
+            initial ?: initialTo?.let { to ->
+                recents.firstOrNull { it.number == to } ?: station.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
+            } ?: recents.firstOrNull(),
         )
     }
     var form by remember { mutableStateOf(FaxForm.NONE) }
@@ -115,6 +123,7 @@ fun ComposeSheet(
         RecipientPicker(
             region = station.region(),
             ownNumber = config?.number,
+            people = people.map { it.recipient },
             recents = recents,
             onPick = {
                 recipient = it
@@ -141,7 +150,7 @@ fun ComposeSheet(
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 if (refused == null) station.remember(r)
                 if (refused != null) {
-                    SendState.Failed("NO STATION HAS CLAIMED ${PhoneNumber.display(r.number)}.")
+                    SendState.Failed(unclaimed(r))
                 } else {
                     SendState.Sent(sent.ref)
                 }
@@ -262,6 +271,7 @@ private fun Notice(text: String) {
 fun RecipientPicker(
     region: String?,
     ownNumber: String?,
+    people: List<Recipient>,
     recents: List<Recipient>,
     onPick: (Recipient) -> Unit,
     onBack: () -> Unit,
@@ -302,7 +312,9 @@ fun RecipientPicker(
             ?.let { ContactsSource.filter(listOf(Recipient(Recipient.MYSELF_NAME, it)), search).firstOrNull() }
         // Keys are unique within each list (ContactsSource, FaxStore); the
         // distinctBy keeps a key used twice from crashing the LazyColumn.
-        val recent = ContactsSource.filter(recents, search).filter { it.number != ownNumber }.distinctBy { it.key }
+        val saved = ContactsSource.filter(people, search).distinctBy { it.key }
+        val savedNumbers = people.map { it.number }.toSet()
+        val recent = ContactsSource.filter(recents, search).filter { it.number != ownNumber && it.number !in savedNumbers }.distinctBy { it.key }
         val shown = ContactsSource.filter(contacts, search).filter { it.number != ownNumber }.distinctBy { it.key }
         LazyColumn(Modifier.fillMaxSize()) {
             if (typed != null) {
@@ -310,6 +322,10 @@ fun RecipientPicker(
             }
             if (me != null) {
                 item("myself") { RecipientRow(me) { onPick(it) } }
+            }
+            if (saved.isNotEmpty()) {
+                item("people-h") { SectionLabel("PEOPLE") }
+                items(saved, key = { "p:" + it.key }) { RecipientRow(it) { r -> onPick(r) } }
             }
             if (recent.isNotEmpty()) {
                 item("recent-h") { SectionLabel("RECENT") }

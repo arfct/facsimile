@@ -61,6 +61,7 @@ class StationPrefs(context: Context) {
             stationId = prefs.getString("stationId", null),
             token = prefs.getString("token", null)?.let { TokenVault.open(it) },
             width = prefs.getInt("width", 384),
+            handle = prefs.getString("handle", null),
         )
     }
 
@@ -72,6 +73,7 @@ class StationPrefs(context: Context) {
             .putString("stationId", config.stationId)
             .putString("token", config.token?.let { TokenVault.seal(it) })
             .putInt("width", config.width)
+            .putString("handle", config.handle)
             .commit()
     }
 

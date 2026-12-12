@@ -95,7 +95,7 @@ class Station private constructor(private val app: Context) {
         val trimmed = name.trim()
         try {
             val reg = ApiClient(server).register(trimmed, number, code)
-            val next = StationConfig(server, trimmed, number, reg.id, reg.token)
+            val next = StationConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle)
             prefs.save(next)
             _config.value = next
             logInfo(Tag.STATION, "Registered station ${reg.id}")
@@ -111,11 +111,19 @@ class Station private constructor(private val app: Context) {
         }
     }
 
+    /** Takes [config] as this station without the server (the debug `fake_station` hook). */
+    fun adopt(config: StationConfig) {
+        prefs.save(config)
+        _config.value = config
+    }
+
     /** Forgets the station, its faxes and its recents (debug reset). */
     fun reset() {
         stopPolling()
         store.removeAllFaxes()
         store.forgetRecents()
+        store.forgetPeople()
+        _people.value = emptyList()
         prefs.clear()
         _config.value = null
         _queue.value = emptyList()
@@ -234,6 +242,28 @@ class Station private constructor(private val app: Context) {
     fun image(fax: SavedFax): Bitmap? = synchronized(images) {
         images.getOrPut(fax.id) { BitmapFactory.decodeFile(store.imageFile(fax).path) }
     }
+
+    // People
+
+    private val _people = MutableStateFlow(store.people())
+    val people: StateFlow<List<Person>> = _people.asStateFlow()
+
+    /** Saves [person], replacing one with the same handle. */
+    fun save(person: Person) {
+        _people.value = store.savePerson(person)
+        logInfo(Tag.STATION, "Saved person ${person.handle}")
+    }
+
+    /** A link opened before setup, kept until the station is claimed. */
+    private val linkPrefs = app.getSharedPreferences("links", Context.MODE_PRIVATE)
+
+    var pendingLink: DeepLink?
+        get() = linkPrefs.getString("url", null)?.let { DeepLink.parse(it) }
+        set(value) {
+            linkPrefs.edit().apply {
+                if (value == null) remove("url") else putString("url", "facsimile://to/${value.handle}/" + java.net.URLEncoder.encode(value.name.orEmpty(), "UTF-8").replace("+", "%20"))
+            }.commit()
+        }
 
     // Sending
 

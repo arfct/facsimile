@@ -26,8 +26,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,7 +98,13 @@ object Roll {
 }
 
 @Composable
-fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
+fun RollScreen(
+    station: Station,
+    onSetup: () -> Unit,
+    onCompose: () -> Unit,
+    onReply: (Party) -> Unit = {},
+    onAddSender: (Party) -> Unit = {},
+) {
     val faxes by station.faxes.collectAsState()
     val printing by station.printing.collectAsState()
     val queue by station.queue.collectAsState()
@@ -174,6 +186,8 @@ fun RollScreen(station: Station, onSetup: () -> Unit, onCompose: () -> Unit) {
                         visibleRows = if (isPrinting) minOf(printedRows, fax.rows()) else fax.rows(),
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
+                        onReply = onReply,
+                        onAddSender = onAddSender,
                     )
                 }
                 // The paper still inside the printer, a lip above the slot, torn
@@ -220,11 +234,31 @@ private fun FaxPiece(
     visibleRows: Float,
     tailRows: Float,
     printing: Boolean,
+    onReply: (Party) -> Unit,
+    onAddSender: (Party) -> Unit,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
-    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = Roll.label(fax) }) {
+    // Long press, when the sender has a handle: REPLY and ADD SENDER. No `...` button.
+    val sender = fax.from?.takeIf { it.handle != null }
+    var menu by remember { mutableStateOf(false) }
+    val press = if (sender != null && !printing) {
+        Modifier.pointerInput(fax.id) {
+            detectTapGestures(onLongPress = {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                menu = true
+            })
+        }
+    } else Modifier
+    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = Roll.label(fax) }.then(press)) {
+        if (sender != null) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("REPLY") }, onClick = { menu = false; onReply(sender) })
+                DropdownMenuItem(text = { Text("ADD SENDER") }, onClick = { menu = false; onAddSender(sender) })
+            }
+        }
         Piece(TornPaperShape(top = true, bottom = !printing)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))

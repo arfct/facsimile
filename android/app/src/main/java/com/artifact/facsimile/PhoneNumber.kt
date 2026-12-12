@@ -74,6 +74,8 @@ object PhoneNumber {
 
     /** For display, in the groups wording.md uses: `+1 510 555 0142`. */
     fun display(e164: String): String {
+        // A saved person: their handle, without the `~` the wire needs.
+        if (e164.startsWith("~")) return e164.drop(1)
         if (!e164.startsWith("+")) return e164
         val d = e164.drop(1)
         if (d.length == 11 && d[0] == '1' && d.all { it.isDigit() }) {

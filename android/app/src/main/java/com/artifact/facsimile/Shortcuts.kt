@@ -27,7 +27,7 @@ object Shortcuts {
 
     /** The E.164 number a shortcut ID names, or null. */
     fun number(shortcutId: String?): String? =
-        shortcutId?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf { it.startsWith("+") }
+        shortcutId?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf { it.startsWith("+") || it.startsWith("~") }
 
     fun label(r: Recipient): String = r.name?.uppercase() ?: PhoneNumber.display(r.number)
 
