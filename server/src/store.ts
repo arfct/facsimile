@@ -1,11 +1,17 @@
 // Shared records and state changes. Logs carry IDs only: never a number, a
-// name or any message text.
+// name, a code, a token or any message text.
 declare global {
   namespace Cloudflare {
     interface Env {
       DB: D1Database;
       CONTENT: R2Bucket;
       MACHINE: DurableObjectNamespace<import("./machine").Machine>;
+      // Workers secrets. Without all three nobody can claim a number.
+      TWILIO_ACCOUNT_SID?: string;
+      TWILIO_AUTH_TOKEN?: string;
+      TWILIO_VERIFY_SERVICE_SID?: string;
+      // .dev.vars and tests only: accepted as the code when Twilio is not set.
+      VERIFY_DEV_CODE?: string;
     }
   }
 }

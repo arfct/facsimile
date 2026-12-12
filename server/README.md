@@ -8,18 +8,41 @@ with the D1 database `facsimile` and the R2 bucket `facsimile-content`, whose
 lifecycle rule deletes objects after 3 days.
 
 ```
+cp .dev.vars.example .dev.vars   # VERIFY_DEV_CODE=000000, no Twilio
 npm install
 npm run dev     # applies D1 migrations locally, then wrangler dev on :8791
+PORT=8797 npm run dev            # the same on another port
 npm run check   # Biome, tsc, forms bundle up to date, Vitest
 ```
 
-No secrets are needed.
+## Secrets
+
+Claiming a number is proven by a code texted to it through Twilio Verify. In
+production these are Workers secrets:
+
+| Secret                      | What                                          |
+| --------------------------- | --------------------------------------------- |
+| `TWILIO_ACCOUNT_SID`        | The Twilio account                            |
+| `TWILIO_AUTH_TOKEN`         | Its auth token (HTTP Basic auth with the SID) |
+| `TWILIO_VERIFY_SERVICE_SID` | The Verify service that sends the codes       |
+
+Without all three, `POST /api/v1/verifications` and a claim by code answer
+`503 { "error": "verification-unavailable" }`, and nobody can claim a number.
+
+**Local development and tests** use `VERIFY_DEV_CODE` instead. Put it in
+`.dev.vars` (not committed; `.dev.vars.example` has the names): with it set and
+the Twilio secrets blank, no text is sent and that code is accepted. When all
+three Twilio secrets are set it is ignored. It is never set in production.
+`vitest.config.ts` sets `VERIFY_DEV_CODE=000000` and blanks the Twilio
+secrets, so tests never reach Twilio; the Twilio client is tested against a
+stubbed `fetch` (`test/twilio.test.ts`).
 
 ## Layout
 
 | Path              | What                                                                        |
 | ----------------- | --------------------------------------------------------------------------- |
 | `src/index.ts`    | Routes, accounts, sending, receiving                                        |
+| `src/verify.ts`   | The code provider: Twilio Verify over `fetch`, or the dev code              |
 | `src/machine.ts`  | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
 | `src/store.ts`    | Finishing a transmission and deleting R2 content                            |
 | `src/sanitize.ts` | Payload filter with HTMLRewriter, to `src/allow.json`                       |
@@ -31,21 +54,57 @@ No secrets are needed.
 ## API
 
 Requests and responses are JSON. Errors are `{ "error": "<code>" }`. Every
-call except claiming needs `Authorization: Bearer <token>`.
+call except asking for a code and claiming by code needs
+`Authorization: Bearer <token>`.
 
 ### Accounts
 
-`POST /api/v1/stations` with `{ name, number, kind, width }`.
+**Ask for a code:** `POST /api/v1/verifications` with `{ number }`.
 
-- `number` is E.164 (`+15105550188`), `kind` is `phone` or `bridge`, `width`
-  is the station's dots (96 to 4096), `name` is 1 to 32 characters.
+- `202`, no body. Twilio Verify texts a six-digit code to the number.
+- `400` `bad-number` if `number` is not E.164, or Twilio will not text it.
+- `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
+  hour from one client address (`CF-Connecting-IP`), or when Twilio's own
+  limit for the number is reached.
+- `503` `verification-unavailable` without the Twilio secrets (and no dev
+  code), or when Twilio fails or refuses our credentials.
+
+The hourly limits are counted in D1 (`verification_requests`), one row per
+request under `number:` or `address:` and a SHA-256 hex digest, never the
+number or the address itself. Rows older than an hour are deleted on each
+request. A request counts before the text is sent. Not the Workers rate
+limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
+
+**Claim:** `POST /api/v1/stations` with `{ name, number, kind, width, code }`.
+
+- `number` is E.164 (`+14155550142`), `kind` is `phone` or `bridge`, `width`
+  is the station's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
+  the digits texted to the number.
 - `201` `{ id, token, number, name, kind, width }`. The token is shown once and
   stored as a SHA-256 hash.
-- `409` `{ error: "number-claimed" }` if the number is claimed, unless the
-  request carries the token of a station on that number: then a second station
-  is added to the number and `201` is returned.
+- `403` `code-rejected` for a wrong or expired code. Twilio limits wrong
+  guesses per code itself.
+- `400` `bad-code` if `code` is not a string of 4 to 10 digits.
+- `503` `verification-unavailable` as above.
 
-The claim is not verified (see the plan).
+A claimed number takes another station with a fresh code; that is how a
+second phone joins. A machine that cannot read a text (a bridge, a printer)
+is added with no `code` and the token of a station already on that number.
+Without a code:
+
+- `401` `verification-required` with no token, or a token that is no
+  station's.
+- `403` `forbidden` with the token of a station on another number.
+
+**Verified numbers.** A station made with a code is verified; one added with
+a token is verified if the station whose token it used is. Stations claimed
+before verification existed are not. Only a station on a verified number can
+send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
+`403 { "error": "unverified" }` otherwise. Receiving is not restricted.
+
+The server never stores a code: Twilio holds it, and the Worker asks Twilio
+whether a code is right (`VerificationCheck`, approved when its `status` is
+`approved`).
 
 ### Sending
 
@@ -87,4 +146,5 @@ a poll while a transmission is still out unconfirmed, offers it again. After
 the third attempt the next failure ends it as `FAIL`. When every transmission
 of a fax is done (OK or FAIL), its HTML and photos are deleted from R2.
 
-Logs are JSON lines with IDs and counts only.
+Logs are JSON lines with IDs and counts only: never a number, a name, a
+code or a token.

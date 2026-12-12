@@ -1,10 +1,22 @@
 import { SELF } from "cloudflare:test";
 
 let counter = 0;
-// A fresh number for each call, so tests do not depend on storage isolation.
+// A fresh 555 number for each call, so tests do not depend on storage isolation.
 export function number(): string {
   counter += 1;
-  return `+1415${String(Math.floor(Math.random() * 900) + 100)}${String(counter).padStart(4, "0")}`;
+  return `+1${String(Math.floor(Math.random() * 800) + 200)}555${String(counter).padStart(4, "0")}`;
+}
+
+// The code vitest.config.ts sets as VERIFY_DEV_CODE.
+export const DEV_CODE = "000000";
+
+// A fresh client address, so the per-address hourly limit is per test.
+export function address(): string {
+  return `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+}
+
+export async function requestCode(num: string, ip = address()): Promise<Response> {
+  return call("/api/v1/verifications", { method: "POST", body: { number: num }, headers: { "cf-connecting-ip": ip } });
 }
 
 export async function call(
@@ -28,11 +40,12 @@ export interface Station {
   number: string;
 }
 
+// Claims with the dev code, or with `token` (and no code) when given.
 export async function claim(name: string, num = number(), token?: string): Promise<Station> {
   const r = await call("/api/v1/stations", {
     method: "POST",
     token,
-    body: { name, number: num, kind: "phone", width: 384 },
+    body: { name, number: num, kind: "phone", width: 384, ...(token ? {} : { code: DEV_CODE }) },
   });
   if (r.status !== 201) throw new Error(`claim ${r.status} ${await r.text()}`);
   return (await r.json()) as Station;

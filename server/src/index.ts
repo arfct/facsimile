@@ -4,6 +4,14 @@
 import { MAX_WAIT_SECONDS } from "./machine";
 import { MAX_BYTES, sanitize } from "./sanitize";
 import { type Env, htmlKey, log, photoKey } from "./store";
+import {
+  CODES_PER_ADDRESS,
+  CODES_PER_NUMBER,
+  VerifierBadNumber,
+  VerifierLimited,
+  VerifierUnavailable,
+  verifierFor,
+} from "./verify";
 
 export { Machine } from "./machine";
 
@@ -13,6 +21,8 @@ const MAX_RECIPIENTS = 32;
 const MAX_PHOTOS = 8;
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 64 * 1024;
+const CODE = /^[0-9]{4,10}$/;
+const HOUR_MS = 60 * 60 * 1000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
 
 interface Station {
@@ -21,6 +31,7 @@ interface Station {
   name: string;
   kind: string;
   width: number;
+  verified: number | null;
 }
 
 class HttpError extends Error {
@@ -40,9 +51,10 @@ function hex(buf: ArrayBuffer): string {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function hashToken(token: string): Promise<string> {
-  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+async function sha256(s: string): Promise<string> {
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 }
+const hashToken = sha256;
 
 function newToken(): string {
   const b = crypto.getRandomValues(new Uint8Array(32));
@@ -62,7 +74,7 @@ async function bearer(req: Request, env: Env): Promise<Station | null> {
   const h = req.headers.get("authorization") ?? "";
   const m = /^Bearer (\S+)$/.exec(h);
   if (!m?.[1]) return null;
-  return env.DB.prepare("SELECT id, number, name, kind, width FROM stations WHERE token_hash = ?")
+  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM stations WHERE token_hash = ?")
     .bind(await hashToken(m[1]))
     .first<Station>();
 }
@@ -70,6 +82,13 @@ async function bearer(req: Request, env: Env): Promise<Station | null> {
 async function requireStation(req: Request, env: Env): Promise<Station> {
   const s = await bearer(req, env);
   if (!s) throw new HttpError(401, "unauthorized");
+  return s;
+}
+
+// Sending needs a station on a verified number. Receiving does not.
+async function requireSender(req: Request, env: Env): Promise<Station> {
+  const s = await requireStation(req, env);
+  if (s.verified === null) throw new HttpError(403, "unverified");
   return s;
 }
 
@@ -97,11 +116,61 @@ const stub = (env: Env, stationId: string) => env.MACHINE.get(env.MACHINE.idFrom
 
 // ---------------------------------------------------------------- accounts
 
+function cleanNumber(v: unknown): string {
+  if (typeof v !== "string" || !NUMBER.test(v)) throw new HttpError(400, "bad-number");
+  return v;
+}
+
+// POST /api/v1/verifications {number}: text a code to the number. Limited to
+// CODES_PER_NUMBER an hour for a number and CODES_PER_ADDRESS an hour for a
+// client address, counted in D1 under hashes of each.
+async function requestCode(req: Request, env: Env): Promise<Response> {
+  const b = await body(req);
+  const number = cleanNumber(b.number);
+  const verifier = verifierFor(env);
+  if (!verifier) throw new HttpError(503, "verification-unavailable");
+
+  const now = Date.now();
+  const since = now - HOUR_MS;
+  const numberKey = `number:${await sha256(number)}`;
+  const addressKey = `address:${await sha256(req.headers.get("cf-connecting-ip") ?? "unknown")}`;
+  const count = "SELECT COUNT(*) AS n FROM verification_requests WHERE key = ? AND created > ?";
+  const [, byNumber, byAddress] = await env.DB.batch<{ n: number }>([
+    env.DB.prepare("DELETE FROM verification_requests WHERE created <= ?").bind(since),
+    env.DB.prepare(count).bind(numberKey, since),
+    env.DB.prepare(count).bind(addressKey, since),
+  ]);
+  const limited = (byNumber?.results[0]?.n ?? 0) >= CODES_PER_NUMBER ? "number" : null;
+  const limitedAddress = (byAddress?.results[0]?.n ?? 0) >= CODES_PER_ADDRESS ? "address" : null;
+  if (limited || limitedAddress) {
+    log("code-limited", { by: limited ?? limitedAddress });
+    throw new HttpError(429, "too-many-requests");
+  }
+  // Counted before the text is sent: a text costs money even if it fails.
+  const insert = "INSERT INTO verification_requests (key, created) VALUES (?, ?)";
+  await env.DB.batch([env.DB.prepare(insert).bind(numberKey, now), env.DB.prepare(insert).bind(addressKey, now)]);
+
+  try {
+    await verifier.start(number);
+  } catch (e) {
+    if (e instanceof VerifierBadNumber) throw new HttpError(400, "bad-number");
+    if (e instanceof VerifierLimited) throw new HttpError(429, "too-many-requests");
+    if (e instanceof VerifierUnavailable) {
+      log("verifier-failed", { step: "start", status: e.status });
+      throw new HttpError(503, "verification-unavailable");
+    }
+    throw e;
+  }
+  log("code-sent", {});
+  return empty(202);
+}
+
+// POST /api/v1/stations. Proven by a code texted to the number, or, for a
+// machine that cannot read a text, by the token of a station already on it.
 async function claim(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const name = cleanName(b.name);
-  const number = b.number;
-  if (typeof number !== "string" || !NUMBER.test(number)) throw new HttpError(400, "bad-number");
+  const number = cleanNumber(b.number);
   const kind = b.kind;
   if (kind !== "phone" && kind !== "bridge") throw new HttpError(400, "bad-kind");
   const width = b.width;
@@ -109,29 +178,54 @@ async function claim(req: Request, env: Env): Promise<Response> {
     throw new HttpError(400, "bad-width");
   }
   const now = Date.now();
-  const claimed = await env.DB.prepare("INSERT INTO numbers (number, created) VALUES (?, ?) ON CONFLICT DO NOTHING")
+
+  let verified: number | null;
+  let by: "code" | "token";
+  if (b.code !== undefined && b.code !== null) {
+    if (typeof b.code !== "string" || !CODE.test(b.code)) throw new HttpError(400, "bad-code");
+    const verifier = verifierFor(env);
+    if (!verifier) throw new HttpError(503, "verification-unavailable");
+    let ok: boolean;
+    try {
+      ok = await verifier.check(number, b.code);
+    } catch (e) {
+      if (!(e instanceof VerifierUnavailable)) throw e;
+      log("verifier-failed", { step: "check", status: e.status });
+      throw new HttpError(503, "verification-unavailable");
+    }
+    if (!ok) {
+      log("code-rejected", {});
+      throw new HttpError(403, "code-rejected");
+    }
+    verified = now;
+    by = "code";
+  } else {
+    const holder = await bearer(req, env);
+    if (!holder) throw new HttpError(401, "verification-required");
+    if (holder.number !== number) throw new HttpError(403, "forbidden");
+    // A station added this way is as verified as the one that added it.
+    verified = holder.verified;
+    by = "token";
+  }
+
+  await env.DB.prepare("INSERT INTO numbers (number, created) VALUES (?, ?) ON CONFLICT DO NOTHING")
     .bind(number, now)
     .run();
-  if (claimed.meta.changes === 0) {
-    // Already claimed: a second station needs a token of a station on this number.
-    const holder = await bearer(req, env);
-    if (!holder || holder.number !== number) throw new HttpError(409, "number-claimed");
-  }
   const id = crypto.randomUUID();
   const token = newToken();
   await env.DB.prepare(
-    "INSERT INTO stations (id, number, name, kind, width, token_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO stations (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, number, name, kind, width, await hashToken(token), now)
+    .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
-  log("station-created", { station: id, second: claimed.meta.changes === 0 ? 1 : 0 });
+  log("station-created", { station: id, by, verified: verified === null ? 0 : 1 });
   return json({ id, token, number, name, kind, width }, 201);
 }
 
 // ---------------------------------------------------------------- sending
 
 async function putPhoto(req: Request, env: Env, photoId: string): Promise<Response> {
-  const me = await requireStation(req, env);
+  const me = await requireSender(req, env);
   if (!UUID.test(photoId)) throw new HttpError(400, "bad-id");
   const type = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (!PHOTO_TYPES.has(type)) throw new HttpError(415, "bad-type");
@@ -158,7 +252,7 @@ interface Recipient {
 }
 
 async function sendFax(req: Request, env: Env): Promise<Response> {
-  const me = await requireStation(req, env);
+  const me = await requireSender(req, env);
   const b = await body(req);
   const id = b.id;
   if (typeof id !== "string" || !UUID.test(id)) throw new HttpError(400, "bad-id");
@@ -410,6 +504,7 @@ async function journal(req: Request, env: Env, stationId: string): Promise<Respo
 type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Response>;
 
 const ROUTES: [string, RegExp, Handler][] = [
+  ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
   ["POST", /^\/api\/v1\/stations$/, (q, e) => claim(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],

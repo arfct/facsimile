@@ -7,7 +7,17 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            // Tests never reach Twilio: its secrets are blank whatever
+            // .dev.vars holds, and the dev code is what the claims send.
+            VERIFY_DEV_CODE: "000000",
+            TWILIO_ACCOUNT_SID: "",
+            TWILIO_AUTH_TOKEN: "",
+            TWILIO_VERIFY_SERVICE_SID: "",
+          },
+        },
       }),
     ],
     test: { setupFiles: ["./test/apply-migrations.ts"] },
