@@ -77,7 +77,16 @@ struct ComposeView: View {
     @Bindable var composer: Composer
     var onDone: () -> Void
 
-    @State private var picking = false
+    @State private var picking = Self.opensPicker
+
+    /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
+    private static var opensPicker: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "picker"
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         NavigationStack {
@@ -156,7 +165,11 @@ struct ComposeView: View {
                 }
             }
             .navigationDestination(isPresented: $picking) {
-                RecipientPicker(region: composer.region, recents: composer.store.recentRecipients()) { r in
+                RecipientPicker(
+                    region: composer.region,
+                    ownNumber: composer.config?.number,
+                    recents: composer.store.recentRecipients()
+                ) { r in
                     composer.recipient = r
                     picking = false
                 }

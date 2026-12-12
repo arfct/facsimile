@@ -20,7 +20,6 @@ object ContactsSource {
         val rows = mutableListOf<Recipient>()
         val seen = HashSet<String>()
         val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.TYPE,
@@ -34,21 +33,24 @@ object ContactsSource {
                 null,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC",
             )?.use { c ->
-                val iId = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                 val iName = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
                 val iNumber = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val iType = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.TYPE)
                 val iLabel = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LABEL)
                 while (c.moveToNext()) {
                     val number = PhoneNumber.e164(c.getString(iNumber).orEmpty(), region) ?: continue
-                    // The same number saved twice on one contact is one row.
-                    if (!seen.add("${c.getLong(iId)}|$number")) continue
                     val label = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
                         context.resources,
                         c.getInt(iType),
                         c.getString(iLabel),
                     )?.toString()
-                    rows += Recipient(c.getString(iName)?.takeIf { it.isNotBlank() }, number, label)
+                    val row = Recipient(c.getString(iName)?.takeIf { it.isNotBlank() }, number, label)
+                    // Rows that read the same are one row: the same number
+                    // saved twice, or two contacts (one per account) with the
+                    // same name, number and label. The picker's list is keyed
+                    // by Recipient.key, and a key used twice crashes it.
+                    if (!seen.add(row.key)) continue
+                    rows += row
                 }
             }
         }.onFailure { logError(Tag.SHARE, "Contacts read failed: ${it.message}") }

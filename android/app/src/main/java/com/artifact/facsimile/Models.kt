@@ -133,6 +133,9 @@ data class Recipient(val name: String?, val number: String, val label: String? =
     }
 
     companion object {
+        /** The name of the picker's first row, this station's own number. */
+        const val MYSELF_NAME = "Myself"
+
         fun fromJson(o: JSONObject): Recipient? {
             val number = o.optStringOrNull("number") ?: return null
             return Recipient(o.optStringOrNull("name"), number)

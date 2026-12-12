@@ -44,7 +44,10 @@ enum ContactsSource {
         return after
     }
 
-    /// One row per phone number that converts to E.164, sorted by name.
+    /// One row per phone number that converts to E.164, sorted by name. Rows
+    /// that would read the same (one number saved twice, or two contacts with
+    /// the same name, number and label) are one row: the list is keyed by
+    /// `Recipient.id`, and a key seen twice is undefined in a SwiftUI list.
     static func recipients(region: String?) async -> [Recipient] {
         await Task.detached(priority: .userInitiated) {
             let keys: [CNKeyDescriptor] = [
@@ -55,6 +58,7 @@ enum ContactsSource {
             let request = CNContactFetchRequest(keysToFetch: keys)
             request.sortOrder = .userDefault
             var rows: [Recipient] = []
+            var seen = Set<String>()
             do {
                 try CNContactStore().enumerateContacts(with: request) { contact, _ in
                     let full = CNContactFormatter.string(from: contact, style: .fullName) ?? ""
@@ -62,7 +66,8 @@ enum ContactsSource {
                     for labeled in contact.phoneNumbers {
                         guard let number = PhoneNumber.e164(labeled.value.stringValue, region: region) else { continue }
                         let label = labeled.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) }
-                        rows.append(Recipient(name: name.isEmpty ? nil : name, number: number, label: label))
+                        let row = Recipient(name: name.isEmpty ? nil : name, number: number, label: label)
+                        if seen.insert(row.id).inserted { rows.append(row) }
                     }
                 }
             } catch {
