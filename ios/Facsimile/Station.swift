@@ -65,7 +65,7 @@ final class Station {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
-            let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token)
+            let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token, handle: reg.handle)
             try store.saveConfig(next)
             stopPolling()
             config = next

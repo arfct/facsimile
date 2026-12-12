@@ -2,13 +2,15 @@ import ContactsUI
 import SwiftUI
 
 /// A searchable list of the phone's contacts, one row per number: MYSELF
-/// (this station's own number) first, then the recent recipients, and a row
-/// for a typed number. Asks for contact access when it first appears.
+/// (this station's own number) first, then PEOPLE added from links, then the
+/// recent recipients, and a row for a typed number. Asks for contact access when it first appears.
 struct RecipientPicker: View {
     var region: String?
     /// This station's own number, offered first as MYSELF. Nil before setup.
     var ownNumber: String? = nil
     var recents: [Recipient]
+    /// People saved from links (`people.json`), each with a handle.
+    var people: [Recipient] = []
     var onPick: (Recipient) -> Void
 
     @State private var access = ContactsAccess.current
@@ -29,7 +31,14 @@ struct RecipientPicker: View {
                     row(me)
                 }
             }
-            let recent = filtered(recents.filter { $0.number != ownNumber })
+            let saved = filtered(people)
+            if !saved.isEmpty {
+                Section("PEOPLE") {
+                    ForEach(saved) { row($0) }
+                }
+            }
+            let handles = Set(people.compactMap(\.handle))
+            let recent = filtered(recents.filter { $0.number != ownNumber && !($0.handle.map(handles.contains) ?? false) })
             if !recent.isEmpty {
                 Section("RECENT") {
                     ForEach(recent) { row($0) }
@@ -93,6 +102,7 @@ struct RecipientPicker: View {
         return list.filter { r in
             (r.name ?? "").localizedCaseInsensitiveContains(q)
                 || (!qDigits.isEmpty && r.number.contains(qDigits))
+                || (r.handle?.localizedCaseInsensitiveContains(q) ?? false)
                 || (PhoneNumber.isEmail(r.number) && r.number.localizedCaseInsensitiveContains(q))
         }
     }
@@ -121,7 +131,7 @@ struct RecipientRow: View {
                     Text(label.uppercased())
                         .foregroundStyle(.secondary)
                 }
-                Text(PhoneNumber.display(recipient.number))
+                Text(recipient.displayAddress)
             }
             .font(.footnote.monospaced())
         }

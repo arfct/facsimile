@@ -10,6 +10,9 @@ struct RollView: View {
 
     var onSetup: () -> Void
     var onCompose: () -> Void
+    /// Long press on a fax with a sender's handle: REPLY and ADD SENDER.
+    var onReply: (Recipient) -> Void = { _ in }
+    var onAddSender: (DeepLink) -> Void = { _ in }
 
     /// Rows of the printing fax out of the slot so far, and blank rows fed after it.
     @State private var printedRows: CGFloat = 0
@@ -115,6 +118,7 @@ struct RollView: View {
         .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
+        .modifier(SenderMenu(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
     }
 
     static func label(for fax: SavedFax) -> String {
@@ -187,6 +191,33 @@ struct RollView: View {
             Log.debug.info("Printed \(fax.id, privacy: .public)")
             try? await Task.sleep(for: .milliseconds(400))
             station.finishedPrinting()
+        }
+    }
+}
+
+/// Long press on a fax whose sender has a handle offers REPLY and ADD
+/// SENDER. A fax without one has no menu (house rule: no `...` buttons).
+struct SenderMenu: ViewModifier {
+    var from: Party?
+    var onReply: (Recipient) -> Void
+    var onAddSender: (DeepLink) -> Void
+
+    func body(content: Content) -> some View {
+        if let from, let handle = from.handle.flatMap(DeepLink.normalize(handle:)) {
+            content
+                .contentShape(.contextMenuPreview, Rectangle())
+                .contextMenu {
+                    Button("REPLY", systemImage: "arrowshape.turn.up.left") {
+                        onReply(Recipient(person: handle, name: from.name))
+                    }
+                    Button("ADD SENDER", systemImage: "person.badge.plus") {
+                        onAddSender(DeepLink(handle: handle, name: from.name))
+                    }
+                }
+                .accessibilityAction(named: "REPLY") { onReply(Recipient(person: handle, name: from.name)) }
+                .accessibilityAction(named: "ADD SENDER") { onAddSender(DeepLink(handle: handle, name: from.name)) }
+        } else {
+            content
         }
     }
 }

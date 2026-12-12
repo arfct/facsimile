@@ -23,6 +23,9 @@ enum Log {
 struct Party: Codable, Sendable, Hashable {
     var name: String?
     var number: String?
+    /// The sender's handle, for replying (deep-links plan). Absent from
+    /// transmissions sent before handles existed.
+    var handle: String?
 }
 
 /// A transmission as `GET /v1/stations/{id}/poll` returns it. Only the fields
@@ -46,6 +49,9 @@ struct StationConfig: Codable, Sendable, Equatable {
     var stationID: String?
     var token: String?
     var width: Int = 384
+    /// This address's handle, from the claim. Nil for a station claimed
+    /// before handles existed.
+    var handle: String?
 
     var isRegistered: Bool { stationID != nil && token != nil }
 
