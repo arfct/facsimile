@@ -103,7 +103,8 @@ The app accepts one, without saying so, in FAX NO. at setup and as a typed
 recipient in the picker: `PhoneNumber.address(_:region:)` returns an E.164
 number or a lower-cased address (checked simply, as the server does). FAX NO.
 uses the numbers-and-punctuation keyboard so `@` can be typed; the phone pad
-has none. Contacts stay phone-only (`PhoneNumber.e164`). Under CODE the note
+has none. The contact picker lists a contact's email addresses as well as its
+numbers, as rows like any other, with no word for them. Under CODE the note
 for an address says "SIX DIGITS, SENT TO …" instead of "BY TEXT MESSAGE".
 Nothing the user reads mentions email; keep it that way. With the dev code a
 debug launch can claim one: `FACSIMILE_SETUP_NUMBER=margot@example.com`.
