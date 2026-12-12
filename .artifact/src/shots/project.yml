@@ -1,0 +1,42 @@
+# A scratch project whose UI test types into Facsimile's FAX sheet so the
+# compose screenshot is not an empty form. It drives the installed app by
+# bundle ID and changes nothing in ios/. Generated project is not committed.
+name: Shots
+options:
+  bundleIdPrefix: com.artifact.facsimile.shots
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.shots.host
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.shots.uitests
+        TEST_TARGET_NAME: Host
+schemes:
+  Shots:
+    build:
+      targets:
+        Host: all
+        UITests: [test]
+    test:
+      targets: [UITests]
