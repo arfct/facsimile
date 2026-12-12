@@ -18,6 +18,17 @@ committed twice: `server/public/` (the renderer page), the printer WAVs from
 `ios/Facsimile/Sounds/` (made by `tools/sounds.py`) and the fixture faxes from
 `ios/Facsimile/Fixtures/`.
 
+## Release builds
+
+`./gradlew bundleRelease` signs with the Play upload key when
+`android/keystore/keystore.properties` exists (gitignored, mode 600):
+`storeFile=keystore/upload-keystore.jks`, `storePassword`, `keyAlias=upload`,
+`keyPassword`. Without it the bundle is unsigned. The key was made on Magritte
+on 2026-12-12; its certificate's SHA-256 is
+`E6:D4:D6:59:CE:B3:A3:6C:20:33:26:21:69:44:2A:34:15:A2:4A:D5:1F:C0:66:03:84:9D:B0:AC:DE:56:6E:20`.
+Play App Signing holds the app signing key, so a lost upload key is reset
+through Play Console, not lost with the app.
+
 ## Server
 
 The default server is `https://facsimile.fyi`. A debug build running on an
