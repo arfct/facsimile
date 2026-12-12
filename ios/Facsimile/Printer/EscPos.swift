@@ -26,9 +26,8 @@
 import Foundation
 
 /// The CTP500's other dialect, a small ESC/POS subset, spoken over Bluetooth
-/// Classic RFCOMM. iOS cannot reach RFCOMM without MFi, so the app never sends
-/// this; it is here so both apps hold the same encoders, checked against the
-/// same fixtures.
+/// Classic RFCOMM and, on some units ("Stone Printer"), over the ISSC
+/// transparent UART on Low Energy. iOS reaches only the latter.
 ///
 ///     1B 40                       reset
 ///     1D 49 F0 nn                 darkness

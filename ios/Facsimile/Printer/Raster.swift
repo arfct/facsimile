@@ -69,6 +69,13 @@ struct PrintRows: Equatable, Sendable {
         (try? CatProtocol.buildJob(rows: rows, height: height, darkness: .normal, feedDots: 96)) ?? []
     }
 
+    /// The whole ESC/POS job, with the reference's normal darkness and its
+    /// four line feeds after, as the Android app sends it.
+    func escPosJob() -> [UInt8] {
+        // The rows are always whole, so this cannot throw.
+        (try? EscPos.buildJob(rows: rows, height: height)) ?? []
+    }
+
     /// The whole job for a printer profile, each with 96 dots of paper after.
     func job(for profile: CatProtocol.Profile) -> [UInt8] {
         switch profile {

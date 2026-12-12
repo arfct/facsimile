@@ -1,3 +1,4 @@
+import CoreBluetooth
 import CoreGraphics
 import Foundation
 import Testing
@@ -84,6 +85,13 @@ struct PrinterFixtureTests {
         let rows = try Self.bytes("\(fixture.name).rows")
         let expected = try Self.bytes("\(fixture.name).escpos")
         #expect(try EscPos.buildJob(rows: rows, height: fixture.height, darkness: .normal, feed: 4) == expected)
+    }
+
+    /// What the app sends an ESC/POS printer is the reference's job.
+    @Test(arguments: fixtures)
+    func escPosJobFromRows(_ fixture: Fixture) throws {
+        let rows = PrintRows(rows: try Self.bytes("\(fixture.name).rows"), height: fixture.height)
+        #expect(rows.escPosJob() == (try Self.bytes("\(fixture.name).escpos")))
     }
 
     @Test func stateRequestMatchesReference() throws {
@@ -244,5 +252,76 @@ struct PrintRowsTests {
         let rows = try #require(PrintRows(image: image))
         #expect(rows.height == 100)
         #expect(rows.rows.allSatisfy { $0 == 0xFF })
+    }
+}
+
+@MainActor
+struct PrinterLinkTests {
+    private func char(_ id: String) -> CBMutableCharacteristic {
+        CBMutableCharacteristic(type: CBUUID(string: id), properties: [.writeWithoutResponse, .notify],
+                                value: nil, permissions: [.writeable])
+    }
+
+    @Test func namesThatLookLikePrinters() {
+        for name in ["Stone Printer", "CTP500", "CorePrint 12", "Core Print", "YHK-1234", "P1-85F9", "Mini Printer-AB"] {
+            #expect(PrinterService.looksLikePrinter(name), "\(name)")
+        }
+        for name in [nil, "", "  ", "AirPods", "Living Room TV", "P1"] {
+            #expect(!PrinterService.looksLikePrinter(name), "\(name ?? "nil")")
+        }
+    }
+
+    @Test func likelyPrintersListFirst() {
+        let list = [PrinterService.Found(id: UUID(), name: "AirPods"),
+                    PrinterService.Found(id: UUID(), name: "Stone Printer", likely: true),
+                    PrinterService.Found(id: UUID(), name: "Apple TV"),
+                    PrinterService.Found(id: UUID(), name: "CTP500", likely: true)]
+        #expect(list.sorted(by: PrinterService.listOrder).map(\.name) == ["CTP500", "Stone Printer", "AirPods", "Apple TV"])
+    }
+
+    @Test func prefersCatCharacteristics() throws {
+        let uart = (PrinterService.uartService, [char("49535343-8841-43F4-A8D4-ECBE34729BB3"),
+                                                  char("49535343-1E4D-4BD9-BA61-23C647249616")])
+        let cat = (CBUUID(string: "AE30"), [char("AE01"), char("AE02")])
+        let both = try #require(PrinterService.pick(in: [uart, cat]))
+        #expect(both.write.uuid == CBUUID(string: "AE01"))
+        #expect(both.notify.uuid == CBUUID(string: "AE02"))
+        #expect(!both.uart)
+    }
+
+    @Test func fallsBackToTheUart() throws {
+        let uart = (PrinterService.uartService, [char("49535343-1E4D-4BD9-BA61-23C647249616"),
+                                                  char("49535343-8841-43F4-A8D4-ECBE34729BB3")])
+        let link = try #require(PrinterService.pick(in: [uart]))
+        #expect(link.write.uuid == PrinterService.uartWriteID)
+        #expect(link.notify.uuid == PrinterService.uartNotifyID)
+        #expect(link.uart)
+        // AE30 without AE02 still falls through to the UART.
+        let half = (CBUUID(string: "AE30"), [char("AE01")])
+        #expect(try #require(PrinterService.pick(in: [half, uart])).uart)
+        #expect(PrinterService.pick(in: [half]) == nil)
+        #expect(PrinterService.pick(in: [(CBUUID(string: "180A"), [char("2A29")])]) == nil)
+    }
+
+    @Test func catPairAcrossServices() throws {
+        // The P1: AE02 in one service, AE01 in the other.
+        let a = (CBUUID(string: "AF30"), [char("AE02")])
+        let b = (CBUUID(string: "AE30"), [char("AE01")])
+        let link = try #require(PrinterService.pick(in: [a, b]))
+        #expect(link.write.uuid == CBUUID(string: "AE01"))
+        #expect(!link.uart)
+    }
+
+    @Test func choiceRemembersItsDialect() throws {
+        let id = UUID()
+        let stone = PrinterChoice(id: id, name: "Stone Printer", dialect: .escpos)
+        let back = try JSONDecoder().decode(PrinterChoice.self, from: JSONEncoder().encode(stone))
+        #expect(back == stone)
+        #expect(back.dialect == .escpos)
+        #expect(back.profile == .ctp500)
+        let old = Data(#"{"id":"\#(id.uuidString)","name":"CTP500","profile":"ctp500"}"#.utf8)
+        #expect(try JSONDecoder().decode(PrinterChoice.self, from: old).dialect == nil)
+        #expect(PrinterDialect.cat.label == "CAT")
+        #expect(PrinterDialect.escpos.label == "ESC/POS")
     }
 }

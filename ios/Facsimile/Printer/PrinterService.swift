@@ -30,16 +30,33 @@
 import Foundation
 import OSLog
 
+/// The language a printer speaks: the cat dialect's framed packets, or the
+/// ESC/POS subset some CTP500s speak.
+enum PrinterDialect: String, Codable, Sendable {
+    case cat, escpos
+
+    /// As shown on the Printer page.
+    var label: String {
+        switch self {
+        case .cat: "CAT"
+        case .escpos: "ESC/POS"
+        }
+    }
+}
+
 /// The printer this phone remembers. One per phone.
 struct PrinterChoice: Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var profile: CatProtocol.Profile
+    /// Known once the printer has connected and been asked.
+    var dialect: PrinterDialect?
 
-    init(id: UUID, name: String, profile: CatProtocol.Profile? = nil) {
+    init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil) {
         self.id = id
         self.name = name
         self.profile = profile ?? CatProtocol.Profile(name: name)
+        self.dialect = dialect
     }
 
     /// A printer remembered before profiles takes its profile from its name.
@@ -47,7 +64,8 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let name = try c.decode(String.self, forKey: .name)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
-                  profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile))
+                  profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
+                  dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect))
     }
 }
 
@@ -70,7 +88,7 @@ enum PrinterError: LocalizedError, Equatable {
         case .notChosen: "NO PRINTER IS SET UP."
         case .notConnected: "THE PRINTER IS NOT CONNECTED."
         case .noService: "THIS IS NOT A PRINTER FACSIMILE CAN USE."
-        case .noAnswer: "THE PRINTER DID NOT ANSWER. AN IPHONE CAN ONLY PRINT ON CAT PRINTERS OVER BLUETOOTH LOW ENERGY."
+        case .noAnswer: "THE PRINTER DID NOT ANSWER. AN IPHONE CAN ONLY REACH A PRINTER OVER BLUETOOTH LOW ENERGY."
         case .didNotConnect: "THE PRINTER DID NOT CONNECT. IS IT ON, AND NOT CONNECTED TO ANOTHER PHONE?"
         case .notReady: "THE PRINTER IS OUT OF PAPER OR ITS LID IS OPEN."
         case .unconfirmed: "THE PRINTER DID NOT SAY IT HAD PRINTED."
@@ -81,12 +99,15 @@ enum PrinterError: LocalizedError, Equatable {
     }
 }
 
-/// A cat-dialect receipt printer (the CTP500 and its kin) over Bluetooth Low
-/// Energy: scan, connect, check that it speaks the dialect, print, and keep
-/// reconnecting to the remembered printer while the app is open.
+/// A receipt printer (the CTP500 and its kin) over Bluetooth Low Energy:
+/// scan, connect, find which dialect it speaks, print, and keep reconnecting
+/// to the remembered printer while the app is open.
 ///
-/// iOS reaches only Low Energy, so only the cat dialect: an ESC/POS unit needs
-/// Bluetooth Classic RFCOMM, which iOS keeps for MFi accessories.
+/// iOS reaches only Low Energy. Cat printers serve AE01/AE02 (in AE30, or
+/// AF30) and speak the cat dialect there. Some CTP500s ("Stone Printer")
+/// serve only the ISSC transparent UART, which carries either dialect, so
+/// the dialect is asked for there. An ESC/POS unit reachable only over
+/// Bluetooth Classic RFCOMM is out of reach: iOS keeps RFCOMM for MFi.
 @MainActor
 @Observable
 final class PrinterService: NSObject {
@@ -108,6 +129,8 @@ final class PrinterService: NSObject {
     struct Found: Identifiable, Equatable {
         var id: UUID
         var name: String
+        /// Advertises a printer's service or has a printer's name.
+        var likely = false
     }
 
     /// Advertised by cat printers: AE30 on most, AF30 on some (the P1
@@ -116,6 +139,13 @@ final class PrinterService: NSObject {
     static let services = [CBUUID(string: "AE30"), CBUUID(string: "AF30")]
     static let writeID = CBUUID(string: "AE01")
     static let notifyID = CBUUID(string: "AE02")
+    /// The ISSC (Microchip) transparent UART, which some CTP500s ("Stone
+    /// Printer") serve over Low Energy instead of AE30. It carries either
+    /// dialect.
+    static let uartService = CBUUID(string: "49535343-FE7D-4AE5-8FA9-9FAFD205E455")
+    static let uartWriteID = CBUUID(string: "49535343-8841-43F4-A8D4-ECBE34729BB3")
+    static let uartNotifyID = CBUUID(string: "49535343-1E4D-4BD9-BA61-23C647249616")
+    static let allServices = services + [uartService]
     /// About what the reference found a printer takes over Low Energy before
     /// its buffer overflows (112 bytes each 20 ms); flow control does the rest.
     static let bytesPerSecond = 5600.0
@@ -130,6 +160,8 @@ final class PrinterService: NSObject {
     private(set) var scanning = false
     /// The printer picked from the list and being checked.
     private(set) var trying: UUID?
+    /// The connected printer is reached through the ISSC UART.
+    private(set) var isUart = false
 
     /// Called each time the printer connects and answers.
     @ObservationIgnored var onReady: (@MainActor () -> Void)?
@@ -143,6 +175,7 @@ final class PrinterService: NSObject {
     @ObservationIgnored private var servicesLeft = 0
     @ObservationIgnored private var inbox: [UInt8] = []
     @ObservationIgnored private var paused = false
+    @ObservationIgnored private var dialect: PrinterDialect?
     @ObservationIgnored private var lastState: CatProtocol.State?
     @ObservationIgnored private var stateReplies = 0
     @ObservationIgnored private var pending: PrinterChoice?
@@ -186,7 +219,8 @@ final class PrinterService: NSObject {
             return
         }
         found = found.filter { $0.id == chosen?.id }
-        central.scanForPeripherals(withServices: Self.services)
+        // Not filtered by service: a Stone Printer may not advertise one.
+        central.scanForPeripherals(withServices: nil)
         scanning = true
         scanStop?.cancel()
         scanStop = Task { [weak self] in
@@ -249,6 +283,7 @@ final class PrinterService: NSObject {
         }
         status = .printing
         defer { if status == .printing { status = .ready } }
+        if dialect == .escpos { return try await runEscPos(rows, to: p, via: w) }
         // Out of paper or an open lid would swallow the job without a word.
         if let state = await askState(timeout: 1.5), state.blocking { throw PrinterError.notReady }
         let profile = chosen?.profile ?? .ctp500
@@ -264,14 +299,23 @@ final class PrinterService: NSObject {
         log.info("Printed \(rows.height) rows")
     }
 
+    /// ESC/POS says nothing back: the job counts as printed once every byte
+    /// is written.
+    private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic) async throws {
+        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob() }.value
+        log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS")
+        try await send(job, to: p, via: w, profile: .ctp500, flow: false)
+        log.info("Sent \(rows.height) rows")
+    }
+
     private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
-                      profile: CatProtocol.Profile) async throws {
+                      profile: CatProtocol.Profile, flow: Bool = true) async throws {
         let mtu = max(20, p.maximumWriteValueLength(for: .withoutResponse))
         let chunk = profile == .p1 ? min(Self.p1Chunk, mtu) : mtu
         var i = 0
         while i < bytes.count {
             var waited = 0.0
-            while paused || !p.canSendWriteWithoutResponse {
+            while (flow && paused) || !p.canSendWriteWithoutResponse {
                 guard p.state == .connected else { throw PrinterError.disconnected }
                 guard waited < 20 else { throw PrinterError.stalled }
                 try await Task.sleep(for: .milliseconds(10))
@@ -331,7 +375,7 @@ final class PrinterService: NSObject {
             connect(p, timeout: nil)
         } else {
             status = .waiting
-            central.scanForPeripherals(withServices: Self.services)
+            central.scanForPeripherals(withServices: nil)
         }
     }
 
@@ -343,6 +387,8 @@ final class PrinterService: NSObject {
         peripheral = nil
         writer = nil
         notifier = nil
+        isUart = false
+        dialect = nil
         inbox = []
         paused = false
     }
@@ -365,37 +411,53 @@ final class PrinterService: NSObject {
     }
 
     /// Asks in the cat dialect twice, 1.5 s then 2.5 s, as a printer that
-    /// just woke up can miss the first question. No answer: not a printer
-    /// this phone can use.
+    /// just woke up can miss the first question (CTP500-Print-Server's
+    /// `_detect`). On AE01/AE02 no answer means not a printer this phone can
+    /// use; on the ISSC UART it means ESC/POS.
     private func detect() {
         detectTask?.cancel()
+        let uart = isUart
         detectTask = Task { [weak self] in
             // The first notification can be missed right after subscribing.
             try? await Task.sleep(for: .milliseconds(300))
             for wait in [1.5, 2.5] {
                 guard let self, !Task.isCancelled else { return }
                 if await self.askState(timeout: wait) != nil {
-                    self.becameReady()
+                    self.becameReady(.cat)
                     return
                 }
             }
             guard let self, !Task.isCancelled else { return }
-            self.fail(.noAnswer)
+            if uart, self.peripheral?.state == .connected {
+                self.becameReady(.escpos)
+            } else {
+                self.fail(.noAnswer)
+            }
         }
     }
 
-    private func becameReady() {
+    private func becameReady(_ dialect: PrinterDialect) {
         connectTimeout?.cancel()
-        if let pending {
+        self.dialect = dialect
+        if var pending {
+            pending.dialect = dialect
             chosen = pending
-            if let data = try? JSONEncoder().encode(pending) { defaults.set(data, forKey: Self.key) }
+            save(pending)
             self.pending = nil
+        } else if var chosen, chosen.dialect != dialect {
+            chosen.dialect = dialect
+            self.chosen = chosen
+            save(chosen)
         }
         trying = nil
         status = .ready
-        log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public), \(self.chosen?.profile.rawValue ?? "-", privacy: .public)")
+        log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public), \(self.chosen?.profile.rawValue ?? "-", privacy: .public), \(dialect.label, privacy: .public)\(self.isUart ? " over ISSC" : "", privacy: .public)")
         if !scanning { central?.stopScan() }
         onReady?()
+    }
+
+    private func save(_ choice: PrinterChoice) {
+        if let data = try? JSONEncoder().encode(choice) { defaults.set(data, forKey: Self.key) }
     }
 
     private func received(_ data: Data) {
@@ -440,10 +502,16 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let id = peripheral.identifier
         seen[id] = peripheral
-        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? "PRINTER"
-        if !found.contains(where: { $0.id == id }) {
-            found.append(Found(id: id, name: name))
-            log.info("Found \(name, privacy: .public)")
+        let named = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
+        let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
+            + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? [])
+        let likely = uuids.contains(where: Self.allServices.contains) || Self.looksLikePrinter(named)
+        // The scan is unfiltered: nameless devices that look like nothing are left out.
+        if (likely || !(named ?? "").isEmpty || id == chosen?.id), !found.contains(where: { $0.id == id }) {
+            let name = named.flatMap { $0.isEmpty ? nil : $0 } ?? "PRINTER"
+            found.append(Found(id: id, name: name, likely: likely))
+            found.sort(by: Self.listOrder)
+            log.info("Found \(name, privacy: .public)\(likely ? ", likely" : "", privacy: .public)")
         }
         if id == chosen?.id, self.peripheral == nil, pending == nil {
             connect(peripheral, timeout: nil)
@@ -455,7 +523,8 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         status = .connecting
         writer = nil
         notifier = nil
-        peripheral.discoverServices(Self.services)
+        isUart = false
+        peripheral.discoverServices(Self.allServices)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -481,27 +550,55 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
 }
 
 extension PrinterService {
-    /// AE01 and AE02 from the first service holding both, else from
-    /// wherever each is.
-    static func pair<C: Collection>(in services: [C]) -> (write: C.Element?, notify: C.Element?)
-    where C.Element: CBAttribute {
-        func first(_ id: CBUUID, in s: C) -> C.Element? { s.first { $0.uuid == id } }
-        for s in services {
-            if let w = first(writeID, in: s), let n = first(notifyID, in: s) { return (w, n) }
+    /// AE01 and AE02 from the first cat service holding both, else from
+    /// wherever each is; else the ISSC UART's write and notify. `uart` is
+    /// true for the UART.
+    static func pick<C: CBAttribute>(in services: [(id: CBUUID, characteristics: [C])])
+        -> (write: C, notify: C, uart: Bool)? {
+        func first(_ id: CBUUID, in s: [C]) -> C? { s.first { $0.uuid == id } }
+        let cat = services.filter { Self.services.contains($0.id) }.map(\.characteristics)
+        for s in cat {
+            if let w = first(writeID, in: s), let n = first(notifyID, in: s) { return (w, n, false) }
         }
-        return (services.lazy.compactMap { first(writeID, in: $0) }.first,
-                services.lazy.compactMap { first(notifyID, in: $0) }.first)
+        if let w = cat.lazy.compactMap({ first(writeID, in: $0) }).first,
+           let n = cat.lazy.compactMap({ first(notifyID, in: $0) }).first {
+            return (w, n, false)
+        }
+        for s in services where s.id == uartService {
+            if let w = first(uartWriteID, in: s.characteristics), let n = first(uartNotifyID, in: s.characteristics) {
+                return (w, n, true)
+            }
+        }
+        return nil
+    }
+
+    /// A name a receipt printer goes by, as the Android app's
+    /// `looksLikePrinter`.
+    static func looksLikePrinter(_ name: String?) -> Bool {
+        guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        let n = name.lowercased()
+        return ["printer", "ctp", "coreprint", "core print", "yhk"].contains { n.contains($0) }
+            || CatProtocol.Profile(name: name) == .p1
+    }
+
+    /// Likely printers first, then by name.
+    static func listOrder(_ a: Found, _ b: Found) -> Bool {
+        if a.likely != b.likely { return a.likely }
+        return a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
 }
 
 extension PrinterService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
-        let services = (peripheral.services ?? []).filter { Self.services.contains($0.uuid) }
+        let services = (peripheral.services ?? []).filter { Self.allServices.contains($0.uuid) }
+        log.info("Services: \(services.map(\.uuid.uuidString).joined(separator: ", "), privacy: .public)")
         guard error == nil, !services.isEmpty else { return fail(.noService) }
         servicesLeft = services.count
         for service in services {
-            peripheral.discoverCharacteristics([Self.writeID, Self.notifyID], for: service)
+            let ids = service.uuid == Self.uartService
+                ? [Self.uartWriteID, Self.uartNotifyID] : [Self.writeID, Self.notifyID]
+            peripheral.discoverCharacteristics(ids, for: service)
         }
     }
 
@@ -509,14 +606,19 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         guard peripheral === self.peripheral else { return }
         servicesLeft -= 1
         guard servicesLeft == 0 else { return }
-        let services = (peripheral.services ?? []).filter { Self.services.contains($0.uuid) }
-        (writer, notifier) = Self.pair(in: services.map { $0.characteristics ?? [] })
-        guard writer != nil, let notifier else { return fail(.noService) }
-        peripheral.setNotifyValue(true, for: notifier)
+        let services = (peripheral.services ?? []).filter { Self.allServices.contains($0.uuid) }
+        guard let link = Self.pick(in: services.map { ($0.uuid, $0.characteristics ?? []) }) else {
+            return fail(.noService)
+        }
+        writer = link.write
+        notifier = link.notify
+        isUart = link.uart
+        log.info("Writing to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse))")
+        peripheral.setNotifyValue(true, for: link.notify)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral, characteristic.uuid == Self.notifyID else { return }
+        guard peripheral === self.peripheral, characteristic.uuid == notifier?.uuid else { return }
         guard error == nil, characteristic.isNotifying else { return fail(.noService) }
         detect()
     }

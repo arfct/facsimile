@@ -21,6 +21,8 @@ struct PrinterView: View {
                 Section {
                     LabeledContent("PRINTER", value: chosen.name)
                     LabeledContent("MODEL", value: chosen.profile.label)
+                    LabeledContent("CONNECTION", value: "LOW ENERGY")
+                    LabeledContent("KIND", value: chosen.dialect?.label ?? "NOT KNOWN YET")
                     LabeledContent("STATUS", value: Self.statusText(printer.status))
                     Button("PRINT TEST SHEET") { Task { await printTest() } }
                         .disabled(!printer.isReady || testing)
@@ -38,6 +40,7 @@ struct PrinterView: View {
                     } label: {
                         HStack {
                             Text(found.name)
+                                .foregroundStyle(found.likely ? .primary : .secondary)
                             Spacer()
                             if printer.trying == found.id { ProgressView() }
                         }
@@ -58,7 +61,7 @@ struct PrinterView: View {
             } header: {
                 Text("NEARBY")
             } footer: {
-                Text("A CTP500, A P1 OR ANOTHER CAT PRINTER. TURN IT ON AND KEEP IT NEAR THIS PHONE. FAXES PRINT AS THEY ARRIVE.")
+                Text("A CTP500, A P1 OR ANOTHER CAT PRINTER. LIKELY PRINTERS ARE LISTED FIRST. TURN IT ON AND KEEP IT NEAR THIS PHONE. FAXES PRINT AS THEY ARRIVE.")
             }
             if let message = message ?? Self.failure(printer.status) {
                 Section {
