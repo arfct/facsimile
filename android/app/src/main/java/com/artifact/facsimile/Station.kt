@@ -163,15 +163,18 @@ class Station private constructor(private val app: Context) {
         pollJob = null
     }
 
-    /** One poll. Returns true when a transmission came and was handled. */
-    suspend fun pollOnce(wait: Int): Boolean = pollLock.withLock {
+    /**
+     * One poll. Returns true when a transmission came and was handled. With
+     * [printNow] false a fax is marked to print and left for the caller.
+     */
+    suspend fun pollOnce(wait: Int, printNow: Boolean = true): Boolean = pollLock.withLock {
         val config = _config.value ?: return false
         val id = config.stationId ?: return false
         val client = ApiClient(config.server, config.token)
         val poll = client.poll(id, wait)
         learnHandle(poll.handle)
         val text = poll.text ?: return false
-        receive(text, client, config)
+        receive(text, client, config, printNow)
         true
     }
 
@@ -183,7 +186,7 @@ class Station private constructor(private val app: Context) {
         logInfo(Tag.STATION, "Learned handle $handle")
     }
 
-    private suspend fun receive(text: String, client: ApiClient, config: StationConfig) {
+    private suspend fun receive(text: String, client: ApiClient, config: StationConfig, printNow: Boolean) {
         val t = Transmission.parse(text)
         if (t == null) {
             logError(Tag.STATION, "Poll returned JSON that is not a transmission")
@@ -209,7 +212,7 @@ class Station private constructor(private val app: Context) {
             refreshWidgets()
             arrive(saved)
             // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
-            Printer.get(app).received(saved)
+            Printer.get(app).received(saved, now = printNow)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

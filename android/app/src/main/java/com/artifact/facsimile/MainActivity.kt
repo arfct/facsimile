@@ -137,7 +137,10 @@ class MainActivity : ComponentActivity() {
         station.reload()
         station.startPolling()
         // A fax that did not print is printed now if the printer is there.
-        Printer.get(this).connectIfWaiting()
+        val printer = Printer.get(this)
+        printer.connectIfWaiting()
+        // Background printing: read the association again, and keep the printer's presence observed.
+        PrinterCompanion.get(this).refresh(printer.saved.value)
     }
 
     override fun onPause() {
