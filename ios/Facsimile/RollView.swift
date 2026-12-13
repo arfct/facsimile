@@ -282,6 +282,8 @@ struct RollView: View {
                     ForEach(Mode.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                // The housing is dark in either appearance.
+                .environment(\.colorScheme, .dark)
                 .frame(width: 180)
                 .accessibilityIdentifier("roll-mode")
                 Spacer()

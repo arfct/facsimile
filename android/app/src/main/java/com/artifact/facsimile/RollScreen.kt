@@ -427,8 +427,9 @@ private fun ModeSwitch(mode: Roll.Mode, onMode: (Roll.Mode) -> Unit, modifier: M
     Row(
         modifier
             .clip(shape)
-            .background(Color(0x14000000))
-            .border(1.dp, Color(0x22000000), shape)
+            // The housing is dark: the switch is too.
+            .background(Color(0xFF2C2C2E))
+            .border(1.dp, Color(0xFF1C1C1E), shape)
             .padding(2.dp)
             .testTag("roll-mode"),
     ) {
@@ -437,7 +438,7 @@ private fun ModeSwitch(mode: Roll.Mode, onMode: (Roll.Mode) -> Unit, modifier: M
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (on) Color.White else Color.Transparent)
+                    .background(if (on) Color(0xFF636366) else Color.Transparent)
                     .clickable(role = Role.Tab) { onMode(m) }
                     .semantics { selected = on }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -447,7 +448,7 @@ private fun ModeSwitch(mode: Roll.Mode, onMode: (Roll.Mode) -> Unit, modifier: M
                     m.label,
                     fontSize = 11.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) Color(0xFF1A1A1A) else Color(0xFF5C5C5C),
+                    color = if (on) Color.White else Color(0xFFD1D1D6),
                     letterSpacing = 0.5.sp,
                 )
             }
