@@ -162,7 +162,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
 | `unprinted=1` | Mark the newest fax not printed. |
-| `show=setup\|compose\|widgets\|widgets_short\|printer` | Open setup, the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), or the printer. |
+| `show=setup\|compose\|widgets\|widgets_short\|printer\|reader` | Open setup, the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the printer, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

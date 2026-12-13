@@ -126,6 +126,28 @@ struct APIClient: Sendable {
         _ = try await send("POST", "/v1/transmissions/\(id)/failed", json: ["reason": reason], auth: true, expect: [200, 204])
     }
 
+    // MARK: The e-reader
+
+    /// A token for this machine's e-reader, replacing any before it.
+    func addReader(machineID: String) async throws -> String {
+        let data = try await send("POST", "/v1/machines/\(machineID)/reader", json: nil, auth: true, expect: [201])
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard let token = object?["token"] as? String else { throw APIError(status: 201, message: "NO TOKEN") }
+        return token
+    }
+
+    func removeReader(machineID: String) async throws {
+        _ = try await send("DELETE", "/v1/machines/\(machineID)/reader", json: nil, auth: true, expect: [204])
+    }
+
+    /// The page the reader shows next. 404 "no-reader" when none is set up.
+    func putReaderScreen(machineID: String, bmp: Data) async throws {
+        var request = makeRequest("PUT", "/v1/machines/\(machineID)/reader/screen", auth: true)
+        request.setValue("image/bmp", forHTTPHeaderField: "Content-Type")
+        request.httpBody = bmp
+        _ = try await perform(request, expect: [204])
+    }
+
     // MARK: Plumbing
 
     private func makeRequest(_ method: String, _ path: String, auth: Bool) -> URLRequest {

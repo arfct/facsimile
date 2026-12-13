@@ -85,6 +85,24 @@ class ApiClient(server: String, private val token: String? = null) {
         return request("POST", "/v1/transmissions/$transmission/failed", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204)).status
     }
 
+    // E-readers (docs/plans/2026-12-13-crosspoint.md, "API")
+
+    /** A token for this machine's CrossPoint reader, `rd_…`. Replaces any earlier reader. */
+    suspend fun addReader(machineId: String): String {
+        val text = request("POST", "/v1/machines/$machineId/reader", null, null, auth = true, expect = setOf(200, 201)).text
+        return JSONObject(text).getString("token")
+    }
+
+    /** Forgets the reader and its page. */
+    suspend fun removeReader(machineId: String) {
+        request("DELETE", "/v1/machines/$machineId/reader", null, null, auth = true, expect = setOf(200, 204, 404))
+    }
+
+    /** The page the reader shows next, a BMP. `404 no-reader` (an [ApiError]) when no reader is set up. */
+    suspend fun putReaderScreen(machineId: String, bmp: ByteArray) {
+        request("PUT", "/v1/machines/$machineId/reader/screen", bmp, "image/bmp", auth = true, expect = setOf(200, 204))
+    }
+
     // Plumbing
 
     private class Response(val status: Int, val bytes: ByteArray, val contentType: String?, val handle: String? = null) {
