@@ -18,7 +18,7 @@ import androidx.compose.runtime.setValue
  * the add sheet, or after setup when there is no station yet.
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, PRINTER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, PRINTER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     private var adding by mutableStateOf<DeepLink?>(null)
@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Sheet.WIDGETS -> WidgetPreviews(station) { sheet = Sheet.NONE }
+                    Sheet.WIDGETS_SHORT -> WidgetPreviews(station, short = true) { sheet = Sheet.NONE }
                     Sheet.PRINTER -> PrinterSheet { sheet = if (station.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 "setup" -> Sheet.SETUP
                 "compose" -> Sheet.COMPOSE
                 "widgets" -> Sheet.WIDGETS
+                "widgets_short" -> Sheet.WIDGETS_SHORT
                 "printer" -> Sheet.PRINTER
                 else -> sheet
             }

@@ -37,7 +37,8 @@ import org.json.JSONObject
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
  *     unprinted=1          mark the newest fax on the roll as not printed
- *     show=setup|compose|widgets|printer   open that screen
+ *     show=setup|compose|widgets|widgets_short|printer   open that screen
+ *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.
  */

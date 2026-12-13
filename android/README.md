@@ -86,8 +86,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 - **Widget.** One picture per fax: the print as a torn piece set in 14 dp from
   the edges, with a shadow. Where the width inside the inset allows a whole
   number of pixels per dot it is drawn at the largest one, centred, without
-  smoothing; narrower, it is scaled down to fit, smoothed. Bottom teeth only
-  when the whole sheet fits; otherwise it runs off the bottom. The bitmap is
+  smoothing; narrower, it is scaled down to fit, smoothed. A sheet that fits
+  has bottom teeth and is centred vertically; a longer one starts at the top
+  inset and runs off the bottom. The bitmap is
   cropped to the widget's size before it goes to RemoteViews.
   The widget has no background of its own: the wallpaper shows around the
   print.
@@ -161,7 +162,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
 | `unprinted=1` | Mark the newest fax not printed. |
-| `show=setup\|compose\|widgets\|printer` | Open setup, the compose sheet, the widget at three sizes, or the printer. |
+| `show=setup\|compose\|widgets\|widgets_short\|printer` | Open setup, the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), or the printer. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work
