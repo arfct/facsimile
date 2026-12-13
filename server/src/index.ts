@@ -274,6 +274,17 @@ async function claim(req: Request, env: Env): Promise<Response> {
   return json({ id, token, number, name, kind, width, handle }, 201);
 }
 
+// PATCH /api/v1/machines/me: the calling machine's name, as faxes it sends
+// from now on are headed. Faxes already sent read the name when polled, so a
+// fax still held is headed with the new name too.
+async function rename(req: Request, env: Env): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const name = cleanName((await body(req)).name);
+  await env.DB.prepare("UPDATE machines SET name = ? WHERE id = ?").bind(name, me.id).run();
+  log("machine-renamed", { machine: me.id });
+  return json({ id: me.id, name });
+}
+
 // A machine claimed on a number also gets the faxes to that number that are
 // still held: sent within HOLD_MS and not yet printed or expired at every
 // machine they went to. A fax sent just before a phone was set up again
@@ -670,6 +681,7 @@ type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Res
 const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
   ["POST", /^\/api\/v1\/machines$/, (q, e) => claim(q, e)],
+  ["PATCH", /^\/api\/v1\/machines\/me$/, (q, e) => rename(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
