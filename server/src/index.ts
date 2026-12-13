@@ -62,9 +62,9 @@ async function sha256(s: string): Promise<string> {
 }
 const hashToken = sha256;
 
-function newToken(): string {
+function newToken(prefix = "fx"): string {
   const b = crypto.getRandomValues(new Uint8Array(32));
-  return `fx_${btoa(String.fromCharCode(...b))
+  return `${prefix}_${btoa(String.fromCharCode(...b))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "")}`;
@@ -663,6 +663,77 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
   });
 }
 
+// ---------------------------------------------------------------- e-readers
+
+// A CrossPoint e-reader shows its machine's newest fax as its sleep screen
+// (docs/plans/2026-12-13-crosspoint.md). The phone renders the page and
+// uploads it; the reader's plugin downloads it each time it goes to sleep.
+// The server keeps only the newest page, and only while a reader is set up.
+
+// CrossPoint's download cap for a plugin event (src/util/PluginEvents.cpp).
+const MAX_SCREEN_BYTES = 1024 * 1024;
+export const screenKey = (machineId: string) => `screens/${machineId}.bmp`;
+
+// POST /v1/machines/{id}/reader: a token for the machine's reader. Replaces
+// the one before it, so the reader set up last is the one that works.
+async function addReader(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  const token = newToken("rd");
+  await env.DB.prepare(
+    `INSERT INTO readers (machine, token_hash, created) VALUES (?, ?, ?)
+     ON CONFLICT (machine) DO UPDATE SET token_hash = excluded.token_hash, created = excluded.created`,
+  )
+    .bind(machineId, await hashToken(token), Date.now())
+    .run();
+  log("reader-added", { machine: machineId });
+  return json({ token }, 201);
+}
+
+// DELETE /v1/machines/{id}/reader: forgets the reader and its page.
+async function removeReader(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  await env.DB.prepare("DELETE FROM readers WHERE machine = ?").bind(machineId).run();
+  await env.CONTENT.delete(screenKey(machineId));
+  log("reader-removed", { machine: machineId });
+  return empty(204);
+}
+
+// PUT /v1/machines/{id}/reader/screen: the page the reader shows next, a BMP.
+async function putScreen(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  const has = await env.DB.prepare("SELECT 1 FROM readers WHERE machine = ?").bind(machineId).first();
+  if (!has) throw new HttpError(404, "no-reader");
+  const type = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (type !== "image/bmp") throw new HttpError(415, "bad-type");
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_SCREEN_BYTES) throw new HttpError(413, "too-large");
+  const data = new Uint8Array(await req.arrayBuffer());
+  if (data.byteLength > MAX_SCREEN_BYTES) throw new HttpError(413, "too-large");
+  if (data.byteLength < 26 || data[0] !== 0x42 || data[1] !== 0x4d) throw new HttpError(400, "bad-bmp");
+  await env.CONTENT.put(screenKey(machineId), data, { httpMetadata: { contentType: "image/bmp" } });
+  log("screen-stored", { machine: machineId, bytes: data.byteLength });
+  return empty(204);
+}
+
+// GET /v1/reader/screen.bmp, with the reader's token: the newest page. 404
+// before the first one, which leaves the reader's sleep image as it was.
+async function getScreen(req: Request, env: Env): Promise<Response> {
+  const m = /^Bearer (rd_\S+)$/.exec(req.headers.get("authorization") ?? "");
+  if (!m?.[1]) throw new HttpError(401, "unauthorized");
+  const reader = await env.DB.prepare("SELECT machine FROM readers WHERE token_hash = ?")
+    .bind(await hashToken(m[1]))
+    .first<{ machine: string }>();
+  if (!reader) throw new HttpError(401, "unauthorized");
+  const obj = await env.CONTENT.get(screenKey(reader.machine));
+  if (!obj) throw new HttpError(404, "no-screen");
+  return new Response(obj.body, {
+    headers: {
+      "content-type": "image/bmp",
+      "content-length": String(obj.size),
+      "cache-control": "no-store",
+    },
+  });
+}
+
 // ---------------------------------------------------------------- routing
 
 type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Response>;
@@ -682,6 +753,10 @@ const ROUTES: [string, RegExp, Handler][] = [
   ],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/printed$/, (q, e, [id]) => confirm(q, e, id as string, "printed")],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
+  ["POST", /^\/v1\/machines\/([^/]+)\/reader$/, (q, e, [id]) => addReader(q, e, id as string)],
+  ["DELETE", /^\/v1\/machines\/([^/]+)\/reader$/, (q, e, [id]) => removeReader(q, e, id as string)],
+  ["PUT", /^\/v1\/machines\/([^/]+)\/reader\/screen$/, (q, e, [id]) => putScreen(q, e, id as string)],
+  ["GET", /^\/v1\/reader\/screen\.bmp$/, (q, e) => getScreen(q, e)],
 ];
 
 // The product site's pages (../site), which wrangler.jsonc sends here first.
