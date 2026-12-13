@@ -23,12 +23,24 @@ const Y0 = 1980, Y1 = 2026, YMAX = 3500;
 // Millions of machines in service. Fiction, shaped to the page's story.
 const logistic = (y, top, mid, k) => top / (1 + Math.exp(-(y - mid) * k));
 const fade = (y, from, k) => (y > from ? Math.exp(-(y - from) * k) : 1);
-// Office machines: the 1980s and 1990s, then slow growth from 2001.
-const office = (y) => logistic(y, 380, 1990, 0.3) + Math.max(0, y - 2001) * 4;
-// Home machines: fax mania, the late aughts, then slow growth from 2010.
-const home = (y) => logistic(y, 1000, 2007.5, 0.6) + Math.max(0, y - 2010) * 12;
-// Portable machines: from 2008, past home machines in the mid 2010s.
-const portable = (y) => (y < 2008 ? 0 : logistic(y, 3300, 2016.5, 0.38) - logistic(2008, 3300, 2016.5, 0.38));
+// Smooth trends, then a jagged copy of each: sampled every quarter year with
+// fixed pseudo-random wobble and joined by straight segments.
+const officeTrend = (y) => logistic(y, 380, 1990, 0.3) + Math.max(0, y - 2001) * 4;
+// Home machines: arrive in the 1990s, fax mania in the late aughts, then slow growth.
+const homeTrend = (y) => logistic(y, 170, 1995, 0.7) + logistic(y, 700, 2007.5, 0.75) + Math.max(0, y - 2010) * 12;
+// Portable machines: from 2000, slow at first, past home machines in the mid 2010s.
+const portableTrend = (y) => (y < 2000 ? 0 : logistic(y, 3200, 2016, 0.36) - logistic(2000, 3200, 2016, 0.36));
+function wobble(seed) {
+  return (i) => { const x = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453; return x - Math.floor(x) - 0.5; };
+}
+function jag(trend, seed, rel, abs) {
+  const n = wobble(seed), STEP = 0.25;
+  const at = (i) => { const y = Y0 + i * STEP, v = trend(y); return v <= 0 ? 0 : Math.max(0, v * (1 + rel * n(i)) + abs * n(i + 999) * Math.min(1, v / 40)); };
+  return (y) => { const t = (y - Y0) / STEP, i = Math.floor(t), f = t - i; return trend(y) <= 0 ? 0 : at(i) * (1 - f) + at(i + 1) * f; };
+}
+const office = jag(officeTrend, 1, 0.08, 26);
+const home = jag(homeTrend, 2, 0.09, 30);
+const portable = jag(portableTrend, 3, 0.06, 22);
 
 function draw() {
   const c = document.createElement("canvas");
@@ -78,7 +90,7 @@ function draw() {
       if (v <= 0.5) { on = false; continue; }
       if (on) g.lineTo(x, Y(v)); else { g.moveTo(x, Y(v)); on = true; }
     }
-    g.lineJoin = "round";
+    g.lineJoin = "miter"; g.miterLimit = 2;
     g.setLineDash([]); g.strokeStyle = "#fff"; g.lineWidth = width + 4; g.stroke();
     g.setLineDash(dash); g.strokeStyle = "#000"; g.lineWidth = width; g.stroke();
     g.setLineDash([]);
@@ -125,9 +137,9 @@ function draw() {
 window.check = () => {
   const peak = (f) => { let b = 0, by = 0; for (let y = Y0; y <= Y1; y += 0.1) if (f(y) > b) { b = f(y); by = y; } return [by.toFixed(1), b | 0]; };
   let cross = null;
-  for (let y = 2008; y <= Y1; y += 0.1) if (cross === null && portable(y) > home(y)) cross = y.toFixed(1);
+  for (let y = 2000; y <= Y1; y += 0.1) if (cross === null && portable(y) > home(y)) cross = y.toFixed(1);
   const at = (y) => [office(y) | 0, home(y) | 0, portable(y) | 0];
-  return { at2000: at(2000), at2005: at(2005), at2010: at(2010), size: [OUT_W, OUT_H], officePeak: peak(office), homePeak: peak(home), portableOverHome: cross, at2026: [office(2026) | 0, home(2026) | 0, portable(2026) | 0] };
+  return { at1990: at(1990), at1995: at(1995), at2000: at(2000), at2005: at(2005), at2010: at(2010), size: [OUT_W, OUT_H], officePeak: peak(office), homePeak: peak(home), portableOverHome: cross, at2026: [office(2026) | 0, home(2026) | 0, portable(2026) | 0] };
 };
 window.figure = async () => {
   await document.fonts.load("1000 28px Flex");
