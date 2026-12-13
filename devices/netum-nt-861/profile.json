@@ -98,6 +98,10 @@
         {
           "values": { "signals": { "beep": false, "led": true } },
           "bytes": "1F 1B 1F BC 13 14 02 0A 00"
+        },
+        {
+          "values": { "signals": { "beep": false, "led": false } },
+          "bytes": "1F 1B 1F BC 13 14 00 0A 00"
         }
       ]
     },
