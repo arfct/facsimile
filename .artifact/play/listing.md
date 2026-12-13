@@ -16,7 +16,7 @@ skill's `validate.py`.
 
 | What | Value here | Why it is open |
 |---|---|---|
-| Privacy policy URL | https://facsimile.fyi/privacy | NOT YET LIVE. Play requires it for any app that asks for contacts. |
+| Privacy policy URL | https://facsimile.fyi/privacy | NOT YET LIVE. Play requires one for any app that handles personal data (the phone number). |
 | Website | https://facsimile.fyi | NOT YET LIVE. |
 | Support page | https://facsimile.fyi/support | NOT YET LIVE. |
 | Terms | https://facsimile.fyi/terms | NOT YET LIVE. |
@@ -66,7 +66,7 @@ WHAT IT DOES NOT DO
 - There are no feeds, likes or read receipts.
 
 PRIVACY
-Your contacts are read on your phone to address a fax and are not uploaded. Only the number you choose is sent. The server holds a fax until it has printed at every station it was sent to, then deletes its contents, and keeps a record of who faxed whom and when. There are no ads, no analytics and no tracking.
+The app does not read your contacts. To address a fax you pick one from the phone's own contact picker, which gives the app that one number. Only the number you choose is sent. The server holds a fax until it has printed at every station it was sent to, then deletes its contents, and keeps a record of who faxed whom and when. There are no ads, no analytics and no tracking.
 ```
 
 ## Release notes, first testing build (en-US) — 339 / 500
@@ -156,7 +156,6 @@ where noted:
 | Personal info: User IDs | The station's ID and its bearer token (hashed on the server). | D1 `stations.id`, `stations.token_hash`. |
 | Messages: Other in-app messages | The text of a fax. Held until printed at every station it was sent to or failed three times; three days at most. | `POST /api/v1/faxes`; R2. |
 | Photos and videos: Photos | Photos in a fax, scaled to 576 px wide before upload. Held the same way. Optional. | `PUT /api/v1/photos/{id}`; R2. |
-| Contacts | The numbers a person faxes: one number each time, the one chosen. The address book is not uploaded. The server keeps who faxed which number and when. | `READ_CONTACTS` is used by the picker only; `to` in `POST /api/v1/faxes`; D1 `transmissions`. |
 
 Not collected: location, financial info, health, web browsing, app activity,
 app info and performance (no crash or diagnostics SDK), device or other IDs,
@@ -165,9 +164,22 @@ files and documents, calendar, audio.
 Is the data processed ephemerally? No for all of the above; even fax content is
 stored until it prints.
 
-Permissions in the manifest: `INTERNET` and `READ_CONTACTS`, with whatever the
-other agent's work has added since. `READ_CONTACTS` needs the privacy policy
-and a declaration in Console that contacts are used to address a fax.
+No Contacts row: from version code 3 the app holds no contacts permission.
+A recipient is typed, or picked through the system's contact picker
+(`ACTION_PICK` on `Phone.CONTENT_URI`), which grants read access to the one
+row chosen and nothing else. The number a fax is addressed to still goes to
+the server as `to` in `POST /api/v1/faxes` and is kept in D1 `transmissions`
+while the fax is held; that is the address of a message the person sends, not
+their address book. The picked name stays on the phone with the recent
+recipients.
+
+Permissions in the release manifest (version code 3, read back with `aapt2
+dump badging`): `INTERNET`, `BLUETOOTH_SCAN` (`neverForLocation`),
+`BLUETOOTH_CONNECT`, `BLUETOOTH` and `BLUETOOTH_ADMIN` (max SDK 30),
+`WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`,
+`FOREGROUND_SERVICE` (the last four from WorkManager), and the app's own
+`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No `READ_CONTACTS`, so there is no
+Contacts permission declaration in Console.
 
 ## Not verified
 
@@ -175,6 +187,6 @@ and a declaration in Console that contacts are used to address a fax.
 - **Forms.** The iOS listing names the cover-sheet forms. This one does not, because `android/README.md` does not say the Android compose sheet has them.
 - **Verification is described from the plan, not from code.**
 - **The data safety answers for Twilio and for email** rest on the plan alone.
-- **The manifest's permissions** were read once, at commit d3eb177. Check them again before filling in the form.
+- **The manifest's permissions** were read back from the version code 3 release APK. Check them again if a later build adds any.
 - **The icon after Play's mask.** `icon-512.png` is the wordmark across 84% of the width. Play rounds the corners; the wordmark should clear them, but it has not been seen in Console.
 - **The name.** "Facsimile" may be taken on Play. Not checked.
