@@ -205,8 +205,9 @@ fun RollScreen(
         val shown = faxes.filter { it.id !in waiting }
 
         Box(Modifier.fillMaxSize().padding(bottom = Roll.slotHeight).navigationBarsPadding().verticalScroll(scroll)) {
+            // The roll ends at the lip, but scrolls on behind it into the slot.
             Column(
-                Modifier.fillMaxWidth().heightIn(min = viewport),
+                Modifier.fillMaxWidth().heightIn(min = viewport).padding(bottom = Roll.LIP),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -239,24 +240,33 @@ fun RollScreen(
                         onAddSender = onAddSender,
                     )
                 }
-                // The paper still inside the printer, a lip above the slot, torn
-                // where the last fax came off. While a fax prints it is part of
-                // that fax's piece.
-                if (printing == null) {
-                    Piece(TornPaperShape(top = true, bottom = false)) {
-                        Spacer(Modifier.width(paperWidth).height(Roll.LIP).background(Palette.paper))
-                    }
-                }
             }
         }
-        Slot(
-            paperWidth = paperWidth,
-            onSetup = onSetup,
-            onCompose = onCompose,
-            mode = mode,
-            onMode = { mode = it },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            Lip(paperWidth, joined = mode == Roll.Mode.RECEIVED && printing != null)
+            Slot(
+                paperWidth = paperWidth,
+                onSetup = onSetup,
+                onCompose = onCompose,
+                mode = mode,
+                onMode = { mode = it },
+            )
+        }
+    }
+}
+
+/**
+ * The paper still inside the printer: a lip above the slot that stays put
+ * while the roll scrolls. Torn where the last fax came off; while a fax
+ * prints ([joined]), the fax's piece runs into it with no edge between them.
+ */
+@Composable
+private fun Lip(paperWidth: Dp, joined: Boolean) {
+    // Clipped to its own height, so its shadow never falls on the paper above.
+    Box(Modifier.width(paperWidth + 16.dp).height(Roll.LIP).clipToBounds(), contentAlignment = Alignment.TopCenter) {
+        Piece(TornPaperShape(top = !joined, bottom = false)) {
+            Spacer(Modifier.width(paperWidth).height(Roll.LIP).background(Palette.paper))
+        }
     }
 }
 
@@ -273,8 +283,8 @@ private fun Piece(shape: TornPaperShape, content: @Composable () -> Unit) {
 
 /**
  * Each fax is its own piece, torn from the one after it. The one printing is
- * still on the roll: its piece runs down into the slot, as tall as the torn
- * piece, the gap and the lip will be, so nothing moves when it is cut.
+ * still on the roll: its piece runs down into the lip, as tall as the torn
+ * piece and the gap will be, so nothing moves when it is cut.
  */
 @Composable
 private fun FaxPiece(
@@ -330,7 +340,7 @@ private fun FaxPiece(
                         )
                     }
                 }
-                val tail = with(density) { (tailRows * ppd).roundToInt().toDp() } + if (printing) Roll.TEAR + Roll.LIP else 0.dp
+                val tail = with(density) { (tailRows * ppd).roundToInt().toDp() } + if (printing) Roll.TEAR else 0.dp
                 Box(Modifier.width(paperWidth).height(tail), contentAlignment = Alignment.Center) {
                     // On the blank paper after the fax: it did not come out of the printer.
                     if (unprinted) {
