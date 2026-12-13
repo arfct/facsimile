@@ -15,6 +15,8 @@ final class Machine {
     var printing: SavedFax?
     /// Set to show the arrival of a fax already in `faxes`.
     var printQueue: [SavedFax] = []
+    /// Every fax this phone sent and kept, oldest first (docs/plans/2026-12-13-sent-faxes.md).
+    var sent: [SentFax] = []
 
     /// The receipt printer, when one is set up.
     let printer: PrinterService
@@ -31,6 +33,7 @@ final class Machine {
         self.printer = printer
         self.config = store.loadConfig()
         self.faxes = store.listFaxes()
+        self.sent = store.listSent()
         self.unprinted = store.loadUnprinted()
         printer.onReady = { [weak self] in self?.printUnprinted() }
         printer.start()
@@ -219,7 +222,86 @@ final class Machine {
 
     func reload() {
         faxes = store.listFaxes()
+        sent = store.listSent()
         unprinted = store.loadUnprinted()
+    }
+
+    // MARK: Sent
+
+    @ObservationIgnored private var sentTask: Task<Void, Never>?
+
+    /// SENT is showing: reread the store (the share extension writes to it),
+    /// draw the faxes not yet drawn, then ask the server how far each got.
+    func refreshSent() {
+        guard sentTask == nil else { return }
+        sentTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.sentTask = nil }
+            self.sent = self.store.listSent()
+            await self.renderSent()
+            await self.reportSent()
+        }
+    }
+
+    private func renderSent() async {
+        for fax in sent where !fax.isRendered {
+            guard let html = store.sentHTML(fax) else { continue }
+            var photos: [String] = []
+            for n in 0..<fax.photos {
+                guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
+                photos.append("data:image/jpeg;base64,\(data.base64EncodedString())")
+            }
+            do {
+                let result = try await FaxRenderer.shared.render(
+                    transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
+                try result.png.write(to: store.sentImageURL(fax), options: .atomic)
+                var next = fax
+                next.width = result.bitmap.width
+                next.height = result.bitmap.height
+                try store.updateSent(next)
+                replaceSent(next)
+                Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
+            } catch {
+                Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func reportSent() async {
+        let client = config.flatMap(APIClient.init(config:))
+        for fax in sent where !fax.isSettled {
+            var next: SentFax?
+            if let gone = SentStatus.expired(fax) {
+                next = gone
+            } else if let client, SentStatus.worthAsking(fax) {
+                do {
+                    if let data = try await client.report(fax: fax.id) {
+                        next = SentStatus.applying(report: data, to: fax)
+                    } else {
+                        next = SentStatus.applyingGone(to: fax)
+                    }
+                } catch {
+                    Log.machine.error("Report on \(fax.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            guard let next, next != fax else { continue }
+            try? store.updateSent(next)
+            replaceSent(next)
+        }
+    }
+
+    private func replaceSent(_ fax: SentFax) {
+        if let i = sent.firstIndex(where: { $0.id == fax.id }) { sent[i] = fax }
+    }
+
+    @ObservationIgnored private var sentImageCache: [String: UIImage] = [:]
+
+    func image(for fax: SentFax) -> UIImage? {
+        guard fax.isRendered else { return nil }
+        if let cached = sentImageCache[fax.id] { return cached }
+        let image = UIImage(contentsOfFile: store.sentImageURL(fax).path)
+        sentImageCache[fax.id] = image
+        return image
     }
 
     // MARK: The printer
