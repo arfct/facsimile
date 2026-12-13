@@ -53,12 +53,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One sheet, two steps. First the machine's name and FAX NO. (and in debug
+ * FAX NUMBER: one sheet, two steps. First the machine's name and FAX NO. (and in debug
  * builds the server) and SEND CODE; then the code texted to the number and
- * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
+ * CLAIM. Claiming a number is the whole account. Below, the MACHINES a fax
+ * comes out on ([MachinesSection]). As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
+fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () -> Unit, onDone: () -> Unit) {
     val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
@@ -72,7 +73,6 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val printers by Printer.get(androidx.compose.ui.platform.LocalContext.current).printers.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // SEND AGAIN counts down while step 2 shows.
@@ -151,12 +151,13 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
-            title = "MACHINE",
+            title = "FAX NUMBER",
             leading = if (needsSetup) null else "CANCEL" to onDone,
             trailing = trailing,
             trailingEnabled = trailingEnabled,
         )
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+          Column(Modifier.padding(horizontal = 16.dp)) {
             if (to == null) {
                 OutlinedTextField(
                     value = name,
@@ -228,19 +229,9 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
                     Text(PhoneNumber.display(c.number))
                 }
             }
-            if (to == null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy, onClick = onPrinter)
-                        .padding(vertical = 20.dp)
-                        .testTag("setup-printer"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("PRINTER", color = MaterialTheme.colorScheme.secondary)
-                    Text(when (printers.size) { 0 -> "NONE"; 1 -> printers[0].name.uppercase(); else -> "${printers.size} PRINTERS" })
-                }
-            }
+          }
+            // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine)
         }
     }
 }

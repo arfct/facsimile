@@ -48,6 +48,31 @@ object RasterJobs {
         return out to outHeight
     }
 
+    /**
+     * [rows] ([rowBytes] a row, [height] rows, [dots] dots of each row used) turned 180°: the last
+     * row first, each row right to left, so the fax comes out bottom first. Dot (x, y) moves to
+     * (dots − 1 − x, height − 1 − y); padding bits past [dots] stay white.
+     */
+    fun rotate180(rows: ByteArray, rowBytes: Int, height: Int, dots: Int = rowBytes * 8): ByteArray {
+        val out = ByteArray(rowBytes * height)
+        if (dots == rowBytes * 8) {
+            val n = rowBytes * height
+            for (i in 0 until n) out[n - 1 - i] = (Integer.reverse(rows[i].toInt() and 0xFF) ushr 24).toByte()
+            return out
+        }
+        for (y in 0 until height) {
+            val from = y * rowBytes
+            val to = (height - 1 - y) * rowBytes
+            for (x in 0 until dots) {
+                if (rows[from + x / 8].toInt() and (0x80 ushr (x % 8)) != 0) {
+                    val tx = dots - 1 - x
+                    out[to + tx / 8] = (out[to + tx / 8].toInt() or (0x80 ushr (tx % 8))).toByte()
+                }
+            }
+        }
+        return out
+    }
+
     /** GS v 0 blocks for whole rows [rowBytes] wide. */
     fun raster(rows: ByteArray, rowBytes: Int, height: Int): ByteArray {
         val out = ByteArrayOutputStream(rows.size + (height / MAX_BLOCK_LINES + 1) * 8)
@@ -112,14 +137,22 @@ object RasterJobs {
     /**
      * The ESC/POS job for [profile] from 384-dot fax rows: Phomemo's for the M02 family, generic
      * with a cut for the NT-861, scaled to the printer's width; the CTP500's for the CTP500 and P1.
-     * With [storeBands] the NT-861's rows go as stored bands.
+     * With [storeBands] the NT-861's rows go as stored bands. With [rotate] the image is turned
+     * 180° after scaling and before encoding (the whole image, then the bands).
      */
-    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false): ByteArray {
-        if (!profile.escPosOnly) return EscPos.buildJob(rows, height)
+    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false, rotate: Boolean = false): ByteArray {
+        if (!profile.escPosOnly) {
+            return EscPos.buildJob(if (rotate) rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows, height)
+        }
         val (scaled, h) = scale(rows, height, profile.dots)
+        return encode(if (rotate) rotate180(scaled, profile.rowBytes, h, profile.dots) else scaled, h, profile, storeBands)
+    }
+
+    /** An image already [PrinterProfile.dots] wide (scaled, turned if asked) as the whole job. */
+    fun encode(image: ByteArray, h: Int, profile: PrinterProfile, storeBands: Boolean = false): ByteArray {
         val body = when (encodingFor(profile, storeBands)) {
-            Encoding.STORED_BANDS -> storedBands(scaled, profile.rowBytes, h)
-            Encoding.LEGACY -> raster(scaled, profile.rowBytes, h)
+            Encoding.STORED_BANDS -> storedBands(image, profile.rowBytes, h)
+            Encoding.LEGACY -> raster(image, profile.rowBytes, h)
         }
         return when (profile) {
             PrinterProfile.NT861 -> RECEIPT_HEADER + body + RECEIPT_FOOTER

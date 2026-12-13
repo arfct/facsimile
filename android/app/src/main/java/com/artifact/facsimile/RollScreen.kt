@@ -352,7 +352,7 @@ private fun Slot(paperWidth: Dp, onSetup: () -> Unit, onCompose: () -> Unit, mod
                 Icon(Icons.Filled.Edit, contentDescription = "SEND A FAX", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = onSetup) {
-                Icon(Icons.Filled.Settings, contentDescription = "MACHINE", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Settings, contentDescription = "FAX NUMBER", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
         }
     }

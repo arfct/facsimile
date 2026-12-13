@@ -21,6 +21,7 @@ internal object PrinterBook {
             put("profile", p.profile.name)
             put("enabled", p.enabled)
             put("storeBands", p.storeBands)
+            put("rotate", p.rotate)
         })
     }.toString()
 
@@ -41,6 +42,7 @@ internal object PrinterBook {
                 profile = profile,
                 enabled = o.optBoolean("enabled", true),
                 storeBands = o.optBoolean("storeBands", profile.storesBands),
+                rotate = o.optBoolean("rotate", profile.rotatesByDefault),
             )
         }.distinctBy { it.address.uppercase() }
     }
@@ -48,7 +50,7 @@ internal object PrinterBook {
     /** Adds [p], or replaces the printer at its address keeping its place, its switch and its setting. */
     fun add(list: List<SavedPrinter>, p: SavedPrinter): List<SavedPrinter> {
         val i = list.indexOfFirst { BackgroundPrinting.sameAddress(it.address, p.address) }
-        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(enabled = list[i].enabled) }
+        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(enabled = list[i].enabled, rotate = list[i].rotate) }
     }
 
     fun remove(list: List<SavedPrinter>, address: String): List<SavedPrinter> =
@@ -62,6 +64,35 @@ internal object PrinterBook {
         if (legacy == null) return emptyList<SavedPrinter>() to PrintQueues()
         return listOf(legacy) to PrintQueues(if (unprinted.isEmpty()) emptyMap() else mapOf(legacy.address to unprinted.distinct()))
     }
+
+    // The default machine: ON SCREEN (null) or one printer. It gets every fax; a printer that is
+    // the default is always on. docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+
+    /** Stored in the `default` preference for ON SCREEN; a printer is stored by its address. */
+    const val ON_SCREEN = "on-screen"
+
+    fun encodeDefault(address: String?): String = address ?: ON_SCREEN
+
+    /**
+     * The default from what is stored: ON SCREEN (null), or a printer in [list]. Nothing stored
+     * (a new install, or one from before machines) makes the first printer that is on the
+     * default, or ON SCREEN with none. A printer no longer in the list falls back to ON SCREEN.
+     */
+    fun defaultOf(stored: String?, list: List<SavedPrinter>): String? = when (stored) {
+        null -> list.firstOrNull { it.enabled }?.address
+        ON_SCREEN -> null
+        else -> list.firstOrNull { BackgroundPrinting.sameAddress(it.address, stored) }?.address
+    }
+
+    /** [address] made the default: that printer turns on. ON SCREEN (null) changes no printer. */
+    fun makeDefault(list: List<SavedPrinter>, address: String?): List<SavedPrinter> =
+        if (address == null) list else list.map { if (BackgroundPrinting.sameAddress(it.address, address)) it.copy(enabled = true) else it }
+
+    fun isDefault(p: SavedPrinter, default: String?): Boolean = default != null && BackgroundPrinting.sameAddress(p.address, default)
+
+    /** The printers a received fax goes to: the default, and every other printer that is on. */
+    fun receivers(list: List<SavedPrinter>, default: String?): List<SavedPrinter> =
+        list.filter { it.enabled || isDefault(it, default) }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E): E =
         runCatching { enumValueOf<E>(name) }.getOrDefault(fallback)

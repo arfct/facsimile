@@ -254,6 +254,12 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
     /** Signals a full buffer with XOFF and XON, as a serial receipt printer. Not the Phomemos: their replies are binary. */
     val xonXoff: Boolean get() = this == NT861
 
+    /**
+     * Prints the fax upside down by default, so its bottom comes out first: the Phomemo M02 family,
+     * whose paper leaves the head facing away from the reader. docs/plans/2026-12-13-fast-multi-printer.md.
+     */
+    val rotatesByDefault: Boolean get() = this == M02 || this == M02S || this == M02_PRO
+
     companion object {
         /**
          * By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other `M02` and `T02` the Phomemos;

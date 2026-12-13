@@ -56,6 +56,8 @@ data class SavedPrinter(
     val enabled: Boolean = true,
     /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
     val storeBands: Boolean = profile.storesBands,
+    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family. */
+    val rotate: Boolean = profile.rotatesByDefault,
 )
 
 /**
@@ -111,6 +113,15 @@ class Printer private constructor(private val app: Context) {
     /** Every printer added, in the order added. */
     val printers: StateFlow<List<SavedPrinter>> = _printers.asStateFlow()
 
+    private val _default = MutableStateFlow<String?>(null)
+    /**
+     * The default machine: null for ON SCREEN, or a printer's address. It gets every fax; a
+     * printer that is the default is always on. docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+     */
+    val defaultMachine: StateFlow<String?> = _default.asStateFlow()
+
+    fun isDefault(address: String): Boolean = _default.value?.let { BackgroundPrinting.sameAddress(it, address) } == true
+
     private val queueLock = Any()
     @Volatile private var queues = PrintQueues()
 
@@ -159,6 +170,7 @@ class Printer private constructor(private val app: Context) {
         if (prefs.contains("list")) {
             _printers.value = PrinterBook.decode(prefs.getString("list", null))
             queues = PrintQueues.decode(prefs.getString("queues", null))
+            loadDefault()
             return
         }
         // From one printer per phone: the saved printer is the list; faxes marked unprinted wait for it.
@@ -182,8 +194,33 @@ class Printer private constructor(private val app: Context) {
         _printers.value = list
         queues = q
         persist()
+        loadDefault()
         old.edit().clear().apply()
         if (legacy != null) logInfo(Tag.PRINTER, "Moved ${legacy.name} into the printer list, ${unprinted.size} waiting")
+    }
+
+    /** The default as stored; the first time, the first printer that is on, or ON SCREEN. */
+    private fun loadDefault() {
+        val stored = prefs.getString("default", null)
+        val d = PrinterBook.defaultOf(stored, _printers.value)
+        _default.value = d
+        if (stored == null || PrinterBook.encodeDefault(d) != stored) {
+            prefs.edit().putString("default", PrinterBook.encodeDefault(d)).apply()
+            if (stored == null) logInfo(Tag.PRINTER, "Default machine: ${d?.let { printer(it)?.name } ?: "ON SCREEN"}")
+        }
+        // A printer that is the default is on.
+        if (d != null && printer(d)?.enabled == false) savePrinters(PrinterBook.makeDefault(_printers.value, d))
+    }
+
+    /** Makes [address] the default machine, or ON SCREEN with null. A printer made the default turns on. */
+    fun setDefault(address: String?) {
+        val p = address?.let(::printer)
+        if (address != null && p == null) return
+        val d = p?.address
+        if (d != null && !p.enabled) setEnabled(d, true)
+        _default.value = d
+        prefs.edit().putString("default", PrinterBook.encodeDefault(d)).apply()
+        logInfo(Tag.PRINTER, "Default machine: ${p?.name ?: "ON SCREEN"}")
     }
 
     private fun persist() {
@@ -301,6 +338,7 @@ class Printer private constructor(private val app: Context) {
             val u = unit(address)
             u.jobs.withLock { disconnect(address, u) }
             val waiting = queues.of(address)
+            if (isDefault(address)) setDefault(null)
             savePrinters(PrinterBook.remove(_printers.value, address))
             changeQueues { it.drop(address) }
             _statuses.value = _statuses.value - address.uppercase()
@@ -312,6 +350,8 @@ class Printer private constructor(private val app: Context) {
 
     /** Turns the printer at [address] on or off. Off drops what waits for it and lets go of it. */
     fun setEnabled(address: String, on: Boolean) {
+        // The default prints every fax: make another machine the default first.
+        if (!on && isDefault(address)) return
         update(address) { it.copy(enabled = on) }
         if (on) return
         val waiting = queues.of(address)
@@ -321,6 +361,8 @@ class Printer private constructor(private val app: Context) {
     }
 
     fun setStoreBands(address: String, on: Boolean) = update(address) { it.copy(storeBands = on) }
+
+    fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
 
     /** Connects to [address], then prints what waits for it, oldest first. */
     suspend fun connect(address: String): Boolean {
@@ -465,7 +507,10 @@ class Printer private constructor(private val app: Context) {
                 // Out of paper or an open lid would swallow the job without a word.
                 val flags = CatProtocol.stateFlags(l.request(CatProtocol.stateRequest(), 1_500))
                 if (flags != null && flags and 0x01 != 0) throw PrinterException("out of paper or the lid is open")
-                job = withContext(Dispatchers.Default) { CatProtocol.buildJob(rows, height, profile) }
+                job = withContext(Dispatchers.Default) {
+                    val image = if (p.rotate) RasterJobs.rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows
+                    CatProtocol.buildJob(image, height, profile)
+                }
                 encoding = RasterJobs.Encoding.LEGACY
                 val mark = l.stateMark()
                 started = SystemClock.elapsedRealtime()
@@ -479,7 +524,7 @@ class Printer private constructor(private val app: Context) {
             }
             PrinterDialect.ESCPOS -> {
                 encoding = RasterJobs.encodingFor(profile, p.storeBands)
-                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands) }
+                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate) }
                 started = SystemClock.elapsedRealtime()
                 l.write(job, flow = false, xon = profile.xonXoff)
             }
@@ -538,7 +583,7 @@ class Printer private constructor(private val app: Context) {
      * false (a poll in the background) it is only queued; the caller prints it.
      */
     suspend fun received(fax: SavedFax, now: Boolean = true) {
-        val on = _printers.value.filter { it.enabled }
+        val on = PrinterBook.receivers(_printers.value, _default.value)
         if (on.isEmpty()) return
         try {
             changeQueues { it.add(fax.id, on) }
@@ -553,7 +598,7 @@ class Printer private constructor(private val app: Context) {
 
     /** Prints [fax] again, on every printer that is on. */
     fun printLater(fax: SavedFax) {
-        val on = _printers.value.filter { it.enabled }
+        val on = PrinterBook.receivers(_printers.value, _default.value)
         if (on.isEmpty()) return
         changeQueues { it.add(fax.id, on) }
         syncUnprinted(listOf(fax.id))
@@ -583,8 +628,9 @@ class Printer private constructor(private val app: Context) {
     }
 
     /** Debug builds: printers made up for screenshots, none of them reachable. */
-    internal fun debugReplace(list: List<SavedPrinter>) {
+    internal fun debugReplace(list: List<SavedPrinter>, default: String? = null) {
         savePrinters(list)
+        setDefault(default)
     }
 
     private fun rowsOf(path: String): Pair<ByteArray, Int> {

@@ -37,8 +37,9 @@ import org.json.JSONObject
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
  *     unprinted=1          mark the newest fax on the roll as not printed
- *     fake_printers=1      add three made-up printers (none reachable), for screens
- *     show=setup|compose|widgets|widgets_short|printer   open that screen
+ *     fake_printers=1      add three made-up printers (none reachable), the first the default, for screens
+ *     show=setup|compose|widgets|widgets_short|machine|add_machine   open that screen
+ *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.
@@ -72,10 +73,10 @@ object DebugHooks {
         }
         if (e("fake_printers") == "1") {
             Printer.get(context).debugReplace(listOf(
+                SavedPrinter("DC:0D:30:AA:01:04", "M02 Pro", PrinterTransport.LE, PrinterDialect.ESCPOS),
                 SavedPrinter("DC:0D:30:AA:01:02", "TM-m30III", PrinterTransport.LE, PrinterDialect.ESCPOS),
-                SavedPrinter("DC:0D:30:AA:01:03", "Stone Printer", PrinterTransport.LE, PrinterDialect.CAT),
-                SavedPrinter("DC:0D:30:AA:01:04", "M02 Pro", PrinterTransport.CLASSIC, PrinterDialect.ESCPOS, enabled = false),
-            ))
+                SavedPrinter("DC:0D:30:AA:01:03", "Stone Printer", PrinterTransport.CLASSIC, PrinterDialect.CAT, enabled = false),
+            ), default = "DC:0D:30:AA:01:04")
             logInfo(Tag.DEBUG, "Took three made-up printers")
         }
         val name = e("name")
