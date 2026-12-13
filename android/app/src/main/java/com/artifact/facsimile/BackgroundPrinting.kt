@@ -32,7 +32,11 @@ internal object BackgroundPrinting {
     fun shouldPrintAfterPoll(received: Int, hasPrinter: Boolean, waiting: Int): Boolean =
         received > 0 && hasPrinter && waiting > 0
 
-    /** When the printer appears: print if it is the saved printer and something waits for it. */
+    /** The printer that is on among [printers] at the address that appeared, if any. */
+    fun appeared(address: String?, printers: List<SavedPrinter>): SavedPrinter? =
+        printers.firstOrNull { it.enabled && sameAddress(it.address, address) }
+
+    /** When a printer appears: print if it is an added printer and something waits for it. */
     fun shouldPrintOnAppear(appeared: String?, saved: String?, waiting: Int): Boolean =
         sameAddress(appeared, saved) && waiting > 0
 

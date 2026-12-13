@@ -39,18 +39,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
- * The printer: scan, pick, connect, print a test sheet, forget. One printer
- * per phone. Low Energy printers are found by scanning; a Classic printer is
- * paired in the phone's Bluetooth settings first and then listed here.
- * Picking a printer also asks the system to make it a companion device,
- * which turns background printing on (see [PrinterCompanion]).
+ * The printers: each added printer with its model, kind and status, an ON/OFF switch, a test
+ * sheet and REMOVE; ADD A PRINTER scans for another. Low Energy printers are found by scanning;
+ * a Classic printer is paired in the phone's Bluetooth settings first and then listed here.
+ * Adding a printer also asks the system to make it a companion device, which turns background
+ * printing on for it (see [PrinterCompanion]).
  */
 @Composable
 fun PrinterSheet(onDone: () -> Unit) {
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
-    val saved by printer.saved.collectAsState()
-    val status by printer.status.collectAsState()
+    val printers by printer.printers.collectAsState()
+    val statuses by printer.statuses.collectAsState()
     val found by printer.found.collectAsState()
     val scanning by printer.scanning.collectAsState()
     val scope = rememberCoroutineScope()
@@ -62,35 +62,32 @@ fun PrinterSheet(onDone: () -> Unit) {
     val companion = remember { PrinterCompanion.get(context) }
     val associated by companion.associated.collectAsState()
     // Connect once the companion dialog is answered: a printer that is connected stops advertising, and the dialog looks for it.
-    var connectAfter by remember { mutableStateOf(false) }
+    var connectAfter by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(saved?.address) { companion.refresh(saved) }
+    LaunchedEffect(printers.map { it.address }) { companion.refresh(printers) }
 
     fun answered(@Suppress("UNUSED_PARAMETER") ok: Boolean) {
-        if (connectAfter) {
-            connectAfter = false
-            printer.connectLater()
-        }
+        connectAfter?.let(printer::connectLater)
+        connectAfter = null
     }
 
     val companionDialog = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        answered(companion.onDialogResult(r.resultCode, printer.saved.value))
+        answered(companion.onDialogResult(r.resultCode, printer.printers.value))
     }
 
     fun turnOnBackground(p: SavedPrinter, thenConnect: Boolean) {
-        connectAfter = thenConnect
+        connectAfter = if (thenConnect) p.address else null
         // A printer held connected does not advertise, and the system's dialog would not find it.
-        if (!thenConnect) printer.release()
+        if (!thenConnect) printer.release(p.address)
         companion.associate(p, launch = { companionDialog.launch(IntentSenderRequest.Builder(it).build()) }, done = ::answered)
     }
 
-    fun choose(d: FoundDevice) {
+    fun add(d: FoundDevice) {
         if (!companion.isSupported) {
-            printer.choose(d)
+            printer.add(d)
             return
         }
-        printer.choose(d, connect = false)
-        turnOnBackground(SavedPrinter(d.address, d.name, d.transport), thenConnect = true)
+        turnOnBackground(printer.add(d, connect = false), thenConnect = true)
     }
 
     val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -123,37 +120,52 @@ fun PrinterSheet(onDone: () -> Unit) {
 
     DisposableEffect(Unit) { onDispose { printer.stopScan() } }
     BackHandler(onBack = onDone)
-    val busy = status.phase == PrinterStatus.Phase.CONNECTING || status.phase == PrinterStatus.Phase.PRINTING
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         SheetBar(title = "PRINTER", leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            val p = saved
-            if (p == null) {
-                Note("NO PRINTER. A CTP500 RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN.")
-            } else {
-                Field("PRINTER", p.name.uppercase())
+            if (printers.isEmpty()) {
+                Note("NO PRINTER. A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN.")
+            } else if (printers.size > 1) {
+                Note("EACH FAX PRINTS ON EVERY PRINTER THAT IS ON.")
+            }
+            printers.forEachIndexed { i, p ->
+                val status = statuses[p.address.uppercase()] ?: PrinterStatus()
+                val busy = status.phase == PrinterStatus.Phase.CONNECTING || status.phase == PrinterStatus.Phase.PRINTING
+                val waiting = printer.waitingFor(p.address).size
+                val background = p.address.uppercase() in associated
+                SectionLabel(p.name.uppercase(), Modifier.testTag("printer-$i"))
+                Toggle("PRINTS FAXES", p.enabled, Modifier.testTag("printer-$i-on")) { printer.setEnabled(p.address, it) }
                 Field("MODEL", p.profile.label)
                 Field("CONNECTION", p.transport.label)
                 Field("KIND", p.dialect?.label ?: "NOT KNOWN YET")
-                Field("STATUS", status.label, Modifier.testTag("printer-status"))
-                Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, associated), Modifier.testTag("printer-background"))
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    TextButton(onClick = { scope.launch { printer.connect() } }, enabled = !busy) { Text("CONNECT") }
-                    TextButton(onClick = { scope.launch { printer.printTestSheet() } }, enabled = !busy) { Text("PRINT TEST SHEET") }
+                Field(
+                    "STATUS",
+                    if (!p.enabled) "OFF" else if (waiting > 0 && status.phase != PrinterStatus.Phase.FAILED) "${status.label}, $waiting WAITING" else status.label,
+                    Modifier.testTag("printer-$i-status"),
+                )
+                Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("printer-$i-background"))
+                if (p.profile.storesBands) {
+                    Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("printer-$i-bands")) { printer.setStoreBands(p.address, it) }
                 }
-                if (companion.isSupported && !associated) {
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { scope.launch { printer.connect(p.address) } }, enabled = !busy && p.enabled) { Text("CONNECT") }
+                    TextButton(onClick = { scope.launch { printer.printTestSheet(p.address) } }, enabled = !busy) { Text("PRINT TEST SHEET") }
+                    TextButton(onClick = { printer.remove(p.address) }, enabled = !busy, modifier = Modifier.testTag("printer-$i-remove")) { Text("REMOVE") }
+                }
+                if (companion.isSupported && !background && p.enabled) {
                     TextButton(
                         onClick = { turnOnBackground(p, thenConnect = false) },
                         enabled = !busy,
-                        modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-background-on"),
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-$i-background-on"),
                     ) { Text("TURN ON BACKGROUND PRINTING") }
-                    Note("WITH IT ON, A FAX THAT CAME WHILE THE APP WAS CLOSED PRINTS WHEN THE PRINTER IS SWITCHED ON NEARBY. THE PHONE ASKS TO FIND THE PRINTER: SWITCH IT ON FIRST.")
                 }
-                TextButton(onClick = printer::forget, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text("FORGET") }
+            }
+            if (companion.isSupported && printers.any { it.enabled && it.address.uppercase() !in associated }) {
+                Note("WITH IT ON, A FAX THAT CAME WHILE THE APP WAS CLOSED PRINTS WHEN THE PRINTER IS SWITCHED ON NEARBY. THE PHONE ASKS TO FIND THE PRINTER: SWITCH IT ON FIRST.")
             }
 
-            SectionLabel(if (p == null) "NEARBY" else "ANOTHER PRINTER")
+            SectionLabel(if (printers.isEmpty()) "NEARBY" else "ADD A PRINTER")
             when {
                 !printer.hasBluetooth -> Note("THIS PHONE HAS NO BLUETOOTH.")
                 else -> {
@@ -163,11 +175,12 @@ fun PrinterSheet(onDone: () -> Unit) {
                     ) { Text(if (scanning) "SCANNING, TAP TO STOP" else "SCAN") }
                     if (!allowed) Note("FINDING A PRINTER NEEDS PERMISSION FOR NEARBY DEVICES.")
                     else if (!on) Note("BLUETOOTH IS OFF.")
-                    for (d in found) {
+                    val fresh = found.filter { d -> printers.none { BackgroundPrinting.sameAddress(it.address, d.address) } }
+                    for (d in fresh) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = !busy) { choose(d) }
+                                .clickable { add(d) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -180,11 +193,23 @@ fun PrinterSheet(onDone: () -> Unit) {
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     }
-                    if (allowed && on && !scanning && found.isEmpty() && scanned) Note("NOTHING FOUND. IS THE PRINTER ON?")
+                    if (allowed && on && !scanning && fresh.isEmpty() && scanned) Note("NOTHING FOUND. IS THE PRINTER ON?")
                     Note("A CLASSIC PRINTER IS PAIRED IN THE PHONE'S BLUETOOTH SETTINGS FIRST, THEN SHOWS HERE.")
                 }
             }
         }
+    }
+}
+
+/** A label and its ON or OFF, tapped to change. */
+@Composable
+private fun Toggle(label: String, value: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.secondary)
+        Text(if (value) "ON" else "OFF", color = if (value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
     }
 }
 

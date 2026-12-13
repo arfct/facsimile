@@ -72,7 +72,7 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val printer by Printer.get(androidx.compose.ui.platform.LocalContext.current).saved.collectAsState()
+    val printers by Printer.get(androidx.compose.ui.platform.LocalContext.current).printers.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // SEND AGAIN counts down while step 2 shows.
@@ -238,7 +238,7 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("PRINTER", color = MaterialTheme.colorScheme.secondary)
-                    Text(printer?.name?.uppercase() ?: "NONE")
+                    Text(when (printers.size) { 0 -> "NONE"; 1 -> printers[0].name.uppercase(); else -> "${printers.size} PRINTERS" })
                 }
             }
         }

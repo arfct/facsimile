@@ -20,10 +20,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The saved printer as a companion device: associated with the app through
+ * Each printer added as a companion device: associated with the app through
  * CompanionDeviceManager, so the system tells [PrinterCompanionService] when
- * it comes into range and the app may start a foreground service from the
- * background to print what is waiting. One association, the saved printer's.
+ * one comes into range and the app may start a foreground service from the
+ * background to print what is waiting. One association per printer.
  */
 class PrinterCompanion private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences("companion", Context.MODE_PRIVATE)
@@ -35,12 +35,11 @@ class PrinterCompanion private constructor(private val app: Context) {
     val isSupported: Boolean
         get() = cdm != null && app.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
 
-    private val _associated = MutableStateFlow(false)
-    /** Whether the saved printer is associated: background printing is on. */
-    val associated: StateFlow<Boolean> = _associated.asStateFlow()
+    private val _associated = MutableStateFlow<Set<String>>(emptySet())
+    /** The upper-case addresses of the printers associated: background printing is on for them. */
+    val associated: StateFlow<Set<String>> = _associated.asStateFlow()
 
-    /** The association id, from Android 13; -1 before. */
-    val associationId: Int get() = prefs.getInt("id", -1)
+    fun isOn(address: String): Boolean = address.uppercase() in _associated.value
 
     /** The address being associated while the system dialog is up. */
     private var pending: String? = null
@@ -63,14 +62,21 @@ class PrinterCompanion private constructor(private val app: Context) {
     fun isAssociated(address: String?): Boolean =
         address != null && BackgroundPrinting.associationFor(address, associations()) != null
 
-    /** Reads the association again for [printer], and makes sure its presence is observed. */
-    fun refresh(printer: SavedPrinter?) {
-        val a = printer?.let { BackgroundPrinting.associationFor(it.address, associations()) }
-        _associated.value = a != null
-        if (a != null) {
-            prefs.edit().putString("address", printer.address).putInt("id", a.id).apply()
-            observe(printer.address, a.id)
+    /**
+     * Reads the associations again for [printers], makes sure each one's presence is observed,
+     * and removes associations left from printers no longer added.
+     */
+    fun refresh(printers: List<SavedPrinter>) {
+        val all = associations()
+        if (pending == null) removeAll(all.filter { a -> printers.none { BackgroundPrinting.sameAddress(it.address, a.address) } })
+        val on = mutableSetOf<String>()
+        for (p in printers) {
+            val a = BackgroundPrinting.associationFor(p.address, all) ?: continue
+            on += p.address.uppercase()
+            remember(a.id, p.address)
+            observe(p.address, a.id)
         }
+        _associated.value = on
     }
 
     /**
@@ -85,10 +91,8 @@ class PrinterCompanion private constructor(private val app: Context) {
             done(false)
             return
         }
-        // One printer per phone: an association left from another printer goes.
-        removeAll(BackgroundPrinting.stale(printer.address, associations()))
-        if (isAssociated(printer.address)) {
-            refresh(printer)
+        BackgroundPrinting.associationFor(printer.address, associations())?.let {
+            adopt(it.id, printer.address)
             done(true)
             return
         }
@@ -127,12 +131,12 @@ class PrinterCompanion private constructor(private val app: Context) {
     }
 
     /** The system dialog's answer. Returns whether the printer is now associated. */
-    fun onDialogResult(resultCode: Int, printer: SavedPrinter?): Boolean {
-        val address = pending ?: printer?.address
+    fun onDialogResult(resultCode: Int, printers: List<SavedPrinter>): Boolean {
+        val address = pending
         pending = null
         if (resultCode != Activity.RESULT_OK || address == null) {
             logInfo(Tag.PRINTER, "Companion association not made: result $resultCode")
-            refresh(printer)
+            refresh(printers)
             return false
         }
         val a = BackgroundPrinting.associationFor(address, associations())
@@ -141,9 +145,13 @@ class PrinterCompanion private constructor(private val app: Context) {
         return true
     }
 
+    private fun remember(id: Int, address: String) {
+        if (id >= 0) prefs.edit().putString("id:$id", address).apply()
+    }
+
     private fun adopt(id: Int, address: String) {
-        prefs.edit().putString("address", address).putInt("id", id).apply()
-        _associated.value = true
+        remember(id, address)
+        _associated.value = _associated.value + address.uppercase()
         logInfo(Tag.PRINTER, "Associated $address as a companion device ($id)")
         observe(address, id)
     }
@@ -161,11 +169,10 @@ class PrinterCompanion private constructor(private val app: Context) {
         }.onFailure { logError(Tag.PRINTER, "Could not observe the printer's presence: ${it.message}") }
     }
 
-    /** Forgets every association: the printer was forgotten. */
-    fun forget() {
-        removeAll(associations())
-        prefs.edit().clear().apply()
-        _associated.value = false
+    /** Removes [address]'s association: that printer was removed. */
+    fun forget(address: String) {
+        removeAll(associations().filter { BackgroundPrinting.sameAddress(it.address, address) })
+        _associated.value = _associated.value - address.uppercase()
     }
 
     private fun removeAll(list: List<BackgroundPrinting.Association>) {
@@ -186,13 +193,14 @@ class PrinterCompanion private constructor(private val app: Context) {
                     m.disassociate(a.address)
                 }
                 logInfo(Tag.PRINTER, "Removed the companion association for ${a.address}")
+                if (a.id >= 0) prefs.edit().remove("id:${a.id}").apply()
             }.onFailure { logError(Tag.PRINTER, "Could not remove an association: ${it.message}") }
         }
     }
 
     /** The address for an association id, for presence events that carry only the id. */
     fun addressFor(id: Int): String? =
-        associations().firstOrNull { it.id == id }?.address ?: prefs.getString("address", null)?.takeIf { associationId == id }
+        associations().firstOrNull { it.id == id }?.address ?: prefs.getString("id:$id", null)
 
     companion object {
         @Volatile private var instance: PrinterCompanion? = null

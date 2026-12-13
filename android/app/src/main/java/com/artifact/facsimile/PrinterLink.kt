@@ -38,10 +38,10 @@ class Inbox {
 }
 
 /**
- * One connection to a printer. Writes are chunked and paced; with [flow] the
- * printer's cat-dialect pause and resume packets hold sending off. As
- * CTP500-Print-Server's transport.py. The P1 takes chunks of at most 180
- * bytes, 4 ms apart, on either transport.
+ * One connection to a printer. Writes are chunked and paced as [pacing] says; with [flow] the
+ * printer's cat-dialect pause and resume packets hold sending off, and with [xon] its XOFF and
+ * XON. As CTP500-Print-Server's transport.py. The P1 takes chunks of at most 180 bytes, 4 ms
+ * apart, on either transport.
  */
 abstract class PrinterLink {
     protected val inbox = Inbox()
@@ -57,27 +57,30 @@ abstract class PrinterLink {
 
     abstract suspend fun open()
     abstract fun close()
-    protected abstract val chunkSize: Int
-    protected abstract val chunkDelayMs: Long
+    /** How writes go on this link, known once it is open. */
+    abstract val pacing: WritePacing
     protected abstract suspend fun send(chunk: ByteArray)
 
-    suspend fun write(data: ByteArray, flow: Boolean) {
+    suspend fun write(data: ByteArray, flow: Boolean, xon: Boolean = false) {
         var sent = 0
         pausedSince = null
+        if (xon) inbox.take()
+        val p = pacing
         while (sent < data.size) {
-            if (flow) {
-                readFlow()
+            if (flow) readFlow()
+            if (xon) xonXoff(inbox.take())?.let { pause -> pausedSince = if (pause) (pausedSince ?: System.currentTimeMillis()) else null }
+            if (flow || xon) {
                 val since = pausedSince
                 if (since != null) {
                     if (System.currentTimeMillis() - since > 20_000) throw PrinterException("the printer stopped taking paper (out of paper or lid open?)")
-                    delay(20)
+                    delay(if (xon) 5 else 20)
                     continue
                 }
             }
-            val end = minOf(data.size, sent + chunkSize)
+            val end = minOf(data.size, sent + p.chunk)
             send(data.copyOfRange(sent, end))
             sent = end
-            if (chunkDelayMs > 0) delay(chunkDelayMs)
+            if (p.delayMs > 0) delay(p.delayMs)
         }
     }
 
@@ -144,7 +147,8 @@ abstract class PrinterLink {
 
 /**
  * Bluetooth Low Energy: service AE30 (some units AF30), write AE01 without
- * response, notifications on AE02. Cat dialect only.
+ * response, notifications on AE02, for the cat dialect; the ISSC UART or an
+ * ESC/POS-only service otherwise. High connection priority once connected.
  */
 @SuppressLint("MissingPermission")
 class BleLink(private val context: Context, private val device: BluetoothDevice) : PrinterLink() {
@@ -164,15 +168,9 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
     /** True when the printer is reached through an ESC/POS-only service (Phomemo's FF00, 18F0, E7810A71). */
     @Volatile var isEscPos = false
         private set
-    /** Acknowledged writes, where the ESC/POS-only write allows them: the printer sets the pace. */
-    private var acknowledged = false
-
-    override val chunkSize: Int get() = when (profile) {
-        PrinterProfile.P1 -> minOf(P1_CHUNK, maxOf(20, mtu - 3))
-        else -> maxOf(20, mtu - 3)
-    }
-    // Write without response queues in the stack; a short pause keeps a burst from overflowing the printer.
-    override val chunkDelayMs: Long get() = if (profile == PrinterProfile.P1) P1_CHUNK_DELAY_MS else 8
+    /** Chosen once the link is open: [WritePacing.le]. */
+    override var pacing: WritePacing = WritePacing.le(PrinterProfile.CTP500, 23, writeNoResponse = true, writeAcked = false, escPosLink = false)
+        private set
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -221,6 +219,8 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         gatt = withContext(Dispatchers.Main) { connectLe() }
         val g = gatt ?: throw PrinterException("could not connect")
         if (!withTimeoutOrFalse(12_000) { c.await() }) throw PrinterException("could not connect").also { close() }
+        // A short connection interval: more packets a second. Asked of every printer; it changes only the interval.
+        runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
         val d = CompletableDeferred<Boolean>().also { discovered = it }
         if (!g.discoverServices() || !withTimeoutOrFalse(10_000) { d.await() }) throw PrinterException("could not read the printer's services").also { close() }
         // AE30 on most units, but the P1 advertises AF30 with AE30 primary: whichever holds AE01 and AE02.
@@ -251,9 +251,15 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         }
         notify?.let { notifyUuid = it.uuid }
         isUart = service == null && !isEscPos
-        acknowledged = isEscPos && w!!.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+        val props = w!!.properties
         val m = CompletableDeferred<Int>().also { mtuDone = it }
         mtu = if (g.requestMtu(247)) withTimeoutOr(5_000, 23) { m.await() } else 23
+        pacing = WritePacing.le(
+            profile, mtu,
+            writeNoResponse = props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0,
+            writeAcked = props and BluetoothGattCharacteristic.PROPERTY_WRITE != 0,
+            escPosLink = isEscPos,
+        )
         notify?.let { g.setCharacteristicNotification(it, true) }
         notify?.getDescriptor(CCCD)?.let { desc ->
             gattOp {
@@ -267,18 +273,18 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
                 }
             }
         }
-        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, write ${w?.uuid}, " + when {
+        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, write ${w.uuid} props $props, " + when {
             service != null -> "cat"
-            isEscPos -> if (acknowledged) "ESC/POS, acknowledged" else "ESC/POS"
+            isEscPos -> "ESC/POS"
             else -> "ISSC UART"
-        })
+        } + ", ${pacing.mode.label}, ${pacing.chunk} bytes, ${pacing.delayMs} ms apart")
     }
 
     override suspend fun send(chunk: ByteArray) {
         val g = gatt ?: throw PrinterException("not connected")
         val c = writer ?: throw PrinterException("not connected")
         if (closed) throw PrinterException("lost the printer")
-        val type = if (acknowledged) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        val type = if (pacing.mode == WritePacing.Mode.ACKNOWLEDGED) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         val status = gattOp {
             if (Build.VERSION.SDK_INT >= 33) {
                 g.writeCharacteristic(c, chunk, type) == BluetoothStatusCodes.SUCCESS
@@ -294,13 +300,19 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         if (status != BluetoothGatt.GATT_SUCCESS) throw PrinterException("lost the printer while sending")
     }
 
-    /** One GATT operation at a time: start it, then wait for its callback. Retries while the stack is busy. */
+    /**
+     * One GATT operation at a time: start it, then wait for its callback (which for a write
+     * without response comes when the stack has room again). A start the stack refuses (busy:
+     * ERROR_GATT_WRITE_REQUEST_BUSY from Android 13, false before) is tried again 2 ms later, for
+     * up to 5 s.
+     */
     private suspend fun gattOp(start: () -> Boolean): Int = ops.withLock {
-        repeat(50) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
             val d = CompletableDeferred<Int>().also { op = it }
             if (start()) return@withLock withTimeoutOr(5_000, -1) { d.await() }
             if (closed) return@withLock -1
-            delay(10)
+            delay(2)
         }
         -1
     }
@@ -339,13 +351,12 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
 /**
  * Bluetooth Classic RFCOMM, either dialect: the SPP service, or channel 1
  * when the printer does not publish it. 180-byte chunks, 10 ms apart (4 ms
- * for the P1).
+ * for the P1); 1 KB writes with no pause for printers that speak only ESC/POS.
  */
 @SuppressLint("MissingPermission")
 class RfcommLink(private val adapter: BluetoothAdapter, private val device: BluetoothDevice) : PrinterLink() {
     private var socket: BluetoothSocket? = null
-    override val chunkSize: Int get() = if (profile == PrinterProfile.P1) P1_CHUNK else EscPos.CHUNK_SIZE
-    override val chunkDelayMs: Long get() = if (profile == PrinterProfile.P1) P1_CHUNK_DELAY_MS else EscPos.CHUNK_DELAY_MS
+    override val pacing: WritePacing get() = WritePacing.rfcomm(profile)
 
     override suspend fun open() = withContext(Dispatchers.IO) {
         runCatching { adapter.cancelDiscovery() }

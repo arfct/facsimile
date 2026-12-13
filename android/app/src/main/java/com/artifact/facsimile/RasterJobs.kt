@@ -64,13 +64,63 @@ object RasterJobs {
     }
 
     /**
+     * The most data stored in the printer before each print command: 16 KB. Epson's TM-m30III
+     * takes far more, but the NT-861 is a clone with an undocumented buffer; see
+     * docs/plans/2026-12-13-fast-multi-printer.md. At 576 dots that is 224 rows, 28 mm.
+     */
+    const val STORED_BAND_BYTES = 16_384
+
+    /** Rows in a stored band [rowBytes] wide: the most whole groups of 8 rows within [STORED_BAND_BYTES]. */
+    fun bandRows(rowBytes: Int, bufferBytes: Int = STORED_BAND_BYTES): Int =
+        maxOf(8, bufferBytes / rowBytes / 8 * 8)
+
+    /** GS ( L fn 50: print the graphic stored in the print buffer. */
+    val PRINT_STORED = bytes(0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32)
+
+    /**
+     * Each band of [bandRows] rows stored whole in the print buffer (GS ( L fn 112: monochrome,
+     * scale 1x1, colour 1), then printed (GS ( L fn 50), so the motor runs through it at full
+     * speed however slowly the bytes come.
+     *
+     *     1D 28 4C pL pH 30 70 30 01 01 31 xL xH yL yH d...   p = 10 + bytes, x dots wide, y rows
+     *     1D 28 4C 02 00 30 32
+     */
+    fun storedBands(rows: ByteArray, rowBytes: Int, height: Int, bandRows: Int = bandRows(rowBytes)): ByteArray {
+        val out = ByteArrayOutputStream(rows.size + (height / bandRows + 1) * 24)
+        val dots = rowBytes * 8
+        var top = 0
+        while (top < height) {
+            val lines = minOf(bandRows, height - top)
+            val p = 10 + lines * rowBytes
+            require(p <= 0xFFFF) { "band of $lines rows is too big for GS ( L" }
+            out.write(bytes(0x1D, 0x28, 0x4C, p and 0xFF, p shr 8, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
+                dots and 0xFF, dots shr 8, lines and 0xFF, lines shr 8))
+            out.write(rows, top * rowBytes, lines * rowBytes)
+            out.write(PRINT_STORED)
+            top += lines
+        }
+        return out.toByteArray()
+    }
+
+    /** How the image goes: stored bands, or GS v 0 and the cat dialect ("legacy"). For the job log. */
+    enum class Encoding(val label: String) { STORED_BANDS("stored-bands"), LEGACY("legacy") }
+
+    /** Stored bands for a printer that takes them with the switch on, GS v 0 otherwise. */
+    fun encodingFor(profile: PrinterProfile, storeBands: Boolean): Encoding =
+        if (storeBands && profile.storesBands) Encoding.STORED_BANDS else Encoding.LEGACY
+
+    /**
      * The ESC/POS job for [profile] from 384-dot fax rows: Phomemo's for the M02 family, generic
      * with a cut for the NT-861, scaled to the printer's width; the CTP500's for the CTP500 and P1.
+     * With [storeBands] the NT-861's rows go as stored bands.
      */
-    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile): ByteArray {
+    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false): ByteArray {
         if (!profile.escPosOnly) return EscPos.buildJob(rows, height)
         val (scaled, h) = scale(rows, height, profile.dots)
-        val body = raster(scaled, profile.rowBytes, h)
+        val body = when (encodingFor(profile, storeBands)) {
+            Encoding.STORED_BANDS -> storedBands(scaled, profile.rowBytes, h)
+            Encoding.LEGACY -> raster(scaled, profile.rowBytes, h)
+        }
         return when (profile) {
             PrinterProfile.NT861 -> RECEIPT_HEADER + body + RECEIPT_FOOTER
             else -> PHOMEMO_HEADER + body + PHOMEMO_FOOTER

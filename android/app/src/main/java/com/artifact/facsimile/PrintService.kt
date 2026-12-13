@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Woken by the system when the associated printer comes into range (see
+ * Woken by the system when an associated printer comes into range (see
  * [PrinterCompanion]). Starts [PrintService] when faxes are waiting for it.
  */
 class PrinterCompanionService : CompanionDeviceService() {
@@ -49,10 +49,12 @@ class PrinterCompanionService : CompanionDeviceService() {
     }
 
     private fun appeared(address: String?) {
-        val saved = Printer.get(this).saved.value?.address
-        val waiting = Machine.get(this).let { it.reload(); it.faxes.value.count { f -> f.unprinted } }
+        val printer = Printer.get(this)
+        val saved = BackgroundPrinting.appeared(address, printer.printers.value)
+        val waiting = saved?.let { printer.waitingFor(it.address).size } ?: 0
         logInfo(Tag.PRINTER, "Printer appeared: $address, $waiting waiting")
-        if (!BackgroundPrinting.shouldPrintOnAppear(address, saved, waiting)) return
+        if (!BackgroundPrinting.shouldPrintOnAppear(address, saved?.address, waiting)) return
+        val gate = synchronized(gates) { gates.getOrPut(saved!!.address.uppercase()) { AppearGate(60_000) } }
         if (!gate.admit(SystemClock.elapsedRealtime())) return
         if (!PrintService.start(this)) {
             // No foreground service allowed: print while the system holds this service bound.
@@ -66,13 +68,14 @@ class PrinterCompanionService : CompanionDeviceService() {
     }
 
     companion object {
-        private val gate = AppearGate(60_000)
+        /** One gate per printer: one printer coming and going does not hold another back. */
+        private val gates = mutableMapOf<String, AppearGate>()
     }
 }
 
 /**
- * A short foreground service, type connectedDevice: connects to the saved
- * printer, prints every fax waiting for it, disconnects and stops. Started
+ * A short foreground service, type connectedDevice: connects to each printer
+ * with faxes waiting, prints them (the printers at once), disconnects and stops. Started
  * from the background when the printer appears; a companion app may.
  */
 class PrintService : Service() {
@@ -115,7 +118,7 @@ class PrintService : Service() {
         fun start(context: Context): Boolean {
             val printer = Printer.get(context)
             // startForeground must follow; check now what would make it fail.
-            if (printer.saved.value == null || !printer.hasPermission() || !printer.isBluetoothOn) return false
+            if (!printer.hasEnabled || !printer.hasPermission() || !printer.isBluetoothOn) return false
             return runCatching { context.startForegroundService(Intent(context, PrintService::class.java)) }
                 .onFailure { logError(Tag.PRINTER, "Print service not started: ${it.message}") }
                 .isSuccess
@@ -141,7 +144,9 @@ object PrintNotification {
         return Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("PRINTING FAXES")
-            .setContentText("ON ${Printer.get(context).saved.value?.name?.uppercase() ?: "THE PRINTER"}")
+            .setContentText(Printer.get(context).printers.value.filter { it.enabled }.let { on ->
+                if (on.size == 1) "ON ${on[0].name.uppercase()}" else "ON ${on.size} PRINTERS"
+            })
             .setContentIntent(open)
             .setOngoing(true)
             .build()

@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
         val printer = Printer.get(this)
         printer.connectIfWaiting()
         // Background printing: read the association again, and keep the printer's presence observed.
-        PrinterCompanion.get(this).refresh(printer.saved.value)
+        PrinterCompanion.get(this).refresh(printer.printers.value)
     }
 
     override fun onPause() {

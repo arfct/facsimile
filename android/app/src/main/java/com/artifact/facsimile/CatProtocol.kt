@@ -248,6 +248,12 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
 
     val rowBytes: Int get() = (dots + 7) / 8
 
+    /** Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861. */
+    val storesBands: Boolean get() = this == NT861
+
+    /** Signals a full buffer with XOFF and XON, as a serial receipt printer. Not the Phomemos: their replies are binary. */
+    val xonXoff: Boolean get() = this == NT861
+
     companion object {
         /**
          * By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other `M02` and `T02` the Phomemos;

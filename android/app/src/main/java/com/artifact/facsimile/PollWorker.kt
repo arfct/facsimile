@@ -43,8 +43,8 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val printer = Printer.get(applicationContext)
         val machine = Machine.get(applicationContext)
         machine.reload()
-        val waiting = machine.faxes.value.count { it.unprinted }
-        if (!BackgroundPrinting.shouldPrintAfterPoll(received, printer.isAttached, waiting)) return
+        val waiting = printer.waitingCount
+        if (!BackgroundPrinting.shouldPrintAfterPoll(received, printer.hasEnabled, waiting)) return
         if (!printer.hasPermission() || !printer.isBluetoothOn) return
         try {
             // Allowed from the background for a companion app; without it the print is tried anyway.
