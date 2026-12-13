@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { call, claim, DEV_CODE, number, poll, requestCode, send } from "./helpers";
 
-const station = (num: string, extra: Record<string, unknown> = {}) => ({
+const machine = (num: string, extra: Record<string, unknown> = {}) => ({
   name: "Margot",
   number: num,
   kind: "phone",
@@ -11,10 +11,10 @@ const station = (num: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("claiming a number", () => {
-  it("returns a station id and a token for a good code", async () => {
+  it("returns a machine id and a token for a good code", async () => {
     const num = number();
     expect((await requestCode(num)).status).toBe(202);
-    const r = await call("/api/v1/stations", { method: "POST", body: station(num, { code: DEV_CODE }) });
+    const r = await call("/api/v1/machines", { method: "POST", body: machine(num, { code: DEV_CODE }) });
     expect(r.status).toBe(201);
     const b = (await r.json()) as Record<string, unknown>;
     expect(b.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -26,9 +26,21 @@ describe("claiming a number", () => {
     expect(row?.verified).toBeTypeOf("number");
   });
 
+  it("still answers at the old /stations paths, for builds already installed", async () => {
+    const num = number();
+    const r = await call("/api/v1/stations", { method: "POST", body: machine(num, { code: DEV_CODE }) });
+    expect(r.status).toBe(201);
+    const b = (await r.json()) as { id: string; token: string };
+    const p = await call(`/v1/stations/${b.id}/poll?wait=0`, { token: b.token });
+    expect(p.status).toBe(204);
+    const j = await call(`/v1/stations/${b.id}/journal`, { token: b.token });
+    expect(j.status).toBe(200);
+    expect(await j.json()).toEqual({ transmissions: [] });
+  });
+
   it("refuses a wrong code with 403 code-rejected", async () => {
     const num = number();
-    const r = await call("/api/v1/stations", { method: "POST", body: station(num, { code: "123456" }) });
+    const r = await call("/api/v1/machines", { method: "POST", body: machine(num, { code: "123456" }) });
     expect(r.status).toBe(403);
     expect(await r.json()).toEqual({ error: "code-rejected" });
     // Nothing was claimed.
@@ -36,28 +48,28 @@ describe("claiming a number", () => {
   });
 
   it("refuses a claim with neither code nor token with 401 verification-required", async () => {
-    const r = await call("/api/v1/stations", { method: "POST", body: station(number()) });
+    const r = await call("/api/v1/machines", { method: "POST", body: machine(number()) });
     expect(r.status).toBe(401);
     expect(await r.json()).toEqual({ error: "verification-required" });
-    const r2 = await call("/api/v1/stations", { method: "POST", token: "fx_nope", body: station(number()) });
+    const r2 = await call("/api/v1/machines", { method: "POST", token: "fx_nope", body: machine(number()) });
     expect(r2.status).toBe(401);
     expect(await r2.json()).toEqual({ error: "verification-required" });
   });
 
   it("refuses a code that is not digits with 400", async () => {
     for (const code of [123456, "12a456", "12", ""]) {
-      const r = await call("/api/v1/stations", { method: "POST", body: station(number(), { code }) });
+      const r = await call("/api/v1/machines", { method: "POST", body: machine(number(), { code }) });
       expect(r.status, String(code)).toBe(400);
       expect(await r.json()).toEqual({ error: "bad-code" });
     }
   });
 
-  it("adds a second station to a claimed number with a fresh code", async () => {
+  it("adds a second machine to a claimed number with a fresh code", async () => {
     const num = number();
     const first = await claim("Margot", num);
     const second = await claim("Margot phone 2", num);
     expect(second.id).not.toBe(first.id);
-    // Both stations on the number receive.
+    // Both machines on the number receive.
     const sender = await claim("Nicholas");
     const sent = await send(sender, [num], "<article><p>Hi</p></article>");
     expect(sent.status).toBe(201);
@@ -69,7 +81,7 @@ describe("claiming a number", () => {
   it("adds a bridge with the number's token and no code, verified", async () => {
     const num = number();
     const first = await claim("Margot", num);
-    const r = await call("/api/v1/stations", {
+    const r = await call("/api/v1/machines", {
       method: "POST",
       token: first.token,
       body: { name: "Margot printer", number: num, kind: "bridge", width: 576 },
@@ -78,18 +90,18 @@ describe("claiming a number", () => {
     const second = (await r.json()) as { id: string; token: string; number: string };
     expect(second.id).not.toBe(first.id);
     expect(second.token).not.toBe(first.token);
-    // The second station's token works on its own, and it may send.
-    const j = await call(`/v1/stations/${second.id}/journal`, { token: second.token });
+    // The second machine's token works on its own, and it may send.
+    const j = await call(`/v1/machines/${second.id}/journal`, { token: second.token });
     expect(j.status).toBe(200);
     const other = await claim("Nicholas");
     expect((await send(second, [other.number], "<article><p>Hi</p></article>")).status).toBe(201);
   });
 
-  it("refuses the token of a station on another number with 403", async () => {
+  it("refuses the token of a machine on another number with 403", async () => {
     const num = number();
     await claim("Margot", num);
     const other = await claim("Nicholas");
-    const r = await call("/api/v1/stations", {
+    const r = await call("/api/v1/machines", {
       method: "POST",
       token: other.token,
       body: { name: "Impostor", number: num, kind: "phone", width: 384 },
@@ -109,10 +121,10 @@ describe("claiming a number", () => {
       { ...good, name: "" },
       { ...good, name: "x".repeat(33) },
     ]) {
-      const r = await call("/api/v1/stations", { method: "POST", body: bad });
+      const r = await call("/api/v1/machines", { method: "POST", body: bad });
       expect(r.status, JSON.stringify(bad)).toBe(400);
     }
-    const r = await call("/api/v1/stations", { method: "POST", body: "[]" });
+    const r = await call("/api/v1/machines", { method: "POST", body: "[]" });
     expect(r.status).toBe(400);
   });
 });
@@ -125,16 +137,16 @@ describe("auth", () => {
     expect(r2.status).toBe(401);
   });
 
-  it("polls only its own station", async () => {
+  it("polls only its own machine", async () => {
     const a = await claim("A");
     const b = await claim("B");
-    expect((await call(`/v1/stations/${a.id}/poll`, {})).status).toBe(401);
-    expect((await call(`/v1/stations/${a.id}/poll`, { token: b.token })).status).toBe(403);
-    expect((await call(`/v1/stations/${a.id}/journal`, { token: b.token })).status).toBe(403);
+    expect((await call(`/v1/machines/${a.id}/poll`, {})).status).toBe(401);
+    expect((await call(`/v1/machines/${a.id}/poll`, { token: b.token })).status).toBe(403);
+    expect((await call(`/v1/machines/${a.id}/journal`, { token: b.token })).status).toBe(403);
   });
 
   it("answers unknown paths and methods", async () => {
     expect((await call("/api/v1/nothing")).status).toBe(404);
-    expect((await call("/api/v1/stations")).status).toBe(405);
+    expect((await call("/api/v1/machines")).status).toBe(405);
   });
 });

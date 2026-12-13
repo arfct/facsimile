@@ -15,23 +15,23 @@ import kotlin.math.roundToInt
  * compose sheet (from the FAX button and the share target) and the
  * `send_test` debug hook use this.
  */
-class Sender(private val config: StationConfig?) {
+class Sender(private val config: MachineConfig?) {
     class Failure(message: String) : Exception(message)
 
     suspend fun send(to: List<String>, form: FaxForm, re: String?, message: String?, images: List<Bitmap>): ApiClient.Sent {
-        if (config == null || !config.isRegistered) throw Failure("STATION NOT REGISTERED")
+        if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
         if (numbers.isEmpty()) throw Failure("NO FAX NO.")
         val client = ApiClient(config.server, config.token)
         val photoIds = images.map { image ->
             val jpeg = ImageScaler.jpeg(image) ?: throw Failure("PHOTO OVER 2 MB")
-            val id = Station.newId()
+            val id = Machine.newId()
             client.uploadPhoto(id, jpeg)
             logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
             id
         }
         val html = Payload.html(form, re, message, photoIds.size)
-        val faxId = Station.newId()
+        val faxId = Machine.newId()
         val sent = client.sendFax(faxId, numbers, html, photoIds)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")
         return sent

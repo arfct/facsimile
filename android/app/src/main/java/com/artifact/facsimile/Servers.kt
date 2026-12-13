@@ -2,7 +2,7 @@ package com.artifact.facsimile
 
 import android.os.Build
 
-/** Where a new station registers, unless setup or a debug hook says otherwise. */
+/** Where a new machine registers, unless setup or a debug hook says otherwise. */
 object Servers {
     /** https://facsimile.fyi, except a debug build on an emulator, which uses the host's dev server. */
     val default: String

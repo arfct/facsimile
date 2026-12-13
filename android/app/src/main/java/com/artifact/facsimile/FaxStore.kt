@@ -12,7 +12,7 @@ import java.io.File
  *     recents.json           the last recipients faxed, newest first
  *     people.json            people saved from links: handle and name
  *
- * The station itself (with its token, encrypted) is in [StationPrefs].
+ * The machine itself (with its token, encrypted) is in [MachinePrefs].
  * The app, the widget and the share target are one process, so one folder.
  */
 class FaxStore(val root: File) {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Files in the app group container:
 ///
-///     station.json           the StationConfig, token included
+///     station.json           the MachineConfig, token included (the old name, kept)
 ///     faxes/<id>.png         a rendered fax, 1-bit, `width` pixels wide
 ///     faxes/<id>.json        its SavedFax record
 ///
@@ -43,14 +43,14 @@ struct FaxStore: Sendable {
         return d
     }()
 
-    // MARK: Station
+    // MARK: Machine
 
-    func loadConfig() -> StationConfig? {
+    func loadConfig() -> MachineConfig? {
         guard let data = try? Data(contentsOf: configURL) else { return nil }
-        return try? Self.decoder.decode(StationConfig.self, from: data)
+        return try? Self.decoder.decode(MachineConfig.self, from: data)
     }
 
-    func saveConfig(_ config: StationConfig) throws {
+    func saveConfig(_ config: MachineConfig) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try Self.encoder.encode(config).write(to: configURL, options: .atomic)
     }

@@ -4,7 +4,7 @@ import SwiftUI
 /// at the bottom of the screen, each fax torn from the next. The newest fax
 /// is nearest the slot. There is nothing else in the feed.
 struct RollView: View {
-    @Environment(Station.self) private var station
+    @Environment(Machine.self) private var machine
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -54,7 +54,7 @@ struct RollView: View {
                 slot(paperWidth: CGFloat(Self.paperDots) * pt)
             }
         }
-        .onChange(of: station.printing?.id, initial: true) { _, id in
+        .onChange(of: machine.printing?.id, initial: true) { _, id in
             if id != nil { feed() }
         }
     }
@@ -63,8 +63,8 @@ struct RollView: View {
 
     private func paper(pt: CGFloat) -> some View {
         let width = CGFloat(Self.paperDots) * pt
-        let waiting = Set(station.printQueue.map(\.id))
-        let shown = station.faxes.filter { !waiting.contains($0.id) }
+        let waiting = Set(machine.printQueue.map(\.id))
+        let shown = machine.faxes.filter { !waiting.contains($0.id) }
         return VStack(spacing: 0) {
             ForEach(shown) { fax in
                 faxRow(fax, pt: pt, width: width)
@@ -72,7 +72,7 @@ struct RollView: View {
             // The paper still inside the printer, a lip above the slot, torn
             // where the last fax came off. While a fax prints it is part of
             // that fax's piece.
-            if station.printing == nil {
+            if machine.printing == nil {
                 piece(TornPaper(top: true, bottom: false), width: width) {
                     Palette.paper.frame(width: width, height: Self.lip)
                 }
@@ -93,11 +93,11 @@ struct RollView: View {
     /// when it is cut.
     @ViewBuilder
     private func faxRow(_ fax: SavedFax, pt: CGFloat, width: CGFloat) -> some View {
-        let isPrinting = station.printing?.id == fax.id
+        let isPrinting = machine.printing?.id == fax.id
         let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
-        let unprinted = !isPrinting && station.isUnprinted(fax)
+        let unprinted = !isPrinting && machine.isUnprinted(fax)
         let shape = TornPaper(top: true, bottom: !isPrinting)
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -115,7 +115,7 @@ struct RollView: View {
                 Palette.paper
                     .frame(width: width, height: visibleRows * pt)
                     .overlay(alignment: .top) {
-                        if let image = station.image(for: fax) {
+                        if let image = machine.image(for: fax) {
                             Image(uiImage: image)
                                 .resizable()
                                 .interpolation(.none)
@@ -134,8 +134,8 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if station.printer.chosen != nil, !isPrinting {
-                Button("PRINT", systemImage: "printer") { station.sendToPrinter(fax) }
+            if machine.printer.chosen != nil, !isPrinting {
+                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
             }
         }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
@@ -172,7 +172,7 @@ struct RollView: View {
                 Button(action: onSetup) {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("STATION")
+                .accessibilityLabel("MACHINE")
             }
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(Color(white: 0.45))
@@ -185,7 +185,7 @@ struct RollView: View {
     // MARK: Feeding
 
     private func feed() {
-        guard let fax = station.printing else { return }
+        guard let fax = machine.printing else { return }
         feedTask?.cancel()
         let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         printedRows = 0
@@ -213,7 +213,7 @@ struct RollView: View {
             sounds.cut()
             Log.debug.info("Printed \(fax.id, privacy: .public)")
             try? await Task.sleep(for: .milliseconds(400))
-            station.finishedPrinting()
+            machine.finishedPrinting()
         }
     }
 }

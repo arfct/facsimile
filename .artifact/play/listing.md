@@ -170,8 +170,8 @@ where noted:
 
 | Play's data type | What it is here | Rests on |
 |---|---|---|
-| Personal info: Phone number | The number claimed as the station. Kept by the server; sent to Twilio to text the code. | `POST /api/v1/verifications`, `POST /api/v1/stations`; D1 `stations`, `numbers`. |
-| Personal info: Name | The station's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/stations` field `name`. |
+| Personal info: Phone number | The number claimed as the station. Kept by the server; sent to Twilio to text the code. | `POST /api/v1/verifications`, `POST /api/v1/machines`; D1 `stations`, `numbers`. |
+| Personal info: Name | The station's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/machines` field `name`. |
 | Personal info: Email address | Optional. Only if a person claims an email address in place of a number; the code goes by Cloudflare Email Sending from hello@facsimile.fyi. | The plan's "Email addresses". |
 | Personal info: User IDs | The station's ID and its bearer token (hashed on the server). | D1 `stations.id`, `stations.token_hash`. |
 | Messages: Other in-app messages | The text of a fax. Held until printed at every station it was sent to, and 99 hours at most (`HOLD_MS` in `server/src/store.ts`). | `POST /api/v1/faxes`; R2. |

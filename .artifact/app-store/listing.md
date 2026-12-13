@@ -158,8 +158,8 @@ is tied to a phone number) and all for **App Functionality** only:
 
 | Apple's data type | What it is here | Rests on |
 |---|---|---|
-| Contact Info: Phone Number | The number claimed as the station. Sent to the server and kept. Sent to Twilio, which texts the code. | `POST /api/v1/verifications` and `POST /api/v1/stations` in the plan's "Accounts"; D1 tables `stations` and `numbers`. |
-| Contact Info: Name | The station's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/stations` field `name`; D1 `stations.name`. |
+| Contact Info: Phone Number | The number claimed as the station. Sent to the server and kept. Sent to Twilio, which texts the code. | `POST /api/v1/verifications` and `POST /api/v1/machines` in the plan's "Accounts"; D1 tables `stations` and `numbers`. |
+| Contact Info: Name | The station's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/machines` field `name`; D1 `stations.name`. |
 | Contact Info: Email Address | Only if a person claims an email address in place of a number. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | The plan's "Email addresses". |
 | User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every station it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2 `faxes/<id>.html`; deleted when every transmission is finished; `HOLD_MS` in `server/src/store.ts`; R2 lifecycle rule. |
 | User Content: Photos or Videos | Photos in a fax, scaled to 576 pixels wide on the phone before upload. Held the same way. | `PUT /api/v1/photos/{id}`; R2. |

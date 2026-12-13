@@ -31,7 +31,7 @@ describe("ENABLE_PHONE off", () => {
   });
 
   it("refuses to claim a number by code or by token", async () => {
-    const byCode = await direct(OFF, "/api/v1/stations", {
+    const byCode = await direct(OFF, "/api/v1/machines", {
       name: "M",
       number: number(),
       kind: "phone",
@@ -41,11 +41,11 @@ describe("ENABLE_PHONE off", () => {
     expect(byCode.status).toBe(403);
     expect(await byCode.json()).toEqual({ error: "phone-disabled" });
 
-    // A station claimed while numbers were on cannot add another to its number.
+    // A machine claimed while numbers were on cannot add another to its number.
     const held = await claim("M");
     const byToken = await direct(
       OFF,
-      "/api/v1/stations",
+      "/api/v1/machines",
       { name: "B", number: held.number, kind: "bridge", width: 384 },
       held.token,
     );
@@ -57,7 +57,7 @@ describe("ENABLE_PHONE off", () => {
     const mail = `x${crypto.randomUUID().slice(0, 8)}@example.com`;
     const dev = { ...OFF, TWILIO_ACCOUNT_SID: "", TWILIO_AUTH_TOKEN: "", TWILIO_FROM: "" };
     expect((await direct(dev, "/api/v1/verifications", { number: mail })).status).toBe(202);
-    const r = await direct(dev, "/api/v1/stations", {
+    const r = await direct(dev, "/api/v1/machines", {
       name: "M",
       number: mail,
       kind: "phone",

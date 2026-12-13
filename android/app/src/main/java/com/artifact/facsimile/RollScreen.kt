@@ -102,15 +102,15 @@ object Roll {
 
 @Composable
 fun RollScreen(
-    station: Station,
+    machine: Machine,
     onSetup: () -> Unit,
     onCompose: () -> Unit,
     onReply: (Party) -> Unit = {},
     onAddSender: (Party) -> Unit = {},
 ) {
-    val faxes by station.faxes.collectAsState()
-    val printing by station.printing.collectAsState()
-    val queue by station.queue.collectAsState()
+    val faxes by machine.faxes.collectAsState()
+    val printing by machine.printing.collectAsState()
+    val queue by machine.queue.collectAsState()
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
     val attached by printer.saved.collectAsState()
@@ -156,7 +156,7 @@ fun RollScreen(
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         logInfo(Tag.DEBUG, "Printed ${fax.id}")
         delay(400)
-        station.finishedPrinting()
+        machine.finishedPrinting()
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(ground)) {
@@ -184,7 +184,7 @@ fun RollScreen(
                 for (fax in shown) {
                     val isPrinting = printing?.id == fax.id
                     FaxPiece(
-                        image = station.image(fax),
+                        image = machine.image(fax),
                         fax = fax,
                         ppd = ppd,
                         paperWidth = paperWidth,
@@ -352,7 +352,7 @@ private fun Slot(paperWidth: Dp, onSetup: () -> Unit, onCompose: () -> Unit, mod
                 Icon(Icons.Filled.Edit, contentDescription = "SEND A FAX", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = onSetup) {
-                Icon(Icons.Filled.Settings, contentDescription = "STATION", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Settings, contentDescription = "MACHINE", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
         }
     }

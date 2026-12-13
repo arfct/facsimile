@@ -80,7 +80,7 @@ class ClaimTest {
     @Test fun unverifiedSend() {
         val r = Recipient("PEER", "+15105550199")
         assertEquals(
-            "NOT SENT. THIS STATION'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND.",
+            "NOT SENT. THIS MACHINE'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND.",
             sendFailure(ApiError(403, "unverified"), r),
         )
     }

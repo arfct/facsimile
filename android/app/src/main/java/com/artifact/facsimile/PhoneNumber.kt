@@ -8,8 +8,8 @@ import java.util.Locale
  * The same rules as iOS (ios/Shared/PhoneNumber.swift):
  * - a number already written with a country code (`+44 20 7946 0958`, or `0044…`);
  * - a North American number (`(510) 555-0142`, `1 510 555 0142`) when the
- *   region is `1`, the region of the station's own number, or of the phone's
- *   locale before the station has one.
+ *   region is `1`, the region of the machine's own number, or of the phone's
+ *   locale before the machine has one.
  * Anything else is null. Other national formats are not handled.
  */
 object PhoneNumber {
@@ -22,8 +22,8 @@ object PhoneNumber {
     fun localeRegion(locale: Locale = Locale.getDefault()): String? = if (locale.country in nanp) "1" else null
 
     /**
-     * A station's address as typed: a number, made E.164 as [e164] does, or an
-     * email address (a station kind the app does not mention), checked simply
+     * A machine's address as typed: a number, made E.164 as [e164] does, or an
+     * email address (a machine kind the app does not mention), checked simply
      * as the server does and lower-cased. As `PhoneNumber.address` on iOS.
      */
     fun address(raw: String, region: String?): String? {

@@ -115,9 +115,18 @@ struct StoreTests {
     @Test func configRoundTrip() throws {
         let store = tempStore()
         #expect(store.loadConfig() == nil)
-        let c = StationConfig(server: "http://localhost:8791", name: "N", number: "+15105550142", stationID: "s", token: "t")
+        let c = MachineConfig(server: "http://localhost:8791", name: "N", number: "+15105550142", machineID: "s", token: "t")
         try store.saveConfig(c)
         #expect(store.loadConfig() == c)
+    }
+
+    @Test func configSavedBeforeTheRenameLoads() throws {
+        let store = tempStore()
+        let old = #"{"server":"http://localhost:8791","name":"N","number":"+151****0142","stationID":"s","token":"t","width":384}"#
+        try FileManager.default.createDirectory(at: store.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: store.configURL)
+        #expect(store.loadConfig()?.machineID == "s")
+        #expect(store.loadConfig()?.isRegistered == true)
     }
 
     @Test func recentsNewestFirstNoDuplicates() {
@@ -277,16 +286,16 @@ struct HandleHeaderTests {
         #expect(APIClient.handle(fromHeader: "TOO-SHORT") == nil)
     }
 
-    @Test func stationClaimedBeforeHandlesLearnsItsHandle() throws {
+    @Test func machineClaimedBeforeHandlesLearnsItsHandle() throws {
         let store = FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        try store.saveConfig(StationConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", stationID: "s", token: "t"))
+        try store.saveConfig(MachineConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", machineID: "s", token: "t"))
         let defaults = try #require(UserDefaults(suiteName: "handle-\(UUID().uuidString)"))
-        let station = Station(store: store, printer: PrinterService(defaults: defaults))
-        #expect(station.config?.handle == nil)
-        station.learn(handle: nil)
-        #expect(station.config?.handle == nil)
-        station.learn(handle: "7K3M9QXA2F")
-        #expect(station.config?.handle == "7K3M9QXA2F")
+        let machine = Machine(store: store, printer: PrinterService(defaults: defaults))
+        #expect(machine.config?.handle == nil)
+        machine.learn(handle: nil)
+        #expect(machine.config?.handle == nil)
+        machine.learn(handle: "7K3M9QXA2F")
+        #expect(machine.config?.handle == "7K3M9QXA2F")
         #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
     }
 }

@@ -1,4 +1,4 @@
-// Email addresses as stations (hidden). The real path runs with a fake EMAIL
+// Email addresses as machines (hidden). The real path runs with a fake EMAIL
 // binding that keeps what it was asked to send; no mail leaves the test.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +82,7 @@ describe("email addresses", () => {
     expect(cleanEmail(`${"a".repeat(65)}@example.com`)).toBeNull();
   });
 
-  it("masks an address as one station shows it to another", () => {
+  it("masks an address as one machine shows it to another", () => {
     expect(maskEmail("margot@example.com")).toBe("m***@example.com");
     expect(mask("margot@example.com")).toBe("m***@example.com");
     expect(mask("+15105550188")).toBe("+151****0188");
@@ -112,10 +112,10 @@ describe("email addresses", () => {
     });
     expect((await worker.fetch(ask as Parameters<typeof worker.fetch>[0], devEnv)).status).toBe(202);
     expect(mail.sent).toHaveLength(0);
-    const r = await call("/api/v1/stations", { method: "POST", body: claimBody(addr.toUpperCase(), DEV_CODE) });
+    const r = await call("/api/v1/machines", { method: "POST", body: claimBody(addr.toUpperCase(), DEV_CODE) });
     expect(r.status).toBe(201);
     expect(((await r.json()) as { number: string }).number).toBe(addr.toLowerCase());
-    const wrong = await call("/api/v1/stations", { method: "POST", body: claimBody(email(), "123456") });
+    const wrong = await call("/api/v1/machines", { method: "POST", body: claimBody(email(), "123456") });
     expect(wrong.status).toBe(403);
   });
 
@@ -139,10 +139,10 @@ describe("email addresses", () => {
     expect(dump).not.toContain(`"${code}"`);
     expect(dump).not.toContain(`:${code}`);
 
-    const ok = await real(mail.binding, "/api/v1/stations", claimBody(addr, code));
+    const ok = await real(mail.binding, "/api/v1/machines", claimBody(addr, code));
     expect(ok.status).toBe(201);
     // Used once.
-    const again = await real(mail.binding, "/api/v1/stations", claimBody(addr, code));
+    const again = await real(mail.binding, "/api/v1/machines", claimBody(addr, code));
     expect(again.status).toBe(403);
     expect(await again.json()).toEqual({ error: "code-rejected" });
   });
@@ -153,12 +153,12 @@ describe("email addresses", () => {
     await real(mail.binding, "/api/v1/verifications", { number: addr });
     const code = codeIn(mail.sent[0]);
     const wrong = code === "000001" ? "000002" : "000001";
-    const r = await real(mail.binding, "/api/v1/stations", claimBody(addr, wrong));
+    const r = await real(mail.binding, "/api/v1/machines", claimBody(addr, wrong));
     expect(r.status).toBe(403);
     expect(await r.json()).toEqual({ error: "code-rejected" });
     // Ten minutes on: the right code is no good.
     await env.DB.prepare("UPDATE email_codes SET expires = expires - ?").bind(CODE_TTL_MS).run();
-    expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, code))).status).toBe(403);
+    expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, code))).status).toBe(403);
   });
 
   it(`takes ${MAX_WRONG - 1} wrong guesses, but not ${MAX_WRONG}`, async () => {
@@ -169,9 +169,9 @@ describe("email addresses", () => {
       const code = codeIn(mail.sent[0]);
       const wrong = code === "999999" ? "999998" : "999999";
       for (let i = 0; i < wrongs; i++) {
-        expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, wrong))).status).toBe(403);
+        expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, wrong))).status).toBe(403);
       }
-      return (await real(mail.binding, "/api/v1/stations", claimBody(addr, code))).status;
+      return (await real(mail.binding, "/api/v1/machines", claimBody(addr, code))).status;
     };
     expect(await tryWith(MAX_WRONG - 1)).toBe(201);
     expect(await tryWith(MAX_WRONG)).toBe(403);
@@ -184,9 +184,9 @@ describe("email addresses", () => {
     await real(mail.binding, "/api/v1/verifications", { number: addr });
     const [first, second] = mail.sent.map(codeIn);
     if (first !== second) {
-      expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, first as string))).status).toBe(403);
+      expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, first as string))).status).toBe(403);
     }
-    expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, second as string))).status).toBe(201);
+    expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, second as string))).status).toBe(201);
   });
 
   it("answers 503 verification-unavailable without the binding or when the send fails", async () => {
@@ -194,7 +194,7 @@ describe("email addresses", () => {
     const r = await real(undefined, "/api/v1/verifications", { number: addr });
     expect(r.status).toBe(503);
     expect(await r.json()).toEqual({ error: "verification-unavailable" });
-    expect((await real(undefined, "/api/v1/stations", claimBody(addr, "123456"))).status).toBe(503);
+    expect((await real(undefined, "/api/v1/machines", claimBody(addr, "123456"))).status).toBe(503);
 
     const failing = fakeMail(true);
     const f = await real(failing.binding, "/api/v1/verifications", { number: addr });
@@ -216,11 +216,11 @@ describe("email addresses", () => {
     expect(mail.sent).toHaveLength(1);
     const code = codeIn(mail.sent[0]);
     if (code !== DEV_CODE) {
-      expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, DEV_CODE), { extra: twilio })).status).toBe(
+      expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, DEV_CODE), { extra: twilio })).status).toBe(
         403,
       );
     }
-    expect((await real(mail.binding, "/api/v1/stations", claimBody(addr, code), { extra: twilio })).status).toBe(201);
+    expect((await real(mail.binding, "/api/v1/machines", claimBody(addr, code), { extra: twilio })).status).toBe(201);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -234,7 +234,7 @@ describe("email addresses", () => {
     expect(await r.json()).toEqual({ error: "too-many-requests" });
   });
 
-  it("sends from an address station to a number station and back, masked on the paper", async () => {
+  it("sends from an address machine to a number machine and back, masked on the paper", async () => {
     const addr = email();
     const margot = await claim("Margot", addr);
     const nicholas = await claim("Nicholas", number());
@@ -268,11 +268,11 @@ describe("email addresses", () => {
     const mail = fakeMail();
     await real(mail.binding, "/api/v1/verifications", { number: addr });
     const code = codeIn(mail.sent[0]);
-    await real(mail.binding, "/api/v1/stations", claimBody(addr, code === "111111" ? "222222" : "111111"));
-    const created = await real(mail.binding, "/api/v1/stations", claimBody(addr, code));
-    const station = (await created.json()) as { id: string; token: string; number: string };
+    await real(mail.binding, "/api/v1/machines", claimBody(addr, code === "111111" ? "222222" : "111111"));
+    const created = await real(mail.binding, "/api/v1/machines", claimBody(addr, code));
+    const machine = (await created.json()) as { id: string; token: string; number: string };
     const other = await claim("Nicholas");
-    await send({ ...station }, [other.number], HTML);
+    await send({ ...machine }, [other.number], HTML);
     await send(other, [addr], HTML);
     await real(fakeMail(true).binding, "/api/v1/verifications", { number: email() });
     expect(lines.length).toBeGreaterThan(3);
@@ -280,6 +280,6 @@ describe("email addresses", () => {
     expect(all).not.toContain(addr);
     expect(all).not.toContain("@");
     expect(all).not.toMatch(new RegExp(`(^|[^0-9a-f-])${code}([^0-9a-f-]|$)`));
-    expect(all).not.toContain(station.token);
+    expect(all).not.toContain(machine.token);
   });
 });

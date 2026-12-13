@@ -24,7 +24,7 @@ async function expectForgotten(faxId: string) {
 }
 
 describe("sending and receiving", () => {
-  it("registers two stations, sends, polls, prints, and deletes the fax", async () => {
+  it("registers two machines, sends, polls, prints, and deletes the fax", async () => {
     const margot = await claim(
       "Margot",
       "+15105550188".replace("0188", String(1000 + Math.floor(Math.random() * 8999))),
@@ -66,7 +66,7 @@ describe("sending and receiving", () => {
     );
     expect((await poll(nicholas)).status).toBe(204);
     expect((await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).status).toBe(404);
-    const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
+    const j = await call(`/v1/machines/${nicholas.id}/journal`, { token: nicholas.token });
     expect(((await j.json()) as { transmissions: unknown[] }).transmissions).toEqual([]);
   });
 
@@ -78,7 +78,7 @@ describe("sending and receiving", () => {
     const rep = await report(margot, sent.id);
     expect(rep.transmissions[0]).toMatchObject({ to: nicholas.number, state: "sent", result: null, attempts: 1 });
     expect(typeof rep.transmissions[0]?.start).toBe("string");
-    const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
+    const j = await call(`/v1/machines/${nicholas.id}/journal`, { token: nicholas.token });
     const journal = (await j.json()) as { transmissions: Record<string, unknown>[] };
     expect(journal.transmissions[0]).toMatchObject({ id: t.id, result: null, from: { name: "MARGOT" } });
     expect(JSON.stringify(journal)).not.toContain("Noodles");
@@ -106,7 +106,7 @@ describe("sending and receiving", () => {
     expect(sent.body.transmissions).toHaveLength(1);
   });
 
-  it("sends one transmission to each station on a number, and keeps content until both are done", async () => {
+  it("sends one transmission to each machine on a number, and keeps content until both are done", async () => {
     const margot = await claim("Margot");
     const phone = await claim("Nicholas");
     const printer = await claim("Nicholas printer", phone.number, phone.token);
@@ -117,7 +117,7 @@ describe("sending and receiving", () => {
     expect(a.id).not.toBe(b.id);
     await call(`/v1/transmissions/${a.id}/printed`, { method: "POST", token: phone.token });
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
-    // A station cannot confirm another station's transmission.
+    // A machine cannot confirm another machine's transmission.
     expect((await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: phone.token })).status).toBe(404);
     await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: printer.token });
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
@@ -175,11 +175,11 @@ describe("sending and receiving", () => {
     expect(c.id).toBe(a.id);
   });
 
-  it("gives a station claimed later the faxes still held for its number", async () => {
+  it("gives a machine claimed later the faxes still held for its number", async () => {
     const margot = await claim("Margot");
     const oldPhone = await claim("Nicholas");
     const sent = await send(margot, [oldPhone.number], HTML);
-    // The old station takes it and never confirms.
+    // The old machine takes it and never confirms.
     expect((await poll(oldPhone)).status).toBe(200);
     const newPhone = await claim("Nicholas", oldPhone.number);
     const r = await poll(newPhone);
@@ -190,11 +190,11 @@ describe("sending and receiving", () => {
     const rep = await report(margot, sent.id);
     expect(rep.transmissions).toHaveLength(2);
     expect(rep.transmissions[1]).toMatchObject({ result: "OK" });
-    // The old station's copy is still held for it.
+    // The old machine's copy is still held for it.
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
   });
 
-  it("gives a station claimed later nothing that has printed everywhere", async () => {
+  it("gives a machine claimed later nothing that has printed everywhere", async () => {
     const margot = await claim("Margot");
     const phone = await claim("Nicholas");
     await send(margot, [phone.number], HTML);
@@ -237,7 +237,7 @@ describe("sending and receiving", () => {
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
     expect(await env.CONTENT.head(`photos/${photoId}`)).toBeNull();
     expect((await poll(nicholas)).status).toBe(204);
-    // A station claimed now gets nothing from it.
+    // A machine claimed now gets nothing from it.
     expect((await poll(await claim("Nicholas", nicholas.number))).status).toBe(204);
   });
 

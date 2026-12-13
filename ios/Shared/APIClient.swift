@@ -29,7 +29,7 @@ struct APIClient: Sendable {
         self.token = token
     }
 
-    init?(config: StationConfig) {
+    init?(config: MachineConfig) {
         guard let url = URL(string: config.server) else { return nil }
         self.init(server: url, token: config.token)
     }
@@ -62,7 +62,7 @@ struct APIClient: Sendable {
     func register(name: String, number: String, code: String?, kind: String = "phone", width: Int = 384) async throws -> Registration {
         var body: [String: Any] = ["name": name, "number": number, "kind": kind, "width": width]
         if let code { body["code"] = code }
-        let data = try await send("POST", "/api/v1/stations", json: body, auth: false, expect: [200, 201])
+        let data = try await send("POST", "/api/v1/machines", json: body, auth: false, expect: [200, 201])
         return try JSONDecoder().decode(Registration.self, from: data)
     }
 
@@ -86,10 +86,10 @@ struct APIClient: Sendable {
 
     // MARK: Receiving
 
-    /// The transmission's raw JSON, or nil for `204`, and this station's
+    /// The transmission's raw JSON, or nil for `204`, and this machine's
     /// handle from the `Facsimile-Handle` header every poll response carries.
-    func poll(stationID: String, wait: Int = 25) async throws -> (data: Data?, handle: String?) {
-        let request = makeRequest("GET", "/v1/stations/\(stationID)/poll?wait=\(wait)", auth: true)
+    func poll(machineID: String, wait: Int = 25) async throws -> (data: Data?, handle: String?) {
+        let request = makeRequest("GET", "/v1/machines/\(machineID)/poll?wait=\(wait)", auth: true)
         let (data, response) = try await Self.session.data(for: request)
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0

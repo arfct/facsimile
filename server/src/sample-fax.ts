@@ -1,9 +1,9 @@
-// The review account's sample faxes (src/review.ts): every station claimed on
-// REVIEW_ADDRESS receives these, in this order, from the house station.
+// The review account's sample faxes (src/review.ts): every machine claimed on
+// REVIEW_ADDRESS receives these, in this order, from the house machine.
 // Everything a reviewer is sent is in this file, so it is the same every time.
 // The picture is the wordmark from site/img/icon.png (180 x 180 PNG).
 
-/** The sender's name: the house station's. */
+/** The sender's name: the house machine's. */
 export const SAMPLE_FROM_NAME = "Facsimile";
 
 export interface SampleFax {
@@ -26,7 +26,7 @@ export const SAMPLE_FAXES: readonly SampleFax[] = [
   {
     html:
       '<article data-form="standard" data-checks="review"><h1>How to send one</h1>' +
-      "<p>Open FAX at the bottom left of the roll. Put an address in TO: this station's own works. " +
+      "<p>Open FAX at the bottom left of the roll. Put an address in TO: this machine's own works. " +
       "Write a message and tap SEND. It prints here within a few seconds.</p></article>",
     photos: [],
   },

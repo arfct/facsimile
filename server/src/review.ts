@@ -8,14 +8,14 @@
 //   build sends, so an older build signs in with whatever six digits are
 //   typed. Claims are limited to REVIEW_CLAIMS_PER_ADDRESS an hour from one
 //   client address (`429 too-many-requests`).
-// - Each station claimed on it receives the sample faxes in src/sample-fax.ts,
-//   in order, from the house station, and nothing held from earlier: every
+// - Each machine claimed on it receives the sample faxes in src/sample-fax.ts,
+//   in order, from the house machine, and nothing held from earlier: every
 //   reviewer's device starts with the same roll. The samples are ordinary
 //   faxes, deleted from the server once printed like any other; the app keeps
 //   what it printed on its roll, and a new sign-in gets a fresh set.
 // - Nobody else can fax it (a recipient on the review address is `unclaimed`
 //   to every other sender), and it can fax only itself: a fax from it goes to
-//   the sending station alone, so reviewers on two devices do not see each
+//   the sending machine alone, so reviewers on two devices do not see each
 //   other's faxes, and an open sign-in cannot be used to fax real people.
 import { cleanEmail } from "./email";
 import { SAMPLE_FAXES, SAMPLE_FROM_NAME } from "./sample-fax";
@@ -23,7 +23,7 @@ import { type Env, htmlKey, log, photoKey } from "./store";
 
 export const REVIEW_CLAIMS_PER_ADDRESS = 10;
 
-// The house station: the sender of the sample faxes. Its address is not a
+// The house machine: the sender of the sample faxes. Its address is not a
 // number or an email address, so it can never be claimed, faxed or given a
 // handle, and its token hash is not a SHA-256 digest, so no token matches it.
 // It is printed as given (`mask` leaves addresses without `+` or `@` alone).
@@ -70,8 +70,8 @@ async function ensureHouse(env: Env, now: number): Promise<void> {
   ]);
 }
 
-/** Sends the sample faxes, in order, to a station just claimed on the review address. */
-export async function deliverSamples(env: Env, station: { id: string; number: string }, now = Date.now()) {
+/** Sends the sample faxes, in order, to a machine just claimed on the review address. */
+export async function deliverSamples(env: Env, machine: { id: string; number: string }, now = Date.now()) {
   await ensureHouse(env, now);
   const tids: string[] = [];
   for (const sample of SAMPLE_FAXES) {
@@ -108,11 +108,11 @@ export async function deliverSamples(env: Env, station: { id: string; number: st
       ),
       env.DB.prepare(
         "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, NULL, ?)",
-      ).bind(tid, faxId, station.id, station.number, now),
+      ).bind(tid, faxId, machine.id, machine.number, now),
     ]);
     tids.push(tid);
   }
-  const machine = env.MACHINE.get(env.MACHINE.idFromName(station.id));
-  for (const tid of tids) await machine.enqueue(tid);
-  log("samples-delivered", { station: station.id, transmissions: tids.length });
+  const queue = env.MACHINE.get(env.MACHINE.idFromName(machine.id));
+  for (const tid of tids) await queue.enqueue(tid);
+  log("samples-delivered", { machine: machine.id, transmissions: tids.length });
 }
