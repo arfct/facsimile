@@ -11,7 +11,7 @@ const file = (path: string) => env.ASSETS.fetch(`https://facsimile.fyi${path}`, 
 
 describe("the site", () => {
   it.each([
-    ["/", "<h1>Fax your friends.</h1>"],
+    ["/", "<h1>Fax your friends on the go.</h1>"],
     ["/privacy", "<h1>Privacy</h1>"],
     ["/terms", "<h1>Terms</h1>"],
     ["/support", "<h1>Support</h1>"],
