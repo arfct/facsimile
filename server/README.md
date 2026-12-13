@@ -30,6 +30,11 @@ through Twilio Messaging. In production these are Workers secrets:
 The number must pass Twilio's toll-free verification before texts to US and
 Canadian numbers are delivered; until then Twilio accepts each send and the
 carrier blocks it (error 30032), so the app waits for a code that never comes.
+So `ENABLE_PHONE`, a var in `wrangler.jsonc`, is `"false"` until the number is
+approved: then no number can be claimed, by code or by token, and only email
+addresses can. Asking for a code for a number, or claiming one, answers
+`403 { "error": "phone-disabled" }`, and nothing is sent. Anything but `"true"`
+is off.
 
 Without all three, `POST /api/v1/verifications` and a claim by code answer
 `503 { "error": "verification-unavailable" }`, and nobody can claim a number.
@@ -142,6 +147,7 @@ call except asking for a code and claiming by code needs
 - `202`, no body. The Worker texts a six-digit code to the number through
   Twilio Messaging: `FACSIMILE CODE 123456. IT WORKS ONCE, FOR 10 MINUTES.`
   and a last line `@facsimile.fyi #123456`, for iOS and the browser to offer it.
+- `403` `phone-disabled` for a number while `ENABLE_PHONE` is off.
 - `400` `bad-number` if `number` is not E.164, or Twilio will not text it
   (not a mobile, a country not allowed, or the number texted STOP).
 - `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
@@ -163,6 +169,8 @@ limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
   the digits texted to the number.
 - `201` `{ id, token, number, name, kind, width, handle }`. The token is shown
   once and stored as a SHA-256 hash. `handle` is the address's handle (below).
+- `403` `phone-disabled` for a number while `ENABLE_PHONE` is off, by code or
+  by token.
 - `403` `code-rejected` for a wrong, used or expired code. A code dies at
   the fifth wrong guess.
 - `400` `bad-code` if `code` is not a string of 4 to 10 digits.

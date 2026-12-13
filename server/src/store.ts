@@ -12,6 +12,8 @@ declare global {
       TWILIO_ACCOUNT_SID?: string;
       TWILIO_AUTH_TOKEN?: string;
       TWILIO_FROM?: string;
+      // "true" lets numbers be claimed; anything else allows email addresses only.
+      ENABLE_PHONE?: string;
       // .dev.vars and tests only: accepted as the code when Twilio is not set.
       VERIFY_DEV_CODE?: string;
       // Cloudflare Email Sending: codes for email-address stations.

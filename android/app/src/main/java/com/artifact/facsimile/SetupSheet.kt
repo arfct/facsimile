@@ -175,7 +175,8 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("setup-number"),
                 )
                 Text(
-                    "YOUR PHONE NUMBER IS THIS STATION'S FAX NO. A CODE GOES TO IT BY TEXT MESSAGE.",
+                    // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
+                    "FOR NOW, WRITE AN EMAIL ADDRESS AS THE FAX NO. A CODE GOES TO IT BY EMAIL. TEXT MESSAGES TO PHONES COME LATER.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 6.dp),

@@ -110,6 +110,13 @@ export function devVerifier(code: string): Verifier {
 const hasTwilio = (env: VerifyEnv) => Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
 
 /**
+ * Whether numbers can be claimed at all. ENABLE_PHONE is a var in
+ * wrangler.jsonc, "false" until the toll-free number passes Twilio's
+ * verification; anything but "true" is off. Email addresses are not affected.
+ */
+export const phoneEnabled = (env: { ENABLE_PHONE?: string }) => env.ENABLE_PHONE === "true";
+
+/**
  * The dev code when VERIFY_DEV_CODE is set and the Twilio secrets are not:
  * then no text or mail is sent, and this code proves any number or address.
  * A Worker with the Twilio secrets never takes it.
