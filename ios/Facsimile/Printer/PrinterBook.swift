@@ -22,8 +22,37 @@ enum PrinterBook {
         var q = p
         q.enabled = list[i].enabled
         q.storeBands = list[i].storeBands
+        q.rotate = list[i].rotate
         out[i] = q
         return out
+    }
+
+    // The default machine: ON SCREEN (nil) or one printer. It gets every
+    // fax; a printer that is the default is always on.
+    // docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+
+    /// UserDefaults key of the default machine: `on-screen` or a printer's ID.
+    static let defaultKey = "defaultMachine"
+    static let onScreen = "on-screen"
+
+    static func encodeDefault(_ id: UUID?) -> String { id?.uuidString ?? onScreen }
+
+    /// The default from what is stored: ON SCREEN (nil), or a printer in
+    /// `list`. Nothing stored (a new install, or one from before machines)
+    /// makes the first printer that is on the default, or ON SCREEN with
+    /// none. A printer no longer in the list falls back to ON SCREEN.
+    static func defaultOf(_ stored: String?, _ list: [PrinterChoice]) -> UUID? {
+        switch stored {
+        case nil: list.first(where: \.enabled)?.id
+        case onScreen: nil
+        case let s?: UUID(uuidString: s).flatMap { id in list.contains { $0.id == id } ? id : nil }
+        }
+    }
+
+    /// The printers a received fax goes to: the default, and every other
+    /// printer that is on.
+    static func receivers(_ list: [PrinterChoice], _ defaultMachine: UUID?) -> [PrinterChoice] {
+        list.filter { $0.enabled || $0.id == defaultMachine }
     }
 
     static func remove(_ list: [PrinterChoice], _ id: UUID) -> [PrinterChoice] { list.filter { $0.id != id } }

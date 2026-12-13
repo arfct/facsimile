@@ -115,6 +115,15 @@ enum CatProtocol {
             }
         }
 
+        /// Prints the fax upside down by default, so its bottom comes out
+        /// first: the Phomemo M02 family. docs/plans/2026-12-13-fast-multi-printer.md.
+        var rotatesByDefault: Bool {
+            switch self {
+            case .m02, .m02s, .m02pro: true
+            case .ctp500, .p1, .nt861: false
+            }
+        }
+
         /// Dots a row.
         var dots: Int {
             switch self {

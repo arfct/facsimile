@@ -85,6 +85,11 @@ struct PrintRows: Equatable, Sendable {
         }
     }
 
+    /// The fax turned 180°, so it prints bottom first.
+    func rotated() -> PrintRows {
+        PrintRows(rows: RasterJobs.rotate180(rows: rows, rowBytes: Self.rowBytes, height: height, dots: Self.dots), height: height)
+    }
+
     /// The rows scaled to `dots` wide, keeping aspect.
     func scaled(to dots: Int) -> (rows: [UInt8], height: Int) {
         RasterJobs.scale(rows: rows, height: height, to: dots)
@@ -92,12 +97,15 @@ struct PrintRows: Equatable, Sendable {
 
     /// The whole ESC/POS job for a printer profile: the CTP500's for the
     /// CTP500 and the P1, Phomemo's for the M02 family, generic ESC/POS with
-    /// a cut for the NT-861, the rows scaled to the printer's width.
-    func escPosJob(for profile: CatProtocol.Profile, storeBands: Bool = false) -> [UInt8] {
-        let (rows, height) = scaled(to: profile.dots)
+    /// a cut for the NT-861, the rows scaled to the printer's width. With
+    /// `rotate` the image is turned 180° after scaling, before encoding (the
+    /// whole image, then any bands).
+    func escPosJob(for profile: CatProtocol.Profile, storeBands: Bool = false, rotate: Bool = false) -> [UInt8] {
+        let (wide, height) = scaled(to: profile.dots)
         let rowBytes = (profile.dots + 7) / 8
+        let rows = rotate ? RasterJobs.rotate180(rows: wide, rowBytes: rowBytes, height: height, dots: profile.dots) : wide
         switch profile {
-        case .ctp500, .p1: return escPosJob()
+        case .ctp500, .p1: return rotate ? rotated().escPosJob() : escPosJob()
         case .m02, .m02s, .m02pro: return RasterJobs.phomemoJob(rows: rows, rowBytes: rowBytes, height: height)
         case .nt861: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, storeBands: storeBands)
         }

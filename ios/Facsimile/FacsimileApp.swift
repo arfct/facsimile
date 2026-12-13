@@ -97,7 +97,7 @@ struct RootView: View {
         )
             .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
                 #if DEBUG
-                SetupView(drive: DebugHooks.setupDrive(machine: machine), openPrinter: DebugHooks.opensPrinter)
+                SetupView(drive: DebugHooks.setupDrive(machine: machine), openPage: DebugHooks.opensPage(machine: machine))
                 #else
                 SetupView()
                 #endif

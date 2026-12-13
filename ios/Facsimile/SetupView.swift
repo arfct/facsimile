@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// One sheet, two steps. First the machine's name and number (and in debug
-/// builds the server) and SEND CODE; then the code texted to the number and
-/// CLAIM. Claiming a number is the whole account.
+/// FAX NUMBER: one sheet, two steps. First the machine's name and number
+/// (and in debug builds the server) and SEND CODE; then the code texted to
+/// the number and CLAIM. Claiming a number is the whole account. Below, the
+/// MACHINES a fax comes out on (`MachinesSection`).
 struct SetupView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -24,8 +25,8 @@ struct SetupView: View {
     }
 
     var drive: Drive?
-    /// Opens on the Printer page.
-    var openPrinter = false
+    /// Opens on this page (debug).
+    var openPage: Page?
 
     @State private var name = ""
     @State private var number = ""
@@ -39,7 +40,9 @@ struct SetupView: View {
     @State private var path: [Page] = []
 
     enum Page: Hashable {
-        case printer
+        /// A machine's page: a printer, or ON SCREEN with nil.
+        case machine(UUID?)
+        case addMachine
     }
 
     var body: some View {
@@ -60,20 +63,16 @@ struct SetupView: View {
                         LabeledContent("MACHINE", value: PhoneNumber.display(config.number))
                     }
                 }
-                Section {
-                    NavigationLink(value: Page.printer) {
-                        LabeledContent("PRINTER", value: Self.printersText(machine.printer.printers))
-                    }
-                    .accessibilityIdentifier("setup-printer")
-                }
+                if step == .number { MachinesSection() }
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {
-                case .printer: PrinterView()
+                case .machine(let id): MachineView(id: id)
+                case .addMachine: AddMachineView()
                 }
             }
             .font(.body.monospaced())
-            .navigationTitle("MACHINE")
+            .navigationTitle("FAX NUMBER")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .interactiveDismissDisabled(machine.needsSetup)
@@ -87,9 +86,9 @@ struct SetupView: View {
         }
         .task {
             // A push while the sheet is still coming up is dropped.
-            guard openPrinter, path.isEmpty else { return }
+            guard let openPage, path.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            path = [.printer]
+            path = [openPage]
         }
         .task {
             if let drive { await run(drive) }
@@ -250,16 +249,5 @@ struct SetupView: View {
         code = CodeEntry.clean(drive.code)
         try? await Task.sleep(for: pause)
         await claim(sentTo)
-    }
-}
-
-extension SetupView {
-    /// The PRINTER row: NONE, the one printer's name, or how many are on.
-    static func printersText(_ list: [PrinterChoice]) -> String {
-        switch list.count {
-        case 0: "NONE"
-        case 1: list[0].name.uppercased()
-        default: "\(list.filter(\.enabled).count) OF \(list.count) ON"
-        }
     }
 }

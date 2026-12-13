@@ -172,7 +172,7 @@ struct RollView: View {
                 Button(action: onSetup) {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("MACHINE")
+                .accessibilityLabel("FAX NUMBER")
             }
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(Color(white: 0.45))

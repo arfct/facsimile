@@ -180,11 +180,8 @@ struct MultiPrinterTests {
         #expect(q.drop(stone.id).of(netum.id) == ["f1"])
     }
 
-    @Test func setupShowsHowManyAreOn() {
-        #expect(SetupView.printersText([]) == "NONE")
-        #expect(SetupView.printersText([netum]) == "TM-M30III")
-        #expect(SetupView.printersText([netum, stone, m02]) == "2 OF 3 ON")
-        #expect(PrinterView.statusText(.ready, enabled: false) == "OFF")
-        #expect(PrinterView.statusText(.waiting, waiting: 2) == "NOT IN RANGE, 2 WAITING")
+    @Test func machineRowsSayModelAndState() {
+        #expect(MachineView.statusText(.ready, enabled: false) == "OFF")
+        #expect(MachineView.statusText(.waiting, waiting: 2) == "NOT IN RANGE, 2 WAITING")
     }
 }

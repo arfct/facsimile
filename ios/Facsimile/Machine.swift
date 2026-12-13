@@ -246,12 +246,13 @@ final class Machine {
         unprinted.contains(fax.id) && !isSending(fax.id)
     }
 
-    /// Prints a fax on every printer that is on, each on its own. The fax
+    /// Prints a fax on the default machine and every printer that is on,
+    /// each on its own (the default printer is always on). The fax
     /// waits in a printer's queue until that printer's paper has it, so one
     /// that does not print (or is cut off by the app being suspended) prints
     /// when that printer next connects.
     func sendToPrinter(_ fax: SavedFax) {
-        let on = printer.enabled
+        let on = printer.receivers
         guard !on.isEmpty else { return }
         changeQueues { $0.add(fax.id, to: on) }
         for p in on where sending[p.id]?.contains(fax.id) != true {

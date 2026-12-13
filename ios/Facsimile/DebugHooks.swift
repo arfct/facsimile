@@ -27,7 +27,8 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
+///     FACSIMILE_SHOW=setup|machine|add-machine|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
+///                                  machine (or printer): the first printer's page; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
@@ -53,9 +54,14 @@ enum DebugHooks {
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
-    /// FACSIMILE_SHOW=printer: setup opens on its Printer page.
-    static var opensPrinter: Bool {
-        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "printer"
+    /// FACSIMILE_SHOW=machine (or printer): FAX NUMBER opens on the first
+    /// printer's page (ON SCREEN's with none); add-machine: on ADD MACHINE.
+    static func opensPage(machine: Machine) -> SetupView.Page? {
+        switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
+        case "machine", "printer": .machine(machine.printer.printers.first?.id)
+        case "add-machine": .addMachine
+        default: nil
+        }
     }
 
     static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
@@ -97,11 +103,12 @@ enum DebugHooks {
             loadFixtures(into: machine)
         }
         if env["FACSIMILE_FAKE_PRINTERS"] == "1" {
+            let m02 = UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000003")!
             machine.printer.debugReplace([
+                PrinterChoice(id: m02, name: "M02 Pro", dialect: .escpos),
                 PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000001")!, name: "TM-m30III", dialect: .escpos),
-                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat),
-                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000003")!, name: "M02 Pro", enabled: false),
-            ])
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat, enabled: false),
+            ], default: m02)
             Log.debug.info("Added three made-up printers")
         }
         if env["FACSIMILE_UNPRINTED"] == "1" {
@@ -125,7 +132,7 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer": showPrinter()
+        case "printer", "machine", "add-machine": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)

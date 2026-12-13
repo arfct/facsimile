@@ -29,6 +29,36 @@ enum RasterJobs {
         return (out, outHeight)
     }
 
+    /// `rows` (`rowBytes` a row, `height` rows, `dots` dots of each row used)
+    /// turned 180°: the last row first, each row right to left, so the fax
+    /// comes out bottom first. Dot (x, y) moves to (dots − 1 − x,
+    /// height − 1 − y); padding bits past `dots` stay white.
+    static func rotate180(rows: [UInt8], rowBytes: Int, height: Int, dots: Int? = nil) -> [UInt8] {
+        let used = dots ?? rowBytes * 8
+        let n = rowBytes * height
+        var out = [UInt8](repeating: 0, count: n)
+        if used == rowBytes * 8 {
+            for i in 0..<n { out[n - 1 - i] = Self.reversed[Int(rows[i])] }
+            return out
+        }
+        for y in 0..<height {
+            let from = y * rowBytes
+            let to = (height - 1 - y) * rowBytes
+            for x in 0..<used where rows[from + x / 8] & (0x80 >> UInt8(x % 8)) != 0 {
+                let tx = used - 1 - x
+                out[to + tx / 8] |= 0x80 >> UInt8(tx % 8)
+            }
+        }
+        return out
+    }
+
+    /// Each byte with its bits in the other order.
+    private static let reversed: [UInt8] = (0..<256).map { b in
+        var r: UInt8 = 0
+        for i in 0..<8 where b & (1 << i) != 0 { r |= 0x80 >> UInt8(i) }
+        return r
+    }
+
     /// GS v 0 blocks for whole rows `rowBytes` wide.
     static func raster(rows: [UInt8], rowBytes: Int, height: Int) -> [UInt8] {
         var out: [UInt8] = []

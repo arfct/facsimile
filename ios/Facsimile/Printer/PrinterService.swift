@@ -57,15 +57,19 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     /// Sends the image as stored bands (GS ( L) where the model takes them;
     /// off falls back to GS v 0.
     var storeBands: Bool
+    /// Prints the fax rotated 180°, so its bottom comes out first. On for
+    /// the M02 family.
+    var rotate: Bool
 
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
-         enabled: Bool = true, storeBands: Bool? = nil) {
+         enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil) {
         self.id = id
         self.name = name
         self.profile = profile ?? CatProtocol.Profile(name: name)
         self.dialect = dialect
         self.enabled = enabled
         self.storeBands = storeBands ?? self.profile.storesBands
+        self.rotate = rotate ?? self.profile.rotatesByDefault
     }
 
     /// A printer remembered before profiles takes its profile from its name;
@@ -77,7 +81,8 @@ struct PrinterChoice: Codable, Equatable, Sendable {
                   profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
                   dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
                   enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
-                  storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands))
+                  storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands),
+                  rotate: try c.decodeIfPresent(Bool.self, forKey: .rotate))
     }
 }
 
@@ -200,6 +205,10 @@ final class PrinterService: NSObject {
     /// The one printer of before the list, when it was moved into the list
     /// at launch: its unprinted faxes are queued for it.
     @ObservationIgnored private(set) var migrated: PrinterChoice?
+    /// The default machine: nil for ON SCREEN, or a printer. It gets every
+    /// fax; a printer that is the default is always on.
+    /// docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+    private(set) var defaultMachine: UUID?
 
     /// Called each time a printer connects and answers, with its ID.
     @ObservationIgnored var onReady: (@MainActor (UUID) -> Void)?
@@ -233,6 +242,39 @@ final class PrinterService: NSObject {
             save()
             log.info("Moved \(self.migrated?.name ?? "-", privacy: .public) into the printer list")
         }
+        loadDefault()
+    }
+
+    /// The default as stored; the first time, the first printer that is on,
+    /// or ON SCREEN.
+    private func loadDefault() {
+        let stored = defaults.string(forKey: PrinterBook.defaultKey)
+        let d = PrinterBook.defaultOf(stored, printers)
+        defaultMachine = d
+        if stored != PrinterBook.encodeDefault(d) {
+            defaults.set(PrinterBook.encodeDefault(d), forKey: PrinterBook.defaultKey)
+            if stored == nil { log.info("Default machine: \(d.flatMap { self.printer($0)?.name } ?? "ON SCREEN", privacy: .public)") }
+        }
+        // A printer that is the default is on.
+        if let d, printer(d)?.enabled == false { update(d) { $0.enabled = true } }
+    }
+
+    func isDefault(_ id: UUID) -> Bool { defaultMachine == id }
+
+    /// The printers a received fax goes to: the default, and every other
+    /// printer that is on.
+    var receivers: [PrinterChoice] { PrinterBook.receivers(printers, defaultMachine) }
+
+    /// Makes a printer the default machine, or ON SCREEN with nil. A printer
+    /// made the default turns on.
+    func setDefault(_ id: UUID?) {
+        if let id {
+            guard let p = printer(id) else { return }
+            if !p.enabled { setEnabled(id, true) }
+        }
+        defaultMachine = id
+        defaults.set(PrinterBook.encodeDefault(id), forKey: PrinterBook.defaultKey)
+        log.info("Default machine: \(id.flatMap { self.printer($0)?.name } ?? "ON SCREEN", privacy: .public)")
     }
 
     /// Starts Bluetooth at launch when a printer is added (permission was
@@ -273,6 +315,8 @@ final class PrinterService: NSObject {
 
     /// Turns a printer on or off. Off lets go of it; on reconnects.
     func setEnabled(_ id: UUID, _ on: Bool) {
+        // The default prints every fax: make another machine the default first.
+        if !on, isDefault(id) { return }
         update(id) { $0.enabled = on }
         if on {
             reconnect(id)
@@ -286,8 +330,11 @@ final class PrinterService: NSObject {
 
     func setStoreBands(_ id: UUID, _ on: Bool) { update(id) { $0.storeBands = on } }
 
+    func setRotate(_ id: UUID, _ on: Bool) { update(id) { $0.rotate = on } }
+
     /// Removes a printer: its link goes; the caller drops its queue.
     func remove(_ id: UUID) {
+        if isDefault(id) { setDefault(nil) }
         links[id]?.drop()
         links[id] = nil
         printers = PrinterBook.remove(printers, id)
@@ -298,12 +345,13 @@ final class PrinterService: NSObject {
     }
 
     /// Debug builds: printers made up for screens, none of them reachable.
-    func debugReplace(_ list: [PrinterChoice]) {
+    func debugReplace(_ list: [PrinterChoice], default id: UUID? = nil) {
         for l in links.values { l.drop() }
         links = [:]
         printers = list
         statuses = [:]
         save()
+        setDefault(id)
     }
 
     // MARK: Adding
@@ -805,7 +853,8 @@ final class PrinterLink: NSObject {
         if dialect == .escpos { return try await runEscPos(rows, to: p, via: w, choice: current) }
         // Out of paper or an open lid would swallow the job without a word.
         if let state = await askState(timeout: 1.5), state.blocking { throw PrinterError.notReady }
-        let job = await Task.detached(priority: .userInitiated) { rows.job(for: profile) }.value
+        let rotate = current.rotate
+        let job = await Task.detached(priority: .userInitiated) { (rotate ? rows.rotated() : rows).job(for: profile) }.value
         let before = stateReplies
         let start = Date()
         try await sendPaced(job, to: p, via: w, profile: profile)
@@ -823,7 +872,8 @@ final class PrinterLink: NSObject {
     private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic, choice: PrinterChoice) async throws {
         let profile = choice.profile
         let storeBands = choice.storeBands
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands) }.value
+        let rotate = choice.rotate
+        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
         let pacing = PrinterPacing.choose(profile: profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
                                           withResponse: w.properties.contains(.write), escPosLink: true)
         let start = Date()
