@@ -68,7 +68,7 @@
   <li>Your contacts. On iPhone the app reads them on the phone, with your permission, so you can pick who to fax; if you refuse you can still type a number. On Android the app cannot read your contacts at all: you pick one from Android's own contact picker, which gives the app only that contact's name and number, or you type a number. Either way only the number you choose is sent, with that fax.</li>
   <li>Your location, health or financial information, browsing or search history, purchases, or an advertising identifier.</li>
   <li>Analytics or usage data. There is no advertising, analytics or other third-party code in the apps.</li>
-  <li>The verification code. For a phone number, Twilio holds the code and the server asks Twilio whether the one you typed is right.</li>
+  <li>The verification code. The server keeps only a scrambled form of it (a hash), for ten minutes, and deletes it once it is used.</li>
 </ul>
 <p>The server's own logs record events with phone and fax IDs and counts. They do not carry phone numbers, names or the contents of a fax.</p>
 
@@ -78,7 +78,7 @@
 <h2>Who handles it</h2>
 <ul>
   <li><strong>Cloudflare</strong> hosts the server, its database and its file storage. Every request from the apps and to this site passes through Cloudflare, which sees the network address it comes from.</li>
-  <li><strong>Twilio</strong> sends the six-digit code to your phone number by text and checks it, through its Verify service. Twilio receives your phone number for that purpose.</li>
+  <li><strong>Twilio</strong> sends the six-digit code to your phone number by text. Twilio receives your phone number and the text for that purpose.</li>
   <li><strong>Cloudflare Email Sending</strong> sends a code that goes by email instead of by text.</li>
 </ul>
 <p>Nothing is sold, and nothing is shared with anyone else. Each of these companies handles the data under its own privacy policy.</p>
@@ -95,7 +95,7 @@
 <p>The apps talk to the server over HTTPS. Faxes are not encrypted end to end: the server can read a fax's text and photos while it holds them. Don't fax anything you would not write on a postcard.</p>
 
 <h2>Deleting your data</h2>
-<p>There is no way yet to remove your phone from your number or release the number from inside the app. Email <a href="mailto:support@artifact.com">support@artifact.com</a> from any address, give the phone number, and say what you want removed. You may be asked to show the number is yours. <a href="/support#delete">Deleting your station and your faxes</a> on the support page lists what is deleted and what is kept.</p>
+<p>There is no way yet to remove your phone from your number or release the number from inside the app. Email <a href="mailto:support@artifact.com">support@artifact.com</a> from any address, give the phone number, and say what you want removed. You may be asked to show the number is yours. <a href="/support#delete">Deleting your machine and your faxes</a> on the support page lists what is deleted and what is kept.</p>
 
 <h2>This website</h2>
 <p>This site sets no cookies, runs no scripts and loads nothing from any other site. It has no analytics.</p>

@@ -31,7 +31,7 @@ struct Recipient: Codable, Sendable, Hashable, Identifiable {
     /// The address as a row shows it.
     var displayAddress: String { handle.map { "~" + $0 } ?? PhoneNumber.display(number) }
 
-    /// The name of the picker's first row, this station's own number.
+    /// The name of the picker's first row, this machine's own number.
     static let myselfName = "Myself"
 }
 

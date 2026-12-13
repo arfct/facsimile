@@ -67,10 +67,10 @@ sealed interface SendState {
 }
 
 /**
- * A 403 `unverified` from the server: this station was claimed before
+ * A 403 `unverified` from the server: this machine was claimed before
  * verification, or without a code, and may not send until it is claimed again.
  */
-const val UNVERIFIED_TEXT = "NOT SENT. THIS STATION'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
+const val UNVERIFIED_TEXT = "NOT SENT. THIS MACHINE'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
 
 fun isUnverified(e: Throwable): Boolean = e is ApiError && e.status == 403 && e.body == "unverified"
 
@@ -81,30 +81,30 @@ fun sendFailure(e: Throwable, recipient: Recipient): String = when {
     else -> "NOT SENT. ${(e.message ?: e.javaClass.simpleName).uppercase()}"
 }
 
-/** A recipient no station answers to: a number nobody claimed, or a handle the server does not know. */
+/** A recipient no machine answers to: a number nobody claimed, or a handle the server does not know. */
 fun unclaimed(recipient: Recipient): String =
-    if (recipient.handle != null) "NO STATION HAS THE HANDLE ${recipient.handle}." else "NO STATION HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
+    if (recipient.handle != null) "NO MACHINE HAS THE HANDLE ${recipient.handle}." else "NO MACHINE HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
 
 /**
  * The FAX sheet: TO, FORM, RE and the message. The in-app FAX button and the
- * share target both open it. It renders nothing; the receiving station does.
+ * share target both open it. It renders nothing; the receiving machine does.
  */
 @Composable
 fun ComposeSheet(
-    station: Station,
+    machine: Machine,
     content: SharedContent,
     initialTo: String?,
     initial: Recipient? = null,
     onDone: () -> Unit,
 ) {
-    val config by station.config.collectAsState()
-    val people by station.people.collectAsState()
+    val config by machine.config.collectAsState()
+    val people by machine.people.collectAsState()
     val scope = rememberCoroutineScope()
-    val recents = remember { station.store.recentRecipients() }
+    val recents = remember { machine.store.recentRecipients() }
     var recipient by remember {
         mutableStateOf(
             initial ?: initialTo?.let { to ->
-                recents.firstOrNull { it.number == to } ?: station.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
+                recents.firstOrNull { it.number == to } ?: machine.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
             } ?: recents.firstOrNull(),
         )
     }
@@ -119,7 +119,7 @@ fun ComposeSheet(
 
     if (picking) {
         RecipientPicker(
-            region = station.region(),
+            region = machine.region(),
             ownNumber = config?.number,
             people = people.map { it.recipient },
             recents = recents,
@@ -146,7 +146,7 @@ fun ComposeSheet(
                     images = content.images,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
-                if (refused == null) station.remember(r)
+                if (refused == null) machine.remember(r)
                 if (refused != null) {
                     SendState.Failed(unclaimed(r))
                 } else {
@@ -238,7 +238,7 @@ fun ComposeSheet(
                 }
             }
             if (!registered) {
-                Notice("THIS STATION IS NOT SET UP. OPEN FACSIMILE FIRST.")
+                Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
             }
             when (val s = state) {
                 SendState.Editing -> Unit
@@ -260,7 +260,7 @@ private fun Notice(text: String) {
 }
 
 /**
- * The TO sheet: a search over MYSELF (this station's own number), the saved
+ * The TO sheet: a search over MYSELF (this machine's own number), the saved
  * people and the recent recipients, a row for a typed number, and CHOOSE A
  * CONTACT, which opens the system's contact picker. The app holds no contacts
  * permission; the picker returns the one number chosen.

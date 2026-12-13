@@ -361,30 +361,30 @@ struct BackgroundPrintingTests {
 
     @Test func connectPrintsUnprintedOldestFirstSkippingThoseOnTheirWay() {
         let roll = ["a", "b", "c", "d"].map(fax)
-        let list = Station.toPrint(faxes: roll, unprinted: ["d", "b", "c"], sending: ["c"])
+        let list = Machine.toPrint(faxes: roll, unprinted: ["d", "b", "c"], sending: ["c"])
         #expect(list.map(\.id) == ["b", "d"])
-        #expect(Station.toPrint(faxes: roll, unprinted: [], sending: []).isEmpty)
+        #expect(Machine.toPrint(faxes: roll, unprinted: [], sending: []).isEmpty)
         // An unprinted ID with no fax on the roll is not printed.
-        #expect(Station.toPrint(faxes: roll, unprinted: ["gone"], sending: []).isEmpty)
+        #expect(Machine.toPrint(faxes: roll, unprinted: ["gone"], sending: []).isEmpty)
     }
 
     @Test func refreshWaitsWhileAJobIsGoing() {
         for status in [PrinterService.Status.idle, .waiting, .ready, .failed("X")] {
-            #expect(Station.keepsWaiting(status: status, busy: true, unprinted: false))
+            #expect(Machine.keepsWaiting(status: status, busy: true, unprinted: false))
         }
-        #expect(Station.keepsWaiting(status: .connecting, busy: false, unprinted: false))
-        #expect(Station.keepsWaiting(status: .printing, busy: false, unprinted: false))
+        #expect(Machine.keepsWaiting(status: .connecting, busy: false, unprinted: false))
+        #expect(Machine.keepsWaiting(status: .printing, busy: false, unprinted: false))
     }
 
     @Test func refreshWaitsForAStandingConnectOnlyWithFaxesToPrint() {
-        #expect(Station.keepsWaiting(status: .waiting, busy: false, unprinted: true))
-        #expect(Station.keepsWaiting(status: .failed("X"), busy: false, unprinted: true))
-        #expect(!Station.keepsWaiting(status: .waiting, busy: false, unprinted: false))
-        #expect(!Station.keepsWaiting(status: .failed("X"), busy: false, unprinted: false))
+        #expect(Machine.keepsWaiting(status: .waiting, busy: false, unprinted: true))
+        #expect(Machine.keepsWaiting(status: .failed("X"), busy: false, unprinted: true))
+        #expect(!Machine.keepsWaiting(status: .waiting, busy: false, unprinted: false))
+        #expect(!Machine.keepsWaiting(status: .failed("X"), busy: false, unprinted: false))
     }
 
     @Test func refreshStopsWhenReadyAndIdleOrWithoutBluetooth() {
-        #expect(!Station.keepsWaiting(status: .ready, busy: false, unprinted: true))
-        #expect(!Station.keepsWaiting(status: .idle, busy: false, unprinted: true))
+        #expect(!Machine.keepsWaiting(status: .ready, busy: false, unprinted: true))
+        #expect(!Machine.keepsWaiting(status: .idle, busy: false, unprinted: true))
     }
 }

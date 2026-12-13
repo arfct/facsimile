@@ -5,8 +5,8 @@ import Foundation
 /// The first build converts two kinds of input:
 /// - a number already written with a country code (`+44 20 7946 0958`, or `0044…`);
 /// - a North American number (`(510) 555-0142`, `1 510 555 0142`) when the
-///   region is `+1`, which is the region of the station's own number, or of
-///   the phone's locale before the station has one.
+///   region is `+1`, which is the region of the machine's own number, or of
+///   the phone's locale before the machine has one.
 /// Anything else returns nil. Other national formats are not handled.
 enum PhoneNumber {
     /// The calling code taken from an E.164 number, as far as the first
@@ -23,8 +23,8 @@ enum PhoneNumber {
         return nil
     }
 
-    /// A station's address as typed: a number, made E.164 as `e164` does, or
-    /// an email address (a station kind the app does not mention), checked
+    /// A machine's address as typed: a number, made E.164 as `e164` does, or
+    /// an email address (a machine kind the app does not mention), checked
     /// simply as the server does and lower-cased. The contact picker lists a
     /// contact's email addresses through it too.
     static func address(_ raw: String, region: String?) -> String? {

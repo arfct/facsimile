@@ -2,19 +2,19 @@ import BackgroundTasks
 import SwiftUI
 import WidgetKit
 
-/// Makes the station, and with it the printer's Bluetooth central, at
+/// Makes the machine, and with it the printer's Bluetooth central, at
 /// launch rather than when a view first asks: iOS relaunches the app in the
 /// background to hand back the printer's connection, and the central must
 /// exist with its restore identifier by the end of launch.
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    lazy var station = Station()
+    lazy var machine = Machine()
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         if let centrals = launchOptions?[.bluetoothCentrals] as? [String] {
-            Log.station.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
+            Log.machine.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
         }
-        _ = station
+        _ = machine
         return true
     }
 }
@@ -24,22 +24,22 @@ struct FacsimileApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
 
-    private var station: Station { appDelegate.station }
+    private var machine: Machine { appDelegate.machine }
 
     static let refreshTaskID = "com.artifact.facsimile.poll"
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(station)
+                .environment(machine)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                station.reload()
-                station.startPolling()
+                machine.reload()
+                machine.startPolling()
             case .background:
-                station.stopPolling()
+                machine.stopPolling()
                 Self.scheduleRefresh()
             default:
                 break
@@ -53,12 +53,12 @@ struct FacsimileApp: App {
             let start = Date()
             await Self.scheduleRefresh()
             do {
-                let got = try await station.pollOnce(wait: 5)
-                Log.station.info("Background refresh polled; transmission \(got)")
+                let got = try await machine.pollOnce(wait: 5)
+                Log.machine.info("Background refresh polled; transmission \(got)")
             } catch {
-                Log.station.error("Background refresh poll failed: \(error.localizedDescription, privacy: .public)")
+                Log.machine.error("Background refresh poll failed: \(error.localizedDescription, privacy: .public)")
             }
-            await station.finishPrinting(by: start.addingTimeInterval(25))
+            await machine.finishPrinting(by: start.addingTimeInterval(25))
         }
     }
 
@@ -69,20 +69,20 @@ struct FacsimileApp: App {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
-            Log.station.error("Could not schedule refresh: \(error.localizedDescription, privacy: .public)")
+            Log.machine.error("Could not schedule refresh: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
 
 struct RootView: View {
-    @Environment(Station.self) private var station
+    @Environment(Machine.self) private var machine
     @State private var showSetup = false
     /// The FAX sheet, with the recipient it opens on (from the add sheet or
     /// REPLY), or nil for the last recipient.
     @State private var composing: ComposeRequest?
     /// The link the add sheet is showing.
     @State private var adding: DeepLink?
-    /// A link opened before setup, kept until the station is claimed.
+    /// A link opened before setup, kept until the machine is claimed.
     @State private var pendingLink: DeepLink?
     /// What to do once the add sheet has gone: FAX opens the FAX sheet.
     @State private var afterAdd: Recipient?
@@ -97,7 +97,7 @@ struct RootView: View {
         )
             .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
                 #if DEBUG
-                SetupView(drive: DebugHooks.setupDrive(station: station), openPrinter: DebugHooks.opensPrinter)
+                SetupView(drive: DebugHooks.setupDrive(machine: machine), openPrinter: DebugHooks.opensPrinter)
                 #else
                 SetupView()
                 #endif
@@ -123,28 +123,28 @@ struct RootView: View {
             }
             .onOpenURL { url in
                 guard let link = DeepLink.parse(url) else {
-                    Log.station.info("Ignored link \(url.absoluteString, privacy: .public)")
+                    Log.machine.info("Ignored link \(url.absoluteString, privacy: .public)")
                     return
                 }
-                Log.station.info("Link to \(link.handle, privacy: .public)")
+                Log.machine.info("Link to \(link.handle, privacy: .public)")
                 open(link)
             }
-            .onChange(of: station.config?.isRegistered == true) { _, registered in
+            .onChange(of: machine.config?.isRegistered == true) { _, registered in
                 if registered, !showSetup { openPendingLink() }
             }
             .task {
                 guard !debugStarted else { return }
                 debugStarted = true
                 #if DEBUG
-                await DebugHooks.run(station: station, showSetup: { showSetup = true }, showCompose: { compose(to: nil) },
+                await DebugHooks.run(machine: machine, showSetup: { showSetup = true }, showCompose: { compose(to: nil) },
                                      showPrinter: { showSetup = true })
                 #endif
                 var skip = false
                 #if DEBUG
                 skip = DebugHooks.env["FACSIMILE_SKIP_SETUP"] == "1"
                 #endif
-                if station.needsSetup, !skip, composing == nil, adding == nil { showSetup = true }
-                station.startPolling()
+                if machine.needsSetup, !skip, composing == nil, adding == nil { showSetup = true }
+                machine.startPolling()
             }
     }
 
@@ -154,9 +154,9 @@ struct RootView: View {
 
     /// Shows the add sheet for a link, or keeps it until setup is done.
     private func open(_ link: DeepLink) {
-        if station.needsSetup {
+        if machine.needsSetup {
             pendingLink = link
-            Log.station.info("Link kept until setup")
+            Log.machine.info("Link kept until setup")
             return
         }
         composing = nil
@@ -164,7 +164,7 @@ struct RootView: View {
     }
 
     private func openPendingLink() {
-        guard let link = pendingLink, !station.needsSetup else { return }
+        guard let link = pendingLink, !machine.needsSetup else { return }
         pendingLink = nil
         Task {
             // Let the setup sheet finish going before the next comes up.

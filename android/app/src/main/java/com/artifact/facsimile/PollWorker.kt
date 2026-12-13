@@ -20,30 +20,30 @@ import java.util.concurrent.TimeUnit
  */
 class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val station = Station.get(applicationContext)
-        if (station.needsSetup) return Result.success()
-        if (station.isPolling) {
-            logInfo(Tag.STATION, "Worker: the app is polling; nothing to do")
+        val machine = Machine.get(applicationContext)
+        if (machine.needsSetup) return Result.success()
+        if (machine.isPolling) {
+            logInfo(Tag.MACHINE, "Worker: the app is polling; nothing to do")
             return Result.success()
         }
         return try {
             var count = 0
             // Drain what is waiting, a few at most.
-            while (count < 5 && station.pollOnce(wait = 5, printNow = false)) count++
-            logInfo(Tag.STATION, "Worker polled; $count transmissions")
+            while (count < 5 && machine.pollOnce(wait = 5, printNow = false)) count++
+            logInfo(Tag.MACHINE, "Worker polled; $count transmissions")
             printReceived(count)
             Result.success()
         } catch (e: Exception) {
-            logError(Tag.STATION, "Worker poll failed: ${e.message}")
+            logError(Tag.MACHINE, "Worker poll failed: ${e.message}")
             Result.retry()
         }
     }
 
     private suspend fun printReceived(received: Int) {
         val printer = Printer.get(applicationContext)
-        val station = Station.get(applicationContext)
-        station.reload()
-        val waiting = station.faxes.value.count { it.unprinted }
+        val machine = Machine.get(applicationContext)
+        machine.reload()
+        val waiting = machine.faxes.value.count { it.unprinted }
         if (!BackgroundPrinting.shouldPrintAfterPoll(received, printer.isAttached, waiting)) return
         if (!printer.hasPermission() || !printer.isBluetoothOn) return
         try {

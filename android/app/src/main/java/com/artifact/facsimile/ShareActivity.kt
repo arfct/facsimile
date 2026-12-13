@@ -26,7 +26,7 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val station = Station.get(this)
+        val machine = Machine.get(this)
         val to = recipientOf(intent)
         logInfo(Tag.SHARE, "Share ${intent.action} ${intent.type}, shortcut recipient ${to != null}")
         lifecycleScope.launch {
@@ -34,7 +34,7 @@ class ShareActivity : ComponentActivity() {
         }
         setContent {
             FacsimileTheme {
-                content?.let { c -> ComposeSheet(station, c, to) { finish() } }
+                content?.let { c -> ComposeSheet(machine, c, to) { finish() } }
             }
         }
     }

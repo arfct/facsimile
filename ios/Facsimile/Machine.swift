@@ -2,13 +2,13 @@ import Foundation
 import UIKit
 import WidgetKit
 
-/// This phone as a station: registers, long-polls while the app is open,
+/// This phone as a machine: registers, long-polls while the app is open,
 /// renders each transmission, saves it, confirms it.
 @MainActor
 @Observable
-final class Station {
+final class Machine {
     let store: FaxStore
-    var config: StationConfig?
+    var config: MachineConfig?
     /// Every fax on the roll, oldest first.
     var faxes: [SavedFax] = []
     /// The fax now feeding out of the slot, if any.
@@ -47,16 +47,16 @@ final class Station {
         let (number, url) = try Self.validate(number: rawNumber, server: server)
         do {
             let codeRequired = try await APIClient(server: url).requestCode(number: number)
-            Log.station.info("Code requested")
+            Log.machine.info("Code requested")
             return (number, codeRequired)
         } catch {
             let failure = ClaimFailure.from(error)
-            Log.station.error("Code request failed: \(String(describing: failure), privacy: .public)")
+            Log.machine.error("Code request failed: \(String(describing: failure), privacy: .public)")
             throw failure
         }
     }
 
-    /// True when saving changes only the name of the station already set up:
+    /// True when saving changes only the name of the machine already set up:
     /// no code is needed for that.
     func isRename(number rawNumber: String, server: String) -> Bool {
         guard let current = config, current.isRegistered,
@@ -64,7 +64,7 @@ final class Station {
         return current.number == number && current.server == server
     }
 
-    /// Renames the station set up already, keeping its claim.
+    /// Renames the machine set up already, keeping its claim.
     func rename(_ name: String) throws {
         guard var current = config else { return }
         current.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -79,15 +79,15 @@ final class Station {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
-            let next = StationConfig(server: server, name: name, number: number, stationID: reg.id, token: reg.token, handle: reg.handle)
+            let next = MachineConfig(server: server, name: name, number: number, machineID: reg.id, token: reg.token, handle: reg.handle)
             try store.saveConfig(next)
             stopPolling()
             config = next
-            Log.station.info("Registered station \(reg.id, privacy: .public)")
+            Log.machine.info("Registered machine \(reg.id, privacy: .public)")
             startPolling()
         } catch {
             let failure = ClaimFailure.from(error)
-            Log.station.error("Register failed: \(String(describing: failure), privacy: .public)")
+            Log.machine.error("Register failed: \(String(describing: failure), privacy: .public)")
             throw failure
         }
     }
@@ -116,13 +116,13 @@ final class Station {
                     return
                 } catch {
                     if Task.isCancelled { return }
-                    Log.station.error("Poll failed: \(error.localizedDescription, privacy: .public); retry in \(backoff) s")
+                    Log.machine.error("Poll failed: \(error.localizedDescription, privacy: .public); retry in \(backoff) s")
                     try? await Task.sleep(for: .seconds(backoff))
                     backoff = min(backoff * 2, 30)
                 }
             }
         }
-        Log.station.info("Polling started")
+        Log.machine.info("Polling started")
     }
 
     func stopPolling() {
@@ -133,15 +133,15 @@ final class Station {
     /// One poll. Returns true when a transmission came and was handled.
     @discardableResult
     func pollOnce(wait: Int) async throws -> Bool {
-        guard let config, let id = config.stationID, let client = APIClient(config: config) else { return false }
-        let (data, handle) = try await client.poll(stationID: id, wait: wait)
+        guard let config, let id = config.machineID, let client = APIClient(config: config) else { return false }
+        let (data, handle) = try await client.poll(machineID: id, wait: wait)
         learn(handle: handle)
         guard let data else { return false }
         await receive(data, client: client)
         return true
     }
 
-    /// A station claimed before handles existed learns its handle from the
+    /// A machine claimed before handles existed learns its handle from the
     /// poll's `Facsimile-Handle` header; a changed one replaces the old.
     func learn(handle: String?) {
         guard let handle, var current = config, current.handle != handle else { return }
@@ -149,9 +149,9 @@ final class Station {
         do {
             try store.saveConfig(current)
             config = current
-            Log.station.info("Learned handle \(handle, privacy: .public)")
+            Log.machine.info("Learned handle \(handle, privacy: .public)")
         } catch {
-            Log.station.error("Could not save handle: \(error.localizedDescription, privacy: .public)")
+            Log.machine.error("Could not save handle: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -159,15 +159,15 @@ final class Station {
         guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let transmission = try? JSONDecoder().decode(Transmission.self, from: data)
         else {
-            Log.station.error("Poll returned JSON that is not a transmission")
+            Log.machine.error("Poll returned JSON that is not a transmission")
             return
         }
         let tid = transmission.id
-        Log.station.info("Transmission \(tid, privacy: .public) ref \(transmission.ref ?? "-", privacy: .public), \(transmission.photos ?? 0) photos")
+        Log.machine.info("Transmission \(tid, privacy: .public) ref \(transmission.ref ?? "-", privacy: .public), \(transmission.photos ?? 0) photos")
         if store.contains(id: tid) {
             // Rendered before but the confirmation was lost: confirm again.
             try? await client.confirmPrinted(transmission: tid)
-            Log.station.info("Transmission \(tid, privacy: .public) already saved; confirmed printed again")
+            Log.machine.info("Transmission \(tid, privacy: .public) already saved; confirmed printed again")
             return
         }
         do {
@@ -180,20 +180,20 @@ final class Station {
             let saved = try store.saveFax(
                 id: tid, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
                 ref: transmission.ref, from: transmission.from, date: transmission.date)
-            Log.station.info("Saved \(tid, privacy: .public) as \(saved.width)x\(saved.height) PNG")
+            Log.machine.info("Saved \(tid, privacy: .public) as \(saved.width)x\(saved.height) PNG")
             try await client.confirmPrinted(transmission: tid)
-            Log.station.info("Confirmed \(tid, privacy: .public) printed")
+            Log.machine.info("Confirmed \(tid, privacy: .public) printed")
             WidgetCenter.shared.reloadAllTimelines()
             arrive(saved)
             sendToPrinter(saved)
         } catch {
             let reason = error.localizedDescription
-            Log.station.error("Transmission \(tid, privacy: .public) failed: \(reason, privacy: .public)")
+            Log.machine.error("Transmission \(tid, privacy: .public) failed: \(reason, privacy: .public)")
             do {
                 try await client.reportFailed(transmission: tid, reason: reason)
-                Log.station.info("Reported \(tid, privacy: .public) failed")
+                Log.machine.info("Reported \(tid, privacy: .public) failed")
             } catch {
-                Log.station.error("Could not report failed: \(error.localizedDescription, privacy: .public)")
+                Log.machine.error("Could not report failed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -258,11 +258,11 @@ final class Station {
         do {
             guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
             try await printer.print(rows)
-            Log.station.info("Printed \(fax.id, privacy: .public) on the printer")
+            Log.machine.info("Printed \(fax.id, privacy: .public) on the printer")
             mark(fax.id, unprinted: false)
             return true
         } catch {
-            Log.station.error("\(fax.id, privacy: .public) did not print: \(error.localizedDescription, privacy: .public)")
+            Log.machine.error("\(fax.id, privacy: .public) did not print: \(error.localizedDescription, privacy: .public)")
             mark(fax.id, unprinted: true)
             return false
         }
@@ -276,7 +276,7 @@ final class Station {
         let work = BackgroundWork("Print unprinted")
         work.begin()
         let list = Self.toPrint(faxes: faxes, unprinted: unprinted, sending: sending)
-        if !list.isEmpty { Log.station.info("Printing \(list.count) unprinted") }
+        if !list.isEmpty { Log.machine.info("Printing \(list.count) unprinted") }
         Task {
             defer {
                 catchingUp = false
@@ -306,7 +306,7 @@ final class Station {
                                 unprinted: !unprinted.isEmpty) {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        Log.station.info("Background printing done; \(self.unprinted.count) unprinted")
+        Log.machine.info("Background printing done; \(self.unprinted.count) unprinted")
     }
 
     /// Whether a background refresh should keep waiting on the printer: while

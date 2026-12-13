@@ -16,7 +16,7 @@ final class BackgroundWork {
         guard id == .invalid else { return }
         id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated {
-                Log.station.info("Background time ran out: \(self?.name ?? "-", privacy: .public)")
+                Log.machine.info("Background time ran out: \(self?.name ?? "-", privacy: .public)")
                 self?.end()
             }
         }

@@ -467,7 +467,7 @@
     });
   }
 
-  // Atkinson dithering to 1-bit at the station's own dots.
+  // Atkinson dithering to 1-bit at the machine's own dots.
   async function drawPhoto(el, url, width) {
     const img = await loadImage(url);
     const w = Math.max(1, Math.round(width));

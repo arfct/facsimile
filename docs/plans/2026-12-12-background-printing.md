@@ -61,11 +61,11 @@ background scan, which needs the printer to advertise a service UUID.
    the notice.
 4. **Printing on connect.** `didConnect` takes background time
    (`BackgroundWork`, wrapping `UIApplication.beginBackgroundTask`) until the
-   printer answers or fails; `onReady` calls `Station.printUnprinted`, which
+   printer answers or fails; `onReady` calls `Machine.printUnprinted`, which
    takes its own background time for the whole catch-up, oldest first,
    stopping at the first fax that fails. Each print job also holds background
    time. The 5 s retry after a failure runs under background time too.
-5. **Made at launch.** The `Station` (and with it `PrinterService` and its
+5. **Made at launch.** The `Machine` (and with it `PrinterService` and its
    central) is made by an `AppDelegate` in
    `application(_:didFinishLaunchingWithOptions:)`, not by a view, so the
    central exists with its restore identifier when iOS relaunches the app in
@@ -75,7 +75,7 @@ background scan, which needs the printer to advertise a service UUID.
    print cut off by suspension is not lost. After its poll the refresh task
    waits (until 25 s from its start) while a job is going, the printer is
    connecting, or, with faxes unprinted, its standing connect may yet
-   complete (`Station.keepsWaiting`, pure, tested). What has not printed by
+   complete (`Machine.keepsWaiting`, pure, tested). What has not printed by
    then stays unprinted and prints on the next connect.
 7. **Printer page.** Under the saved printer: "FAXES THAT COME WHILE IT IS
    OFF PRINT WHEN IT TURNS ON, WITH FACSIMILE IN THE BACKGROUND TOO."
@@ -164,7 +164,7 @@ Made by the agent, open to change:
    that type) and prints them. If going to the foreground fails it prints
    anyway. Faxes left from before are not retried every 15 minutes: they wait
    for the printer to appear.
-7. **No activity needed.** `Printer`, `Station` and `FaxStore` are created
+7. **No activity needed.** `Printer`, `Machine` and `FaxStore` are created
    from the application context, and the renderer works without a host view,
    so the service and the worker print with no UI running.
 8. **Failure leaves faxes unprinted.** As before: a fax that fails to print

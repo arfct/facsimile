@@ -1,8 +1,8 @@
-// One Machine per station: the station's queue, and the long poll that waits
+// One Machine Durable Object per claimed machine: its queue, and the long poll that waits
 // on it. SQLite-backed. The D1 rows for transmissions are updated from here so
 // that queue and records change together.
 //
-// Attempts: each offer of a transmission to the station is an attempt. A
+// Attempts: each offer of a transmission to the machine is an attempt. A
 // `failed` report, or a poll that arrives while a transmission is still out
 // unconfirmed, puts it back at the end of the queue, so one fax that keeps
 // failing does not hold up the ones behind it. There is no limit on attempts:
@@ -52,7 +52,7 @@ export class Machine extends DurableObject<Env> {
     for (const w of wake) w();
   }
 
-  // Returns the next transmission ID to hand the station, or null after
+  // Returns the next transmission ID to hand the machine, or null after
   // waiting up to `wait` seconds with nothing to give.
   async poll(wait: number): Promise<string | null> {
     const seconds = Math.max(0, Math.min(MAX_WAIT_SECONDS, wait));
@@ -75,7 +75,7 @@ export class Machine extends DurableObject<Env> {
   }
 
   private async offer(): Promise<string | null> {
-    // A transmission still out when the station polls again was not confirmed.
+    // A transmission still out when the machine polls again was not confirmed.
     const out = this.item("state = 'sent'");
     if (out) await this.requeue(out, "unconfirmed");
     const next = this.item("state = 'queued'");
@@ -97,7 +97,7 @@ export class Machine extends DurableObject<Env> {
     log("retry", { transmission: it.tid, attempt: it.attempts });
   }
 
-  // True if the transmission was out to this station and is now OK.
+  // True if the transmission was out to this machine and is now OK.
   async printed(tid: string): Promise<boolean> {
     const it = this.item("tid = ? AND state = 'sent'", tid);
     if (!it) return false;
@@ -106,7 +106,7 @@ export class Machine extends DurableObject<Env> {
     return true;
   }
 
-  // True if the transmission was out to this station; it will be offered
+  // True if the transmission was out to this machine; it will be offered
   // again.
   async failed(tid: string, reason: string): Promise<boolean> {
     const it = this.item("tid = ? AND state = 'sent'", tid);

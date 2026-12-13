@@ -22,17 +22,17 @@ From Nicholas, 2026-12-12:
 
 Made by the agent while writing this plan, open to change:
 
-3. **The phone is the bridge.** A printer is attached to a phone station. The
-   station still renders each fax to its 384-dot PNG and keeps it on the roll;
+3. **The phone is the bridge.** A printer is attached to a phone machine. The
+   machine still renders each fax to its 384-dot PNG and keeps it on the roll;
    when a printer is attached and reachable, the app also prints that PNG.
    This is path 1 in issue #1, and it keeps "the phone as fallback when the
    printer can't print" from issue #1's decisions.
-4. **`printed` still means the station has the fax.** The server learns
+4. **`printed` still means the machine has the fax.** The server learns
    nothing about printers. A fax that fails to print stays on the roll and is
    marked unprinted in the app; the app retries it when the printer next
    connects.
 5. **Both CTP500 dialects are supported, and the app detects which one.**
-6. **No new server code.** The station's `width` stays 384.
+6. **No new server code.** The machine's `width` stays 384.
 
 ## The CTP500
 

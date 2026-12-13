@@ -20,16 +20,16 @@ import java.io.File
 import java.util.UUID
 
 /**
- * This phone as a station: registers, long-polls while the app is open,
+ * This phone as a machine: registers, long-polls while the app is open,
  * renders each transmission, saves it, confirms it. One per process.
  */
-class Station private constructor(private val app: Context) {
+class Machine private constructor(private val app: Context) {
     val store = FaxStore(File(app.filesDir, "facsimile"))
-    private val prefs = StationPrefs(app)
+    private val prefs = MachinePrefs(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _config = MutableStateFlow(prefs.load())
-    val config: StateFlow<StationConfig?> = _config.asStateFlow()
+    val config: StateFlow<MachineConfig?> = _config.asStateFlow()
 
     /** Every fax on the roll, oldest first. */
     private val _faxes = MutableStateFlow(store.listFaxes())
@@ -65,18 +65,18 @@ class Station private constructor(private val app: Context) {
         val number = validate(rawNumber, server)
         try {
             val codeRequired = ApiClient(server).requestCode(number)
-            logInfo(Tag.STATION, "Code requested")
+            logInfo(Tag.MACHINE, "Code requested")
             return CodeRequest(number, codeRequired)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val failure = ClaimFailure.from(e)
-            logError(Tag.STATION, "Code request failed: ${failure.message}")
+            logError(Tag.MACHINE, "Code request failed: ${failure.message}")
             throw failure
         }
     }
 
-    /** True when saving changes only the name of the station already set up: no code is needed for that. */
+    /** True when saving changes only the name of the machine already set up: no code is needed for that. */
     fun isRename(rawNumber: String, server: String): Boolean {
         val current = _config.value ?: return false
         if (!current.isRegistered) return false
@@ -84,7 +84,7 @@ class Station private constructor(private val app: Context) {
         return current.number == number && current.server == server
     }
 
-    /** Renames the station set up already, keeping its claim. */
+    /** Renames the machine set up already, keeping its claim. */
     fun rename(name: String) {
         val current = _config.value ?: return
         val next = current.copy(name = name.trim())
@@ -92,16 +92,16 @@ class Station private constructor(private val app: Context) {
         _config.value = next
     }
 
-    /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another station with a fresh code. */
+    /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another machine with a fresh code. */
     suspend fun register(name: String, rawNumber: String, server: String, code: String?) {
         val number = validate(rawNumber, server)
         val trimmed = name.trim()
         try {
             val reg = ApiClient(server).register(trimmed, number, code)
-            val next = StationConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle)
+            val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle)
             prefs.save(next)
             _config.value = next
-            logInfo(Tag.STATION, "Registered station ${reg.id}")
+            logInfo(Tag.MACHINE, "Registered machine ${reg.id}")
             stopPolling()
             startPolling()
             PollWorker.schedule(app)
@@ -109,18 +109,18 @@ class Station private constructor(private val app: Context) {
             throw e
         } catch (e: Exception) {
             val failure = ClaimFailure.from(e)
-            logError(Tag.STATION, "Register failed: ${failure.message}")
+            logError(Tag.MACHINE, "Register failed: ${failure.message}")
             throw failure
         }
     }
 
-    /** Takes [config] as this station without the server (the debug `fake_station` hook). */
-    fun adopt(config: StationConfig) {
+    /** Takes [config] as this machine without the server (the debug `fake_machine` hook). */
+    fun adopt(config: MachineConfig) {
         prefs.save(config)
         _config.value = config
     }
 
-    /** Forgets the station, its faxes and its recents (debug reset). */
+    /** Forgets the machine, its faxes and its recents (debug reset). */
     fun reset() {
         stopPolling()
         store.removeAllFaxes()
@@ -149,13 +149,13 @@ class Station private constructor(private val app: Context) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    logError(Tag.STATION, "Poll failed: ${e.message}; retry in ${backoff / 1000} s")
+                    logError(Tag.MACHINE, "Poll failed: ${e.message}; retry in ${backoff / 1000} s")
                     delay(backoff)
                     backoff = minOf(backoff * 2, 30_000L)
                 }
             }
         }
-        logInfo(Tag.STATION, "Polling started")
+        logInfo(Tag.MACHINE, "Polling started")
     }
 
     fun stopPolling() {
@@ -169,7 +169,7 @@ class Station private constructor(private val app: Context) {
      */
     suspend fun pollOnce(wait: Int, printNow: Boolean = true): Boolean = pollLock.withLock {
         val config = _config.value ?: return false
-        val id = config.stationId ?: return false
+        val id = config.machineId ?: return false
         val client = ApiClient(config.server, config.token)
         val poll = client.poll(id, wait)
         learnHandle(poll.handle)
@@ -178,25 +178,25 @@ class Station private constructor(private val app: Context) {
         true
     }
 
-    /** A station claimed before handles existed learns its handle from the poll's `Facsimile-Handle` header. */
+    /** A machine claimed before handles existed learns its handle from the poll's `Facsimile-Handle` header. */
     private fun learnHandle(handle: String?) {
         val next = _config.value?.withHandle(handle) ?: return
         prefs.save(next)
         _config.value = next
-        logInfo(Tag.STATION, "Learned handle $handle")
+        logInfo(Tag.MACHINE, "Learned handle $handle")
     }
 
-    private suspend fun receive(text: String, client: ApiClient, config: StationConfig, printNow: Boolean) {
+    private suspend fun receive(text: String, client: ApiClient, config: MachineConfig, printNow: Boolean) {
         val t = Transmission.parse(text)
         if (t == null) {
-            logError(Tag.STATION, "Poll returned JSON that is not a transmission")
+            logError(Tag.MACHINE, "Poll returned JSON that is not a transmission")
             return
         }
-        logInfo(Tag.STATION, "Transmission ${t.id} ref ${t.ref ?: "-"}, ${t.photos} photos")
+        logInfo(Tag.MACHINE, "Transmission ${t.id} ref ${t.ref ?: "-"}, ${t.photos} photos")
         if (store.contains(t.id)) {
             // Rendered before but the confirmation was lost: confirm again.
             runCatching { client.confirmPrinted(t.id) }
-            logInfo(Tag.STATION, "Transmission ${t.id} already saved; confirmed printed again")
+            logInfo(Tag.MACHINE, "Transmission ${t.id} already saved; confirmed printed again")
             return
         }
         try {
@@ -206,9 +206,9 @@ class Station private constructor(private val app: Context) {
             }
             val result = FaxRenderer.render(app, t.raw, photos, config.width)
             val saved = store.saveFax(t.id, result.png, result.bitmap.width, result.bitmap.height, t.ref, t.from, t.date)
-            logInfo(Tag.STATION, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
+            logInfo(Tag.MACHINE, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
             val status = client.confirmPrinted(t.id)
-            logInfo(Tag.STATION, "Confirmed ${t.id} printed: $status")
+            logInfo(Tag.MACHINE, "Confirmed ${t.id} printed: $status")
             refreshWidgets()
             arrive(saved)
             // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
@@ -217,12 +217,12 @@ class Station private constructor(private val app: Context) {
             throw e
         } catch (e: Exception) {
             val reason = e.message ?: e.javaClass.simpleName
-            logError(Tag.STATION, "Transmission ${t.id} failed: $reason")
+            logError(Tag.MACHINE, "Transmission ${t.id} failed: $reason")
             try {
                 val status = client.reportFailed(t.id, reason)
-                logInfo(Tag.STATION, "Reported ${t.id} failed: $status")
+                logInfo(Tag.MACHINE, "Reported ${t.id} failed: $status")
             } catch (e2: Exception) {
-                logError(Tag.STATION, "Could not report failed: ${e2.message}")
+                logError(Tag.MACHINE, "Could not report failed: ${e2.message}")
             }
         }
     }
@@ -269,10 +269,10 @@ class Station private constructor(private val app: Context) {
     /** Saves [person], replacing one with the same handle. */
     fun save(person: Person) {
         _people.value = store.savePerson(person)
-        logInfo(Tag.STATION, "Saved person ${person.handle}")
+        logInfo(Tag.MACHINE, "Saved person ${person.handle}")
     }
 
-    /** A link opened before setup, kept until the station is claimed. */
+    /** A link opened before setup, kept until the machine is claimed. */
     private val linkPrefs = app.getSharedPreferences("links", Context.MODE_PRIVATE)
 
     var pendingLink: DeepLink?
@@ -294,10 +294,10 @@ class Station private constructor(private val app: Context) {
     }
 
     companion object {
-        @Volatile private var instance: Station? = null
+        @Volatile private var instance: Machine? = null
 
-        fun get(context: Context): Station = instance ?: synchronized(this) {
-            instance ?: Station(context.applicationContext).also { instance = it }
+        fun get(context: Context): Machine = instance ?: synchronized(this) {
+            instance ?: Machine(context.applicationContext).also { instance = it }
         }
 
         fun newId(): String = UUID.randomUUID().toString().lowercase()

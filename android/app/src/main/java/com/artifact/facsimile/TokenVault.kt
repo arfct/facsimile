@@ -11,12 +11,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Encrypts the station token with an AES key held in the Android Keystore,
+ * Encrypts the machine token with an AES key held in the Android Keystore,
  * so the token is never in a plain file. (EncryptedSharedPreferences is
  * deprecated; this is the same idea with no library.)
  */
 object TokenVault {
-    private const val ALIAS = "facsimile-station-token"
+    private const val ALIAS = "facsimile-machine-token"
     private const val PROVIDER = "AndroidKeyStore"
 
     private fun key(): SecretKey {
@@ -48,29 +48,29 @@ object TokenVault {
     }.getOrNull()
 }
 
-/** The station's config in shared preferences; the token sealed by [TokenVault]. */
-class StationPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("station", Context.MODE_PRIVATE)
+/** The machine's config in shared preferences; the token sealed by [TokenVault]. */
+class MachinePrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("machine", Context.MODE_PRIVATE)
 
-    fun load(): StationConfig? {
+    fun load(): MachineConfig? {
         val number = prefs.getString("number", null) ?: return null
-        return StationConfig(
+        return MachineConfig(
             server = prefs.getString("server", null) ?: Servers.default,
             name = prefs.getString("name", "").orEmpty(),
             number = number,
-            stationId = prefs.getString("stationId", null),
+            machineId = prefs.getString("machineId", null),
             token = prefs.getString("token", null)?.let { TokenVault.open(it) },
             width = prefs.getInt("width", 384),
             handle = prefs.getString("handle", null),
         )
     }
 
-    fun save(config: StationConfig) {
+    fun save(config: MachineConfig) {
         prefs.edit()
             .putString("server", config.server)
             .putString("name", config.name)
             .putString("number", config.number)
-            .putString("stationId", config.stationId)
+            .putString("machineId", config.machineId)
             .putString("token", config.token?.let { TokenVault.seal(it) })
             .putInt("width", config.width)
             .putString("handle", config.handle)

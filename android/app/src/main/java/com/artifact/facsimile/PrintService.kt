@@ -50,7 +50,7 @@ class PrinterCompanionService : CompanionDeviceService() {
 
     private fun appeared(address: String?) {
         val saved = Printer.get(this).saved.value?.address
-        val waiting = Station.get(this).let { it.reload(); it.faxes.value.count { f -> f.unprinted } }
+        val waiting = Machine.get(this).let { it.reload(); it.faxes.value.count { f -> f.unprinted } }
         logInfo(Tag.PRINTER, "Printer appeared: $address, $waiting waiting")
         if (!BackgroundPrinting.shouldPrintOnAppear(address, saved, waiting)) return
         if (!gate.admit(SystemClock.elapsedRealtime())) return
