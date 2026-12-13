@@ -100,8 +100,15 @@ enum PrinterError: LocalizedError, Equatable {
 }
 
 /// A receipt printer (the CTP500 and its kin) over Bluetooth Low Energy:
-/// scan, connect, find which dialect it speaks, print, and keep reconnecting
-/// to the remembered printer while the app is open.
+/// scan, connect, find which dialect it speaks, print, and keep a standing
+/// connect to the remembered printer.
+///
+/// The standing connect is a `connect` with no timeout, asked for whenever a
+/// printer is remembered and not connected: at launch, on a disconnect, on a
+/// restore. iOS keeps it pending and completes it when the printer turns on
+/// or comes in range, with the app suspended too (`bluetooth-central`), and
+/// relaunches the app to hand it back if iOS ended it (state restoration).
+/// The link is never closed for being idle.
 ///
 /// iOS reaches only Low Energy. Cat printers serve AE01/AE02 (in AE30, or
 /// AF30) and speak the cat dialect there. Some CTP500s ("Stone Printer")
@@ -152,6 +159,9 @@ final class PrinterService: NSObject {
     /// The P1 takes chunks of at most 180 bytes, 4 ms apart (iPrint's pacing).
     static let p1Chunk = 180
     static let p1Gap = Duration.milliseconds(4)
+    /// The central's restore identifier: iOS hands back its peripherals when
+    /// it relaunches the app for a Bluetooth event.
+    static let restoreID = "com.artifact.facsimile.printer"
 
     private(set) var radio = Radio.unknown
     private(set) var status = Status.idle
@@ -184,6 +194,12 @@ final class PrinterService: NSObject {
     @ObservationIgnored private var connectTimeout: Task<Void, Never>?
     @ObservationIgnored private var detectTask: Task<Void, Never>?
     @ObservationIgnored private var queue: Task<Void, Never>?
+    /// Restored peripherals that are not the remembered printer, let go of
+    /// once Bluetooth is on.
+    @ObservationIgnored private var toRelease: [CBPeripheral] = []
+    /// Keeps the app running from a connect until the printer answers, so a
+    /// connect that wakes a suspended app gets as far as printing.
+    @ObservationIgnored private let linkWork = BackgroundWork("Printer link")
 
     private static let key = "printer"
     private let log = Logger(subsystem: Log.subsystem, category: "printer")
@@ -205,7 +221,8 @@ final class PrinterService: NSObject {
     /// Starts Bluetooth; the first time, iOS asks for permission.
     func activate() {
         guard central == nil else { return }
-        central = CBCentralManager(delegate: self, queue: nil)
+        central = CBCentralManager(delegate: self, queue: nil,
+                                   options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID])
     }
 
     var isReady: Bool { status == .ready }
@@ -367,6 +384,21 @@ final class PrinterService: NSObject {
         }
     }
 
+    /// Picks up the printer where Bluetooth left it: a restored printer is
+    /// linked if connected, left to its pending connect if connecting, and
+    /// asked for again otherwise; with none, the standing connect is made.
+    private func resume() {
+        guard let p = peripheral, pending == nil else { return reconnect() }
+        switch p.state {
+        case .connected:
+            if writer == nil { linked(p) }
+        case .connecting:
+            status = .waiting
+        default:
+            connect(p, timeout: nil)
+        }
+    }
+
     /// Connects to the remembered printer whenever it is in range.
     private func reconnect() {
         guard let central, radio == .on, let chosen, peripheral == nil, pending == nil else { return }
@@ -391,6 +423,18 @@ final class PrinterService: NSObject {
         dialect = nil
         inbox = []
         paused = false
+        linkWork.end()
+    }
+
+    /// The printer connected (or was restored connected): find its link,
+    /// then its dialect.
+    private func linked(_ p: CBPeripheral) {
+        linkWork.begin()
+        status = .connecting
+        writer = nil
+        notifier = nil
+        isUart = false
+        p.discoverServices(Self.allServices)
     }
 
     private func fail(_ error: PrinterError) {
@@ -400,9 +444,13 @@ final class PrinterService: NSObject {
         pending = nil
         trying = nil
         status = .failed(error.localizedDescription)
-        // A remembered printer is tried again when it next comes in range.
+        // A remembered printer is tried again when it next comes in range;
+        // the wait runs in the background too.
         if !wasPending, chosen != nil {
+            let work = BackgroundWork("Printer retry")
+            work.begin()
             Task { [weak self] in
+                defer { work.end() }
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, self.peripheral == nil else { return }
                 self.reconnect()
@@ -454,6 +502,8 @@ final class PrinterService: NSObject {
         log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public), \(self.chosen?.profile.rawValue ?? "-", privacy: .public), \(dialect.label, privacy: .public)\(self.isUart ? " over ISSC" : "", privacy: .public)")
         if !scanning { central?.stopScan() }
         onReady?()
+        // onReady takes its own background time for the printing.
+        linkWork.end()
     }
 
     private func save(_ choice: PrinterChoice) {
@@ -489,7 +539,9 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         }
         log.info("Bluetooth: \(String(describing: self.radio), privacy: .public)")
         if radio == .on {
-            reconnect()
+            for p in toRelease { central.cancelPeripheralConnection(p) }
+            toRelease = []
+            resume()
             if wantScan { scan() }
         } else {
             drop()
@@ -518,13 +570,26 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         }
     }
 
+    /// iOS relaunched the app for a Bluetooth event: take back the
+    /// remembered printer's peripheral, connected or with its connect still
+    /// pending. `centralManagerDidUpdateState` follows and resumes it.
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        let plan = Self.restore(chosen: chosen?.id, restored: restored.map { ($0.identifier, $0.state) })
+        log.info("Restored \(restored.count) peripherals; adopting \(plan.adopt?.uuidString ?? "none", privacy: .public)")
+        toRelease = restored.filter { plan.release.contains($0.identifier) }
+        guard let id = plan.adopt, let p = restored.first(where: { $0.identifier == id }) else { return }
+        seen[id] = p
+        peripheral = p
+        p.delegate = self
+        status = p.state == .connected ? .connecting : .waiting
+        if p.state == .connected { linkWork.begin() }
+    }
+
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === self.peripheral else { return }
-        status = .connecting
-        writer = nil
-        notifier = nil
-        isUart = false
-        peripheral.discoverServices(Self.allServices)
+        log.info("Printer connected")
+        linked(peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -581,6 +646,30 @@ extension PrinterService {
             || CatProtocol.Profile(name: name) == .p1
     }
 
+    /// What to do with the peripherals iOS hands back on a restore.
+    struct Restore: Equatable {
+        /// The remembered printer, connected or connecting, to take back.
+        var adopt: UUID?
+        /// Peripherals that are not the remembered printer, to let go of.
+        var release: [UUID] = []
+    }
+
+    /// The remembered printer is taken back when connected or connecting
+    /// (its pending connect carries on); disconnected, it gets a fresh
+    /// standing connect instead. Anything else, or everything when no
+    /// printer is remembered, is let go of.
+    static func restore(chosen: UUID?, restored: [(id: UUID, state: CBPeripheralState)]) -> Restore {
+        var plan = Restore()
+        for (id, state) in restored {
+            if id == chosen {
+                if state == .connected || state == .connecting { plan.adopt = id }
+            } else if state != .disconnected {
+                plan.release.append(id)
+            }
+        }
+        return plan
+    }
+
     /// Likely printers first, then by name.
     static func listOrder(_ a: Found, _ b: Found) -> Bool {
         if a.likely != b.likely { return a.likely }
@@ -615,6 +704,8 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         isUart = link.uart
         log.info("Writing to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse))")
         peripheral.setNotifyValue(true, for: link.notify)
+        // A restored link may be subscribed already and not call back.
+        if link.notify.isNotifying { detect() }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {

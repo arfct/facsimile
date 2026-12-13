@@ -61,6 +61,9 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - fetch
+          # Keeps the standing connect to the printer while suspended, and
+          # relaunches the app to print when it connects (background-printing plan).
+          - bluetooth-central
         BGTaskSchedulerPermittedIdentifiers:
           - com.artifact.facsimile.poll
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.

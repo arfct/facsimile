@@ -2,10 +2,29 @@ import BackgroundTasks
 import SwiftUI
 import WidgetKit
 
+/// Makes the station, and with it the printer's Bluetooth central, at
+/// launch rather than when a view first asks: iOS relaunches the app in the
+/// background to hand back the printer's connection, and the central must
+/// exist with its restore identifier by the end of launch.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    lazy var station = Station()
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if let centrals = launchOptions?[.bluetoothCentrals] as? [String] {
+            Log.station.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
+        }
+        _ = station
+        return true
+    }
+}
+
 @main
 struct FacsimileApp: App {
-    @State private var station = Station()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
+
+    private var station: Station { appDelegate.station }
 
     static let refreshTaskID = "com.artifact.facsimile.poll"
 
@@ -27,7 +46,11 @@ struct FacsimileApp: App {
             }
         }
         .backgroundTask(.appRefresh(Self.refreshTaskID)) {
-            // One poll, a short one, then ask for the next refresh.
+            // One poll, a short one, then ask for the next refresh. A fax
+            // that came prints if the printer is connected or connects in
+            // the refresh's time; otherwise it stays unprinted for the next
+            // connect.
+            let start = Date()
             await Self.scheduleRefresh()
             do {
                 let got = try await station.pollOnce(wait: 5)
@@ -35,6 +58,7 @@ struct FacsimileApp: App {
             } catch {
                 Log.station.error("Background refresh poll failed: \(error.localizedDescription, privacy: .public)")
             }
+            await station.finishPrinting(by: start.addingTimeInterval(25))
         }
     }
 

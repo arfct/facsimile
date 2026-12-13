@@ -229,18 +229,32 @@ final class Station {
         unprinted.contains(fax.id) && !sending.contains(fax.id)
     }
 
-    /// Prints a fax on the printer, if one is set up. A fax that does not
-    /// print is marked on the roll and printed when the printer connects.
+    /// Prints a fax on the printer, if one is set up. The fax is unprinted
+    /// until the paper has it, so one that does not print (or is cut off by
+    /// the app being suspended) prints when the printer next connects.
     func sendToPrinter(_ fax: SavedFax) {
-        guard printer.chosen != nil else { return }
-        Task { await printOnPaper(fax) }
+        guard printer.chosen != nil, !sending.contains(fax.id) else { return }
+        mark(fax.id, unprinted: true)
+        sending.insert(fax.id)
+        Task { await printClaimed(fax) }
     }
 
-    @discardableResult
-    private func printOnPaper(_ fax: SavedFax) async -> Bool {
-        guard printer.chosen != nil, !sending.contains(fax.id) else { return false }
+    /// Prints a fax; nil when it is on its way to the printer already.
+    private func printOnPaper(_ fax: SavedFax) async -> Bool? {
+        guard printer.chosen != nil, !sending.contains(fax.id) else { return nil }
         sending.insert(fax.id)
-        defer { sending.remove(fax.id) }
+        return await printClaimed(fax)
+    }
+
+    /// Prints a fax already in `sending`, with background time to finish.
+    @discardableResult
+    private func printClaimed(_ fax: SavedFax) async -> Bool {
+        let work = BackgroundWork("Print \(fax.id)")
+        work.begin()
+        defer {
+            sending.remove(fax.id)
+            work.end()
+        }
         do {
             guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
             try await printer.print(rows)
@@ -255,14 +269,56 @@ final class Station {
     }
 
     /// Every unprinted fax, oldest first, stopping at the first that fails.
+    /// Called when the printer connects, in the background too.
     func printUnprinted() {
         guard !catchingUp else { return }
         catchingUp = true
+        let work = BackgroundWork("Print unprinted")
+        work.begin()
+        let list = Self.toPrint(faxes: faxes, unprinted: unprinted, sending: sending)
+        if !list.isEmpty { Log.station.info("Printing \(list.count) unprinted") }
         Task {
-            defer { catchingUp = false }
-            for fax in faxes where unprinted.contains(fax.id) {
-                guard await printOnPaper(fax) else { break }
+            defer {
+                catchingUp = false
+                work.end()
             }
+            for fax in list {
+                // Printed meanwhile, or another job has it.
+                guard unprinted.contains(fax.id), let printed = await printOnPaper(fax) else { continue }
+                if !printed { break }
+            }
+        }
+    }
+
+    /// The unprinted faxes to print when the printer connects, oldest first,
+    /// leaving out those on their way to it already.
+    nonisolated static func toPrint(faxes: [SavedFax], unprinted: Set<String>, sending: Set<String>) -> [SavedFax] {
+        faxes.filter { unprinted.contains($0.id) && !sending.contains($0.id) }
+    }
+
+    /// In a background refresh, after the poll: waits, until `deadline`, for
+    /// the printer to connect and take every unprinted fax. What does not
+    /// print in time stays unprinted and prints on the next connect.
+    func finishPrinting(by deadline: Date) async {
+        guard printer.chosen != nil else { return }
+        while Date() < deadline,
+              Self.keepsWaiting(status: printer.status, busy: catchingUp || !sending.isEmpty,
+                                unprinted: !unprinted.isEmpty) {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        Log.station.info("Background printing done; \(self.unprinted.count) unprinted")
+    }
+
+    /// Whether a background refresh should keep waiting on the printer: while
+    /// a job is going, while it is connecting, and, with faxes left to print,
+    /// while its standing connect may yet complete (waiting, or failed and
+    /// about to try again). Ready and idle, or nothing left, it is done.
+    nonisolated static func keepsWaiting(status: PrinterService.Status, busy: Bool, unprinted: Bool) -> Bool {
+        if busy { return true }
+        switch status {
+        case .connecting, .printing: return true
+        case .waiting, .failed: return unprinted
+        case .idle, .ready: return false
         }
     }
 

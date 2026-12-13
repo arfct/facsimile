@@ -30,6 +30,8 @@ struct PrinterView: View {
                         station.forgetPrinter()
                         message = nil
                     }
+                } footer: {
+                    Text("FAXES THAT COME WHILE IT IS OFF PRINT WHEN IT TURNS ON, WITH FACSIMILE IN THE BACKGROUND TOO.")
                 }
             }
             Section {

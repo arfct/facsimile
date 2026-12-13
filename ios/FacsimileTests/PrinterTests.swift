@@ -325,3 +325,66 @@ struct PrinterLinkTests {
         #expect(PrinterDialect.escpos.label == "ESC/POS")
     }
 }
+
+/// Printing in the background: what a restore takes back, what prints when
+/// the printer connects, and how long a background refresh waits for it.
+@MainActor
+struct BackgroundPrintingTests {
+    private let printer = UUID()
+    private let other = UUID()
+
+    private func fax(_ id: String) -> SavedFax {
+        SavedFax(id: id, width: 384, height: 100, receivedAt: Date(), file: "\(id).png")
+    }
+
+    @Test func restoreTakesBackTheRememberedPrinterConnectedOrConnecting() {
+        for state in [CBPeripheralState.connected, .connecting] {
+            let plan = PrinterService.restore(chosen: printer, restored: [(printer, state)])
+            #expect(plan == PrinterService.Restore(adopt: printer, release: []))
+        }
+    }
+
+    @Test func restoreLeavesADisconnectedPrinterToAFreshConnect() {
+        for state in [CBPeripheralState.disconnected, .disconnecting] {
+            #expect(PrinterService.restore(chosen: printer, restored: [(printer, state)]).adopt == nil)
+        }
+    }
+
+    @Test func restoreLetsGoOfEverythingElse() {
+        let plan = PrinterService.restore(chosen: printer, restored: [(other, .connected), (printer, .connecting)])
+        #expect(plan.adopt == printer)
+        #expect(plan.release == [other])
+        let none = PrinterService.restore(chosen: nil, restored: [(printer, .connected), (other, .disconnected)])
+        #expect(none == PrinterService.Restore(adopt: nil, release: [printer]))
+        #expect(PrinterService.restore(chosen: printer, restored: []) == PrinterService.Restore())
+    }
+
+    @Test func connectPrintsUnprintedOldestFirstSkippingThoseOnTheirWay() {
+        let roll = ["a", "b", "c", "d"].map(fax)
+        let list = Station.toPrint(faxes: roll, unprinted: ["d", "b", "c"], sending: ["c"])
+        #expect(list.map(\.id) == ["b", "d"])
+        #expect(Station.toPrint(faxes: roll, unprinted: [], sending: []).isEmpty)
+        // An unprinted ID with no fax on the roll is not printed.
+        #expect(Station.toPrint(faxes: roll, unprinted: ["gone"], sending: []).isEmpty)
+    }
+
+    @Test func refreshWaitsWhileAJobIsGoing() {
+        for status in [PrinterService.Status.idle, .waiting, .ready, .failed("X")] {
+            #expect(Station.keepsWaiting(status: status, busy: true, unprinted: false))
+        }
+        #expect(Station.keepsWaiting(status: .connecting, busy: false, unprinted: false))
+        #expect(Station.keepsWaiting(status: .printing, busy: false, unprinted: false))
+    }
+
+    @Test func refreshWaitsForAStandingConnectOnlyWithFaxesToPrint() {
+        #expect(Station.keepsWaiting(status: .waiting, busy: false, unprinted: true))
+        #expect(Station.keepsWaiting(status: .failed("X"), busy: false, unprinted: true))
+        #expect(!Station.keepsWaiting(status: .waiting, busy: false, unprinted: false))
+        #expect(!Station.keepsWaiting(status: .failed("X"), busy: false, unprinted: false))
+    }
+
+    @Test func refreshStopsWhenReadyAndIdleOrWithoutBluetooth() {
+        #expect(!Station.keepsWaiting(status: .ready, busy: false, unprinted: true))
+        #expect(!Station.keepsWaiting(status: .idle, busy: false, unprinted: true))
+    }
+}
