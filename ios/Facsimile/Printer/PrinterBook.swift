@@ -1,0 +1,106 @@
+import Foundation
+
+/// The printers added on this phone, and what each still has to print.
+/// docs/plans/2026-12-13-fast-multi-printer.md.
+enum PrinterBook {
+    /// UserDefaults key of the list (a JSON array of `PrinterChoice`).
+    static let key = "printers"
+    /// The one printer per phone before the list: read once, then removed.
+    static let legacyKey = "printer"
+
+    static func decode(_ data: Data?) -> [PrinterChoice] {
+        guard let data, let list = try? JSONDecoder().decode([PrinterChoice].self, from: data) else { return [] }
+        return list
+    }
+
+    static func encode(_ list: [PrinterChoice]) -> Data? { try? JSONEncoder().encode(list) }
+
+    /// Adds `p` at the end; the same printer again replaces it in place, keeping its switches.
+    static func add(_ list: [PrinterChoice], _ p: PrinterChoice) -> [PrinterChoice] {
+        guard let i = list.firstIndex(where: { $0.id == p.id }) else { return list + [p] }
+        var out = list
+        var q = p
+        q.enabled = list[i].enabled
+        q.storeBands = list[i].storeBands
+        out[i] = q
+        return out
+    }
+
+    static func remove(_ list: [PrinterChoice], _ id: UUID) -> [PrinterChoice] { list.filter { $0.id != id } }
+
+    /// The one saved printer becomes the list, on; the faxes marked unprinted wait for it.
+    static func migrate(_ legacy: PrinterChoice?, unprinted: [String]) -> (list: [PrinterChoice], queues: PrintQueues) {
+        guard var p = legacy else { return ([], PrintQueues()) }
+        p.enabled = true
+        var q = PrintQueues()
+        for id in unprinted { q = q.add(id, to: p.id) }
+        return ([p], q)
+    }
+}
+
+/// Each printer's queue: the fax IDs it has yet to print, in the order queued.
+struct PrintQueues: Codable, Equatable, Sendable {
+    var waiting: [UUID: [String]] = [:]
+
+    func of(_ printer: UUID) -> [String] { waiting[printer] ?? [] }
+
+    func add(_ fax: String, to printer: UUID) -> PrintQueues {
+        var q = self
+        var list = q.waiting[printer] ?? []
+        if !list.contains(fax) { list.append(fax) }
+        q.waiting[printer] = list
+        return q
+    }
+
+    /// Queued for every printer that is on.
+    func add(_ fax: String, to printers: [PrinterChoice]) -> PrintQueues {
+        printers.filter(\.enabled).reduce(self) { $0.add(fax, to: $1.id) }
+    }
+
+    func done(_ fax: String, on printer: UUID) -> PrintQueues {
+        var q = self
+        let list = (q.waiting[printer] ?? []).filter { $0 != fax }
+        q.waiting[printer] = list.isEmpty ? nil : list
+        return q
+    }
+
+    func drop(_ printer: UUID) -> PrintQueues {
+        var q = self
+        q.waiting[printer] = nil
+        return q
+    }
+
+    /// Some printer that is on still has to print `fax`.
+    func waits(_ fax: String, printers: [PrinterChoice]) -> Bool {
+        printers.contains { $0.enabled && of($0.id).contains(fax) }
+    }
+
+    /// Every fax some printer that is on still has to print.
+    func unprinted(printers: [PrinterChoice]) -> Set<String> {
+        Set(printers.filter(\.enabled).flatMap { of($0.id) })
+    }
+
+    /// Faxes waiting, summed over the printers that are on.
+    func count(printers: [PrinterChoice]) -> Int {
+        printers.filter(\.enabled).reduce(0) { $0 + of($1.id).count }
+    }
+}
+
+/// Each printer's queue in the app group container as `print-queues.json`;
+/// it replaces `unprinted.json`.
+extension FaxStore {
+    var queuesURL: URL { root.appendingPathComponent("print-queues.json") }
+
+    var hasQueues: Bool { FileManager.default.fileExists(atPath: queuesURL.path) }
+
+    func loadQueues() -> PrintQueues {
+        guard let data = try? Data(contentsOf: queuesURL),
+              let q = try? JSONDecoder().decode(PrintQueues.self, from: data) else { return PrintQueues() }
+        return q
+    }
+
+    func saveQueues(_ q: PrintQueues) {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(q).write(to: queuesURL, options: .atomic)
+    }
+}

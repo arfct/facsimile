@@ -124,6 +124,13 @@ enum CatProtocol {
             }
         }
 
+        /// Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861.
+        var storesBands: Bool { self == .nt861 }
+
+        /// Signals a full buffer with XOFF and XON, as a serial receipt
+        /// printer. Not the Phomemos: their replies are binary.
+        var xonXoff: Bool { self == .nt861 }
+
         /// Speaks only ESC/POS: never asked in the cat dialect.
         var escPosOnly: Bool {
             switch self {

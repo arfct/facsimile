@@ -61,7 +61,56 @@ enum RasterJobs {
     static let receiptHeader: [UInt8] = [0x1B, 0x40]
     static let receiptFooter: [UInt8] = [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00]
 
-    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int) -> [UInt8] {
-        receiptHeader + raster(rows: rows, rowBytes: rowBytes, height: height) + receiptFooter
+    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int, storeBands: Bool = false) -> [UInt8] {
+        receiptHeader
+            + (storeBands ? storedBands(rows: rows, rowBytes: rowBytes, height: height) : raster(rows: rows, rowBytes: rowBytes, height: height))
+            + receiptFooter
+    }
+
+    /// How a job's image is encoded, for the job log line.
+    enum Encoding: String {
+        case storedBands = "stored-bands"
+        case legacy
+    }
+
+    static func encoding(for profile: CatProtocol.Profile, storeBands: Bool) -> Encoding {
+        profile.storesBands && storeBands ? .storedBands : .legacy
+    }
+
+    /// The most image data stored in the printer before each print command.
+    /// An assumption: Epson's TM-m30III takes far more, but the NT-861 is a
+    /// clone with an undocumented buffer, and 16 KB fits any receipt printer
+    /// with a published figure. docs/plans/2026-12-13-fast-multi-printer.md.
+    static let storedBandBytes = 16_384
+
+    /// Rows a band: the most whole multiples of 8 rows whose data fits
+    /// `bufferBytes`, at least 8. 576 dots: 224 rows (16,128 bytes).
+    static func bandRows(rowBytes: Int, bufferBytes: Int = storedBandBytes) -> Int {
+        max(8, bufferBytes / max(1, rowBytes) / 8 * 8)
+    }
+
+    /// GS ( L fn 50: print the graphic stored in the print buffer.
+    static let printStored: [UInt8] = [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
+
+    /// Bands of at most `bandRows` rows, each stored whole with GS ( L fn 112
+    /// (`1D 28 4C pL pH 30 70 30 01 01 31 xL xH yL yH d…`, p = 10 + data,
+    /// monochrome, scale 1 × 1, colour 1), then printed with fn 50, so the
+    /// motor runs through each band at full speed.
+    static func storedBands(rows: [UInt8], rowBytes: Int, height: Int, bandRows: Int? = nil) -> [UInt8] {
+        let band = bandRows ?? Self.bandRows(rowBytes: rowBytes)
+        let dots = rowBytes * 8
+        var out: [UInt8] = []
+        out.reserveCapacity(rows.count + (height / band + 1) * 22)
+        var top = 0
+        while top < height {
+            let lines = min(band, height - top)
+            let p = 10 + rowBytes * lines
+            out += [0x1D, 0x28, 0x4C, UInt8(p & 0xFF), UInt8((p >> 8) & 0xFF), 0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
+                    UInt8(dots & 0xFF), UInt8(dots >> 8), UInt8(lines & 0xFF), UInt8(lines >> 8)]
+            out += rows[(top * rowBytes)..<((top + lines) * rowBytes)]
+            out += printStored
+            top += lines
+        }
+        return out
     }
 }

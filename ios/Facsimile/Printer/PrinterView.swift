@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Setup's Printer page: search, pick, print a test sheet, forget. One
-/// printer per phone.
+/// Setup's Printer page: each printer added, with its model, kind, status,
+/// an ON switch, a test sheet and REMOVE; SEARCH adds another. Each fax
+/// prints on every printer that is on.
 struct PrinterView: View {
     @Environment(Machine.self) private var machine
     @State private var message: String?
-    @State private var testing = false
+    @State private var testing: UUID?
 
     var body: some View {
         let printer = machine.printer
@@ -17,25 +18,41 @@ struct PrinterView: View {
                         .accessibilityIdentifier("printer-radio")
                 }
             }
-            if let chosen = printer.chosen {
+            if printer.printers.isEmpty {
                 Section {
-                    LabeledContent("PRINTER", value: chosen.name)
-                    LabeledContent("MODEL", value: chosen.profile.label)
+                    Text("NO PRINTER. A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN.")
+                }
+            }
+            ForEach(Array(printer.printers.enumerated()), id: \.element.id) { i, p in
+                let status = printer.status(of: p.id)
+                let waiting = machine.queues.of(p.id).count
+                Section {
+                    Toggle("PRINTS FAXES", isOn: Binding(get: { p.enabled }, set: { machine.setPrinterEnabled(p.id, $0) }))
+                        .accessibilityIdentifier("printer-\(i)-on")
+                    LabeledContent("MODEL", value: p.profile.label)
                     LabeledContent("CONNECTION", value: "LOW ENERGY")
-                    LabeledContent("KIND", value: chosen.dialect?.label ?? "NOT KNOWN YET")
-                    LabeledContent("STATUS", value: Self.statusText(printer.status))
-                    Button("PRINT TEST SHEET") { Task { await printTest() } }
-                        .disabled(!printer.isReady || testing)
-                    Button("FORGET PRINTER", role: .destructive) {
-                        machine.forgetPrinter()
+                    LabeledContent("KIND", value: p.dialect?.label ?? "NOT KNOWN YET")
+                    LabeledContent("STATUS", value: Self.statusText(status, enabled: p.enabled, waiting: waiting))
+                        .accessibilityIdentifier("printer-\(i)-status")
+                    if p.profile.storesBands {
+                        Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
+                            .accessibilityIdentifier("printer-\(i)-bands")
+                    }
+                    Button("PRINT TEST SHEET") { Task { await printTest(p.id) } }
+                        .disabled(status != .ready || testing != nil)
+                    Button("REMOVE", role: .destructive) {
+                        machine.removePrinter(p.id)
                         message = nil
                     }
+                    .accessibilityIdentifier("printer-\(i)-remove")
+                } header: {
+                    Text(p.name.uppercased())
                 } footer: {
-                    Text("FAXES THAT COME WHILE IT IS OFF PRINT WHEN IT TURNS ON, WITH FACSIMILE IN THE BACKGROUND TOO.")
+                    if let failure = Self.failure(status), p.enabled { Text(failure) }
                 }
             }
             Section {
-                ForEach(printer.found.filter { $0.id != printer.chosen?.id }) { found in
+                ForEach(printer.found.filter { f in printer.printer(f.id) == nil }) { found in
                     Button {
                         message = nil
                         printer.choose(found)
@@ -59,13 +76,16 @@ struct PrinterView: View {
                 } else {
                     Button("SEARCH") { printer.scan() }
                         .disabled(printer.radio != .on)
+                        .accessibilityIdentifier("printer-search")
                 }
             } header: {
-                Text("NEARBY")
+                Text(printer.printers.isEmpty ? "NEARBY" : "ADD A PRINTER")
             } footer: {
-                Text("A CTP500, A P1 OR ANOTHER CAT PRINTER. LIKELY PRINTERS ARE LISTED FIRST. TURN IT ON AND KEEP IT NEAR THIS PHONE. FAXES PRINT AS THEY ARRIVE.")
+                Text(printer.printers.count > 1
+                     ? "EACH FAX PRINTS ON EVERY PRINTER THAT IS ON. FAXES THAT COME WHILE ONE IS OFF PRINT WHEN IT TURNS ON, WITH FACSIMILE IN THE BACKGROUND TOO."
+                     : "A CTP500, A P1, AN M02 OR A NETUM. LIKELY PRINTERS ARE LISTED FIRST. TURN IT ON AND KEEP IT NEAR THIS PHONE. FAXES PRINT AS THEY ARRIVE.")
             }
-            if let message = message ?? Self.failure(printer.status) {
+            if let message {
                 Section {
                     Text(message)
                         .accessibilityIdentifier("printer-message")
@@ -77,18 +97,18 @@ struct PrinterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             printer.activate()
-            if printer.chosen == nil { printer.scan() }
+            if printer.printers.isEmpty { printer.scan() }
         }
         .onDisappear { printer.stopScan() }
     }
 
-    private func printTest() async {
-        testing = true
+    private func printTest(_ id: UUID) async {
+        testing = id
         message = nil
-        defer { testing = false }
+        defer { testing = nil }
         do {
             guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
-            try await machine.printer.print(rows)
+            try await machine.printer.print(rows, on: id)
         } catch {
             message = error.localizedDescription
         }
@@ -101,6 +121,13 @@ struct PrinterView: View {
         case .unauthorized: "FACSIMILE MAY NOT USE BLUETOOTH. ALLOW IT IN SETTINGS."
         case .off: "BLUETOOTH IS OFF."
         }
+    }
+
+    static func statusText(_ status: PrinterService.Status, enabled: Bool = true, waiting: Int = 0) -> String {
+        if !enabled { return "OFF" }
+        let text = statusText(status)
+        if waiting > 0, status != .printing { return "\(text), \(waiting) WAITING" }
+        return text
     }
 
     static func statusText(_ status: PrinterService.Status) -> String {

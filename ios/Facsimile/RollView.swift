@@ -134,7 +134,7 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if machine.printer.chosen != nil, !isPrinting {
+            if machine.printer.hasEnabled, !isPrinting {
                 Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
             }
         }

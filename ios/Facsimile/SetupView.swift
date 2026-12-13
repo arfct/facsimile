@@ -62,7 +62,7 @@ struct SetupView: View {
                 }
                 Section {
                     NavigationLink(value: Page.printer) {
-                        LabeledContent("PRINTER", value: machine.printer.chosen?.name ?? "NONE")
+                        LabeledContent("PRINTER", value: Self.printersText(machine.printer.printers))
                     }
                     .accessibilityIdentifier("setup-printer")
                 }
@@ -250,5 +250,16 @@ struct SetupView: View {
         code = CodeEntry.clean(drive.code)
         try? await Task.sleep(for: pause)
         await claim(sentTo)
+    }
+}
+
+extension SetupView {
+    /// The PRINTER row: NONE, the one printer's name, or how many are on.
+    static func printersText(_ list: [PrinterChoice]) -> String {
+        switch list.count {
+        case 0: "NONE"
+        case 1: list[0].name.uppercased()
+        default: "\(list.filter(\.enabled).count) OF \(list.count) ON"
+        }
     }
 }

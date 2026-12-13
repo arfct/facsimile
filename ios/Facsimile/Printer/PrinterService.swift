@@ -44,28 +44,40 @@ enum PrinterDialect: String, Codable, Sendable {
     }
 }
 
-/// The printer this phone remembers. One per phone.
+
+/// A printer added on this phone.
 struct PrinterChoice: Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var profile: CatProtocol.Profile
     /// Known once the printer has connected and been asked.
     var dialect: PrinterDialect?
+    /// Prints received faxes. Off: kept, but nothing is queued for it.
+    var enabled: Bool
+    /// Sends the image as stored bands (GS ( L) where the model takes them;
+    /// off falls back to GS v 0.
+    var storeBands: Bool
 
-    init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil) {
+    init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
+         enabled: Bool = true, storeBands: Bool? = nil) {
         self.id = id
         self.name = name
         self.profile = profile ?? CatProtocol.Profile(name: name)
         self.dialect = dialect
+        self.enabled = enabled
+        self.storeBands = storeBands ?? self.profile.storesBands
     }
 
-    /// A printer remembered before profiles takes its profile from its name.
+    /// A printer remembered before profiles takes its profile from its name;
+    /// one from before the list is on.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let name = try c.decode(String.self, forKey: .name)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
                   profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
-                  dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect))
+                  dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
+                  enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
+                  storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands))
     }
 }
 
@@ -99,12 +111,16 @@ enum PrinterError: LocalizedError, Equatable {
     }
 }
 
-/// A receipt printer (the CTP500 and its kin) over Bluetooth Low Energy:
-/// scan, connect, find which dialect it speaks, print, and keep a standing
-/// connect to the remembered printer.
+/// The receipt printers added on this phone (the CTP500 and its kin) over
+/// Bluetooth Low Energy: scan, add, connect, find which dialect each speaks,
+/// print, and keep a standing connect to each printer that is on.
+///
+/// One central; one `PrinterLink` per printer, with its own peripheral,
+/// state and job queue, so one printer failing or out of range leaves the
+/// others printing (docs/plans/2026-12-13-fast-multi-printer.md).
 ///
 /// The standing connect is a `connect` with no timeout, asked for whenever a
-/// printer is remembered and not connected: at launch, on a disconnect, on a
+/// printer that is on is not connected: at launch, on a disconnect, on a
 /// restore. iOS keeps it pending and completes it when the printer turns on
 /// or comes in range, with the app suspended too (`bluetooth-central`), and
 /// relaunches the app to hand it back if iOS ended it (state restoration).
@@ -123,9 +139,9 @@ final class PrinterService: NSObject {
     }
 
     enum Status: Equatable {
-        /// No printer set up, or Bluetooth is not on.
+        /// Not connected, or Bluetooth is not on.
         case idle
-        /// The remembered printer is out of range or off; connects when it comes.
+        /// Out of range or off; connects when it comes.
         case waiting
         case connecting
         case ready
@@ -173,62 +189,56 @@ final class PrinterService: NSObject {
     static let restoreID = "com.artifact.facsimile.printer"
 
     private(set) var radio = Radio.unknown
-    private(set) var status = Status.idle
-    private(set) var chosen: PrinterChoice?
+    /// Every printer added, in the order added.
+    private(set) var printers: [PrinterChoice] = []
+    /// Each printer's status.
+    private(set) var statuses: [UUID: Status] = [:]
     private(set) var found: [Found] = []
     private(set) var scanning = false
     /// The printer picked from the list and being checked.
     private(set) var trying: UUID?
-    /// The connected printer is reached through the ISSC UART.
-    private(set) var isUart = false
-    /// The connected printer is reached through an ESC/POS-only service.
-    @ObservationIgnored private var isEscPosLink = false
+    /// The one printer of before the list, when it was moved into the list
+    /// at launch: its unprinted faxes are queued for it.
+    @ObservationIgnored private(set) var migrated: PrinterChoice?
 
-    /// Called each time the printer connects and answers.
-    @ObservationIgnored var onReady: (@MainActor () -> Void)?
+    /// Called each time a printer connects and answers, with its ID.
+    @ObservationIgnored var onReady: (@MainActor (UUID) -> Void)?
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var central: CBCentralManager?
-    @ObservationIgnored private var peripheral: CBPeripheral?
+    @ObservationIgnored private(set) var central: CBCentralManager?
     @ObservationIgnored private var seen: [UUID: CBPeripheral] = [:]
-    @ObservationIgnored private var writer: CBCharacteristic?
-    @ObservationIgnored private var writeAcks = 0
-    @ObservationIgnored private var writeFailed = false
-    @ObservationIgnored private var notifier: CBCharacteristic?
-    @ObservationIgnored private var servicesLeft = 0
-    @ObservationIgnored private var inbox: [UInt8] = []
-    @ObservationIgnored private var paused = false
-    @ObservationIgnored private var dialect: PrinterDialect?
-    @ObservationIgnored private var lastState: CatProtocol.State?
-    @ObservationIgnored private var stateReplies = 0
-    @ObservationIgnored private var pending: PrinterChoice?
+    @ObservationIgnored private var links: [UUID: PrinterLink] = [:]
+    /// The link being checked before it is added.
+    @ObservationIgnored private var candidate: PrinterLink?
     @ObservationIgnored private var wantScan = false
     @ObservationIgnored private var scanStop: Task<Void, Never>?
-    @ObservationIgnored private var connectTimeout: Task<Void, Never>?
-    @ObservationIgnored private var detectTask: Task<Void, Never>?
-    @ObservationIgnored private var queue: Task<Void, Never>?
-    /// Restored peripherals that are not the remembered printer, let go of
+    /// Restored peripherals that are not a printer that is on, let go of
     /// once Bluetooth is on.
     @ObservationIgnored private var toRelease: [CBPeripheral] = []
-    /// Keeps the app running from a connect until the printer answers, so a
-    /// connect that wakes a suspended app gets as far as printing.
-    @ObservationIgnored private let linkWork = BackgroundWork("Printer link")
 
-    private static let key = "printer"
-    private let log = Logger(subsystem: Log.subsystem, category: "printer")
+    let log = Logger(subsystem: Log.subsystem, category: "printer")
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.key) {
-            chosen = try? JSONDecoder().decode(PrinterChoice.self, from: data)
+        if let data = defaults.data(forKey: PrinterBook.key) {
+            printers = PrinterBook.decode(data)
+        } else if let data = defaults.data(forKey: PrinterBook.legacyKey),
+                  let old = try? JSONDecoder().decode(PrinterChoice.self, from: data) {
+            printers = PrinterBook.migrate(old, unprinted: []).list
+            migrated = old
+            defaults.removeObject(forKey: PrinterBook.legacyKey)
         }
         super.init()
+        if migrated != nil {
+            save()
+            log.info("Moved \(self.migrated?.name ?? "-", privacy: .public) into the printer list")
+        }
     }
 
-    /// Starts Bluetooth at launch when a printer is remembered (permission
-    /// was given when it was set up).
+    /// Starts Bluetooth at launch when a printer is added (permission was
+    /// given when it was).
     func start() {
-        if chosen != nil { activate() }
+        if !printers.isEmpty { activate() }
     }
 
     /// Starts Bluetooth; the first time, iOS asks for permission.
@@ -238,9 +248,65 @@ final class PrinterService: NSObject {
                                    options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID])
     }
 
-    var isReady: Bool { status == .ready }
+    func printer(_ id: UUID) -> PrinterChoice? { printers.first { $0.id == id } }
+    func status(of id: UUID) -> Status { statuses[id] ?? .idle }
+    func isReady(_ id: UUID) -> Bool { status(of: id) == .ready }
+    /// Some printer is added and on.
+    var hasEnabled: Bool { printers.contains(where: \.enabled) }
+    var enabled: [PrinterChoice] { printers.filter(\.enabled) }
 
-    // MARK: Choosing
+    // MARK: The list
+
+    private func save() {
+        if let data = PrinterBook.encode(printers) { defaults.set(data, forKey: PrinterBook.key) }
+    }
+
+    func update(_ id: UUID, _ change: (inout PrinterChoice) -> Void) {
+        guard let i = printers.firstIndex(where: { $0.id == id }) else { return }
+        change(&printers[i])
+        save()
+    }
+
+    func setStatus(_ id: UUID, _ status: Status) {
+        statuses[id] = status
+    }
+
+    /// Turns a printer on or off. Off lets go of it; on reconnects.
+    func setEnabled(_ id: UUID, _ on: Bool) {
+        update(id) { $0.enabled = on }
+        if on {
+            reconnect(id)
+        } else {
+            links[id]?.drop()
+            links[id] = nil
+            statuses[id] = .idle
+            stopScanIfDone()
+        }
+    }
+
+    func setStoreBands(_ id: UUID, _ on: Bool) { update(id) { $0.storeBands = on } }
+
+    /// Removes a printer: its link goes; the caller drops its queue.
+    func remove(_ id: UUID) {
+        links[id]?.drop()
+        links[id] = nil
+        printers = PrinterBook.remove(printers, id)
+        statuses[id] = nil
+        save()
+        stopScanIfDone()
+        log.info("Removed a printer; \(self.printers.count) left")
+    }
+
+    /// Debug builds: printers made up for screens, none of them reachable.
+    func debugReplace(_ list: [PrinterChoice]) {
+        for l in links.values { l.drop() }
+        links = [:]
+        printers = list
+        statuses = [:]
+        save()
+    }
+
+    // MARK: Adding
 
     func scan() {
         activate()
@@ -248,7 +314,7 @@ final class PrinterService: NSObject {
             wantScan = true
             return
         }
-        found = found.filter { $0.id == chosen?.id }
+        found = []
         // Not filtered by service: a Stone Printer may not advertise one.
         central.scanForPeripherals(withServices: nil)
         scanning = true
@@ -264,330 +330,105 @@ final class PrinterService: NSObject {
         wantScan = false
         scanStop?.cancel()
         scanning = false
-        // Keep scanning for the remembered printer if it was not found.
-        if peripheral == nil, chosen != nil, radio == .on { return }
+        stopScanIfDone()
+    }
+
+    /// Keeps scanning while a printer that is on was not found to connect to.
+    private func stopScanIfDone() {
+        guard !scanning else { return }
+        if radio == .on, enabled.contains(where: { links[$0.id] == nil }) { return }
         central?.stopScan()
     }
 
-    /// Connects to a printer from the list and checks it answers in the cat
-    /// dialect; only then is it remembered.
-    func choose(_ printer: Found) {
-        guard let p = seen[printer.id] else { return }
+    /// Connects to a printer from the list and checks it answers; only then
+    /// is it added.
+    func choose(_ found: Found) {
+        guard let p = seen[found.id], let central else { return }
+        if printer(found.id) != nil { return }
         stopScan()
-        central?.stopScan()
-        drop()
-        pending = PrinterChoice(id: printer.id, name: printer.name)
-        trying = printer.id
-        connect(p, timeout: 12)
+        candidate?.drop()
+        let link = PrinterLink(service: self, choice: PrinterChoice(id: found.id, name: found.name), peripheral: p, central: central, pending: true)
+        candidate = link
+        trying = found.id
+        link.connect(timeout: 12)
     }
 
-    func forget() {
-        drop()
-        chosen = nil
-        pending = nil
+    /// The candidate answered: added, on.
+    func added(_ link: PrinterLink) {
+        candidate = nil
         trying = nil
-        defaults.removeObject(forKey: Self.key)
-        status = .idle
-        log.info("Forgot the printer")
+        printers = PrinterBook.add(printers, link.choice)
+        links[link.id] = link
+        save()
+        log.info("Added \(link.choice.name, privacy: .public) (\(link.choice.profile.label, privacy: .public)); \(self.printers.count) printers")
+    }
+
+    func candidateFailed(_ link: PrinterLink) {
+        guard candidate === link else { return }
+        candidate = nil
+        trying = nil
+    }
+
+    func becameReady(_ id: UUID) {
+        if !scanning, !enabled.contains(where: { links[$0.id] == nil }) { central?.stopScan() }
+        onReady?(id)
     }
 
     // MARK: Printing
 
-    /// Prints one job, after any before it. Throws when the printer is not
-    /// connected rather than waiting for it.
-    func print(_ rows: PrintRows) async throws {
-        let previous = queue
-        let job = Task { @MainActor in
-            await previous?.value
-            try await self.run(rows)
-        }
-        queue = Task { _ = try? await job.value }
-        try await job.value
-    }
-
-    private func run(_ rows: PrintRows) async throws {
+    /// Prints one job on a printer, after any before it there. Throws when
+    /// the printer is not connected rather than waiting for it.
+    func print(_ rows: PrintRows, on id: UUID) async throws {
         guard radio == .on else { throw PrinterError.noBluetooth }
-        guard chosen != nil else { throw PrinterError.notChosen }
-        guard status == .ready, let p = peripheral, let w = writer, p.state == .connected else {
-            throw PrinterError.notConnected
-        }
-        status = .printing
-        defer { if status == .printing { status = .ready } }
-        if dialect == .escpos { return try await runEscPos(rows, to: p, via: w) }
-        // Out of paper or an open lid would swallow the job without a word.
-        if let state = await askState(timeout: 1.5), state.blocking { throw PrinterError.notReady }
-        let profile = chosen?.profile ?? .ctp500
-        let job = await Task.detached(priority: .userInitiated) { rows.job(for: profile) }.value
-        let before = stateReplies
-        log.info("Sending \(job.count) bytes, \(rows.height) rows, \(profile.rawValue, privacy: .public)")
-        try await send(job, to: p, via: w, profile: profile)
-        // The job ends with a state request (after A8 on the P1), answered
-        // when the printer gets there.
-        let limit = 8 + Double(rows.height + 96) * 0.025
-        guard await waitForState(after: before, timeout: limit) else { throw PrinterError.unconfirmed }
-        if lastState?.blocking == true { throw PrinterError.notReady }
-        log.info("Printed \(rows.height) rows")
-    }
-
-    /// ESC/POS says nothing back: the job counts as printed once every byte
-    /// is written.
-    private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic) async throws {
-        let profile = chosen?.profile ?? .ctp500
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile) }.value
-        if w.properties.contains(.write) {
-            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, \(profile.rawValue, privacy: .public), acknowledged")
-            try await sendAcknowledged(job, to: p, via: w)
-        } else {
-            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, \(profile.rawValue, privacy: .public)")
-            try await send(job, to: p, via: w, profile: .ctp500, flow: false)
-        }
-        log.info("Sent \(rows.height) rows")
-    }
-
-    /// ESC/POS has no flow control, and a write without response can be
-    /// dropped by the printer's Bluetooth module when its buffer to the
-    /// printer is full, which leaves the printer waiting for the rest of an
-    /// image. A write with response is held until the module takes it, so the
-    /// module sets the pace. A few writes are kept in flight, with no pacing
-    /// of our own, so the data keeps up with the print head and the paper
-    /// does not stop and start between chunks.
-    private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
-        let chunk = Self.ackedChunk(max: p.maximumWriteValueLength(for: .withResponse))
-        let start = writeAcks
-        writeFailed = false
-        var i = 0
-        var sent = 0
-        var waited = 0.0
-        while i < bytes.count || writeAcks - start < sent {
-            guard p.state == .connected else { throw PrinterError.disconnected }
-            if writeFailed {
-                log.error("Write refused near byte \(i) of \(bytes.count)")
-                throw PrinterError.stalled
-            }
-            if i < bytes.count, sent - (writeAcks - start) < Self.ackedInFlight {
-                let n = min(chunk, bytes.count - i)
-                p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)
-                i += n
-                sent += 1
-                waited = 0
-                continue
-            }
-            guard waited < Self.ackTimeout else {
-                log.error("No acknowledgement near byte \(i) of \(bytes.count)")
-                throw PrinterError.stalled
-            }
-            let acks = writeAcks
-            try await Task.sleep(for: .milliseconds(2))
-            waited = writeAcks == acks ? waited + 0.002 : 0
-        }
-    }
-
-    /// Chunk size for acknowledged writes: what iOS allows for one write, at
-    /// most 512 bytes.
-    nonisolated static func ackedChunk(max allowed: Int) -> Int { Swift.max(20, Swift.min(512, allowed)) }
-    static let ackedInFlight = 3
-    static let ackTimeout = 10.0
-
-    private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
-                      profile: CatProtocol.Profile, flow: Bool = true) async throws {
-        let mtu = max(20, p.maximumWriteValueLength(for: .withoutResponse))
-        let chunk = profile == .p1 ? min(Self.p1Chunk, mtu) : mtu
-        var i = 0
-        while i < bytes.count {
-            var waited = 0.0
-            while (flow && paused) || !p.canSendWriteWithoutResponse {
-                guard p.state == .connected else { throw PrinterError.disconnected }
-                guard waited < 20 else { throw PrinterError.stalled }
-                try await Task.sleep(for: .milliseconds(10))
-                waited += 0.01
-            }
-            guard p.state == .connected else { throw PrinterError.disconnected }
-            let n = min(chunk, bytes.count - i)
-            p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withoutResponse)
-            i += n
-            switch profile {
-            case .p1: try await Task.sleep(for: Self.p1Gap)
-            default: try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
-            }
-        }
-    }
-
-    /// Asks for the printer's state; nil when it does not answer in time.
-    private func askState(timeout: Double) async -> CatProtocol.State? {
-        guard let p = peripheral, let w = writer, p.state == .connected else { return nil }
-        let before = stateReplies
-        p.writeValue(Data(CatProtocol.stateRequest()), for: w, type: .withoutResponse)
-        return await waitForState(after: before, timeout: timeout) ? lastState : nil
-    }
-
-    private func waitForState(after count: Int, timeout: Double) async -> Bool {
-        let end = Date().addingTimeInterval(timeout)
-        while stateReplies == count {
-            guard Date() < end, peripheral?.state == .connected else { return false }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return true
+        guard printer(id) != nil else { throw PrinterError.notChosen }
+        guard let link = links[id] else { throw PrinterError.notConnected }
+        try await link.print(rows)
     }
 
     // MARK: Connection
 
-    private func connect(_ p: CBPeripheral, timeout: Double?) {
-        guard let central else { return }
-        peripheral = p
-        p.delegate = self
-        status = timeout == nil ? .waiting : .connecting
-        central.connect(p)
-        connectTimeout?.cancel()
-        if let timeout {
-            connectTimeout = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(timeout))
-                guard !Task.isCancelled, let self, self.peripheral === p, self.status != .ready else { return }
-                self.fail(.didNotConnect)
-            }
-        }
+    /// Connects to each printer that is on whenever it is in range.
+    private func reconnectAll() {
+        for p in enabled where links[p.id] == nil { reconnect(p.id) }
     }
 
-    /// Picks up the printer where Bluetooth left it: a restored printer is
-    /// linked if connected, left to its pending connect if connecting, and
-    /// asked for again otherwise; with none, the standing connect is made.
-    private func resume() {
-        guard let p = peripheral, pending == nil else { return reconnect() }
-        switch p.state {
-        case .connected:
-            if writer == nil { linked(p) }
-        case .connecting:
-            status = .waiting
-        default:
-            connect(p, timeout: nil)
-        }
-    }
-
-    /// Connects to the remembered printer whenever it is in range.
-    private func reconnect() {
-        guard let central, radio == .on, let chosen, peripheral == nil, pending == nil else { return }
-        if let p = central.retrievePeripherals(withIdentifiers: [chosen.id]).first {
-            seen[p.identifier] = p
-            connect(p, timeout: nil)
+    func reconnect(_ id: UUID) {
+        guard let central, radio == .on, let choice = printer(id), choice.enabled, links[id] == nil else { return }
+        if let p = central.retrievePeripherals(withIdentifiers: [id]).first ?? seen[id] {
+            seen[id] = p
+            let link = PrinterLink(service: self, choice: choice, peripheral: p, central: central, pending: false)
+            links[id] = link
+            link.connect(timeout: nil)
         } else {
-            status = .waiting
+            statuses[id] = .waiting
             central.scanForPeripherals(withServices: nil)
         }
     }
 
-    /// Lets go of the current printer without forgetting it.
-    private func drop() {
-        connectTimeout?.cancel()
-        detectTask?.cancel()
-        if let p = peripheral { central?.cancelPeripheralConnection(p) }
-        peripheral = nil
-        writer = nil
-        notifier = nil
-        isUart = false
-        isEscPosLink = false
-        dialect = nil
-        inbox = []
-        paused = false
-        linkWork.end()
-    }
-
-    /// The printer connected (or was restored connected): find its link,
-    /// then its dialect.
-    private func linked(_ p: CBPeripheral) {
-        linkWork.begin()
-        status = .connecting
-        writer = nil
-        notifier = nil
-        isUart = false
-        isEscPosLink = false
-        p.discoverServices(Self.allServices)
-    }
-
-    private func fail(_ error: PrinterError) {
-        log.error("Printer: \(error.localizedDescription, privacy: .public)")
-        let wasPending = pending != nil
-        drop()
-        pending = nil
-        trying = nil
-        status = .failed(error.localizedDescription)
-        // A remembered printer is tried again when it next comes in range;
-        // the wait runs in the background too.
-        if !wasPending, chosen != nil {
-            let work = BackgroundWork("Printer retry")
-            work.begin()
-            Task { [weak self] in
-                defer { work.end() }
-                try? await Task.sleep(for: .seconds(5))
-                guard let self, self.peripheral == nil else { return }
-                self.reconnect()
-            }
+    /// A link that failed is let go of; a printer that is on is tried again
+    /// when it next comes in range, after 5 s; the wait runs in the
+    /// background too.
+    func linkFailed(_ link: PrinterLink, _ error: PrinterError) {
+        if link.pending {
+            candidateFailed(link)
+            return
+        }
+        guard links[link.id] === link else { return }
+        links[link.id] = nil
+        let id = link.id
+        let work = BackgroundWork("Printer retry")
+        work.begin()
+        Task { [weak self] in
+            defer { work.end() }
+            try? await Task.sleep(for: .seconds(5))
+            self?.reconnect(id)
         }
     }
 
-    /// Asks in the cat dialect twice, 1.5 s then 2.5 s, as a printer that
-    /// just woke up can miss the first question (CTP500-Print-Server's
-    /// `_detect`). On AE01/AE02 no answer means not a printer this phone can
-    /// use; on the ISSC UART it means ESC/POS.
-    private func detect() {
-        detectTask?.cancel()
-        let uart = isUart
-        detectTask = Task { [weak self] in
-            // The first notification can be missed right after subscribing.
-            try? await Task.sleep(for: .milliseconds(300))
-            for wait in [1.5, 2.5] {
-                guard let self, !Task.isCancelled else { return }
-                if await self.askState(timeout: wait) != nil {
-                    self.becameReady(.cat)
-                    return
-                }
-            }
-            guard let self, !Task.isCancelled else { return }
-            if uart, self.peripheral?.state == .connected {
-                self.becameReady(.escpos)
-            } else {
-                self.fail(.noAnswer)
-            }
-        }
-    }
-
-    private func becameReady(_ dialect: PrinterDialect) {
-        connectTimeout?.cancel()
-        self.dialect = dialect
-        if var pending {
-            pending.dialect = dialect
-            chosen = pending
-            save(pending)
-            self.pending = nil
-        } else if var chosen, chosen.dialect != dialect {
-            chosen.dialect = dialect
-            self.chosen = chosen
-            save(chosen)
-        }
-        trying = nil
-        status = .ready
-        log.info("Printer ready: \(self.chosen?.name ?? "-", privacy: .public), \(self.chosen?.profile.rawValue ?? "-", privacy: .public), \(dialect.label, privacy: .public)\(self.isUart ? " over ISSC" : "", privacy: .public)")
-        if !scanning { central?.stopScan() }
-        onReady?()
-        // onReady takes its own background time for the printing.
-        linkWork.end()
-    }
-
-    private func save(_ choice: PrinterChoice) {
-        if let data = try? JSONEncoder().encode(choice) { defaults.set(data, forKey: Self.key) }
-    }
-
-    private func received(_ data: Data) {
-        inbox += data
-        let (packets, consumed) = CatProtocol.parse(inbox)
-        inbox.removeFirst(consumed)
-        if inbox.count > 4096 { inbox.removeAll() }
-        if let pause = CatProtocol.flowSignal(packets) {
-            paused = pause
-            log.debug("Flow: \(pause ? "pause" : "resume", privacy: .public)")
-        }
-        if let state = CatProtocol.state(in: packets) {
-            lastState = state
-            stateReplies += 1
-        }
+    func link(for peripheral: CBPeripheral) -> PrinterLink? {
+        if let c = candidate, c.peripheral === peripheral { return c }
+        if let l = links[peripheral.identifier], l.peripheral === peripheral { return l }
+        return nil
     }
 }
 
@@ -606,12 +447,17 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         if radio == .on {
             for p in toRelease { central.cancelPeripheralConnection(p) }
             toRelease = []
-            resume()
+            for l in links.values { l.resume() }
+            reconnectAll()
             if wantScan { scan() }
         } else {
-            drop()
+            for l in links.values { l.drop() }
+            links = [:]
+            candidate?.drop()
+            candidate = nil
+            trying = nil
             scanning = false
-            status = .idle
+            statuses = [:]
         }
     }
 
@@ -623,59 +469,42 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
             + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? [])
         let likely = uuids.contains(where: Self.allServices.contains) || Self.looksLikePrinter(named)
+        let added = printer(id) != nil
         // The scan is unfiltered: nameless devices that look like nothing are left out.
-        if (likely || !(named ?? "").isEmpty || id == chosen?.id), !found.contains(where: { $0.id == id }) {
+        if scanning, !added, likely || !(named ?? "").isEmpty, !found.contains(where: { $0.id == id }) {
             let name = named.flatMap { $0.isEmpty ? nil : $0 } ?? "PRINTER"
             found.append(Found(id: id, name: name, likely: likely))
             found.sort(by: Self.listOrder)
             log.info("Found \(name, privacy: .public)\(likely ? ", likely" : "", privacy: .public)")
         }
-        if id == chosen?.id, self.peripheral == nil, pending == nil {
-            connect(peripheral, timeout: nil)
-        }
+        if added, links[id] == nil { reconnect(id) }
     }
 
-    /// iOS relaunched the app for a Bluetooth event: take back the
-    /// remembered printer's peripheral, connected or with its connect still
-    /// pending. `centralManagerDidUpdateState` follows and resumes it.
+    /// iOS relaunched the app for a Bluetooth event: take back each printer
+    /// that is on, connected or with its connect still pending.
+    /// `centralManagerDidUpdateState` follows and resumes them.
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
-        let plan = Self.restore(chosen: chosen?.id, restored: restored.map { ($0.identifier, $0.state) })
-        log.info("Restored \(restored.count) peripherals; adopting \(plan.adopt?.uuidString ?? "none", privacy: .public)")
+        let plan = Self.restore(printers: enabled.map(\.id), restored: restored.map { ($0.identifier, $0.state) })
+        log.info("Restored \(restored.count) peripherals; adopting \(plan.adopt.count)")
         toRelease = restored.filter { plan.release.contains($0.identifier) }
-        guard let id = plan.adopt, let p = restored.first(where: { $0.identifier == id }) else { return }
-        seen[id] = p
-        peripheral = p
-        p.delegate = self
-        status = p.state == .connected ? .connecting : .waiting
-        if p.state == .connected { linkWork.begin() }
+        for id in plan.adopt {
+            guard let p = restored.first(where: { $0.identifier == id }), let choice = printer(id) else { continue }
+            seen[id] = p
+            links[id] = PrinterLink(service: self, choice: choice, peripheral: p, central: central, pending: false, restored: true)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard peripheral === self.peripheral else { return }
-        log.info("Printer connected")
-        linked(peripheral)
+        link(for: peripheral)?.didConnect()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        guard peripheral === self.peripheral else { return }
-        fail(.didNotConnect)
+        link(for: peripheral)?.fail(.didNotConnect)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        guard peripheral === self.peripheral else { return }
-        log.info("Printer disconnected")
-        if pending != nil {
-            fail(.didNotConnect)
-            return
-        }
-        drop()
-        // Wait for it to come back; iOS keeps the connect pending.
-        if chosen != nil, radio == .on {
-            connect(peripheral, timeout: nil)
-        } else {
-            status = .idle
-        }
+        link(for: peripheral)?.didDisconnect()
     }
 }
 
@@ -725,21 +554,21 @@ extension PrinterService {
 
     /// What to do with the peripherals iOS hands back on a restore.
     struct Restore: Equatable {
-        /// The remembered printer, connected or connecting, to take back.
-        var adopt: UUID?
-        /// Peripherals that are not the remembered printer, to let go of.
+        /// Printers that are on, connected or connecting, to take back.
+        var adopt: [UUID] = []
+        /// Peripherals that are not a printer that is on, to let go of.
         var release: [UUID] = []
     }
 
-    /// The remembered printer is taken back when connected or connecting
+    /// Each printer that is on is taken back when connected or connecting
     /// (its pending connect carries on); disconnected, it gets a fresh
     /// standing connect instead. Anything else, or everything when no
-    /// printer is remembered, is let go of.
-    static func restore(chosen: UUID?, restored: [(id: UUID, state: CBPeripheralState)]) -> Restore {
+    /// printer is on, is let go of.
+    static func restore(printers: [UUID], restored: [(id: UUID, state: CBPeripheralState)]) -> Restore {
         var plan = Restore()
         for (id, state) in restored {
-            if id == chosen {
-                if state == .connected || state == .connecting { plan.adopt = id }
+            if printers.contains(id) {
+                if state == .connected || state == .connecting { plan.adopt.append(id) }
             } else if state != .disconnected {
                 plan.release.append(id)
             }
@@ -754,45 +583,449 @@ extension PrinterService {
     }
 }
 
-extension PrinterService: @preconcurrency CBPeripheralDelegate {
+
+extension PrinterService {
+    /// Chunk size for acknowledged writes: what iOS allows for one write, at
+    /// most 512 bytes.
+    nonisolated static func ackedChunk(max allowed: Int) -> Int { Swift.max(20, Swift.min(512, allowed)) }
+    static let ackedInFlight = 3
+    static let ackTimeout = 10.0
+}
+
+/// One printer's connection: its peripheral, link, dialect, flow control
+/// and job queue. The peripheral's delegate.
+@MainActor
+final class PrinterLink: NSObject {
+    let id: UUID
+    private(set) var choice: PrinterChoice
+    let peripheral: CBPeripheral
+    /// Being checked before it is added.
+    private(set) var pending: Bool
+    private weak var service: PrinterService?
+    private let central: CBCentralManager
+
+    private var writer: CBCharacteristic?
+    private var notifier: CBCharacteristic?
+    private var isUart = false
+    /// Reached through an ESC/POS-only service, or ESC/POS over the UART.
+    private var isEscPosLink = false
+    private var dialect: PrinterDialect?
+    private var servicesLeft = 0
+    private var inbox: [UInt8] = []
+    private var paused = false
+    private var lastState: CatProtocol.State?
+    private var stateReplies = 0
+    private var writeAcks = 0
+    private var writeFailed = false
+    private var roomWaiters: [CheckedContinuation<Void, Never>] = []
+    private var connectTimeout: Task<Void, Never>?
+    private var detectTask: Task<Void, Never>?
+    private var queue: Task<Void, Never>?
+    private var dropped = false
+    /// Keeps the app running from a connect until the printer answers, so a
+    /// connect that wakes a suspended app gets as far as printing.
+    private let linkWork: BackgroundWork
+
+    private var log: Logger { service?.log ?? Logger(subsystem: Log.subsystem, category: "printer") }
+
+    init(service: PrinterService, choice: PrinterChoice, peripheral: CBPeripheral, central: CBCentralManager,
+         pending: Bool, restored: Bool = false) {
+        self.id = choice.id
+        self.choice = choice
+        self.peripheral = peripheral
+        self.pending = pending
+        self.service = service
+        self.central = central
+        self.linkWork = BackgroundWork("Printer link \(choice.name)")
+        super.init()
+        peripheral.delegate = self
+        if restored {
+            setStatus(peripheral.state == .connected ? .connecting : .waiting)
+            if peripheral.state == .connected { linkWork.begin() }
+        }
+    }
+
+    private func setStatus(_ s: PrinterService.Status) {
+        guard !dropped else { return }
+        service?.setStatus(id, s)
+    }
+
+    private var status: PrinterService.Status { service?.status(of: id) ?? .idle }
+
+    func connect(timeout: Double?) {
+        setStatus(timeout == nil ? .waiting : .connecting)
+        central.connect(peripheral)
+        connectTimeout?.cancel()
+        if let timeout {
+            connectTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(timeout))
+                guard !Task.isCancelled, let self, self.status != .ready else { return }
+                self.fail(.didNotConnect)
+            }
+        }
+    }
+
+    /// Picks up the printer where Bluetooth left it: linked if connected,
+    /// left to its pending connect if connecting, asked for again otherwise.
+    func resume() {
+        switch peripheral.state {
+        case .connected:
+            if writer == nil { linked() }
+        case .connecting:
+            setStatus(.waiting)
+        default:
+            connect(timeout: nil)
+        }
+    }
+
+    /// Lets go of the printer without forgetting it.
+    func drop() {
+        connectTimeout?.cancel()
+        detectTask?.cancel()
+        central.cancelPeripheralConnection(peripheral)
+        reset()
+        dropped = true
+        wakeRoomWaiters()
+        linkWork.end()
+    }
+
+    private func reset() {
+        writer = nil
+        notifier = nil
+        isUart = false
+        isEscPosLink = false
+        dialect = nil
+        inbox = []
+        paused = false
+    }
+
+    func didConnect() {
+        log.info("Connected to \(self.choice.name, privacy: .public)")
+        linked()
+    }
+
+    func didDisconnect() {
+        log.info("\(self.choice.name, privacy: .public) disconnected")
+        if pending { return fail(.didNotConnect) }
+        reset()
+        linkWork.end()
+        // Wait for it to come back; iOS keeps the connect pending.
+        if service?.radio == .on, service?.printer(id)?.enabled == true {
+            connect(timeout: nil)
+        } else {
+            setStatus(.idle)
+        }
+    }
+
+    /// Connected (or restored connected): find its link, then its dialect.
+    private func linked() {
+        linkWork.begin()
+        setStatus(.connecting)
+        reset()
+        peripheral.discoverServices(PrinterService.allServices)
+    }
+
+    func fail(_ error: PrinterError) {
+        log.error("\(self.choice.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        connectTimeout?.cancel()
+        detectTask?.cancel()
+        central.cancelPeripheralConnection(peripheral)
+        reset()
+        linkWork.end()
+        setStatus(.failed(error.localizedDescription))
+        if pending { setStatus(.idle) }
+        dropped = true
+        wakeRoomWaiters()
+        service?.linkFailed(self, error)
+    }
+
+    /// Asks in the cat dialect twice, 1.5 s then 2.5 s, as a printer that
+    /// just woke up can miss the first question (CTP500-Print-Server's
+    /// `_detect`). On AE01/AE02 no answer means not a printer this phone can
+    /// use; on the ISSC UART it means ESC/POS.
+    private func detect() {
+        detectTask?.cancel()
+        let uart = isUart
+        detectTask = Task { [weak self] in
+            // The first notification can be missed right after subscribing.
+            try? await Task.sleep(for: .milliseconds(300))
+            for wait in [1.5, 2.5] {
+                guard let self, !Task.isCancelled else { return }
+                if await self.askState(timeout: wait) != nil {
+                    self.becameReady(.cat)
+                    return
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            if uart, self.peripheral.state == .connected {
+                self.becameReady(.escpos)
+            } else {
+                self.fail(.noAnswer)
+            }
+        }
+    }
+
+    private func becameReady(_ dialect: PrinterDialect) {
+        connectTimeout?.cancel()
+        self.dialect = dialect
+        choice.dialect = dialect
+        if pending {
+            pending = false
+            service?.added(self)
+        } else if service?.printer(id)?.dialect != dialect {
+            service?.update(id) { $0.dialect = dialect }
+        }
+        setStatus(.ready)
+        log.info("Printer ready: \(self.choice.name, privacy: .public), \(self.choice.profile.rawValue, privacy: .public), \(dialect.label, privacy: .public)\(self.isUart ? " over ISSC" : "", privacy: .public)")
+        service?.becameReady(id)
+        // onReady takes its own background time for the printing.
+        linkWork.end()
+    }
+
+    // MARK: Printing
+
+    /// Prints one job, after any before it on this printer.
+    func print(_ rows: PrintRows) async throws {
+        let previous = queue
+        let job = Task { @MainActor in
+            await previous?.value
+            try await self.run(rows)
+        }
+        queue = Task { _ = try? await job.value }
+        try await job.value
+    }
+
+    private func run(_ rows: PrintRows) async throws {
+        guard status == .ready, let w = writer, peripheral.state == .connected else { throw PrinterError.notConnected }
+        let p = peripheral
+        let current = service?.printer(id) ?? choice
+        let profile = current.profile
+        setStatus(.printing)
+        defer { if status == .printing { setStatus(.ready) } }
+        if dialect == .escpos { return try await runEscPos(rows, to: p, via: w, choice: current) }
+        // Out of paper or an open lid would swallow the job without a word.
+        if let state = await askState(timeout: 1.5), state.blocking { throw PrinterError.notReady }
+        let job = await Task.detached(priority: .userInitiated) { rows.job(for: profile) }.value
+        let before = stateReplies
+        let start = Date()
+        try await sendPaced(job, to: p, via: w, profile: profile)
+        log.info("\(jobLine(name: current.name, bytes: job.count, rows: rows.height, encoding: RasterJobs.Encoding.legacy.rawValue, path: PrinterPacing.paced.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
+        // The job ends with a state request (after A8 on the P1), answered
+        // when the printer gets there.
+        let limit = 8 + Double(rows.height + 96) * 0.025
+        guard await waitForState(after: before, timeout: limit) else { throw PrinterError.unconfirmed }
+        if lastState?.blocking == true { throw PrinterError.notReady }
+        log.info("Printed \(rows.height) rows")
+    }
+
+    /// ESC/POS says nothing back: the job counts as printed once every byte
+    /// is written.
+    private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic, choice: PrinterChoice) async throws {
+        let profile = choice.profile
+        let storeBands = choice.storeBands
+        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands) }.value
+        let pacing = PrinterPacing.choose(profile: profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
+                                          withResponse: w.properties.contains(.write), escPosLink: true)
+        let start = Date()
+        switch pacing {
+        case .fast: try await sendFast(job, to: p, via: w, xon: profile.xonXoff)
+        case .acknowledged: try await sendAcknowledged(job, to: p, via: w)
+        case .paced: try await sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
+        }
+        let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
+        log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: pacing.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
+    }
+
+    /// Write without response as fast as iOS takes it, in
+    /// `maximumWriteValueLength(for: .withoutResponse)` pieces: while
+    /// `canSendWriteWithoutResponse`, else waiting for
+    /// `peripheralIsReady(toSendWriteWithoutResponse:)`. No pause of our
+    /// own; with `xon`, the printer's XOFF holds sending until its XON.
+    private func sendFast(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic, xon: Bool) async throws {
+        let chunk = max(20, p.maximumWriteValueLength(for: .withoutResponse))
+        paused = false
+        var i = 0
+        var stalledSince: Date?
+        while i < bytes.count {
+            guard p.state == .connected, !dropped else { throw PrinterError.disconnected }
+            if (xon && paused) || !p.canSendWriteWithoutResponse {
+                let since = stalledSince ?? Date()
+                stalledSince = since
+                guard Date().timeIntervalSince(since) < 20 else { throw PrinterError.stalled }
+                if xon && paused {
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    await waitForRoom()
+                }
+                continue
+            }
+            stalledSince = nil
+            let n = min(chunk, bytes.count - i)
+            p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withoutResponse)
+            i += n
+            // Let the main actor run callbacks now and then.
+            if i % (chunk * 16) < n { await Task.yield() }
+        }
+    }
+
+    private func waitForRoom() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            roomWaiters.append(c)
+            // In case iOS does not call back: look again soon.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(50))
+                self?.wakeRoomWaiters()
+            }
+        }
+    }
+
+    private func wakeRoomWaiters() {
+        let waiters = roomWaiters
+        roomWaiters = []
+        for w in waiters { w.resume() }
+    }
+
+    /// ESC/POS has no flow control, and a write without response can be
+    /// dropped by a printer's Bluetooth module when its buffer to the
+    /// printer is full, which leaves the printer waiting for the rest of an
+    /// image. A write with response is held until the module takes it, so the
+    /// module sets the pace. A few writes are kept in flight, with no pacing
+    /// of our own.
+    private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
+        let chunk = PrinterService.ackedChunk(max: p.maximumWriteValueLength(for: .withResponse))
+        let start = writeAcks
+        writeFailed = false
+        var i = 0
+        var sent = 0
+        var waited = 0.0
+        while i < bytes.count || writeAcks - start < sent {
+            guard p.state == .connected else { throw PrinterError.disconnected }
+            if writeFailed {
+                log.error("Write refused near byte \(i) of \(bytes.count)")
+                throw PrinterError.stalled
+            }
+            if i < bytes.count, sent - (writeAcks - start) < PrinterService.ackedInFlight {
+                let n = min(chunk, bytes.count - i)
+                p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)
+                i += n
+                sent += 1
+                waited = 0
+                continue
+            }
+            guard waited < PrinterService.ackTimeout else {
+                log.error("No acknowledgement near byte \(i) of \(bytes.count)")
+                throw PrinterError.stalled
+            }
+            let acks = writeAcks
+            try await Task.sleep(for: .milliseconds(2))
+            waited = writeAcks == acks ? waited + 0.002 : 0
+        }
+    }
+
+    /// The CTP500 and P1's path, unchanged: write without response at the
+    /// reference's rate, or 180 bytes 4 ms apart on the P1, holding off while
+    /// the cat dialect says pause.
+    private func sendPaced(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
+                           profile: CatProtocol.Profile, flow: Bool = true) async throws {
+        let mtu = max(20, p.maximumWriteValueLength(for: .withoutResponse))
+        let chunk = profile == .p1 ? min(PrinterService.p1Chunk, mtu) : mtu
+        var i = 0
+        while i < bytes.count {
+            var waited = 0.0
+            while (flow && paused) || !p.canSendWriteWithoutResponse {
+                guard p.state == .connected else { throw PrinterError.disconnected }
+                guard waited < 20 else { throw PrinterError.stalled }
+                try await Task.sleep(for: .milliseconds(10))
+                waited += 0.01
+            }
+            guard p.state == .connected else { throw PrinterError.disconnected }
+            let n = min(chunk, bytes.count - i)
+            p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withoutResponse)
+            i += n
+            switch profile {
+            case .p1: try await Task.sleep(for: PrinterService.p1Gap)
+            default: try await Task.sleep(for: .seconds(Double(n) / PrinterService.bytesPerSecond))
+            }
+        }
+    }
+
+    /// Asks for the printer's state; nil when it does not answer in time.
+    private func askState(timeout: Double) async -> CatProtocol.State? {
+        guard let w = writer, peripheral.state == .connected else { return nil }
+        let before = stateReplies
+        peripheral.writeValue(Data(CatProtocol.stateRequest()), for: w, type: .withoutResponse)
+        return await waitForState(after: before, timeout: timeout) ? lastState : nil
+    }
+
+    private func waitForState(after count: Int, timeout: Double) async -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while stateReplies == count {
+            guard Date() < end, peripheral.state == .connected else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    private func received(_ data: Data) {
+        if isEscPosLink {
+            // ESC/POS-only printers' replies (Phomemo's 1A …) are not cat
+            // packets; the NT-861's XON and XOFF hold sending.
+            if choice.profile.xonXoff, let pause = xonXoff([UInt8](data)) {
+                paused = pause
+                log.debug("Flow: \(pause ? "XOFF" : "XON", privacy: .public)")
+            }
+            return
+        }
+        inbox += data
+        let (packets, consumed) = CatProtocol.parse(inbox)
+        inbox.removeFirst(consumed)
+        if inbox.count > 4096 { inbox.removeAll() }
+        if let pause = CatProtocol.flowSignal(packets) {
+            paused = pause
+            log.debug("Flow: \(pause ? "pause" : "resume", privacy: .public)")
+        }
+        if let state = CatProtocol.state(in: packets) {
+            lastState = state
+            stateReplies += 1
+        }
+    }
+}
+
+extension PrinterLink: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard peripheral === self.peripheral else { return }
-        let services = (peripheral.services ?? []).filter { Self.allServices.contains($0.uuid) }
+        let services = (peripheral.services ?? []).filter { PrinterService.allServices.contains($0.uuid) }
         log.info("Services: \(services.map(\.uuid.uuidString).joined(separator: ", "), privacy: .public)")
         guard error == nil, !services.isEmpty else { return fail(.noService) }
         servicesLeft = services.count
         for service in services {
-            let ids: [CBUUID] = if service.uuid == Self.uartService {
-                [Self.uartWriteID, Self.uartNotifyID]
-            } else if let known = Self.escPosServices.first(where: { $0.service == service.uuid }) {
+            let ids: [CBUUID] = if service.uuid == PrinterService.uartService {
+                [PrinterService.uartWriteID, PrinterService.uartNotifyID]
+            } else if let known = PrinterService.escPosServices.first(where: { $0.service == service.uuid }) {
                 [known.write] + (known.notify.map { [$0] } ?? [])
             } else {
-                [Self.writeID, Self.notifyID]
+                [PrinterService.writeID, PrinterService.notifyID]
             }
             peripheral.discoverCharacteristics(ids, for: service)
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard peripheral === self.peripheral else { return }
         servicesLeft -= 1
         guard servicesLeft == 0 else { return }
-        let services = (peripheral.services ?? []).filter { Self.allServices.contains($0.uuid) }
+        let services = (peripheral.services ?? []).filter { PrinterService.allServices.contains($0.uuid) }
         let found = services.map { ($0.uuid, $0.characteristics ?? []) }
-        let profile = (pending ?? chosen)?.profile ?? .ctp500
+        let profile = choice.profile
         // A printer that speaks only ESC/POS is not asked in the cat dialect:
         // its own service first, else the ISSC UART.
-        if profile.escPosOnly || Self.pick(in: found) == nil, let link = Self.pickEscPos(in: found) {
+        if profile.escPosOnly || PrinterService.pick(in: found) == nil, let link = PrinterService.pickEscPos(in: found) {
             writer = link.write
             notifier = link.notify
             isEscPosLink = true
-            log.info("Writing ESC/POS to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse))")
+            log.info("Writing ESC/POS to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse)), properties \(link.write.properties.rawValue)")
             if let n = link.notify, !n.isNotifying { peripheral.setNotifyValue(true, for: n) }
             return becameReady(.escpos)
         }
-        guard let link = Self.pick(in: found) else {
-            return fail(.noService)
-        }
+        guard let link = PrinterService.pick(in: found) else { return fail(.noService) }
         writer = link.write
         notifier = link.notify
         isUart = link.uart
@@ -809,13 +1042,12 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral, characteristic.uuid == notifier?.uuid, !isEscPosLink else { return }
+        guard characteristic.uuid == notifier?.uuid, !isEscPosLink else { return }
         guard error == nil, characteristic.isNotifying else { return fail(.noService) }
         detect()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral else { return }
         if let error {
             log.error("Write failed: \(error.localizedDescription, privacy: .public)")
             writeFailed = true
@@ -823,10 +1055,12 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         writeAcks += 1
     }
 
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        wakeRoomWaiters()
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral, error == nil, let value = characteristic.value else { return }
-        // ESC/POS-only printers' replies (Phomemo's 1A …) are not cat packets.
-        if isEscPosLink { return }
+        guard error == nil, let value = characteristic.value else { return }
         received(value)
     }
 }

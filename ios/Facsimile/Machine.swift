@@ -16,13 +16,13 @@ final class Machine {
     /// Set to show the arrival of a fax already in `faxes`.
     var printQueue: [SavedFax] = []
 
-    /// The receipt printer, when one is set up.
+    /// The receipt printers added.
     let printer: PrinterService
-    /// Faxes that did not print on the printer; printed, oldest first, when it connects.
-    private(set) var unprinted: Set<String> = []
-    /// Faxes on their way to the printer now.
-    private(set) var sending: Set<String> = []
-    @ObservationIgnored private var catchingUp = false
+    /// What each printer has yet to print; printed, oldest first, when it connects.
+    private(set) var queues = PrintQueues()
+    /// Faxes on their way to a printer now, by printer.
+    private(set) var sending: [UUID: Set<String>] = [:]
+    @ObservationIgnored private var catchingUp: Set<UUID> = []
 
     private var pollTask: Task<Void, Never>?
 
@@ -31,8 +31,8 @@ final class Machine {
         self.printer = printer
         self.config = store.loadConfig()
         self.faxes = store.listFaxes()
-        self.unprinted = store.loadUnprinted()
-        printer.onReady = { [weak self] in self?.printUnprinted() }
+        self.queues = Self.loadQueues(store: store, migrated: printer.migrated, faxes: faxes)
+        printer.onReady = { [weak self] id in self?.printUnprinted(on: id) }
         printer.start()
     }
 
@@ -219,97 +219,120 @@ final class Machine {
 
     func reload() {
         faxes = store.listFaxes()
-        unprinted = store.loadUnprinted()
+        queues = store.loadQueues()
+    }
+
+    /// The queues, or, the first time with the list, the faxes marked
+    /// unprinted queued for the printer moved into it.
+    private static func loadQueues(store: FaxStore, migrated: PrinterChoice?, faxes: [SavedFax]) -> PrintQueues {
+        if store.hasQueues { return store.loadQueues() }
+        let old = store.loadUnprinted()
+        let ids = faxes.map(\.id).filter(old.contains)
+        let queues = PrinterBook.migrate(migrated, unprinted: ids).queues
+        store.saveQueues(queues)
+        store.saveUnprinted([])
+        return queues
     }
 
     // MARK: The printer
 
+    /// Faxes some printer that is on has yet to print.
+    var unprinted: Set<String> { queues.unprinted(printers: printer.printers) }
+
+    private func isSending(_ id: String) -> Bool { sending.values.contains { $0.contains(id) } }
+
     /// True when the roll should show this fax as not printed.
     func isUnprinted(_ fax: SavedFax) -> Bool {
-        unprinted.contains(fax.id) && !sending.contains(fax.id)
+        unprinted.contains(fax.id) && !isSending(fax.id)
     }
 
-    /// Prints a fax on the printer, if one is set up. The fax is unprinted
-    /// until the paper has it, so one that does not print (or is cut off by
-    /// the app being suspended) prints when the printer next connects.
+    /// Prints a fax on every printer that is on, each on its own. The fax
+    /// waits in a printer's queue until that printer's paper has it, so one
+    /// that does not print (or is cut off by the app being suspended) prints
+    /// when that printer next connects.
     func sendToPrinter(_ fax: SavedFax) {
-        guard printer.chosen != nil, !sending.contains(fax.id) else { return }
-        mark(fax.id, unprinted: true)
-        sending.insert(fax.id)
-        Task { await printClaimed(fax) }
+        let on = printer.enabled
+        guard !on.isEmpty else { return }
+        changeQueues { $0.add(fax.id, to: on) }
+        for p in on where sending[p.id]?.contains(fax.id) != true {
+            sending[p.id, default: []].insert(fax.id)
+            Task { await printClaimed(fax, on: p.id) }
+        }
     }
 
-    /// Prints a fax; nil when it is on its way to the printer already.
-    private func printOnPaper(_ fax: SavedFax) async -> Bool? {
-        guard printer.chosen != nil, !sending.contains(fax.id) else { return nil }
-        sending.insert(fax.id)
-        return await printClaimed(fax)
+    /// Prints a fax on a printer; nil when it is on its way there already.
+    private func printOnPaper(_ fax: SavedFax, on id: UUID) async -> Bool? {
+        guard printer.printer(id)?.enabled == true, sending[id]?.contains(fax.id) != true else { return nil }
+        sending[id, default: []].insert(fax.id)
+        return await printClaimed(fax, on: id)
     }
 
     /// Prints a fax already in `sending`, with background time to finish.
     @discardableResult
-    private func printClaimed(_ fax: SavedFax) async -> Bool {
+    private func printClaimed(_ fax: SavedFax, on id: UUID) async -> Bool {
         let work = BackgroundWork("Print \(fax.id)")
         work.begin()
         defer {
-            sending.remove(fax.id)
+            sending[id]?.remove(fax.id)
             work.end()
         }
+        let name = printer.printer(id)?.name ?? "-"
         do {
             guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
-            try await printer.print(rows)
-            Log.machine.info("Printed \(fax.id, privacy: .public) on the printer")
-            mark(fax.id, unprinted: false)
+            try await printer.print(rows, on: id)
+            Log.machine.info("Printed \(fax.id, privacy: .public) on \(name, privacy: .public)")
+            changeQueues { $0.done(fax.id, on: id) }
             return true
         } catch {
-            Log.machine.error("\(fax.id, privacy: .public) did not print: \(error.localizedDescription, privacy: .public)")
-            mark(fax.id, unprinted: true)
+            Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
         }
     }
 
-    /// Every unprinted fax, oldest first, stopping at the first that fails.
-    /// Called when the printer connects, in the background too.
-    func printUnprinted() {
-        guard !catchingUp else { return }
-        catchingUp = true
+    /// Every fax waiting for a printer, oldest first, stopping at the first
+    /// that fails. Called when that printer connects, in the background too.
+    func printUnprinted(on id: UUID) {
+        guard !catchingUp.contains(id) else { return }
+        catchingUp.insert(id)
         let work = BackgroundWork("Print unprinted")
         work.begin()
-        let list = Self.toPrint(faxes: faxes, unprinted: unprinted, sending: sending)
-        if !list.isEmpty { Log.machine.info("Printing \(list.count) unprinted") }
+        let list = Self.toPrint(faxes: faxes, unprinted: Set(queues.of(id)), sending: sending[id] ?? [])
+        if !list.isEmpty { Log.machine.info("Printing \(list.count) unprinted on \(self.printer.printer(id)?.name ?? "-", privacy: .public)") }
         Task {
             defer {
-                catchingUp = false
+                catchingUp.remove(id)
                 work.end()
             }
             for fax in list {
                 // Printed meanwhile, or another job has it.
-                guard unprinted.contains(fax.id), let printed = await printOnPaper(fax) else { continue }
+                guard queues.of(id).contains(fax.id), let printed = await printOnPaper(fax, on: id) else { continue }
                 if !printed { break }
             }
         }
     }
 
-    /// The unprinted faxes to print when the printer connects, oldest first,
-    /// leaving out those on their way to it already.
+    /// The faxes to print when a printer connects, oldest first, leaving out
+    /// those on their way to it already.
     nonisolated static func toPrint(faxes: [SavedFax], unprinted: Set<String>, sending: Set<String>) -> [SavedFax] {
         faxes.filter { unprinted.contains($0.id) && !sending.contains($0.id) }
     }
 
     /// In a background refresh, after the poll: waits, until `deadline`, for
-    /// the printer to connect and take every unprinted fax. What does not
-    /// print in time stays unprinted and prints on the next connect.
+    /// each printer that is on to connect and take what waits for it. What
+    /// does not print in time waits for that printer's next connect.
     func finishPrinting(by deadline: Date) async {
-        guard printer.chosen != nil else { return }
-        while Date() < deadline,
-              Self.keepsWaiting(status: printer.status, busy: catchingUp || !sending.isEmpty,
-                                unprinted: !unprinted.isEmpty) {
+        guard printer.hasEnabled else { return }
+        while Date() < deadline, printer.enabled.contains(where: { p in
+            Self.keepsWaiting(status: printer.status(of: p.id),
+                              busy: catchingUp.contains(p.id) || !(sending[p.id] ?? []).isEmpty,
+                              unprinted: !queues.of(p.id).isEmpty)
+        }) {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        Log.machine.info("Background printing done; \(self.unprinted.count) unprinted")
+        Log.machine.info("Background printing done; \(self.queues.count(printers: self.printer.printers)) waiting")
     }
 
-    /// Whether a background refresh should keep waiting on the printer: while
+    /// Whether a background refresh should keep waiting on a printer: while
     /// a job is going, while it is connecting, and, with faxes left to print,
     /// while its standing connect may yet complete (waiting, or failed and
     /// about to try again). Ready and idle, or nothing left, it is done.
@@ -322,16 +345,29 @@ final class Machine {
         }
     }
 
-    func mark(_ id: String, unprinted on: Bool) {
-        if on { unprinted.insert(id) } else { unprinted.remove(id) }
-        store.saveUnprinted(unprinted)
+    private func changeQueues(_ change: (PrintQueues) -> PrintQueues) {
+        queues = change(queues)
+        store.saveQueues(queues)
     }
 
-    /// Forgets the printer and with it which faxes did not print.
-    func forgetPrinter() {
-        printer.forget()
-        unprinted = []
-        store.saveUnprinted([])
+    /// Queues a fax for every printer that is on, or takes it off every queue.
+    func mark(_ id: String, unprinted on: Bool) {
+        changeQueues { q in
+            on ? q.add(id, to: printer.printers) : printer.printers.reduce(q) { $0.done(id, on: $1.id) }
+        }
+    }
+
+    /// Removes a printer and what waits for it.
+    func removePrinter(_ id: UUID) {
+        printer.remove(id)
+        sending[id] = nil
+        changeQueues { $0.drop(id) }
+    }
+
+    /// Turns a printer on or off; off drops what waits for it.
+    func setPrinterEnabled(_ id: UUID, _ on: Bool) {
+        printer.setEnabled(id, on)
+        if !on { changeQueues { $0.drop(id) } }
     }
 
     @ObservationIgnored private var imageCache: [String: UIImage] = [:]

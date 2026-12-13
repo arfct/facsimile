@@ -337,26 +337,27 @@ struct BackgroundPrintingTests {
         SavedFax(id: id, width: 384, height: 100, receivedAt: Date(), file: "\(id).png")
     }
 
-    @Test func restoreTakesBackTheRememberedPrinterConnectedOrConnecting() {
+    @Test func restoreTakesBackPrintersThatAreOnConnectedOrConnecting() {
         for state in [CBPeripheralState.connected, .connecting] {
-            let plan = PrinterService.restore(chosen: printer, restored: [(printer, state)])
-            #expect(plan == PrinterService.Restore(adopt: printer, release: []))
+            let plan = PrinterService.restore(printers: [printer], restored: [(printer, state)])
+            #expect(plan == PrinterService.Restore(adopt: [printer], release: []))
         }
     }
 
     @Test func restoreLeavesADisconnectedPrinterToAFreshConnect() {
         for state in [CBPeripheralState.disconnected, .disconnecting] {
-            #expect(PrinterService.restore(chosen: printer, restored: [(printer, state)]).adopt == nil)
+            #expect(PrinterService.restore(printers: [printer], restored: [(printer, state)]).adopt.isEmpty)
         }
     }
 
-    @Test func restoreLetsGoOfEverythingElse() {
-        let plan = PrinterService.restore(chosen: printer, restored: [(other, .connected), (printer, .connecting)])
-        #expect(plan.adopt == printer)
-        #expect(plan.release == [other])
-        let none = PrinterService.restore(chosen: nil, restored: [(printer, .connected), (other, .disconnected)])
-        #expect(none == PrinterService.Restore(adopt: nil, release: [printer]))
-        #expect(PrinterService.restore(chosen: printer, restored: []) == PrinterService.Restore())
+    @Test func restoreTakesBackEachPrinterAndLetsGoOfEverythingElse() {
+        let third = UUID()
+        let plan = PrinterService.restore(printers: [printer, other], restored: [(other, .connected), (printer, .connecting), (third, .connected)])
+        #expect(plan.adopt == [other, printer])
+        #expect(plan.release == [third])
+        let none = PrinterService.restore(printers: [], restored: [(printer, .connected), (other, .disconnected)])
+        #expect(none == PrinterService.Restore(adopt: [], release: [printer]))
+        #expect(PrinterService.restore(printers: [printer], restored: []) == PrinterService.Restore())
     }
 
     @Test func connectPrintsUnprintedOldestFirstSkippingThoseOnTheirWay() {

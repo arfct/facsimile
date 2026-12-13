@@ -68,6 +68,7 @@ enum DebugHooks {
             try? FileManager.default.removeItem(at: store.recentsURL)
             try? FileManager.default.removeItem(at: store.peopleURL)
             store.saveUnprinted([])
+            store.saveQueues(PrintQueues())
             machine.config = nil
             machine.reload()
             WidgetCenter.shared.reloadAllTimelines()
@@ -94,6 +95,14 @@ enum DebugHooks {
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: machine)
+        }
+        if env["FACSIMILE_FAKE_PRINTERS"] == "1" {
+            machine.printer.debugReplace([
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000001")!, name: "TM-m30III", dialect: .escpos),
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat),
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000003")!, name: "M02 Pro", enabled: false),
+            ])
+            Log.debug.info("Added three made-up printers")
         }
         if env["FACSIMILE_UNPRINTED"] == "1" {
             for fax in machine.faxes { machine.mark(fax.id, unprinted: true) }
