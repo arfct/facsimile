@@ -3,9 +3,9 @@ package com.artifact.facsimile
 import android.util.Log
 import org.json.JSONObject
 
-/** Log tags, read with `adb logcat -s Facsimile.station Facsimile.render …`. */
+/** Log tags, read with `adb logcat -s Facsimile.machine Facsimile.render …`. */
 object Tag {
-    const val STATION = "Facsimile.station"
+    const val MACHINE = "Facsimile.machine"
     const val RENDER = "Facsimile.render"
     const val API = "Facsimile.api"
     const val STORE = "Facsimile.store"
@@ -38,7 +38,7 @@ data class Party(val name: String?, val number: String?, val handle: String? = n
     }
 }
 
-/** A transmission as `GET /v1/stations/{id}/poll` returns it; [raw] goes to the renderer. */
+/** A transmission as `GET /v1/machines/{id}/poll` returns it; [raw] goes to the renderer. */
 data class Transmission(
     val id: String,
     val ref: String?,
@@ -64,21 +64,21 @@ data class Transmission(
     }
 }
 
-/** This phone's station. The token is kept encrypted (see [TokenVault]). */
-data class StationConfig(
+/** This phone's machine. The token is kept encrypted (see [TokenVault]). */
+data class MachineConfig(
     val server: String,
     val name: String,
     val number: String,
-    val stationId: String? = null,
+    val machineId: String? = null,
     val token: String? = null,
     val width: Int = 384,
-    /** The station's handle, for links to it (`/to/<handle>/<name>`). Older claims have none. */
+    /** The machine's handle, for links to it (`/to/<handle>/<name>`). Older claims have none. */
     val handle: String? = null,
 ) {
-    val isRegistered: Boolean get() = stationId != null && token != null
+    val isRegistered: Boolean get() = machineId != null && token != null
 
     /** This config with [learned] as its handle (from a poll), or null when there is nothing to change. */
-    fun withHandle(learned: String?): StationConfig? =
+    fun withHandle(learned: String?): MachineConfig? =
         if (learned == null || learned == handle) null else copy(handle = learned)
 }
 
@@ -151,7 +151,7 @@ data class Recipient(val name: String?, val number: String, val label: String? =
     }
 
     companion object {
-        /** The name of the picker's first row, this station's own number. */
+        /** The name of the picker's first row, this machine's own number. */
         const val MYSELF_NAME = "Myself"
 
         fun fromJson(o: JSONObject): Recipient? {

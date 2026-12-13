@@ -88,11 +88,11 @@ describe("asking for a code", () => {
 describe("sending needs a verified number", () => {
   async function unverified() {
     const s = await claim("Old");
-    await env.DB.prepare("UPDATE stations SET verified = NULL WHERE id = ?").bind(s.id).run();
+    await env.DB.prepare("UPDATE machines SET verified = NULL WHERE id = ?").bind(s.id).run();
     return s;
   }
 
-  it("refuses POST /faxes from an unverified station with 403 unverified", async () => {
+  it("refuses POST /faxes from an unverified machine with 403 unverified", async () => {
     const old = await unverified();
     const to = await claim("Nicholas");
     const sent = await send(old, [to.number], HTML);
@@ -101,7 +101,7 @@ describe("sending needs a verified number", () => {
     expect((await poll(to)).status).toBe(204);
   });
 
-  it("refuses PUT /photos from an unverified station with 403 unverified", async () => {
+  it("refuses PUT /photos from an unverified machine with 403 unverified", async () => {
     const old = await unverified();
     const r = await call(`/api/v1/photos/${crypto.randomUUID()}`, {
       method: "PUT",
@@ -113,14 +113,14 @@ describe("sending needs a verified number", () => {
     expect(await r.json()).toEqual({ error: "unverified" });
   });
 
-  it("still lets an unverified station receive", async () => {
+  it("still lets an unverified machine receive", async () => {
     const old = await unverified();
     const margot = await claim("Margot");
     expect((await send(margot, [old.number], HTML)).status).toBe(201);
     expect((await poll(old)).status).toBe(200);
   });
 
-  it("keeps a station added by an unverified station's token unverified", async () => {
+  it("keeps a machine added by an unverified machine's token unverified", async () => {
     const old = await unverified();
     const bridge = await claim("Old printer", old.number, old.token);
     const to = await claim("Nicholas");
@@ -138,7 +138,7 @@ describe("the provider", () => {
     const r = await direct(none, "/api/v1/verifications", { body: { number: num } });
     expect(r.status).toBe(503);
     expect(await r.json()).toEqual({ error: "verification-unavailable" });
-    const c = await direct(none, "/api/v1/stations", {
+    const c = await direct(none, "/api/v1/machines", {
       body: { name: "M", number: num, kind: "phone", width: 384, code: DEV_CODE },
     });
     expect(c.status).toBe(503);
@@ -165,7 +165,7 @@ describe("the provider", () => {
     const code = /#([0-9]{6})$/.exec(sent.form.get("Body") ?? "")?.[1] as string;
     expect(code).toMatch(/^[0-9]{6}$/);
     const claimWith = (c: string) =>
-      direct(twilioEnv, "/api/v1/stations", { body: { name: "M", number: num, kind: "phone", width: 384, code: c } });
+      direct(twilioEnv, "/api/v1/machines", { body: { name: "M", number: num, kind: "phone", width: 384, code: c } });
     if (code !== DEV_CODE) {
       const dev = await claimWith(DEV_CODE);
       expect(dev.status).toBe(403);
@@ -214,7 +214,7 @@ describe("logs", () => {
     }
     const num = number();
     expect((await requestCode(num)).status).toBe(202);
-    const rejected = await call("/api/v1/stations", {
+    const rejected = await call("/api/v1/machines", {
       method: "POST",
       body: { name: "M", number: num, kind: "phone", width: 384, code: "987654" },
     });

@@ -53,7 +53,7 @@ const escapeHtml = (s: string) =>
 
 // The name segment of a link: percent-decoded, control characters removed,
 // trimmed and upper case. Empty when it is missing, malformed or over 32
-// characters, the limit a station's name has.
+// characters, the limit a machine's name has.
 export function linkName(segment: string | undefined): string {
   if (!segment) return "";
   let s: string;

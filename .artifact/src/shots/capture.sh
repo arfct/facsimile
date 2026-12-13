@@ -17,7 +17,7 @@ DD=${DD:-$HOME/.hermes/cache/scratch/facsimile-dd-assets}
 DD_SHOTS=${DD_SHOTS:-$HOME/.hermes/cache/scratch/facsimile-dd-shots}
 SERVER=${SERVER:-http://localhost:8793}
 APP=$DD/Build/Products/Debug-iphonesimulator/Facsimile.app
-ME=${ME:-+14155550142}   # this station: NICHOLAS. One number per simulator: a claimed number is refused.
+ME=${ME:-+14155550142}   # this machine: NICHOLAS. One number per simulator: a claimed number is refused.
 HER=+15105550188     # the sender: MARGOT
 mkdir -p "$S"
 shot() { xcrun simctl io "$U" screenshot "$S/$1.png" >/dev/null 2>&1; }
@@ -26,9 +26,9 @@ xcrun simctl status_bar "$U" override --time "9:41" --batteryState charged --bat
   --cellularBars 4 --wifiBars 3 --dataNetwork wifi --cellularMode active
 xcrun simctl ui "$U" appearance light
 
-# The sender's station. A second run finds the number claimed and reuses the token.
+# The sender's machine. A second run finds the number claimed and reuses the token.
 if [ ! -s "$S/../margot.tok" ]; then
-  curl -s -X POST "$SERVER/api/v1/stations" -H 'content-type: application/json' \
+  curl -s -X POST "$SERVER/api/v1/machines" -H 'content-type: application/json' \
     -d "{\"name\":\"Margot\",\"number\":\"$HER\",\"kind\":\"bridge\",\"width\":384}" \
     | python3 -c "import sys,json;print(json.load(sys.stdin)['token'],end='')" > "$S/../margot.tok"
 fi
@@ -37,7 +37,7 @@ T=$(cat "$S/../margot.tok")
 # 1. The roll: the four bundled fixture sheets.
 xcrun simctl install "$U" "$APP"
 SIMCTL_CHILD_FACSIMILE_RESET=1 SIMCTL_CHILD_FACSIMILE_FIXTURES=1 SIMCTL_CHILD_FACSIMILE_SERVER=$SERVER \
-SIMCTL_CHILD_FACSIMILE_STATION_NAME=Nicholas SIMCTL_CHILD_FACSIMILE_STATION_NUMBER=$ME \
+SIMCTL_CHILD_FACSIMILE_MACHINE_NAME=Nicholas SIMCTL_CHILD_FACSIMILE_MACHINE_NUMBER=$ME \
   xcrun simctl launch --terminate-running-process "$U" com.artifact.facsimile
 sleep 6
 shot roll

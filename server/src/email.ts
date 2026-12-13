@@ -1,4 +1,4 @@
-// Email addresses as stations (a hidden feature: docs/plans, "Email
+// Email addresses as machines (a hidden feature: docs/plans, "Email
 // addresses"). An address works wherever a number does. Its code is made
 // by the Worker (src/codes.ts), as a number's is, and sent by Cloudflare
 // Email Sending, with only a hash of it kept in D1. A code is good
@@ -41,7 +41,7 @@ export function codeMail(code: string): { subject: string; text: string } {
     text: [
       `YOUR CODE IS ${code}.`,
       "",
-      "TYPE IT UNDER CODE TO CLAIM THIS ADDRESS AS A STATION.",
+      "TYPE IT UNDER CODE TO CLAIM THIS ADDRESS AS A MACHINE.",
       "IT WORKS ONCE, FOR 10 MINUTES.",
       "",
       "IF YOU DID NOT ASK FOR IT, IGNORE THIS MAIL.",

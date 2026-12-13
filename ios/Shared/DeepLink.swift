@@ -10,7 +10,7 @@ import Foundation
 /// is 10 characters of Crockford base32, read with `I` and `L` as `1` and `O`
 /// as `0`, and returned in upper case. The name is percent-decoded and
 /// trimmed, kept as written otherwise, and cut to its first 32 characters
-/// when longer (the limit `POST /stations` applies). A missing or empty name
+/// when longer (the limit `POST /machines` applies). A missing or empty name
 /// is nil. Anything else (another host, another kind, a bad handle) is not a
 /// link: `parse` returns nil and the app does nothing with it.
 ///

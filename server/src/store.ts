@@ -16,7 +16,7 @@ declare global {
       ENABLE_PHONE?: string;
       // .dev.vars and tests only: accepted as the code when Twilio is not set.
       VERIFY_DEV_CODE?: string;
-      // Cloudflare Email Sending: codes for email-address stations.
+      // Cloudflare Email Sending: codes for email-address machines.
       EMAIL?: SendEmail;
       SEND_FROM_EMAIL?: string;
       // The review account's email address (src/review.ts), a var in wrangler.jsonc.
@@ -26,7 +26,7 @@ declare global {
 }
 export type Env = Cloudflare.Env;
 
-// How long a fax is held for a station that has not printed it: 99 hours
+// How long a fax is held for a machine that has not printed it: 99 hours
 // from when it was sent. The cron in index.ts ends what is left as FAIL
 // "expired" and deletes the content. R2's lifecycle rule (5 days) is the
 // backstop behind it.
@@ -63,7 +63,7 @@ export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reaso
 }
 
 // Keeps only the fax's ID and reference number, in fax_ids, until HOLD_MS
-// after it was sent: no sender, recipient, station or outcome.
+// after it was sent: no sender, recipient, machine or outcome.
 export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM transmissions WHERE fax_id = ? AND state != 'done'")
     .bind(faxId)

@@ -34,7 +34,7 @@ export async function call(
   return SELF.fetch(`https://facsimile.test${path}`, { method: opts.method ?? "GET", headers, body });
 }
 
-export interface Station {
+export interface Machine {
   id: string;
   token: string;
   number: string;
@@ -42,18 +42,18 @@ export interface Station {
 }
 
 // Claims with the dev code, or with `token` (and no code) when given.
-export async function claim(name: string, num = number(), token?: string): Promise<Station> {
-  const r = await call("/api/v1/stations", {
+export async function claim(name: string, num = number(), token?: string): Promise<Machine> {
+  const r = await call("/api/v1/machines", {
     method: "POST",
     token,
     body: { name, number: num, kind: "phone", width: 384, ...(token ? {} : { code: DEV_CODE }) },
   });
   if (r.status !== 201) throw new Error(`claim ${r.status} ${await r.text()}`);
-  return (await r.json()) as Station;
+  return (await r.json()) as Machine;
 }
 
 export async function send(
-  from: Pick<Station, "token">,
+  from: Pick<Machine, "token">,
   to: string[],
   html: string,
   photos: string[] = [],
@@ -63,6 +63,6 @@ export async function send(
   return { status: r.status, id, body: (await r.json()) as Record<string, unknown> };
 }
 
-export async function poll(s: Station, wait = 0): Promise<Response> {
-  return call(`/v1/stations/${s.id}/poll?wait=${wait}`, { token: s.token });
+export async function poll(s: Machine, wait = 0): Promise<Response> {
+  return call(`/v1/machines/${s.id}/poll?wait=${wait}`, { token: s.token });
 }

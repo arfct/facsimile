@@ -1,9 +1,9 @@
 -- Claims are proven by a code texted to the number (Twilio Verify).
--- verified: when the number was proven, in ms. A station made with a code gets
--- the time of the check; one added with the token of a verified station takes
--- that station's time. NULL is a station claimed before verification existed:
+-- verified: when the number was proven, in ms. A machine made with a code gets
+-- the time of the check; one added with the token of a verified machine takes
+-- that machine's time. NULL is a machine claimed before verification existed:
 -- it can receive but not send.
-ALTER TABLE stations ADD COLUMN verified INTEGER;
+ALTER TABLE machines ADD COLUMN verified INTEGER;
 
 -- One row per request for a code, for the hourly limits. key is
 -- 'number:' or 'address:' and a SHA-256 hex digest: no number or address is

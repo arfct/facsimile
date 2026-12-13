@@ -2,11 +2,11 @@ import ContactsUI
 import SwiftUI
 
 /// A searchable list of the phone's contacts, one row per number: MYSELF
-/// (this station's own number) first, then PEOPLE added from links, then the
+/// (this machine's own number) first, then PEOPLE added from links, then the
 /// recent recipients, and a row for a typed number. Asks for contact access when it first appears.
 struct RecipientPicker: View {
     var region: String?
-    /// This station's own number, offered first as MYSELF. Nil before setup.
+    /// This machine's own number, offered first as MYSELF. Nil before setup.
     var ownNumber: String? = nil
     var recents: [Recipient]
     /// People saved from links (`people.json`), each with a handle.

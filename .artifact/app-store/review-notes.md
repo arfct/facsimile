@@ -7,7 +7,7 @@ rejected, and what has to be decided before anything is submitted.
 ## Notes field — 2427 / 4000
 
 ```
-Facsimile is a small messaging app in the form of a fax machine. A person claims a phone number as a "station". Anyone with a station can send a fax to any claimed number. A fax is text and photos, drawn in black dots 384 across, and shown as a strip of thermal receipt paper that prints down the screen with sound. It does not connect to the telephone network or to real fax machines; "fax" is the app's word for a message.
+Facsimile is a small messaging app in the form of a fax machine. A person claims a phone number as a "machine". Anyone with a machine can send a fax to any claimed number. A fax is text and photos, drawn in black dots 384 across, and shown as a strip of thermal receipt paper that prints down the screen with sound. It does not connect to the telephone network or to real fax machines; "fax" is the app's word for a message.
 
 SIGNING IN
 The app asks for a name and a phone number, texts a six-digit code to the number, and takes the code on a second step. There is no password.
@@ -24,9 +24,9 @@ WHAT TO KNOW
 - Sound: the print plays three short sounds. They follow the silent switch.
 - There are no purchases, no ads, no analytics and no third-party SDKs.
 - Encryption: HTTPS only.
-- Fax contents are deleted from our server once printed at every station they were sent to, and after 99 hours at most.
+- Fax contents are deleted from our server once printed at every machine they were sent to, and after 99 hours at most.
 - Printer: a Bluetooth receipt printer (Core Innovations CTP500) can be attached under the gear on the roll. It is optional. Without one, faxes print on the screen, and review needs no printer.
-- Deleting an account: there is no control in the app yet. https://facsimile.fyi/support#delete says how to have a station and its faxes deleted by email.
+- Deleting an account: there is no control in the app yet. https://facsimile.fyi/support#delete says how to have a machine and its faxes deleted by email.
 
 CONTACT
 support@artifact.com
@@ -38,9 +38,9 @@ support@artifact.com
 
 2. **Review signs in with the review account, once the server is deployed.** `arfct.test@gmail.com` (the `REVIEW_ADDRESS` var in `server/wrangler.jsonc`) signs in with no code and no Twilio, and each sign-in receives the same three sample faxes (`server/src/sample-fax.ts`); see `server/README.md`. It needs the server deployed with it. Builds made before it still show the code step, where any six digits work. Anyone who reads these notes can sign in as it too: it can fax only itself and nobody can fax it, so it reaches no one, and claims are limited to 10 an hour per client. `VERIFY_DEV_CODE` stays development only. In App Store Connect's sign-in fields: user name `arfct.test@gmail.com`, password "No code needed"; the same in Play's App access.
 
-3. **No blocking or reporting.** Anyone with a station can fax any claimed number, with any text and photo. Guideline 1.2 asks for a way to report content, a way to block a person, contact details, and action on reports within 24 hours. The plan says mute and block are not designed. Expect a rejection from App Review; Beta App Review is usually lighter but applies the same rule.
+3. **No blocking or reporting.** Anyone with a machine can fax any claimed number, with any text and photo. Guideline 1.2 asks for a way to report content, a way to block a person, contact details, and action on reports within 24 hours. The plan says mute and block are not designed. Expect a rejection from App Review; Beta App Review is usually lighter but applies the same rule.
 
-4. **Account deletion is by email, not in the app.** Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. There is no screen and no server endpoint that releases a number or deletes a station.
+4. **Account deletion is by email, not in the app.** Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. There is no screen and no server endpoint that releases a number or deletes a machine.
 
 5. **No privacy policy in the app.** Guideline 5.1.1(i) asks for the link in the app and in App Store Connect. `https://facsimile.fyi/privacy` is live (200 on 2026-12-12). Whether a screen in `ios/` links to it was not checked again.
 

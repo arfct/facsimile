@@ -45,7 +45,7 @@ enum ContactsSource {
     }
 
     /// One row per phone number that converts to E.164 and one per email
-    /// address, since an address is a station too, sorted by name. Rows
+    /// address, since an address is a machine too, sorted by name. Rows
     /// that would read the same (one number saved twice, or two contacts with
     /// the same name, number and label) are one row: the list is keyed by
     /// `Recipient.id`, and a key seen twice is undefined in a SwiftUI list.

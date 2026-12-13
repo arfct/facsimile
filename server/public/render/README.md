@@ -1,6 +1,6 @@
 # Renderer
 
-`index.html` draws one transmission as a 1-bit sheet at a station's width.
+`index.html` draws one transmission as a 1-bit sheet at a machine's width.
 
 ```js
 await window.facsimile.render(transmission, { dots: 384, photos: [url, ...] })
@@ -61,7 +61,7 @@ Rejected or not used:
   be drawn into a canvas without SVG `foreignObject`, which taints the
   canvas in WebKit.
 
-Not verified: the filter in a `WKWebView` on an iPhone. The station
+Not verified: the filter in a `WKWebView` on an iPhone. The machine
 thresholds its capture as well, so a web view that ignores the filter still
 prints 1-bit, with rougher letterforms.
 
@@ -120,7 +120,7 @@ Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
 `{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
 `{page}` (two digits), `{ref}`, `{link}` and `{link.text}`. Dates are drawn in the renderer's local time
 zone. Numbers in `+1` E.164 form are grouped as `+1 510 555 0188`; others are
-printed as given. An email address (a hidden kind of station) is printed
+printed as given. An email address (a hidden kind of machine) is printed
 upper case, and one over 24 characters keeps its first 9 and last 12 around
 `...` so it fits the FAX NO. field and the TTI line at any width
 (`scripts/check-render.mjs`). `pages` and `page` are optional transmission fields and

@@ -42,12 +42,12 @@ class FaxWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val station = Station.get(context)
+        val machine = Machine.get(context)
         provideContent {
             // Follow the saved faxes, so an update reaches a session that is already running.
-            val faxes by station.faxes.collectAsState()
-            val fax = remember(faxes) { station.store.latest() }
-            val source = remember(fax?.id) { fax?.let { station.image(it) } }
+            val faxes by machine.faxes.collectAsState()
+            val fax = remember(faxes) { machine.store.latest() }
+            val source = remember(fax?.id) { fax?.let { machine.image(it) } }
             logInfo(Tag.WIDGET, if (fax == null) "No fax saved; blank paper" else "Showing ${fax.id}, image ${if (source == null) "missing" else "loaded"}")
             Content(source, fax?.ref)
         }
