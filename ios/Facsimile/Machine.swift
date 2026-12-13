@@ -189,6 +189,9 @@ final class Machine {
             WidgetCenter.shared.reloadAllTimelines()
             arrive(saved)
             sendToPrinter(saved)
+            if config?.reader == true {
+                Task { await sendToReader(transmission: raw, photos: photos) }
+            }
         } catch {
             let reason = error.localizedDescription
             Log.machine.error("Transmission \(tid, privacy: .public) failed: \(reason, privacy: .public)")
@@ -358,6 +361,69 @@ final class Machine {
         printer.forget()
         unprinted = []
         store.saveUnprinted([])
+    }
+
+    // MARK: The e-reader
+
+    /// Renders a fax again at the reader's width and uploads its page. A
+    /// failure is logged; the fax has printed either way.
+    private func sendToReader(transmission raw: [String: Any], photos: [String]) async {
+        do {
+            let result = try await FaxRenderer.shared.render(transmission: raw, photos: photos, dots: ReaderPage.width)
+            try await uploadReaderPage(ReaderPage.compose(result.bitmap))
+        } catch {
+            Log.machine.error("Reader page not sent: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The newest saved fax as the reader's page, scaled from its print.
+    func sendNewestToReader() async throws {
+        guard let fax = faxes.max(by: { $0.receivedAt < $1.receivedAt }),
+              let image = UIImage(contentsOfFile: store.imageURL(for: fax).path)?.cgImage,
+              let bitmap = Threshold.bitmap(from: image, width: image.width, height: image.height)
+        else { return }
+        try await uploadReaderPage(ReaderPage.compose(bitmap))
+    }
+
+    private func uploadReaderPage(_ page: Threshold.Bitmap) async throws {
+        guard let config, let id = config.machineID, let client = APIClient(config: config) else { return }
+        do {
+            try await client.putReaderScreen(machineID: id, bmp: ReaderPage.bmp(page))
+            Log.machine.info("Sent the reader its page")
+        } catch let error as APIError where error.status == 404 && error.message == "no-reader" {
+            setReader(false)
+            throw error
+        }
+    }
+
+    /// Sets up the e-reader at `host`: a reader token from the server, the
+    /// plugin on the reader, then the newest fax as its first page.
+    func installReader(host: String) async throws {
+        guard let config, let id = config.machineID, let client = APIClient(config: config) else {
+            throw ReaderInstaller.Failure(message: "CLAIM A NUMBER FIRST")
+        }
+        let token = try await client.addReader(machineID: id)
+        try await ReaderInstaller(host: host).install(server: config.server, token: token)
+        setReader(true)
+        try? await sendNewestToReader()
+    }
+
+    func removeReader() async throws {
+        if let config, let id = config.machineID, let client = APIClient(config: config) {
+            try await client.removeReader(machineID: id)
+        }
+        setReader(false)
+    }
+
+    private func setReader(_ on: Bool) {
+        guard var current = config else { return }
+        current.reader = on ? true : nil
+        do {
+            try store.saveConfig(current)
+            config = current
+        } catch {
+            Log.machine.error("Could not save the reader: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     @ObservationIgnored private var imageCache: [String: UIImage] = [:]

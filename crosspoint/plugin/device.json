@@ -1,0 +1,14 @@
+{
+  "title": "Facsimile",
+  "description": "Shows your newest fax when the reader sleeps",
+  "config": { "file": "config.json" },
+  "events": {
+    "sleep.enter": {
+      "download": {
+        "url": "{cfg.server}/v1/reader/screen.bmp",
+        "headers": { "Authorization": "Bearer {cfg.token}" },
+        "dest": "/sleep.bmp"
+      }
+    }
+  }
+}

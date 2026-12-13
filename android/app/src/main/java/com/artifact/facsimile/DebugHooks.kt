@@ -40,7 +40,7 @@ import org.json.JSONObject
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
- *     show=setup|compose|widgets|widgets_short|printer   open that screen
+ *     show=setup|compose|widgets|widgets_short|printer|reader  open that screen
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.

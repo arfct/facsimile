@@ -18,7 +18,7 @@ import androidx.compose.runtime.setValue
  * the add sheet, or after setup when there is no machine yet.
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, PRINTER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, PRINTER, READER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     private var adding by mutableStateOf<DeepLink?>(null)
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 )
                 when (sheet) {
                     Sheet.NONE -> Unit
-                    Sheet.SETUP -> SetupSheet(machine, onPrinter = { sheet = Sheet.PRINTER }) { sheet = Sheet.NONE }
+                    Sheet.SETUP -> SetupSheet(machine, onPrinter = { sheet = Sheet.PRINTER }, onReader = { sheet = Sheet.READER }) { sheet = Sheet.NONE }
                     Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     Sheet.WIDGETS -> WidgetPreviews(machine) { sheet = Sheet.NONE }
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
                     Sheet.PRINTER -> PrinterSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
         }
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
                 "widgets" -> Sheet.WIDGETS
                 "widgets_short" -> Sheet.WIDGETS_SHORT
                 "printer" -> Sheet.PRINTER
+                "reader" -> Sheet.READER
                 else -> sheet
             }
         }
