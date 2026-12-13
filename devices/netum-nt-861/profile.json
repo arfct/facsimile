@@ -31,7 +31,8 @@
       "dhcp": true,
       "fallbackAddress": "192.168.1.100",
       "webPort": 80,
-      "webPages": ["ip_info.htm", "ip_config.htm", "prt_status.htm", "prt_test.htm"]
+      "webPages": ["ip_info.htm", "ip_config.htm", "prt_status.htm", "prt_test.htm"],
+      "otherOpenPorts": [4000]
     }
   },
   "status": {
