@@ -1,0 +1,121 @@
+# Network printers (raw TCP 9100)
+
+Nicholas: "check the NETUM notes on main - it should be possible to do via
+network." devices/netum-nt-861/README.md records what the NT-861 does on
+Ethernet: raw ESC/POS on TCP 9100, the same bytes as USB; `DLE EOT 1`
+(`10 04 01`) answers `16` (online) at once; `GS I 66` and `GS I 67` answer
+`ZYWELL` and `P80-Serials`; a 576-dot `GS v 0` job of 15,858 bytes printed.
+It does not announce itself over Bonjour; its address comes from DHCP
+(10.0.5.35 on his network), 192.168.1.100 when there is none. No password.
+Port 80 is its settings page; port 4000 is unknown and gets nothing from us.
+
+Follows docs/plans/2026-12-13-fast-multi-printer.md (machines, the default,
+ROTATE, stored bands, the job log line).
+
+## The transport
+
+A third transport beside Low Energy and Classic: **NETWORK**, an address
+`host:port` (port 9100 unless given).
+
+- **One connection per job.** Open, check, write the whole job, close. A new
+  connection after any error. The printer restarts after a settings command
+  and a held socket would go stale; a fresh one costs a round trip.
+- **Connect timeout** 4 s for a job, 0.6 s a host in the search.
+- **Status before a job**: `10 04 01`, read for 1,500 ms. The reply byte is
+  Epson's printer status (`0xx1xx10`): bit 3 (`08`) set is **OFFLINE** (cover
+  open, paper out, error) and the job is not sent; clear is **ONLINE**. No
+  reply in time: sent anyway (a generic printer may not answer status), the
+  status says **NO STATUS**. No connection: **OFFLINE**, not sent, the fax
+  stays in that printer's queue as for a Bluetooth printer out of range.
+- **The job**: exactly the bytes the printer's profile gets over Bluetooth
+  (`RasterJobs`): for the NT-861 `ESC @`, the image at 576 dots as stored
+  bands (`GS ( L`, STORE THEN PRINT on) or `GS v 0` (off), `ESC d 3`,
+  `GS V B 0`. TCP paces itself: one stream write, no chunk pauses of our own,
+  XON/XOFF still honoured if the printer sends them.
+- **Log**: the existing line with path `network`, e.g.
+  `Job NT-861: 15858 bytes, 232 rows, stored-bands, network, 0.31 s, 51.2 KB/s`.
+
+## Models
+
+- `GS I 66` (maker) contains `ZYWELL` or `GS I 67` (model) contains `P80`:
+  the **NT-861** profile (576 dots, stored bands on, ROTATE off).
+- Anything else that takes a connection on 9100: **ESC/POS 80MM**, a new
+  generic profile: 576 dots, `GS v 0`, cut, ROTATE off. There is no width
+  setting in either app, so the width is not changeable; a 58 mm printer
+  would need one (not built).
+- Replies to `GS I` are read for 800 ms; Epson wraps them as `_` text `NUL`,
+  others send bare text. Both parse.
+
+## Adding one
+
+ADD MACHINE has two sections: **NEARBY** (the Bluetooth search, unchanged)
+and **NETWORK**:
+
+- **SEARCH NETWORK**: the phone's Wi-Fi IPv4 address and its /24 (every
+  `a.b.c.1`–`a.b.c.254` but the phone's own), TCP 9100 on each, 32 at a time,
+  0.6 s each (about 5 s for the subnet). Each host that connects is asked
+  `GS I 66`/`67` and listed as `NT-861 · 10.0.5.35` or
+  `ESC/POS PRINTER · 10.0.5.40`. Nothing is sent to any other port. No Wi-Fi:
+  `CONNECT TO WI-FI TO SEARCH.`
+- **ADDRESS**: a field for a host or IP with an optional `:port`, then
+  **ADD**. The address is asked as the search asks; a printer that does not
+  connect is not added (`NO PRINTER AT 10.0.5.35:9100.`).
+
+## The machine page
+
+For a network printer: DEFAULT, ALSO PRINTS FAXES, MODEL, **CONNECTION
+NETWORK**, **ADDRESS** (editable; the queue and default follow it),
+**STATUS** (ONLINE / OFFLINE / NO STATUS / CHECKING / PRINTING, with
+WAITING counts as before), ROTATE (off for the NT-861), STORE THEN PRINT
+(NT-861), MAKE DEFAULT, **CHECK**, PRINT TEST SHEET, REMOVE. Android's
+companion-device background printing does not apply to a network printer
+and is not offered.
+
+## Persistence
+
+- Android: `PrinterTransport.NETWORK`; the printer's `address` is
+  `host:port`. The book already stores `transport` (missing: LE), so old
+  lists decode unchanged. Changing the address renames the queue and the
+  default.
+- iOS: `PrinterChoice` gains `transport` (`ble` when missing) and `address`
+  (nil for Bluetooth). Old JSON decodes to Bluetooth printers as before.
+
+## Background
+
+- **Android**: printing goes through `Printer`, whatever started it. The
+  foreground poll prints at once; the WorkManager poll (`PollWorker`, every
+  15 min or so) and `PrintService` print what waits. Their Bluetooth gates
+  now skip only Bluetooth printers: with Bluetooth off or not allowed a
+  network printer still prints. Raw sockets need only `INTERNET` (already
+  there); no cleartext rules apply to sockets. `ACCESS_NETWORK_STATE` is
+  added to find the Wi-Fi address for the search. The companion-device wake
+  (a printer appearing) is Bluetooth only: nothing wakes the app when a
+  network printer comes on; what waits prints on the next poll or opening.
+- **iOS**: no Bluetooth-style relaunch exists for a socket. A network
+  printer prints while the app runs, in the ~30 s of background time each
+  print already takes (`BackgroundWork`), and in a background app refresh
+  (poll then `finishPrinting`, 25 s), which iOS schedules when it likes.
+  Nothing else wakes the app (there is no push). A fax that came while
+  suspended prints at the next refresh or opening. Network printers are
+  checked on launch and on coming to the foreground; one ONLINE prints its
+  queue.
+- **iOS local network permission**: `NSLocalNetworkUsageDescription` now
+  names printers too. The first connection to a LAN address raises the
+  prompt; denied, connections wait with `localNetworkDenied`, reported as
+  `FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS.` on the
+  page and in ADD MACHINE.
+
+## Tests
+
+Both apps: job framing through the network transport against a local test
+TCP server (byte-exact: the server receives `10 04 01`, answers `16`, then a
+second connection receives exactly the profile's job); status parse (`16`
+online, `1E` offline, empty none); identity parse (`_ZYWELL\0`,
+`P80-Serials`); subnet enumeration (254 hosts, own excluded, non-/24 masks
+clamp to the /24); address parse (`host`, `host:9101`, bad ports); book
+round trip and old JSON without `transport`.
+
+End to end on this Mac: a Python stand-in printer on 127.0.0.1 (answers
+status and `GS I`, saves what it gets); the Simulator adds it by address and
+prints the test sheet. The real NT-861 (10.0.5.35, Nicholas's network) is
+not reachable from here: printing on it is unverified.
