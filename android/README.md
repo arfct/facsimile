@@ -50,8 +50,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 ## How it works
 
 - **Claiming a number.** Setup has two steps on one sheet, as on iOS. Step 1:
-  NAME and FAX NO. (and SERVER in debug builds), then SEND CODE, which asks
-  `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
+  NAME and FAX NO., then VERIFY beside the number (the server is not shown),
+  which asks `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
   `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send

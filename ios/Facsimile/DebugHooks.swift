@@ -14,7 +14,7 @@ import WidgetKit
 ///                                  it is 000000 when unset, the
 ///                                  VERIFY_DEV_CODE of server/.dev.vars.example
 ///     FACSIMILE_SETUP_NAME=…       with _NUMBER: fill in the setup sheet,
-///     FACSIMILE_SETUP_NUMBER=…     press SEND CODE, type FACSIMILE_CODE and
+///     FACSIMILE_SETUP_NUMBER=…     press VERIFY, type FACSIMILE_CODE and
 ///                                  press CLAIM, through the sheet itself
 ///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no machine

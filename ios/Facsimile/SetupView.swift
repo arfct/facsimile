@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// FAX NUMBER: one sheet, two steps. First the machine's name and number
-/// (and in debug builds the server) and SEND CODE; then the code texted to
-/// the number and CLAIM. Claiming a number is the whole account. Below, the
+/// FAX NUMBER: one sheet, two steps. First the machine's name and number,
+/// and VERIFY beside the number; then the code sent to it and CLAIM. The
+/// server is not shown: it is the default, or a debug hook's. Claiming a number is the whole account. Below, the
 /// MACHINES a fax comes out on (`MachinesSection`).
 struct SetupView: View {
     @Environment(Machine.self) private var machine
@@ -61,7 +61,14 @@ struct SetupView: View {
                 }
                 if let config = machine.config, config.isRegistered {
                     Section {
-                        LabeledContent("MACHINE", value: PhoneNumber.display(config.number))
+                        // The whole number or address, wrapped when long, never cut short.
+                        LabeledContent("NUMBER") {
+                            Text(PhoneNumber.display(config.number))
+                                .lineLimit(nil)
+                                .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityIdentifier("setup-machine-number")
                     }
                 }
                 if step == .number {
@@ -113,25 +120,28 @@ struct SetupView: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup-name")
-            TextField("FAX NO.", text: $number)
-                // Digits first, and an @ reachable (the phone pad has none).
-                .keyboardType(.numbersAndPunctuation)
-                .textContentType(.telephoneNumber)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("setup-number")
+            HStack {
+                TextField("FAX NO.", text: $number)
+                    // Digits first, and an @ reachable (the phone pad has none).
+                    .keyboardType(.numbersAndPunctuation)
+                    .textContentType(.telephoneNumber)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("setup-number")
+                if busy {
+                    ProgressView()
+                } else {
+                    // The number already claimed needs no code: SAVE renames.
+                    Button("VERIFY") { Task { await sendCode() } }
+                        .buttonStyle(.borderless)
+                        .disabled(blankName || number.isEmpty || machine.isRename(number: number, server: server))
+                        .accessibilityIdentifier("setup-verify")
+                }
+            }
         } footer: {
             // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-            Text("FOR NOW, WRITE AN EMAIL ADDRESS AS THE FAX NO. A CODE GOES TO IT BY EMAIL. TEXT MESSAGES TO PHONES COME LATER.")
+            Text("EMAIL FOR NOW. PHONE SUPPORT COMING SOON")
         }
-        #if DEBUG
-        Section("SERVER") {
-            TextField("SERVER", text: $server)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        }
-        #endif
     }
 
     // MARK: Step 2
@@ -177,21 +187,18 @@ struct SetupView: View {
             }
         }
         ToolbarItem(placement: .confirmationAction) {
-            if busy {
-                ProgressView()
-            } else {
-                switch step {
-                case .number:
-                    if machine.isRename(number: number, server: server) {
-                        // The same machine re-saving its name keeps its claim.
-                        Button("SAVE") { save() }
-                            .disabled(blankName)
-                    } else {
-                        Button("SEND CODE") { Task { await sendCode() } }
-                            .disabled(blankName || number.isEmpty)
-                            .accessibilityIdentifier("setup-send-code")
-                    }
-                case .code(let sentTo):
+            switch step {
+            case .number:
+                // VERIFY sits beside the FAX NO. field. The same machine
+                // re-saving its name keeps its claim.
+                if machine.isRename(number: number, server: server) {
+                    Button("SAVE") { save() }
+                        .disabled(blankName || busy)
+                }
+            case .code(let sentTo):
+                if busy {
+                    ProgressView()
+                } else {
                     Button("CLAIM") { Task { await claim(sentTo) } }
                         .disabled(!CodeEntry.isComplete(code))
                         .accessibilityIdentifier("setup-claim")
@@ -244,7 +251,7 @@ struct SetupView: View {
         }
     }
 
-    /// Debug: step 1, SEND CODE, step 2, CLAIM, through the same state and
+    /// Debug: step 1, VERIFY, step 2, CLAIM, through the same state and
     /// actions the buttons use. With a wrong code the sheet stays on step 2
     /// showing the rejection.
     private func run(_ drive: Drive) async {

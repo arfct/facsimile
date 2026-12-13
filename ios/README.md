@@ -67,7 +67,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791` on the simulator, `https://facsimile.fyi` on a phone) |
 | `FACSIMILE_MACHINE_NAME`, `FACSIMILE_MACHINE_NUMBER` | Ask for a code, claim this number with `FACSIMILE_CODE` and skip setup |
 | `FACSIMILE_CODE=digits` | The code to claim with. Unset, it is `000000` on the simulator (the `VERIFY_DEV_CODE` of `server/.dev.vars.example`) and nothing on a phone, where the hooks cannot claim |
-| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press SEND CODE, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
+| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press VERIFY, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
 | `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
@@ -133,8 +133,9 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 
 ## Claiming a number
 
-Setup is one sheet in two steps. Step 1: NAME, FAX NO. (and SERVER in debug
-builds), then SEND CODE, which calls `POST /api/v1/verifications`. Step 2:
+Setup is one sheet in two steps. Step 1: NAME and FAX NO., then VERIFY beside
+the number, which calls `POST /api/v1/verifications`. The server is not shown:
+it is the saved machine's or the default (`FACSIMILE_SERVER` in debug). Step 2:
 CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
 offers the code), then CLAIM, which calls `POST /api/v1/machines` with the
 code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to

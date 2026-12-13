@@ -72,7 +72,7 @@ object DebugHooks {
         skipSetup = e("skip_setup") == "1"
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
-            machine.adopt(MachineConfig(Servers.default, "MARGOT", "+151****0142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
+            machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
             logInfo(Tag.DEBUG, "Took a made-up machine")
         }
         if (e("fake_printers") == "1") {
