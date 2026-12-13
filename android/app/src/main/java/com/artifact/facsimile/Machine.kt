@@ -84,12 +84,27 @@ class Machine private constructor(private val app: Context) {
         return current.number == number && current.server == server
     }
 
-    /** Renames the machine set up already, keeping its claim. */
-    fun rename(name: String) {
+    /**
+     * Renames the machine set up already, keeping its claim: on the server first, as faxes it
+     * sends are headed with the server's name, then here. Throws [RenameFailure].
+     */
+    suspend fun rename(name: String) {
         val current = _config.value ?: return
-        val next = current.copy(name = name.trim())
+        val clean = RenameFailure.check(name)
+        if (clean == current.name) return
+        val stored = try {
+            ApiClient(current.server, current.token).rename(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = RenameFailure.from(e)
+            logError(Tag.MACHINE, "Rename failed: ${failure.message}")
+            throw failure
+        }
+        val next = (_config.value ?: current).copy(name = stored)
         prefs.save(next)
         _config.value = next
+        logInfo(Tag.MACHINE, "Renamed machine")
     }
 
     /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another machine with a fresh code. */

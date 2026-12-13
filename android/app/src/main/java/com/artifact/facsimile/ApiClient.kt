@@ -46,6 +46,12 @@ class ApiClient(server: String, private val token: String? = null) {
         return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
     }
 
+    /** Renames this machine: the name faxes it sends from now on are headed with. Returns the name as stored. 400 `bad-name`. */
+    suspend fun rename(name: String): String {
+        val text = request(RENAME_METHOD, RENAME_PATH, renameBody(name), JSON, auth = true, expect = setOf(200)).text
+        return runCatching { JSONObject(text).optStringOrNull("name") }.getOrNull() ?: name
+    }
+
     // Sending
 
     suspend fun uploadPhoto(id: String, jpeg: ByteArray) {
@@ -130,6 +136,12 @@ class ApiClient(server: String, private val token: String? = null) {
         private const val JSON = "application/json"
         /** Every poll response, 200 or 204, names the machine's own handle here. */
         const val HANDLE_HEADER = "Facsimile-Handle"
+
+        /** Renaming: `PATCH /api/v1/machines/me` with `{ name }` and the token (Android's HttpURLConnection takes PATCH). */
+        const val RENAME_METHOD = "PATCH"
+        const val RENAME_PATH = "/api/v1/machines/me"
+
+        fun renameBody(name: String): ByteArray = JSONObject().put("name", name).toString().toByteArray()
 
         /** The error text from a JSON body `{ "error": … }` or the raw body. */
         fun message(bytes: ByteArray): String {

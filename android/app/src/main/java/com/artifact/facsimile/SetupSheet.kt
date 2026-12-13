@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -122,6 +124,21 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
         }
     }
 
+    fun save() {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                machine.rename(name)
+                onDone()
+            } catch (e: RenameFailure) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun back() {
         if (sentTo != null) {
             sentTo = null
@@ -138,10 +155,7 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
     val trailing: Pair<String, () -> Unit> = when {
         busy -> (if (to == null && !rename) "SENDING" else "SAVING") to {}
         to != null -> "CLAIM" to { claim(to) }
-        rename -> "SAVE" to {
-            machine.rename(name)
-            onDone()
-        }
+        rename -> "SAVE" to ::save
         else -> "SEND CODE" to ::sendCode
     }
     val trailingEnabled = !busy && when {
@@ -163,7 +177,12 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
                     onValueChange = { name = it },
                     label = { Text("NAME") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = if (rename) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { if (rename && trailingEnabled) save() }),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("setup-name"),
                 )
                 OutlinedTextField(
