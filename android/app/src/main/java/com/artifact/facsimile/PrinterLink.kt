@@ -161,9 +161,15 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
     private var op: CompletableDeferred<Int>? = null
     private var mtuDone: CompletableDeferred<Int>? = null
 
+    /** True when the printer is reached through an ESC/POS-only service (Phomemo's FF00, 18F0, E7810A71). */
+    @Volatile var isEscPos = false
+        private set
+    /** Acknowledged writes, where the ESC/POS-only write allows them: the printer sets the pace. */
+    private var acknowledged = false
+
     override val chunkSize: Int get() = when (profile) {
-        PrinterProfile.CTP500 -> maxOf(20, mtu - 3)
         PrinterProfile.P1 -> minOf(P1_CHUNK, maxOf(20, mtu - 3))
+        else -> maxOf(20, mtu - 3)
     }
     // Write without response queues in the stack; a short pause keeps a burst from overflowing the printer.
     override val chunkDelayMs: Long get() = if (profile == PrinterProfile.P1) P1_CHUNK_DELAY_MS else 8
@@ -224,25 +230,32 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         // The cat printers' AE01/AE02 (in AE30, or AF30 on the P1), else the ISSC transparent UART that
         // some CTP500s ("Stone Printer") carry over Low Energy instead.
         val all = SERVICES.mapNotNull { g.getService(it) } + g.services
-        val service = all.firstOrNull { it.getCharacteristic(WRITE) != null && it.getCharacteristic(NOTIFY) != null }
-        val (w, n) = if (service != null) {
-            service.getCharacteristic(WRITE) to service.getCharacteristic(NOTIFY)
-        } else {
-            val uart = g.getService(ISSC_SERVICE)
-            uart?.getCharacteristic(ISSC_WRITE) to uart?.getCharacteristic(ISSC_NOTIFY)
+        val cat = all.firstOrNull { it.getCharacteristic(WRITE) != null && it.getCharacteristic(NOTIFY) != null }
+        // A printer that speaks only ESC/POS (the Phomemo M02, NETUM NT-861) is not asked in the cat
+        // dialect: its own ESC/POS service first, else the ISSC UART.
+        val escPos = ESC_POS.firstNotNullOfOrNull { (s, wr, nt) ->
+            g.getService(s)?.let { svc -> svc.getCharacteristic(wr)?.let { it to nt?.let(svc::getCharacteristic) } }
+        }
+        val service = cat?.takeUnless { profile.escPosOnly && escPos != null }
+        val (w, n) = when {
+            service != null -> service.getCharacteristic(WRITE) to service.getCharacteristic(NOTIFY)
+            escPos != null -> escPos
+            else -> g.getService(ISSC_SERVICE).let { it?.getCharacteristic(ISSC_WRITE) to it?.getCharacteristic(ISSC_NOTIFY) }
         }
         writer = w
         val notify = n
-        if (writer == null || notify == null) {
+        isEscPos = service == null && escPos != null
+        if (writer == null || (notify == null && !isEscPos)) {
             close()
             throw PrinterException("not a printer this app knows")
         }
-        notifyUuid = notify.uuid
-        isUart = service == null
+        notify?.let { notifyUuid = it.uuid }
+        isUart = service == null && !isEscPos
+        acknowledged = isEscPos && w!!.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
         val m = CompletableDeferred<Int>().also { mtuDone = it }
         mtu = if (g.requestMtu(247)) withTimeoutOr(5_000, 23) { m.await() } else 23
-        g.setCharacteristicNotification(notify, true)
-        notify.getDescriptor(CCCD)?.let { desc ->
+        notify?.let { g.setCharacteristicNotification(it, true) }
+        notify?.getDescriptor(CCCD)?.let { desc ->
             gattOp {
                 if (Build.VERSION.SDK_INT >= 33) {
                     g.writeDescriptor(desc, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
@@ -254,19 +267,24 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
                 }
             }
         }
-        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, service ${service?.uuid ?: ISSC_SERVICE}")
+        logInfo(Tag.PRINTER, "LE connected, MTU $mtu, write ${w?.uuid}, " + when {
+            service != null -> "cat"
+            isEscPos -> if (acknowledged) "ESC/POS, acknowledged" else "ESC/POS"
+            else -> "ISSC UART"
+        })
     }
 
     override suspend fun send(chunk: ByteArray) {
         val g = gatt ?: throw PrinterException("not connected")
         val c = writer ?: throw PrinterException("not connected")
         if (closed) throw PrinterException("lost the printer")
+        val type = if (acknowledged) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         val status = gattOp {
             if (Build.VERSION.SDK_INT >= 33) {
-                g.writeCharacteristic(c, chunk, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS
+                g.writeCharacteristic(c, chunk, type) == BluetoothStatusCodes.SUCCESS
             } else {
                 @Suppress("DEPRECATION")
-                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                c.writeType = type
                 @Suppress("DEPRECATION")
                 c.value = chunk
                 @Suppress("DEPRECATION")
@@ -306,6 +324,15 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
         val ISSC_SERVICE: UUID = UUID.fromString("49535343-fe7d-4ae5-8fa9-9fafd205e455")
         val ISSC_WRITE: UUID = UUID.fromString("49535343-8841-43f4-a8d4-ecbe34729bb3")
         val ISSC_NOTIFY: UUID = UUID.fromString("49535343-1e4d-4bd9-ba61-23c647249616")
+        /**
+         * ESC/POS over Low Energy with no cat dialect to ask, as (service, write, notify): Phomemo's
+         * FF00, the generic 18F0 and the Gprinter-style E7810A71. docs/plans/2026-12-13-phomemo-netum.md.
+         */
+        val ESC_POS: List<Triple<UUID, UUID, UUID?>> = listOf(
+            Triple(uuid16("ff00"), uuid16("ff02"), uuid16("ff01")),
+            Triple(uuid16("18f0"), uuid16("2af1"), uuid16("2af0")),
+            Triple(UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2"), UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"), null),
+        )
     }
 }
 

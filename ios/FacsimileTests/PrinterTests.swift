@@ -396,3 +396,93 @@ struct AcknowledgedWriteTests {
         #expect(PrinterService.ackedChunk(max: 0) == 20)
     }
 }
+
+/// The Phomemo M02 and NETUM NT-861 jobs, byte for byte, from
+/// docs/plans/2026-12-13-phomemo-netum.md.
+@MainActor
+struct RasterJobTests {
+    /// Two 384-dot rows: the leftmost dot of the first, the rightmost of the second.
+    static let corners: PrintRows = {
+        var rows = [UInt8](repeating: 0, count: 96)
+        rows[0] = 0x80
+        rows[95] = 0x01
+        return PrintRows(rows: rows, height: 2)
+    }()
+
+    @Test func m02JobIsPhomemoFramedRaster() {
+        let expected: [UInt8] = [0x1B, 0x40, 0x1B, 0x61, 0x01, 0x1F, 0x11, 0x02, 0x04,
+                                 0x1D, 0x76, 0x30, 0x00, 0x30, 0x00, 0x02, 0x00]
+            + [0x80] + [UInt8](repeating: 0, count: 47)
+            + [UInt8](repeating: 0, count: 47) + [0x01]
+            + [0x1B, 0x64, 0x02, 0x1B, 0x64, 0x02, 0x1F, 0x11, 0x08, 0x1F, 0x11, 0x0E, 0x1F, 0x11, 0x07, 0x1F, 0x11, 0x09]
+        #expect(Self.corners.escPosJob(for: .m02) == expected)
+    }
+
+    /// 576 dots: the fax is scaled by 1.5 to three rows of 72 bytes, then
+    /// fed and cut.
+    @Test func nt861JobIsScaledAndCut() {
+        let top = [0xC0] + [UInt8](repeating: 0, count: 71)
+        let bottom = [UInt8](repeating: 0, count: 71) + [0x01]
+        let expected: [UInt8] = [0x1B, 0x40, 0x1D, 0x76, 0x30, 0x00, 0x48, 0x00, 0x03, 0x00]
+            + top + top + bottom
+            + [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00]
+        #expect(Self.corners.escPosJob(for: .nt861) == expected)
+    }
+
+    @Test func blocksAreAtMost255Lines() {
+        let job = PrintRows(rows: [UInt8](repeating: 0, count: 48 * 256), height: 256).escPosJob(for: .m02)
+        #expect(job.count == 9 + 8 + 48 * 255 + 8 + 48 + 18)
+        #expect(Array(job[9..<17]) == [0x1D, 0x76, 0x30, 0x00, 0x30, 0x00, 0xFF, 0x00])
+        let second = 17 + 48 * 255
+        #expect(Array(job[second..<(second + 8)]) == [0x1D, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00])
+    }
+
+    @Test func scalingKeepsAspect() {
+        let same = Self.corners.scaled(to: 384)
+        #expect(same.rows == Self.corners.rows && same.height == 2)
+        let wide = Self.corners.scaled(to: 512)
+        #expect(wide.height == 3)
+        #expect(wide.rows.count == 64 * 3)
+        let narrow = Self.corners.scaled(to: 192)
+        #expect(narrow.height == 1)
+        #expect(narrow.rows == [0x80] + [UInt8](repeating: 0, count: 23))
+    }
+
+    @Test func ctp500AndP1KeepTheReferenceEscPos() {
+        #expect(Self.corners.escPosJob(for: .ctp500) == Self.corners.escPosJob())
+        #expect(Self.corners.escPosJob(for: .p1) == Self.corners.escPosJob())
+    }
+
+    @Test func profilesFromNames() {
+        typealias P = CatProtocol.Profile
+        #expect(P(name: "M02") == .m02)
+        #expect(P(name: "Mr.in_M02") == .m02)
+        #expect(P(name: "T02") == .m02)
+        #expect(P(name: "M02S") == .m02s)
+        #expect(P(name: "M02 Pro") == .m02pro)
+        #expect(P(name: "NT-861") == .nt861)
+        #expect(P(name: "NETUM NT-H861") == .nt861)
+        #expect(P(name: "TM-m30III") == .nt861)
+        #expect(P(name: "Stone Printer") == .ctp500)
+        #expect([P.m02, .m02s, .m02pro, .nt861].map(\.dots) == [384, 512, 576, 576])
+        #expect(P.allCases.filter(\.escPosOnly) == [.m02, .m02s, .m02pro, .nt861])
+        #expect(PrinterService.looksLikePrinter("M02"))
+        #expect(PrinterService.looksLikePrinter("TM-m30III"))
+    }
+
+    private func char(_ id: String) -> CBMutableCharacteristic {
+        CBMutableCharacteristic(type: CBUUID(string: id), properties: [.write, .notify], value: nil, permissions: [.writeable])
+    }
+
+    @Test func picksEscPosServices() throws {
+        let phomemo = (CBUUID(string: "FF00"), [char("FF01"), char("FF02"), char("FF03")])
+        let link = try #require(PrinterService.pickEscPos(in: [phomemo]))
+        #expect(link.write.uuid == CBUUID(string: "FF02"))
+        #expect(link.notify?.uuid == CBUUID(string: "FF01"))
+        let generic = (CBUUID(string: "18F0"), [char("2AF1")])
+        let g = try #require(PrinterService.pickEscPos(in: [generic]))
+        #expect(g.write.uuid == CBUUID(string: "2AF1"))
+        #expect(g.notify == nil)
+        #expect(PrinterService.pickEscPos(in: [(CBUUID(string: "AE30"), [char("AE01"), char("AE02")])]) == nil)
+    }
+}

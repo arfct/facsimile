@@ -170,10 +170,10 @@ On each phone, for each printer:
 2. Android: pair the NT-861 in Android's Bluetooth settings first (PIN
    `0000`) if it is Classic only.
 3. In Facsimile: SETUP > PRINTER > SEARCH > pick the printer (`M02…`, or the
-   NT-861's name) > wait for MODEL (M02 or NT-861) and CONNECTION > PRINT TEST
+   NT-861's name) > check MODEL shows M02 (or NT-861) and KIND shows ESC/POS > PRINT TEST
    SHEET.
 4. Check the sheet: full width (48 mm on the M02, 72 mm on the NT-861), not
    cut off or shifted, no missing bands; on the NT-861 the paper is cut after.
 5. Send a fax to the machine and check it prints on receipt.
 6. If nothing prints, send the printer's name, which phone, and the
-   CONNECTION shown.
+   MODEL and KIND shown.

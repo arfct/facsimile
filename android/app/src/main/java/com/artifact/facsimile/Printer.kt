@@ -46,7 +46,7 @@ data class SavedPrinter(
     val dialect: PrinterDialect? = null,
     /** ESC/POS taken from silence: asked again on the next connection. */
     val guessed: Boolean = false,
-    /** The model, by its name: `P1-…` is the P1, anything else the CTP500. */
+    /** The model, by its name: see [PrinterProfile.forName]. */
     val profile: PrinterProfile = PrinterProfile.forName(name),
 )
 
@@ -58,7 +58,7 @@ internal fun looksLikePrinter(name: String?): Boolean {
     if (name.isNullOrBlank()) return false
     val n = name.lowercase()
     return listOf("printer", "ctp", "coreprint", "core print", "yhk").any { it in n } ||
-        PrinterProfile.forName(name) == PrinterProfile.P1
+        PrinterProfile.forName(name) != PrinterProfile.CTP500
 }
 
 /** A device the scan found. [likely] when it advertises the printer service or a printer's name. */
@@ -323,12 +323,15 @@ class Printer private constructor(private val app: Context) {
         l.open()
         link = l
         val dialect = when {
+            // Phomemos and the NT-861 speak only ESC/POS: never asked in the cat dialect.
+            p.profile.escPosOnly || (l is BleLink && l.isEscPos) -> PrinterDialect.ESCPOS
             p.transport == PrinterTransport.LE && !(l is BleLink && l.isUart) -> PrinterDialect.CAT
             p.dialect == PrinterDialect.CAT && !p.guessed -> PrinterDialect.CAT
             else -> detect(l)
         }
-        if (dialect != p.dialect || (p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS) != p.guessed) {
-            save(p.copy(dialect = dialect, guessed = p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS))
+        val guessed = p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS && !p.profile.escPosOnly
+        if (dialect != p.dialect || guessed != p.guessed) {
+            save(p.copy(dialect = dialect, guessed = guessed))
         }
         logInfo(Tag.PRINTER, "Connected to ${p.name} over ${p.transport.label}, ${dialect.label}, ${p.profile.label}")
         return l to dialect
@@ -374,7 +377,8 @@ class Printer private constructor(private val app: Context) {
                 }
             }
             PrinterDialect.ESCPOS -> {
-                val job = withContext(Dispatchers.Default) { EscPos.buildJob(rows, height) }
+                val profile = _saved.value?.profile ?: PrinterProfile.CTP500
+                val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile) }
                 l.write(job, flow = false)
             }
         }
@@ -489,7 +493,7 @@ class Printer private constructor(private val app: Context) {
         private const val IDLE_CLOSE_MS = 30_000L
 
         val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        val SERVICE_UUIDS = BleLink.SERVICES.map { ParcelUuid(it) }.toSet()
+        val SERVICE_UUIDS = (BleLink.SERVICES + BleLink.ESC_POS.map { it.first }).map { ParcelUuid(it) }.toSet()
 
         @Volatile private var instance: Printer? = null
 

@@ -167,8 +167,9 @@ object CatProtocol {
 
     /** A complete job from packed rows (MSB = leftmost, 1 = black), laid out for [profile]. */
     fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile = PrinterProfile.CTP500): ByteArray = when (profile) {
-        PrinterProfile.CTP500 -> buildCtp500Job(rows, height)
         PrinterProfile.P1 -> buildP1Job(rows, height)
+        // ESC/POS-only profiles never take a cat job; the CTP500's if asked.
+        else -> buildCtp500Job(rows, height)
     }
 
     /** The CTP500 job: rows, then [feedDots] blank rows. */
@@ -235,11 +236,34 @@ object CatProtocol {
  * (Dan's P1-85F9), anything else the CTP500. The profile sets the job layout
  * and the write pacing.
  */
-enum class PrinterProfile(val label: String) {
-    CTP500("CTP500"),
-    P1("P1");
+enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Boolean = false) {
+    CTP500("CTP500", 384),
+    P1("P1", 384),
+    /** Phomemo's M02 family: ESC/POS raster with Phomemo's header and footer. */
+    M02("M02", 384, true),
+    M02S("M02S", 512, true),
+    M02_PRO("M02 PRO", 576, true),
+    /** The NETUM NT-861: generic ESC/POS, 576 dots, a cutter. */
+    NT861("NT-861", 576, true);
+
+    val rowBytes: Int get() = (dots + 7) / 8
 
     companion object {
-        fun forName(name: String?): PrinterProfile = if (name?.startsWith("P1-", ignoreCase = true) == true) P1 else CTP500
+        /**
+         * By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other `M02` and `T02` the Phomemos;
+         * `NT-861`, `NT-H861`, `NETUM` or `TM-m30` (the NT-861's default name) the NT-861; anything
+         * else the CTP500. docs/plans/2026-12-13-phomemo-netum.md.
+         */
+        fun forName(name: String?): PrinterProfile {
+            val n = name?.uppercase() ?: return CTP500
+            return when {
+                n.startsWith("P1-") -> P1
+                "M02S" in n -> M02S
+                "M02 PRO" in n || "M02PRO" in n || "M02_PRO" in n -> M02_PRO
+                "M02" in n || "T02" in n -> M02
+                listOf("NT-861", "NT-H861", "NT861", "NETUM", "TM-M30").any { it in n } -> NT861
+                else -> CTP500
+            }
+        }
     }
 }

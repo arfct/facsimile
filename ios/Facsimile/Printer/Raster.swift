@@ -76,11 +76,30 @@ struct PrintRows: Equatable, Sendable {
         (try? EscPos.buildJob(rows: rows, height: height)) ?? []
     }
 
-    /// The whole job for a printer profile, each with 96 dots of paper after.
+    /// The whole cat-dialect job for a printer profile, each with 96 dots of
+    /// paper after. Profiles that speak only ESC/POS get the CTP500's.
     func job(for profile: CatProtocol.Profile) -> [UInt8] {
         switch profile {
-        case .ctp500: catJob()
         case .p1: (try? CatProtocol.buildP1Job(rows: rows, height: height, feedDots: 96)) ?? []
+        default: catJob()
+        }
+    }
+
+    /// The rows scaled to `dots` wide, keeping aspect.
+    func scaled(to dots: Int) -> (rows: [UInt8], height: Int) {
+        RasterJobs.scale(rows: rows, height: height, to: dots)
+    }
+
+    /// The whole ESC/POS job for a printer profile: the CTP500's for the
+    /// CTP500 and the P1, Phomemo's for the M02 family, generic ESC/POS with
+    /// a cut for the NT-861, the rows scaled to the printer's width.
+    func escPosJob(for profile: CatProtocol.Profile) -> [UInt8] {
+        let (rows, height) = scaled(to: profile.dots)
+        let rowBytes = (profile.dots + 7) / 8
+        switch profile {
+        case .ctp500, .p1: return escPosJob()
+        case .m02, .m02s, .m02pro: return RasterJobs.phomemoJob(rows: rows, rowBytes: rowBytes, height: height)
+        case .nt861: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height)
         }
     }
 }

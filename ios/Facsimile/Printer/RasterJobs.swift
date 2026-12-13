@@ -1,0 +1,67 @@
+import Foundation
+
+/// Raster rows at another printer's width, and the ESC/POS jobs of the
+/// printers that take them: the Phomemo M02 family and the NETUM NT-861.
+/// See docs/plans/2026-12-13-phomemo-netum.md for the sources.
+enum RasterJobs {
+    /// GS v 0 blocks of at most 255 lines: the M02's firmware caps the line
+    /// count at 0xFF, and the NT-861 gets the same cap to be safe.
+    static let maxBlockLines = 255
+
+    /// `rows` (`fromDots` wide, `height` high) scaled to `dots` wide, keeping
+    /// aspect, nearest neighbour: output dot x takes source dot
+    /// x × fromDots / dots, output row y source row y × fromDots / dots. The
+    /// height is height × dots / fromDots, rounded half up.
+    static func scale(rows: [UInt8], height: Int, fromDots: Int = PrintRows.dots, to dots: Int) -> (rows: [UInt8], height: Int) {
+        if dots == fromDots { return (rows, height) }
+        let inBytes = (fromDots + 7) / 8
+        let outBytes = (dots + 7) / 8
+        let outHeight = max(1, (height * dots + fromDots / 2) / fromDots)
+        guard height > 0 else { return ([UInt8](repeating: 0, count: outBytes * outHeight), outHeight) }
+        let sources = (0..<dots).map { $0 * fromDots / dots }
+        var out = [UInt8](repeating: 0, count: outBytes * outHeight)
+        for y in 0..<outHeight {
+            let line = min(height - 1, y * fromDots / dots) * inBytes
+            for (x, sx) in sources.enumerated() where rows[line + sx / 8] & (0x80 >> UInt8(sx % 8)) != 0 {
+                out[y * outBytes + x / 8] |= 0x80 >> UInt8(x % 8)
+            }
+        }
+        return (out, outHeight)
+    }
+
+    /// GS v 0 blocks for whole rows `rowBytes` wide.
+    static func raster(rows: [UInt8], rowBytes: Int, height: Int) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity(rows.count + (height / maxBlockLines + 1) * 8)
+        var top = 0
+        while top < height {
+            let lines = min(maxBlockLines, height - top)
+            out += EscPos.rasterPrefix
+            out += [UInt8(rowBytes & 0xFF), UInt8(rowBytes >> 8), UInt8(lines & 0xFF), UInt8(lines >> 8)]
+            out += rows[(top * rowBytes)..<((top + lines) * rowBytes)]
+            top += lines
+        }
+        return out
+    }
+
+    /// The Phomemo M02 header (vivier/phomemo-tools): reset, centre, and
+    /// Phomemo's `1F 11 02 04`.
+    static let phomemoHeader: [UInt8] = [0x1B, 0x40, 0x1B, 0x61, 0x01, 0x1F, 0x11, 0x02, 0x04]
+    /// Its footer: print and feed 2 lines twice, then the four status
+    /// queries the Phomemo app ends with.
+    static let phomemoFooter: [UInt8] = [0x1B, 0x64, 0x02, 0x1B, 0x64, 0x02,
+                                         0x1F, 0x11, 0x08, 0x1F, 0x11, 0x0E, 0x1F, 0x11, 0x07, 0x1F, 0x11, 0x09]
+
+    static func phomemoJob(rows: [UInt8], rowBytes: Int, height: Int) -> [UInt8] {
+        phomemoHeader + raster(rows: rows, rowBytes: rowBytes, height: height) + phomemoFooter
+    }
+
+    /// Generic ESC/POS for a receipt printer with a cutter (the NT-861):
+    /// reset, the rows, feed 3 lines, then feed to the cutter and half cut.
+    static let receiptHeader: [UInt8] = [0x1B, 0x40]
+    static let receiptFooter: [UInt8] = [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00]
+
+    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int) -> [UInt8] {
+        receiptHeader + raster(rows: rows, rowBytes: rowBytes, height: height) + receiptFooter
+    }
+}

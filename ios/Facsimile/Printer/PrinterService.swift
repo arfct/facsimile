@@ -152,7 +152,16 @@ final class PrinterService: NSObject {
     static let uartService = CBUUID(string: "49535343-FE7D-4AE5-8FA9-9FAFD205E455")
     static let uartWriteID = CBUUID(string: "49535343-8841-43F4-A8D4-ECBE34729BB3")
     static let uartNotifyID = CBUUID(string: "49535343-1E4D-4BD9-BA61-23C647249616")
-    static let allServices = services + [uartService]
+    /// ESC/POS over Low Energy with no cat dialect to ask: Phomemo's `FF00`
+    /// (write `FF02`, notify `FF01`), the generic `18F0` (write `2AF1`) and
+    /// the Gprinter-style `E7810A71-…` (write `BEF8D6C9-…`). A link on one of
+    /// these is ESC/POS without asking.
+    static let escPosServices: [(service: CBUUID, write: CBUUID, notify: CBUUID?)] = [
+        (CBUUID(string: "FF00"), CBUUID(string: "FF02"), CBUUID(string: "FF01")),
+        (CBUUID(string: "18F0"), CBUUID(string: "2AF1"), CBUUID(string: "2AF0")),
+        (CBUUID(string: "E7810A71-73AE-499D-8C15-FAA9AEF0C3F2"), CBUUID(string: "BEF8D6C9-9C21-4C9E-B632-BD58C1009F9F"), nil),
+    ]
+    static let allServices = services + [uartService] + escPosServices.map(\.service)
     /// About what the reference found a printer takes over Low Energy before
     /// its buffer overflows (112 bytes each 20 ms); flow control does the rest.
     static let bytesPerSecond = 5600.0
@@ -172,6 +181,8 @@ final class PrinterService: NSObject {
     private(set) var trying: UUID?
     /// The connected printer is reached through the ISSC UART.
     private(set) var isUart = false
+    /// The connected printer is reached through an ESC/POS-only service.
+    @ObservationIgnored private var isEscPosLink = false
 
     /// Called each time the printer connects and answers.
     @ObservationIgnored var onReady: (@MainActor () -> Void)?
@@ -321,12 +332,13 @@ final class PrinterService: NSObject {
     /// ESC/POS says nothing back: the job counts as printed once every byte
     /// is written.
     private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic) async throws {
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob() }.value
+        let profile = chosen?.profile ?? .ctp500
+        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile) }.value
         if w.properties.contains(.write) {
-            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, acknowledged")
+            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, \(profile.rawValue, privacy: .public), acknowledged")
             try await sendAcknowledged(job, to: p, via: w)
         } else {
-            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS")
+            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, \(profile.rawValue, privacy: .public)")
             try await send(job, to: p, via: w, profile: .ctp500, flow: false)
         }
         log.info("Sent \(rows.height) rows")
@@ -394,8 +406,8 @@ final class PrinterService: NSObject {
             p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withoutResponse)
             i += n
             switch profile {
-            case .ctp500: try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
             case .p1: try await Task.sleep(for: Self.p1Gap)
+            default: try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
             }
         }
     }
@@ -471,6 +483,7 @@ final class PrinterService: NSObject {
         writer = nil
         notifier = nil
         isUart = false
+        isEscPosLink = false
         dialect = nil
         inbox = []
         paused = false
@@ -485,6 +498,7 @@ final class PrinterService: NSObject {
         writer = nil
         notifier = nil
         isUart = false
+        isEscPosLink = false
         p.discoverServices(Self.allServices)
     }
 
@@ -688,13 +702,25 @@ extension PrinterService {
         return nil
     }
 
+    /// The write (and notify, where there is one) of the first ESC/POS-only
+    /// service holding its write, in `escPosServices` order.
+    static func pickEscPos<C: CBAttribute>(in services: [(id: CBUUID, characteristics: [C])]) -> (write: C, notify: C?)? {
+        for known in escPosServices {
+            for s in services where s.id == known.service {
+                guard let w = s.characteristics.first(where: { $0.uuid == known.write }) else { continue }
+                return (w, known.notify.flatMap { id in s.characteristics.first { $0.uuid == id } })
+            }
+        }
+        return nil
+    }
+
     /// A name a receipt printer goes by, as the Android app's
     /// `looksLikePrinter`.
     static func looksLikePrinter(_ name: String?) -> Bool {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         let n = name.lowercased()
         return ["printer", "ctp", "coreprint", "core print", "yhk"].contains { n.contains($0) }
-            || CatProtocol.Profile(name: name) == .p1
+            || CatProtocol.Profile(name: name) != .ctp500
     }
 
     /// What to do with the peripherals iOS hands back on a restore.
@@ -736,8 +762,13 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         guard error == nil, !services.isEmpty else { return fail(.noService) }
         servicesLeft = services.count
         for service in services {
-            let ids = service.uuid == Self.uartService
-                ? [Self.uartWriteID, Self.uartNotifyID] : [Self.writeID, Self.notifyID]
+            let ids: [CBUUID] = if service.uuid == Self.uartService {
+                [Self.uartWriteID, Self.uartNotifyID]
+            } else if let known = Self.escPosServices.first(where: { $0.service == service.uuid }) {
+                [known.write] + (known.notify.map { [$0] } ?? [])
+            } else {
+                [Self.writeID, Self.notifyID]
+            }
             peripheral.discoverCharacteristics(ids, for: service)
         }
     }
@@ -747,20 +778,38 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         servicesLeft -= 1
         guard servicesLeft == 0 else { return }
         let services = (peripheral.services ?? []).filter { Self.allServices.contains($0.uuid) }
-        guard let link = Self.pick(in: services.map { ($0.uuid, $0.characteristics ?? []) }) else {
+        let found = services.map { ($0.uuid, $0.characteristics ?? []) }
+        let profile = (pending ?? chosen)?.profile ?? .ctp500
+        // A printer that speaks only ESC/POS is not asked in the cat dialect:
+        // its own service first, else the ISSC UART.
+        if profile.escPosOnly || Self.pick(in: found) == nil, let link = Self.pickEscPos(in: found) {
+            writer = link.write
+            notifier = link.notify
+            isEscPosLink = true
+            log.info("Writing ESC/POS to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse))")
+            if let n = link.notify, !n.isNotifying { peripheral.setNotifyValue(true, for: n) }
+            return becameReady(.escpos)
+        }
+        guard let link = Self.pick(in: found) else {
             return fail(.noService)
         }
         writer = link.write
         notifier = link.notify
         isUart = link.uart
         log.info("Writing to \(link.write.uuid.uuidString, privacy: .public), MTU \(peripheral.maximumWriteValueLength(for: .withoutResponse))")
+        if profile.escPosOnly {
+            // Over the ISSC UART: ESC/POS without asking.
+            isEscPosLink = true
+            if !link.notify.isNotifying { peripheral.setNotifyValue(true, for: link.notify) }
+            return becameReady(.escpos)
+        }
         peripheral.setNotifyValue(true, for: link.notify)
         // A restored link may be subscribed already and not call back.
         if link.notify.isNotifying { detect() }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral, characteristic.uuid == notifier?.uuid else { return }
+        guard peripheral === self.peripheral, characteristic.uuid == notifier?.uuid, !isEscPosLink else { return }
         guard error == nil, characteristic.isNotifying else { return fail(.noService) }
         detect()
     }
@@ -776,6 +825,8 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral === self.peripheral, error == nil, let value = characteristic.value else { return }
+        // ESC/POS-only printers' replies (Phomemo's 1A …) are not cat packets.
+        if isEscPosLink { return }
         received(value)
     }
 }
