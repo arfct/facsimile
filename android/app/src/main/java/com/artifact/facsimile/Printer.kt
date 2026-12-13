@@ -205,13 +205,17 @@ class Printer private constructor(private val app: Context) {
 
     // Choosing, connecting, forgetting
 
-    /** Attaches [device], connects, and finds out which dialect it speaks. */
-    fun choose(device: FoundDevice) {
+    /**
+     * Attaches [device], and unless [connect] is false (the Printer page
+     * associates it as a companion device first, while it still advertises),
+     * connects and finds out which dialect it speaks.
+     */
+    fun choose(device: FoundDevice, connect: Boolean = true) {
         stopScan()
         scope.launch {
             jobs.withLock { disconnect() }
             save(SavedPrinter(device.address, device.name, device.transport))
-            connect()
+            if (connect) connect()
         }
     }
 
@@ -221,6 +225,8 @@ class Printer private constructor(private val app: Context) {
             jobs.withLock { disconnect() }
             save(null)
             _status.value = PrinterStatus()
+            // No background printing for a printer that is gone.
+            PrinterCompanion.get(app).forget()
             // Nothing to print on any more: no fax is waiting for it.
             val station = Station.get(app)
             station.faxes.value.filter { it.unprinted }.forEach { station.store.setUnprinted(it.id, false) }
@@ -245,6 +251,36 @@ class Printer private constructor(private val app: Context) {
         }
         if (ok) printUnprinted()
         return ok
+    }
+
+    /**
+     * Prints every fax waiting, from a service or a worker with no activity
+     * running: connects only when something waits, and with [close] lets go
+     * of the printer after, so it advertises again. Returns true when nothing
+     * is left waiting.
+     */
+    suspend fun printWaiting(close: Boolean): Boolean {
+        val station = Station.get(app)
+        station.reload()
+        if (station.faxes.value.none { it.unprinted }) return true
+        if (_saved.value == null || !hasPermission() || !isBluetoothOn) return false
+        try {
+            connect()
+        } finally {
+            if (close) jobs.withLock { disconnect() }
+        }
+        station.reload()
+        return station.faxes.value.none { it.unprinted }
+    }
+
+    /** Lets go of the printer, once any print running is done. */
+    fun release() {
+        scope.launch { jobs.withLock { disconnect() } }
+    }
+
+    /** Connects, outside any screen's lifetime. */
+    fun connectLater() {
+        scope.launch { connect() }
     }
 
     /** On opening the app: connects only when a fax is waiting to be printed. */
@@ -377,12 +413,15 @@ class Printer private constructor(private val app: Context) {
         }
     }
 
-    /** Called with a fax just received and saved. */
-    suspend fun received(fax: SavedFax) {
+    /**
+     * Called with a fax just received and saved. With [now] false (a poll in
+     * the background) it is only marked to print; the caller prints it.
+     */
+    suspend fun received(fax: SavedFax, now: Boolean = true) {
         if (_saved.value == null) return
         try {
             Station.get(app).store.setUnprinted(fax.id, true)
-            print(fax)
+            if (now) print(fax)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +42,8 @@ import kotlinx.coroutines.launch
  * The printer: scan, pick, connect, print a test sheet, forget. One printer
  * per phone. Low Energy printers are found by scanning; a Classic printer is
  * paired in the phone's Bluetooth settings first and then listed here.
+ * Picking a printer also asks the system to make it a companion device,
+ * which turns background printing on (see [PrinterCompanion]).
  */
 @Composable
 fun PrinterSheet(onDone: () -> Unit) {
@@ -55,6 +59,39 @@ fun PrinterSheet(onDone: () -> Unit) {
     val allowed = remember(asked) { printer.hasPermission() }
     val on = remember(asked) { printer.isBluetoothOn }
     var scanned by remember { mutableStateOf(false) }
+    val companion = remember { PrinterCompanion.get(context) }
+    val associated by companion.associated.collectAsState()
+    // Connect once the companion dialog is answered: a printer that is connected stops advertising, and the dialog looks for it.
+    var connectAfter by remember { mutableStateOf(false) }
+
+    LaunchedEffect(saved?.address) { companion.refresh(saved) }
+
+    fun answered(@Suppress("UNUSED_PARAMETER") ok: Boolean) {
+        if (connectAfter) {
+            connectAfter = false
+            printer.connectLater()
+        }
+    }
+
+    val companionDialog = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        answered(companion.onDialogResult(r.resultCode, printer.saved.value))
+    }
+
+    fun turnOnBackground(p: SavedPrinter, thenConnect: Boolean) {
+        connectAfter = thenConnect
+        // A printer held connected does not advertise, and the system's dialog would not find it.
+        if (!thenConnect) printer.release()
+        companion.associate(p, launch = { companionDialog.launch(IntentSenderRequest.Builder(it).build()) }, done = ::answered)
+    }
+
+    fun choose(d: FoundDevice) {
+        if (!companion.isSupported) {
+            printer.choose(d)
+            return
+        }
+        printer.choose(d, connect = false)
+        turnOnBackground(SavedPrinter(d.address, d.name, d.transport), thenConnect = true)
+    }
 
     val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         asked++
@@ -100,9 +137,18 @@ fun PrinterSheet(onDone: () -> Unit) {
                 Field("CONNECTION", p.transport.label)
                 Field("KIND", p.dialect?.label ?: "NOT KNOWN YET")
                 Field("STATUS", status.label, Modifier.testTag("printer-status"))
+                Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, associated), Modifier.testTag("printer-background"))
                 Row(Modifier.padding(horizontal = 8.dp)) {
                     TextButton(onClick = { scope.launch { printer.connect() } }, enabled = !busy) { Text("CONNECT") }
                     TextButton(onClick = { scope.launch { printer.printTestSheet() } }, enabled = !busy) { Text("PRINT TEST SHEET") }
+                }
+                if (companion.isSupported && !associated) {
+                    TextButton(
+                        onClick = { turnOnBackground(p, thenConnect = false) },
+                        enabled = !busy,
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-background-on"),
+                    ) { Text("TURN ON BACKGROUND PRINTING") }
+                    Note("WITH IT ON, A FAX THAT CAME WHILE THE APP WAS CLOSED PRINTS WHEN THE PRINTER IS SWITCHED ON NEARBY. THE PHONE ASKS TO FIND THE PRINTER: SWITCH IT ON FIRST.")
                 }
                 TextButton(onClick = printer::forget, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text("FORGET") }
             }
@@ -121,7 +167,7 @@ fun PrinterSheet(onDone: () -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = !busy) { printer.choose(d) }
+                                .clickable(enabled = !busy) { choose(d) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
