@@ -1,10 +1,8 @@
 package com.artifact.facsimile
 
-import android.Manifest
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -262,10 +260,10 @@ private fun Notice(text: String) {
 }
 
 /**
- * A searchable list of the phone's contacts, one row per number: MYSELF (this
- * station's own number) first, then the recent recipients, and a row for a
- * typed number. Asks for READ_CONTACTS the first time it opens; denied, typing
- * still works and it says so.
+ * The TO sheet: a search over MYSELF (this station's own number), the saved
+ * people and the recent recipients, a row for a typed number, and CHOOSE A
+ * CONTACT, which opens the system's contact picker. The app holds no contacts
+ * permission; the picker returns the one number chosen.
  */
 @Composable
 fun RecipientPicker(
@@ -277,23 +275,27 @@ fun RecipientPicker(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
-    var canRead by remember { mutableStateOf(ContactsSource.canRead(context)) }
-    var asked by remember { mutableStateOf(canRead) }
-    var contacts by remember { mutableStateOf<List<Recipient>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        canRead = granted
-        asked = true
-        logInfo(Tag.SHARE, "READ_CONTACTS ${if (granted) "granted" else "denied"}")
-    }
-    LaunchedEffect(Unit) {
-        if (!canRead) launcher.launch(Manifest.permission.READ_CONTACTS)
-    }
-    LaunchedEffect(canRead) {
-        contacts = if (canRead) withContext(Dispatchers.IO) { ContactsSource.recipients(context, region) } else emptyList()
-        loaded = true
-        logInfo(Tag.SHARE, "Picker shows ${contacts.size} numbers, access $canRead")
+    var notice by remember { mutableStateOf<String?>(null) }
+    val contactPicker = rememberLauncherForActivityResult(ContactsSource.PickPhone) { uri ->
+        if (uri == null) {
+            logInfo(Tag.SHARE, "Contact picker closed with no number")
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            when (val picked = withContext(Dispatchers.IO) { ContactsSource.read(context, uri, region) }) {
+                is ContactsSource.Picked.Number -> {
+                    logInfo(Tag.SHARE, "Contact picker returned a number")
+                    onPick(picked.recipient)
+                }
+                is ContactsSource.Picked.NotAFaxNumber -> {
+                    logInfo(Tag.SHARE, "Contact picker returned a number that is not a fax no.")
+                    notice = "${picked.raw.ifBlank { picked.name ?: "THAT CONTACT" }.uppercase()} IS NOT A FAX NO. TYPE IT WITH ITS COUNTRY CODE ABOVE."
+                }
+                ContactsSource.Picked.Unreadable -> notice = "COULD NOT READ THAT CONTACT. TYPE A FAX NO. ABOVE."
+            }
+        }
     }
     BackHandler(onBack = onBack)
 
@@ -310,12 +312,11 @@ fun RecipientPicker(
         val typed = PhoneNumber.address(search, region)
         val me = ownNumber?.takeIf { it.isNotEmpty() }
             ?.let { ContactsSource.filter(listOf(Recipient(Recipient.MYSELF_NAME, it)), search).firstOrNull() }
-        // Keys are unique within each list (ContactsSource, FaxStore); the
+        // Keys are unique within each list (FaxStore, the saved people); the
         // distinctBy keeps a key used twice from crashing the LazyColumn.
         val saved = ContactsSource.filter(people, search).distinctBy { it.key }
         val savedNumbers = people.map { it.number }.toSet()
         val recent = ContactsSource.filter(recents, search).filter { it.number != ownNumber && it.number !in savedNumbers }.distinctBy { it.key }
-        val shown = ContactsSource.filter(contacts, search).filter { it.number != ownNumber }.distinctBy { it.key }
         LazyColumn(Modifier.fillMaxSize()) {
             if (typed != null) {
                 item("typed") { RecipientRow(Recipient(null, typed)) { onPick(it) } }
@@ -332,16 +333,22 @@ fun RecipientPicker(
                 items(recent, key = { "r:" + it.key }) { RecipientRow(it) { r -> onPick(r) } }
             }
             item("contacts-h") { SectionLabel("CONTACTS") }
-            items(shown, key = { "c:" + it.key }) { RecipientRow(it) { r -> onPick(r) } }
-            item("footer") {
-                val footer = when {
-                    !canRead && asked -> "NO ACCESS TO CONTACTS. TYPE A FAX NO. ABOVE."
-                    canRead && loaded && contacts.isEmpty() -> "NO CONTACTS WITH A FAX NO."
-                    else -> null
+            item("contacts-pick") {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                        notice = null
+                        contactPicker.launch(Unit)
+                    }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("CHOOSE A CONTACT", fontWeight = FontWeight.SemiBold)
                 }
-                if (footer != null) {
+                HorizontalDivider(Modifier.padding(start = 16.dp))
+            }
+            notice?.let { text ->
+                item("notice") {
                     Text(
-                        footer,
+                        text,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(16.dp),

@@ -67,9 +67,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   and lower-cased, as the server does (`PhoneNumber.address`). The code is then
   mailed rather than texted, and the note under CODE reads
   `SIX DIGITS, SENT TO PAT@EXAMPLE.COM.` No label, placeholder, hint or error
-  mentions email; the FAX NO. field's keyboard can type an `@`. The contact
-  picker lists a contact's email addresses as rows beside its numbers, so a
-  contact with no phone number is listed too.
+  mentions email; the FAX NO. field's keyboard can type an `@`. The system
+  contact picker offers phone numbers only, so a contact's email address is
+  typed.
 - **Receiving.** The station registers as a `phone` station 384 dots wide.
   While the app is open it long-polls `/v1/stations/{id}/poll?wait=25`; when
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
@@ -91,12 +91,14 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   cropped to the widget's size before it goes to RemoteViews.
   The widget has no background of its own: the wallpaper shows around the
   print.
-- **Sending and sharing.** The compose sheet picks a recipient from contacts
-  (each number and email address its own row: MYSELF, the station's own number, first, then
-  recent recipients; rows that read the same are shown once) or takes a typed
-  number.
-  Contacts permission is asked the first time a recipient is chosen; refused,
-  typing still works. Numbers become E.164 using the region of the station's
+- **Sending and sharing.** The TO sheet lists MYSELF (the station's own
+  number), saved people and recent recipients, a row for a typed number, and
+  CHOOSE A CONTACT, which opens the system's contact picker for a phone number
+  (`ACTION_PICK` on `Phone.CONTENT_URI`). The app holds no contacts permission:
+  the picker grants read access to the one row chosen, and the app reads its
+  name, number and label. A number that will not convert says so and asks for
+  it typed. The picked name is kept on the phone with the recent recipients
+  once a fax is sent. Numbers become E.164 using the region of the station's
   own number. Only the number a fax is addressed to leaves the phone. Photos
   are scaled to 576 px wide. The app is a share target for text and images,
   and publishes recent recipients as sharing shortcuts, so they appear by name
