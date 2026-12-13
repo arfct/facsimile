@@ -95,6 +95,12 @@ The ports are checked byte for byte: `tools/printer-fixtures.py` runs the
 Python reference on fixture PNGs and writes the expected bytes, which the
 Swift and Kotlin unit tests compare against.
 
+## The Phomemo M02 and the NETUM NT-861
+
+Added 2026-12-13 in [2026-12-13-phomemo-netum.md](2026-12-13-phomemo-netum.md):
+both speak ESC/POS raster, the M02 with Phomemo's header and footer over
+`FF00`/`FF02`, the NT-861 at 576 dots with a cut.
+
 ## The P1
 
 From Dan's protocol notes, posted in the Discord thread on 2026-12-12 and
