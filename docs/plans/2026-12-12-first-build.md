@@ -228,6 +228,7 @@ Started once the server and the iOS app were checked (Nicholas, 2026-12-12). It 
 - **The roll, the printing animation, the sounds and setup** are as on iOS. The sounds are the same WAV files from `tools/sounds.py`.
 - **The widget** follows the iOS rule: one 384-dot picture, whole device pixels a dot with padding where the widget is wide enough for at least one multiple, scaled down with smoothing where it is narrower, the top of the sheet showing. Its background is transparent, so the wallpaper shows around the print (Nicholas, 2026-12-12); Android has no glass tile.
 - **Sharing matches contacts** (Nicholas, 2026-12-12). The app is a share target for text, links and images, and it publishes the recent recipients as sharing shortcuts, so the people last faxed appear in Android's share sheet by name. The compose sheet picks a recipient from the phone's contacts (`READ_CONTACTS`), offers each number of a contact, and still takes a typed number. Contacts stay on the phone.
+- **The system contact picker, not `READ_CONTACTS`** (Nicholas, 2026-12-12; supersedes the picker part of the line above). The Android compose sheet opens the system's contact picker for one phone number and holds no contacts permission, so Play needs no Contacts permission declaration. iOS is unchanged.
 - **No push.** There is no Firebase project for Facsimile. A fax arrives while the app is open or when WorkManager runs a periodic poll.
 
 ## Not verified

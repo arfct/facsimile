@@ -50,7 +50,7 @@ Facsimile
 Fax a friend's number. It prints on their receipt printer, or on their screen.
 ```
 
-## Full description — 2772 / 4000
+## Full description — 2856 / 4000
 
 ```
 A friend faxes your phone number. The small receipt printer beside you starts, and a strip of paper 58mm wide feeds out: URGENT across the top in heavy black, DO NOT LEAVE IN THE TRAY under it, then your name, the sender's, and a line about dinner on Saturday. You tear it off at the bar.
@@ -84,7 +84,7 @@ WHAT IT DOES NOT DO
 - You cannot yet block a sender or delete your station in the app. To have your station and faxes deleted, see facsimile.fyi/support#delete.
 
 PRIVACY
-Your contacts are read on your phone to address a fax and are not uploaded. Only the number you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
+The app does not read your address book. To address a fax, type a number or pick one from the phone's own contact picker, which gives the app that one contact. Only the number you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
 ```
 
 ## Release notes, first testing build (en-US) — 431 / 500
@@ -176,7 +176,7 @@ where noted:
 | Personal info: User IDs | The station's ID and its bearer token (hashed on the server). | D1 `stations.id`, `stations.token_hash`. |
 | Messages: Other in-app messages | The text of a fax. Held until printed at every station it was sent to, and 99 hours at most (`HOLD_MS` in `server/src/store.ts`). | `POST /api/v1/faxes`; R2. |
 | Photos and videos: Photos | Photos in a fax, scaled to 576 px wide before upload. Held the same way. Optional. | `PUT /api/v1/photos/{id}`; R2. |
-| Contacts | The numbers a person faxes: one number each time, the one chosen. The address book is not uploaded. The server keeps who faxed which number and when only while the fax is held; the record is deleted with the fax. | `READ_CONTACTS` is used by the picker only; `to` in `POST /api/v1/faxes`; D1 `transmissions`; `server/migrations/0004_delete_fax_records.sql`. |
+| Contacts | The numbers a person faxes: one number each time, typed or chosen in the system contact picker. The address book is not read or uploaded. The server keeps who faxed which number and when only while the fax is held; the record is deleted with the fax. | `ACTION_PICK` on `Phone.CONTENT_URI` (no `READ_CONTACTS`); `to` in `POST /api/v1/faxes`; D1 `transmissions`; `server/migrations/0004_delete_fax_records.sql`. |
 
 Not collected: location, financial info, health, web browsing, app activity,
 app info and performance (no crash or diagnostics SDK), device or other IDs,
@@ -185,21 +185,30 @@ files and documents, calendar, audio.
 Is the data processed ephemerally? No for all of the above; even fax content is
 stored until it prints.
 
-Permissions in the manifest, read at commit 315bbaf: `INTERNET`,
-`READ_CONTACTS`, `BLUETOOTH_SCAN` (flagged `neverForLocation`) and
-`BLUETOOTH_CONNECT`, with `BLUETOOTH` and `BLUETOOTH_ADMIN` up to API 30, which
-`minSdk` 31 never reaches. `READ_CONTACTS` needs the privacy policy and a
-declaration in Console that contacts are used to address a fax. The Bluetooth
-permissions are for the receipt printer. The server is told nothing about a
-printer.
+From version code 3 the app holds no contacts permission.
+A recipient is typed, or picked through the system's contact picker
+(`ACTION_PICK` on `Phone.CONTENT_URI`), which grants read access to the one
+row chosen and nothing else. The number a fax is addressed to still goes to
+the server as `to` in `POST /api/v1/faxes` and is kept in D1 `transmissions`
+while the fax is held; so Contacts stays in the data safety form. The picked name stays on the phone with the recent
+recipients.
+
+Permissions in the release manifest (version code 3, read back with `aapt2
+dump badging`): `INTERNET`, `BLUETOOTH_SCAN` (`neverForLocation`),
+`BLUETOOTH_CONNECT`, `BLUETOOTH` and `BLUETOOTH_ADMIN` (max SDK 30),
+`WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`,
+`FOREGROUND_SERVICE` (the last four from WorkManager), and the app's own
+`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No `READ_CONTACTS`, so there is no
+Contacts permission declaration in Console.
 
 ## Not verified
 
-- **The Android app was not run.** No emulator was touched. What it does is from `android/README.md` and the site.
-- **A fax arriving and printing on paper by itself.** The site says a CTP500 has printed a test sheet from an iPhone and from an Android phone, and that a fax arriving and printing by itself has not been checked on a printer. The description says each fax received prints on paper, which is what the code is written to do.
-- **The P1 mini thermal printer** is left out of the description: the site says nothing has printed on one.
-- **Email addresses.** A station can be claimed on an email address. The description does not say so, as `android/README.md` asks.
-- **Account deletion is by hand.** No endpoint deletes a station. The support section says faxes a person sent that have not printed are deleted with the station; `faxes.sender` references `stations`, so the station's row cannot go while they exist. No one has carried out a deletion yet.
-- **The data safety table** was corrected for the 99-hour hold, the fax record and the deletion answer only. The rows for Twilio and for email still rest on the plan.
+- **The Android app was not run for this listing**, except the contact picker, checked on an emulator in #35.
+- **A fax arriving and printing on paper by itself.** A CTP500 has printed a test sheet from an iPhone and from an Android phone; a fax arriving and printing by itself has not been checked on a printer.
+- **Account deletion is by hand.** No endpoint deletes a station, and no one has carried out a deletion yet.
+- **Forms.** The iOS listing names the cover-sheet forms. This one does not, because `android/README.md` does not say the Android compose sheet has them.
+- **Verification is described from the plan, not from code.**
+- **The data safety answers for Twilio and for email** rest on the plan alone.
+- **The manifest's permissions** were read back from the version code 3 release APK. Check them again if a later build adds any.
 - **The icon after Play's mask.** `icon-512.png` is the wordmark across 84% of the width. Play rounds the corners; the wordmark should clear them, but it has not been seen in Console.
 - **The name.** "Facsimile" may be taken on Play. Not checked.

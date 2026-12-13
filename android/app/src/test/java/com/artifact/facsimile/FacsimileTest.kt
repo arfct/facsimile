@@ -28,6 +28,18 @@ class ContactsFilterTest {
         assertEquals("dan@example.com", PhoneNumber.address(" Dan@Example.com ", "1"))
         assertNull(PhoneNumber.address("dan@", "1"))
     }
+
+    @Test fun pickedNumberBecomesARecipient() {
+        assertEquals(
+            ContactsSource.Picked.Number(Recipient("Margot", "+15555550142", "Mobile")),
+            ContactsSource.picked("Margot", "(555) 555-0142", "1", "Mobile"),
+        )
+        assertEquals(
+            ContactsSource.Picked.Number(Recipient(null, "+15555550142")),
+            ContactsSource.picked("  ", "+1 555 555 0142", null),
+        )
+        assertEquals(ContactsSource.Picked.NotAFaxNumber("Dan", "0142"), ContactsSource.picked("Dan", "0142", "1"))
+    }
 }
 
 /** The same cases as ios/FacsimileTests. Numbers are 555 numbers. */
