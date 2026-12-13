@@ -96,7 +96,10 @@ struct MachineView: View {
         .font(.body.monospaced())
         .navigationTitle(id.flatMap { printer.printer($0)?.name.uppercased() } ?? "ON SCREEN")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if id != nil { printer.activate() } }
+        .onAppear {
+            guard let id, let p = printer.printer(id) else { return }
+            if p.isNetwork { printer.checkNetwork(id) } else { printer.activate() }
+        }
     }
 
     @ViewBuilder private func printerPage(_ p: PrinterChoice) -> some View {
@@ -104,7 +107,9 @@ struct MachineView: View {
         let status = printer.status(of: p.id)
         let waiting = machine.queues.of(p.id).count
         let isDefault = printer.isDefault(p.id)
-        if let note = Self.radioNote(printer.radio) {
+        if p.isNetwork, printer.localNetworkDenied {
+            Section { Text(Self.localNetworkNote).accessibilityIdentifier("printer-local-network") }
+        } else if !p.isNetwork, let note = Self.radioNote(printer.radio) {
             Section {
                 Text(note)
                     .accessibilityIdentifier("printer-radio")
@@ -120,12 +125,25 @@ struct MachineView: View {
                     .accessibilityIdentifier("machine-on")
             }
             LabeledContent("MODEL", value: p.profile.label)
-            LabeledContent("CONNECTION", value: "LOW ENERGY")
-            LabeledContent("KIND", value: p.dialect?.label ?? "NOT KNOWN YET")
-            LabeledContent("STATUS", value: Self.statusText(status, enabled: p.enabled, waiting: waiting))
+            if p.isNetwork {
+                NavigationLink {
+                    AddressView(id: p.id)
+                } label: {
+                    LabeledContent("ADDRESS", value: (p.address ?? "-").uppercased())
+                }
+                .accessibilityIdentifier("machine-address")
+            }
+            LabeledContent("CONNECTION", value: p.transport.label)
+                .accessibilityIdentifier("machine-connection")
+            if !p.isNetwork {
+                LabeledContent("KIND", value: p.dialect?.label ?? "NOT KNOWN YET")
+            }
+            LabeledContent("STATUS", value: Self.statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))
                 .accessibilityIdentifier("machine-status")
         } footer: {
-            if let failure = Self.failure(status), p.enabled { Text(failure) }
+            if p.isNetwork {
+                Text("PRINTS OVER WI-FI ON PORT 9100 WHILE THE APP RUNS: OPEN, OR CHECKING FOR FAXES IN THE BACKGROUND.")
+            } else if let failure = Self.failure(status), p.enabled { Text(failure) }
         }
         Section {
             Toggle("ROTATE", isOn: Binding(get: { p.rotate }, set: { printer.setRotate(p.id, $0) }))
@@ -143,7 +161,13 @@ struct MachineView: View {
                     .accessibilityIdentifier("machine-make-default")
             }
             Button("PRINT TEST SHEET") { Task { await printTest(p.id) } }
-                .disabled(status != .ready || testing)
+                .disabled((p.isNetwork ? status == .printing : status != .ready) || testing)
+                .accessibilityIdentifier("machine-test")
+            if p.isNetwork {
+                Button("CHECK") { printer.checkNetwork(p.id) }
+                    .disabled(status == .connecting || status == .printing)
+                    .accessibilityIdentifier("machine-check")
+            }
             Button("REMOVE", role: .destructive) {
                 machine.removePrinter(p.id)
                 dismiss()
@@ -172,8 +196,10 @@ struct MachineView: View {
 
     /// A printer's row under its name in MACHINES: its model, then OFF or how it is.
     static func brief(_ p: PrinterChoice, status: PrinterService.Status, isDefault: Bool, waiting: Int) -> String {
-        "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting))"
+        "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))"
     }
+
+    static let localNetworkNote = "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS, PRIVACY, LOCAL NETWORK."
 
     static func radioNote(_ radio: PrinterService.Radio) -> String? {
         switch radio {
@@ -184,9 +210,9 @@ struct MachineView: View {
         }
     }
 
-    static func statusText(_ status: PrinterService.Status, enabled: Bool = true, waiting: Int = 0) -> String {
+    static func statusText(_ status: PrinterService.Status, enabled: Bool = true, waiting: Int = 0, network: Bool = false) -> String {
         if !enabled { return "OFF" }
-        let text = statusText(status)
+        let text = network ? networkStatusText(status) : statusText(status)
         if waiting > 0, status != .printing { return "\(text), \(waiting) WAITING" }
         return text
     }
@@ -199,6 +225,19 @@ struct MachineView: View {
         case .ready: "READY"
         case .printing: "PRINTING"
         case .failed: "NOT CONNECTED"
+        }
+    }
+
+    /// A network printer has no standing connection: READY is its last
+    /// answer, ONLINE.
+    static func networkStatusText(_ status: PrinterService.Status) -> String {
+        switch status {
+        case .idle: "NOT CHECKED"
+        case .waiting: "NO ANSWER"
+        case .connecting: "CHECKING"
+        case .ready: "ONLINE"
+        case .printing: "PRINTING"
+        case .failed(let text): text == "OFFLINE" ? "OFFLINE" : "NOT ALLOWED"
         }
     }
 
@@ -254,6 +293,7 @@ struct AddMachineView: View {
             } footer: {
                 Text("A CTP500, A P1, AN M02 OR A NETUM. LIKELY PRINTERS ARE LISTED FIRST. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
             }
+            NetworkSection()
         }
         .font(.body.monospaced())
         .navigationTitle("ADD MACHINE")
@@ -267,6 +307,145 @@ struct AddMachineView: View {
         .onChange(of: printer.printers.count) { _, count in
             if count > before { dismiss() }
         }
+    }
+}
+
+/// ADD MACHINE's NETWORK: a search of this phone's Wi-Fi /24 for TCP 9100,
+/// and an address typed in. docs/plans/2026-12-13-network-printers.md.
+private struct NetworkSection: View {
+    @Environment(Machine.self) private var machine
+    @State private var address = ""
+    @State private var asking = false
+    @State private var problem: String?
+    @State private var searched = false
+    @State private var noWifi = false
+
+    var body: some View {
+        let printer = machine.printer
+        let fresh = printer.netFound.filter { f in !printer.printers.contains { $0.isNetwork && $0.address == f.address } }
+        Section {
+            if printer.localNetworkDenied {
+                Text(MachineView.localNetworkNote)
+                    .accessibilityIdentifier("printer-local-network")
+            }
+            ForEach(fresh) { f in
+                Button {
+                    printer.addNetwork(f)
+                } label: {
+                    HStack {
+                        Text(NetPrinter.name(for: f.profile))
+                        Spacer()
+                        Text(f.host).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("printer-net-found")
+            }
+            if printer.netSearching {
+                Button {
+                    printer.stopNetworkSearch()
+                } label: {
+                    HStack {
+                        Text("SEARCHING, TAP TO STOP")
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+                .foregroundStyle(.secondary)
+            } else {
+                Button("SEARCH NETWORK") {
+                    noWifi = !printer.searchNetwork()
+                    searched = !noWifi
+                }
+                .accessibilityIdentifier("printer-net-search")
+            }
+            if noWifi { Text("CONNECT TO WI-FI TO SEARCH.") }
+            if searched, !printer.netSearching, fresh.isEmpty, !printer.localNetworkDenied {
+                Text("NOTHING FOUND ON PORT 9100. TRY THE ADDRESS.")
+                    .foregroundStyle(.secondary)
+            }
+            TextField("ADDRESS, 10.0.5.35 OR HOST:PORT", text: $address)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit { Task { await add() } }
+                .accessibilityIdentifier("printer-net-address")
+            Button {
+                Task { await add() }
+            } label: {
+                HStack {
+                    Text(asking ? "ASKING" : "ADD")
+                    if asking { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || asking)
+            .accessibilityIdentifier("printer-net-add")
+            if let problem {
+                Text(problem)
+                    .accessibilityIdentifier("printer-net-problem")
+            }
+        } header: {
+            Text("NETWORK")
+        } footer: {
+            Text("A PRINTER THAT TAKES ESC/POS ON PORT 9100, AS THE NETUM NT-861 DOES OVER ETHERNET.")
+        }
+        .onDisappear { printer.stopNetworkSearch() }
+    }
+
+    private func add() async {
+        let printer = machine.printer
+        problem = nil
+        guard let a = NetPrinter.parseAddress(address) else {
+            problem = PrinterError.notAnAddress.localizedDescription
+            return
+        }
+        let full = NetPrinter.formatAddress(host: a.host, port: a.port)
+        if printer.printers.contains(where: { $0.isNetwork && $0.address == full }) {
+            problem = "ALREADY ADDED."
+            return
+        }
+        asking = true
+        defer { asking = false }
+        do {
+            let probe = try await printer.probe(address)
+            printer.addNetwork(probe)
+        } catch {
+            problem = (error as? PrinterError).map { $0 == .noPrinterAtAddress ? "NO PRINTER AT \(full.uppercased())." : $0.localizedDescription }
+                ?? error.localizedDescription
+        }
+    }
+}
+
+/// A network printer's ADDRESS, changed.
+private struct AddressView: View {
+    @Environment(Machine.self) private var machine
+    @Environment(\.dismiss) private var dismiss
+    var id: UUID
+    @State private var text = ""
+    @State private var refused = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("10.0.5.35 OR HOST:PORT", text: $text)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(save)
+                    .accessibilityIdentifier("machine-address-field")
+                Button("SAVE", action: save)
+                    .accessibilityIdentifier("machine-address-save")
+            } footer: {
+                Text(refused ? "NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT." : "THE PRINTER'S IP ADDRESS OR NAME. PORT 9100 UNLESS GIVEN.")
+            }
+        }
+        .font(.body.monospaced())
+        .navigationTitle("ADDRESS")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { text = machine.printer.printer(id)?.address ?? "" }
+    }
+
+    private func save() {
+        if machine.printer.setAddress(id, text) { dismiss() } else { refused = true }
     }
 }
 

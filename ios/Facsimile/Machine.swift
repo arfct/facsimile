@@ -408,6 +408,9 @@ final class Machine {
     /// does not print in time waits for that printer's next connect.
     func finishPrinting(by deadline: Date) async {
         guard printer.hasEnabled else { return }
+        // A network printer has no standing connection: ask it now, and its
+        // unprinted faxes go once it answers.
+        printer.checkNetworkPrinters()
         while Date() < deadline, printer.enabled.contains(where: { p in
             Self.keepsWaiting(status: printer.status(of: p.id),
                               busy: catchingUp.contains(p.id) || !(sending[p.id] ?? []).isEmpty,

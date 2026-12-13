@@ -81,6 +81,9 @@ enum CatProtocol {
         case m02, m02s, m02pro
         /// The NETUM NT-861: generic ESC/POS, 576 dots, a cutter.
         case nt861
+        /// Any other ESC/POS receipt printer found on the network: 80 mm,
+        /// 576 dots, GS v 0, a cutter.
+        case escpos80
 
         /// By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other
         /// `M02` and `T02` the Phomemos; `NT-861`, `NT-H861`, `NETUM` or
@@ -112,6 +115,7 @@ enum CatProtocol {
             case .m02s: "M02S"
             case .m02pro: "M02 PRO"
             case .nt861: "NT-861"
+            case .escpos80: "ESC/POS 80MM"
             }
         }
 
@@ -120,7 +124,7 @@ enum CatProtocol {
         var rotatesByDefault: Bool {
             switch self {
             case .m02, .m02s, .m02pro: true
-            case .ctp500, .p1, .nt861: false
+            case .ctp500, .p1, .nt861, .escpos80: false
             }
         }
 
@@ -129,7 +133,7 @@ enum CatProtocol {
             switch self {
             case .ctp500, .p1, .m02: 384
             case .m02s: 512
-            case .m02pro, .nt861: 576
+            case .m02pro, .nt861, .escpos80: 576
             }
         }
 
@@ -144,7 +148,7 @@ enum CatProtocol {
         var escPosOnly: Bool {
             switch self {
             case .ctp500, .p1: false
-            case .m02, .m02s, .m02pro, .nt861: true
+            case .m02, .m02s, .m02pro, .nt861, .escpos80: true
             }
         }
     }

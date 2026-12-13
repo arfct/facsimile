@@ -60,10 +60,20 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     /// Prints the fax rotated 180°, so its bottom comes out first. On for
     /// the M02 family.
     var rotate: Bool
+    /// Bluetooth (`ble`) or the network. Missing (a printer saved before
+    /// network printers): Bluetooth.
+    var transport: PrinterTransport
+    /// A network printer's `host:port`; nil for Bluetooth.
+    var address: String?
+
+    var isNetwork: Bool { transport == .network }
 
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
-         enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil) {
+         enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil,
+         transport: PrinterTransport = .ble, address: String? = nil) {
         self.id = id
+        self.transport = transport
+        self.address = address
         self.name = name
         self.profile = profile ?? CatProtocol.Profile(name: name)
         self.dialect = dialect
@@ -82,7 +92,9 @@ struct PrinterChoice: Codable, Equatable, Sendable {
                   dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
                   enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
                   storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands),
-                  rotate: try c.decodeIfPresent(Bool.self, forKey: .rotate))
+                  rotate: try c.decodeIfPresent(Bool.self, forKey: .rotate),
+                  transport: try c.decodeIfPresent(PrinterTransport.self, forKey: .transport) ?? .ble,
+                  address: try c.decodeIfPresent(String.self, forKey: .address))
     }
 }
 
@@ -98,6 +110,9 @@ enum PrinterError: LocalizedError, Equatable {
     case disconnected
     case stalled
     case badImage
+    case noPrinterAtAddress
+    case localNetworkDenied
+    case notAnAddress
 
     var errorDescription: String? {
         switch self {
@@ -112,6 +127,9 @@ enum PrinterError: LocalizedError, Equatable {
         case .disconnected: "THE PRINTER DISCONNECTED."
         case .stalled: "THE PRINTER STOPPED TAKING DATA."
         case .badImage: "THE FAX COULD NOT BE READ."
+        case .noPrinterAtAddress: "NO PRINTER AT THAT ADDRESS. IS IT ON, AND ON THIS PHONE'S NETWORK?"
+        case .localNetworkDenied: "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS."
+        case .notAnAddress: "NOT AN ADDRESS."
         }
     }
 }
@@ -210,6 +228,16 @@ final class PrinterService: NSObject {
     /// docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
     private(set) var defaultMachine: UUID?
 
+    /// Network printers found by the subnet search.
+    private(set) var netFound: [NetPrinter.Probe] = []
+    private(set) var netSearching = false
+    /// iOS refused the local network: the search and network printers wait
+    /// for Settings.
+    private(set) var localNetworkDenied = false
+    @ObservationIgnored private var netSearch: Task<Void, Never>?
+    /// Each network printer's jobs, one after another.
+    @ObservationIgnored private var netQueues: [UUID: Task<Void, Never>] = [:]
+
     /// Called each time a printer connects and answers, with its ID.
     @ObservationIgnored var onReady: (@MainActor (UUID) -> Void)?
 
@@ -280,7 +308,8 @@ final class PrinterService: NSObject {
     /// Starts Bluetooth at launch when a printer is added (permission was
     /// given when it was).
     func start() {
-        if !printers.isEmpty { activate() }
+        if printers.contains(where: { !$0.isNetwork }) { activate() }
+        checkNetworkPrinters()
     }
 
     /// Starts Bluetooth; the first time, iOS asks for permission.
@@ -296,6 +325,8 @@ final class PrinterService: NSObject {
     /// Some printer is added and on.
     var hasEnabled: Bool { printers.contains(where: \.enabled) }
     var enabled: [PrinterChoice] { printers.filter(\.enabled) }
+    /// Bluetooth printers that are on: the ones a link is kept to.
+    private var bluetoothEnabled: [PrinterChoice] { printers.filter { $0.enabled && !$0.isNetwork } }
 
     // MARK: The list
 
@@ -335,6 +366,7 @@ final class PrinterService: NSObject {
     /// Removes a printer: its link goes; the caller drops its queue.
     func remove(_ id: UUID) {
         if isDefault(id) { setDefault(nil) }
+        netQueues[id] = nil
         links[id]?.drop()
         links[id] = nil
         printers = PrinterBook.remove(printers, id)
@@ -384,7 +416,7 @@ final class PrinterService: NSObject {
     /// Keeps scanning while a printer that is on was not found to connect to.
     private func stopScanIfDone() {
         guard !scanning else { return }
-        if radio == .on, enabled.contains(where: { links[$0.id] == nil }) { return }
+        if radio == .on, bluetoothEnabled.contains(where: { links[$0.id] == nil }) { return }
         central?.stopScan()
     }
 
@@ -418,7 +450,7 @@ final class PrinterService: NSObject {
     }
 
     func becameReady(_ id: UUID) {
-        if !scanning, !enabled.contains(where: { links[$0.id] == nil }) { central?.stopScan() }
+        if !scanning, !bluetoothEnabled.contains(where: { links[$0.id] == nil }) { central?.stopScan() }
         onReady?(id)
     }
 
@@ -427,6 +459,7 @@ final class PrinterService: NSObject {
     /// Prints one job on a printer, after any before it there. Throws when
     /// the printer is not connected rather than waiting for it.
     func print(_ rows: PrintRows, on id: UUID) async throws {
+        if let p = printer(id), p.isNetwork { return try await printNetwork(rows, on: id) }
         guard radio == .on else { throw PrinterError.noBluetooth }
         guard printer(id) != nil else { throw PrinterError.notChosen }
         guard let link = links[id] else { throw PrinterError.notConnected }
@@ -437,10 +470,11 @@ final class PrinterService: NSObject {
 
     /// Connects to each printer that is on whenever it is in range.
     private func reconnectAll() {
-        for p in enabled where links[p.id] == nil { reconnect(p.id) }
+        for p in bluetoothEnabled where links[p.id] == nil { reconnect(p.id) }
     }
 
     func reconnect(_ id: UUID) {
+        if printer(id)?.isNetwork == true { return checkNetwork(id) }
         guard let central, radio == .on, let choice = printer(id), choice.enabled, links[id] == nil else { return }
         if let p = central.retrievePeripherals(withIdentifiers: [id]).first ?? seen[id] {
             seen[id] = p
@@ -471,6 +505,150 @@ final class PrinterService: NSObject {
             try? await Task.sleep(for: .seconds(5))
             self?.reconnect(id)
         }
+    }
+
+    // MARK: Network printers
+
+    /// Asks each network printer that is on for its status.
+    func checkNetworkPrinters() {
+        for p in printers where p.isNetwork && p.enabled { checkNetwork(p.id) }
+    }
+
+    /// DLE EOT 1 on its own connection: ONLINE is ready (and its unprinted
+    /// faxes go), OFFLINE failed, no connection waiting.
+    func checkNetwork(_ id: UUID) {
+        guard let p = printer(id), p.isNetwork, let a = p.address.flatMap(NetPrinter.parseAddress) else { return }
+        if case .printing = status(of: id) { return }
+        statuses[id] = .connecting
+        Task { [weak self] in
+            do {
+                let probe = try await NetPrinter.probe(host: a.host, port: a.port)
+                guard let self, self.printer(id) != nil else { return }
+                self.localNetworkDenied = false
+                if probe.status == .offline {
+                    self.statuses[id] = .failed("OFFLINE")
+                } else {
+                    self.statuses[id] = .ready
+                    self.onReady?(id)
+                }
+            } catch {
+                guard let self, self.printer(id) != nil else { return }
+                if case .printing = self.status(of: id) { return }
+                if (error as? PrinterError) == .localNetworkDenied { self.localNetworkDenied = true }
+                self.statuses[id] = (error as? PrinterError) == .localNetworkDenied
+                    ? .failed("LOCAL NETWORK NOT ALLOWED") : .waiting
+            }
+        }
+    }
+
+    /// One job on a network printer, after any before it there: a new
+    /// connection, the status, the job.
+    private func printNetwork(_ rows: PrintRows, on id: UUID) async throws {
+        let previous = netQueues[id]
+        let job = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { throw PrinterError.notChosen }
+            try await self.runNetwork(rows, on: id)
+        }
+        netQueues[id] = Task { _ = try? await job.value }
+        try await job.value
+    }
+
+    private func runNetwork(_ rows: PrintRows, on id: UUID) async throws {
+        guard let choice = printer(id) else { throw PrinterError.notChosen }
+        guard let a = choice.address.flatMap(NetPrinter.parseAddress) else { throw PrinterError.notAnAddress }
+        let profile = choice.profile
+        let storeBands = choice.storeBands
+        let rotate = choice.rotate
+        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
+        statuses[id] = .printing
+        let start = Date()
+        do {
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: job, xon: profile.xonXoff)
+        } catch {
+            let e = (error as? PrinterError) ?? .disconnected
+            if e == .localNetworkDenied { localNetworkDenied = true }
+            statuses[id] = e == .notReady ? .failed("OFFLINE") : (e == .localNetworkDenied ? .failed("LOCAL NETWORK NOT ALLOWED") : .waiting)
+            log.error("Network job on \(choice.name, privacy: .public) failed: \(String(describing: e), privacy: .public)")
+            throw e
+        }
+        localNetworkDenied = false
+        statuses[id] = .ready
+        let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
+        log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: NetPrinter.pathLabel, seconds: Date().timeIntervalSince(start)), privacy: .public)")
+    }
+
+    /// Searches this phone's Wi-Fi /24 for TCP 9100. False with no IPv4
+    /// address to search from.
+    @discardableResult
+    func searchNetwork() -> Bool {
+        stopNetworkSearch()
+        guard let own = NetPrinter.localIPv4() else { return false }
+        let hosts = NetPrinter.subnetHosts(own)
+        guard !hosts.isEmpty else { return false }
+        netFound = []
+        netSearching = true
+        log.info("Searching \(hosts.count) addresses for port 9100")
+        netSearch = Task { [weak self] in
+            do {
+                let all = try await NetPrinter.search(hosts) { probe in
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.netFound = (self.netFound + [probe]).sorted { NetPrinter.sortKey($0.host) < NetPrinter.sortKey($1.host) }
+                    }
+                }
+                self?.log.info("Network search found \(all.count)")
+                self?.localNetworkDenied = false
+            } catch {
+                if (error as? PrinterError) == .localNetworkDenied { self?.localNetworkDenied = true }
+            }
+            self?.netSearching = false
+        }
+        return true
+    }
+
+    func stopNetworkSearch() {
+        netSearch?.cancel()
+        netSearch = nil
+        netSearching = false
+    }
+
+    /// Asks what is at an address typed in.
+    func probe(_ text: String) async throws -> NetPrinter.Probe {
+        guard let a = NetPrinter.parseAddress(text) else { throw PrinterError.notAnAddress }
+        do {
+            let p = try await NetPrinter.probe(host: a.host, port: a.port)
+            localNetworkDenied = false
+            return p
+        } catch {
+            if (error as? PrinterError) == .localNetworkDenied { localNetworkDenied = true }
+            throw error
+        }
+    }
+
+    /// Adds a network printer, on, and checks it.
+    @discardableResult
+    func addNetwork(_ probe: NetPrinter.Probe) -> UUID {
+        if let same = printers.first(where: { $0.isNetwork && $0.address == probe.address }) { return same.id }
+        let choice = PrinterChoice(id: UUID(), name: NetPrinter.name(for: probe.profile), profile: probe.profile,
+                                   dialect: .escpos, transport: .network, address: probe.address)
+        printers = PrinterBook.add(printers, choice)
+        save()
+        statuses[choice.id] = probe.status == .offline ? .failed("OFFLINE") : .ready
+        log.info("Added \(choice.name, privacy: .public) at \(probe.address, privacy: .public) (\(probe.maker ?? "-", privacy: .public) \(probe.model ?? "-", privacy: .public)); \(self.printers.count) printers")
+        if probe.status != .offline { onReady?(choice.id) }
+        return choice.id
+    }
+
+    /// Changes a network printer's address; false when it is not an address
+    /// or another printer has it.
+    func setAddress(_ id: UUID, _ text: String) -> Bool {
+        guard let a = NetPrinter.parseAddress(text) else { return false }
+        let address = NetPrinter.formatAddress(host: a.host, port: a.port)
+        if printers.contains(where: { $0.id != id && $0.isNetwork && $0.address == address }) { return false }
+        update(id) { $0.address = address }
+        checkNetwork(id)
+        return true
     }
 
     func link(for peripheral: CBPeripheral) -> PrinterLink? {
@@ -505,7 +683,8 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
             candidate = nil
             trying = nil
             scanning = false
-            statuses = [:]
+            // Network printers do not need Bluetooth.
+            statuses = statuses.filter { id, _ in printer(id)?.isNetwork == true }
         }
     }
 

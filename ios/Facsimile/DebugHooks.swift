@@ -31,6 +31,9 @@ import WidgetKit
 ///                                  them, with each status (no server)
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
 ///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
+///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
+///                                  default and first (127.0.0.1:port is the Mac)
+///     FACSIMILE_NET_TEST=1         then print a test sheet on it
 ///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
@@ -117,6 +120,30 @@ enum DebugHooks {
                 PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat, enabled: false),
             ], default: m02)
             Log.debug.info("Added three made-up printers")
+        }
+        if let text = env["FACSIMILE_NET_PRINTER"] {
+            if let a = NetPrinter.parseAddress(text) {
+                let address = NetPrinter.formatAddress(host: a.host, port: a.port)
+                let id = UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000009100")!
+                let rest = machine.printer.printers.filter { $0.id != id && $0.address != address }
+                machine.printer.debugReplace([PrinterChoice(id: id, name: "NT-861", profile: .nt861, dialect: .escpos,
+                                                            transport: .network, address: address)] + rest, default: id)
+                machine.printer.checkNetwork(id)
+                Log.debug.info("Took a network printer at \(address, privacy: .public)")
+                if env["FACSIMILE_NET_TEST"] == "1" {
+                    Task {
+                        do {
+                            guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
+                            try await machine.printer.print(rows, on: id)
+                            Log.debug.info("Net test sheet printed")
+                        } catch {
+                            Log.debug.error("Net test sheet failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                }
+            } else {
+                Log.debug.error("FACSIMILE_NET_PRINTER: not an address")
+            }
         }
         if env["FACSIMILE_SENT_FIXTURES"] == "1" {
             loadSentFixtures(into: machine)

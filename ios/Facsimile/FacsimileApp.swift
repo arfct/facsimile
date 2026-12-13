@@ -38,6 +38,7 @@ struct FacsimileApp: App {
             case .active:
                 machine.reload()
                 machine.startPolling()
+                machine.printer.checkNetworkPrinters()
             case .background:
                 machine.stopPolling()
                 Self.scheduleRefresh()

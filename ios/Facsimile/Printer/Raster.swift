@@ -108,6 +108,7 @@ struct PrintRows: Equatable, Sendable {
         case .ctp500, .p1: return rotate ? rotated().escPosJob() : escPosJob()
         case .m02, .m02s, .m02pro: return RasterJobs.phomemoJob(rows: rows, rowBytes: rowBytes, height: height)
         case .nt861: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, storeBands: storeBands)
+        case .escpos80: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height)
         }
     }
 }
