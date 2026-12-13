@@ -289,3 +289,11 @@ struct HandleHeaderTests {
         #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
     }
 }
+
+struct BuildInfoTests {
+    @Test func versionBuildAndCommit() {
+        let info: [String: Any] = ["CFBundleShortVersionString": "0.1", "CFBundleVersion": "22.3", "FacsimileCommit": "0aefdfc1234"]
+        #expect(BuildInfo.line(info) == "0.1 (22.3) · 0AEFDFC")
+        #expect(BuildInfo.line(["CFBundleShortVersionString": "0.1", "CFBundleVersion": "0", "FacsimileCommit": ""]) == "0.1 (0)")
+    }
+}

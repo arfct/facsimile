@@ -10,8 +10,15 @@ settings:
   base:
     DEVELOPMENT_TEAM: TVA9Z8LD95
     SWIFT_VERSION: "6.0"
+    # The version people see, on both stores: Android's versionName reads it
+    # from here (android/app/build.gradle.kts).
     MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "3"
+    # Not the build number. Each build's number and commit come from git
+    # (scripts/build-number.sh): ios/scripts/stamp-build.sh writes them into
+    # the built Info.plist of every shipped target, and scripts/release.sh
+    # passes them on the command line. 0 shows only where git can't be read.
+    CURRENT_PROJECT_VERSION: "0"
+    FACSIMILE_COMMIT: ""
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -46,7 +53,12 @@ targets:
     info:
       path: Facsimile/Info.plist
       properties:
+        # XcodeGen writes 1.0 unless told; the first TestFlight builds went
+        # out as 1.0 that way. The version is MARKETING_VERSION, as on Play.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The commit the build was made from (ios/scripts/stamp-build.sh).
+        FacsimileCommit: $(FACSIMILE_COMMIT)
         CFBundleDisplayName: Facsimile
         # facsimile://to/<HANDLE>/<NAME>, the same links without the web.
         CFBundleURLTypes:
@@ -78,6 +90,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     postBuildScripts:
+      - name: Stamp the build number and commit
+        script: '"$SRCROOT/scripts/stamp-build.sh"'
+        basedOnDependencyAnalysis: false
       - name: Drop the localhost ATS exception from Release
         script: |
           if [ "$CONFIGURATION" = "Release" ]; then
@@ -101,7 +116,12 @@ targets:
     info:
       path: FacsimileWidget/Info.plist
       properties:
+        # XcodeGen writes 1.0 unless told; the first TestFlight builds went
+        # out as 1.0 that way. The version is MARKETING_VERSION, as on Play.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The commit the build was made from (ios/scripts/stamp-build.sh).
+        FacsimileCommit: $(FACSIMILE_COMMIT)
         CFBundleDisplayName: Facsimile
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -110,6 +130,10 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.widget
         SKIP_INSTALL: YES
+    postBuildScripts:
+      - name: Stamp the build number and commit
+        script: '"$SRCROOT/scripts/stamp-build.sh"'
+        basedOnDependencyAnalysis: false
 
   FacsimileShare:
     type: app-extension
@@ -128,7 +152,12 @@ targets:
     info:
       path: FacsimileShare/Info.plist
       properties:
+        # XcodeGen writes 1.0 unless told; the first TestFlight builds went
+        # out as 1.0 that way. The version is MARKETING_VERSION, as on Play.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The commit the build was made from (ios/scripts/stamp-build.sh).
+        FacsimileCommit: $(FACSIMILE_COMMIT)
         CFBundleDisplayName: Facsimile
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
         NSAppTransportSecurity:
@@ -147,6 +176,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.share
         SKIP_INSTALL: YES
     postBuildScripts:
+      - name: Stamp the build number and commit
+        script: '"$SRCROOT/scripts/stamp-build.sh"'
+        basedOnDependencyAnalysis: false
       - name: Drop the localhost ATS exception from Release
         script: |
           if [ "$CONFIGURATION" = "Release" ]; then

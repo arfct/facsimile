@@ -29,6 +29,27 @@ on 2026-12-12; its certificate's SHA-256 is
 Play App Signing holds the app signing key, so a lost upload key is reset
 through Play Console, not lost with the app.
 
+`versionName` is `MARKETING_VERSION` from `ios/project.yml`, so both stores
+show the same version. `versionCode` is the commit count at HEAD
+(`git rev-list --count HEAD`, no offset; Primer, "Version and build numbers"),
+so a build from `main` rises by one per merged PR and nothing is committed for
+a release. `-PversionCode=N` overrides it. `BuildConfig.COMMIT` is the commit
+built from. Setup shows both as VERSION, e.g. `0.1 (23) · 0AEFDFC`. A branch's
+count isn't ordered against `main`'s, so only `main` is uploaded.
+
+To release, from a clean checkout of `main`:
+
+```sh
+scripts/release.sh android --play-latest <N>
+```
+
+It refuses uncommitted changes and a commit that isn't on `origin/main`, stops
+unless the count is above `<N>`, and writes `dist/facsimile-<version>-<code>.aab`.
+There are no Play API credentials on Magritte, so the check against Play is
+by hand: `<N>` is the highest version code in Play Console (Test and release >
+App bundle explorer), and the upload is in Play Console. `--dry-run` builds
+the bundle on a branch or without `--play-latest`, with a warning.
+
 ## Server
 
 The default server is `https://facsimile.fyi`. A debug build running on an

@@ -66,6 +66,11 @@ struct SetupView: View {
                     }
                     .accessibilityIdentifier("setup-printer")
                 }
+                Section {
+                    // The build number is the commit count; the commit follows it.
+                    LabeledContent("VERSION", value: BuildInfo.current)
+                        .accessibilityIdentifier("setup-version")
+                }
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {

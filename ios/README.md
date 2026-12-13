@@ -42,6 +42,39 @@ A device build needs the App ID, the app group and profiles registered for team
 
 Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator,id=<udid>'`.
 
+## Version and build numbers
+
+`MARKETING_VERSION` in `project.yml` is the version, for both apps (Android
+reads it too). The build number is not in the project: each build gets it from
+git (`../scripts/build-number.sh`; Primer, "Version and build numbers"). A
+commit on `main` is `main`'s commit count, with no offset; any other commit is
+the count where it left `main`, a period and its own commits since (`22.3`).
+`scripts/stamp-build.sh`, a build phase of the app, the widget and the share
+extension, writes that number into each built `Info.plist` as
+`CFBundleVersion`, and the commit as `FacsimileCommit`, so every target
+carries the same number (App Store Connect refuses an extension whose number
+differs) and Debug and Xcode builds are numbered too. `CURRENT_PROJECT_VERSION`
+is `0`, seen only where git can't be read, and a Release build without git
+fails. Setup shows VERSION, e.g. `0.1 (23) · 0AEFDFC`.
+
+To upload to TestFlight, from a clean checkout:
+
+```sh
+scripts/release.sh ios            # from the repository's root
+scripts/release.sh ios --dry-run  # everything but the upload
+```
+
+It refuses uncommitted changes, stops unless the number is above App Store
+Connect's highest build of any version (`scripts/asc-latest-build.py`, with
+the API key in `~/.appstoreconnect`), archives Release with
+`CURRENT_PROJECT_VERSION` and `FACSIMILE_COMMIT` on the command line, checks
+that the app and each extension carry that number and commit, then exports
+and uploads. A branch build (`22.3`) goes to testers only. `--build N`
+overrides the number. The first three TestFlight builds (1 to 3) went out as
+version 1.0, because XcodeGen writes 1.0 into `CFBundleShortVersionString`
+unless told; it is now `$(MARKETING_VERSION)`, 0.1. Builds since are numbered
+by the commit count, above them.
+
 ## Generated files
 
 - `Facsimile/AppIcon.icon` is the Icon Composer bundle for the FAX mark,
@@ -190,7 +223,7 @@ values 0 and 255.
 - The station's token is kept in a plain file in the app group container, not
   the keychain.
 - The `NSAppTransportSecurity` localhost exception is removed from Release
-  builds by a build phase; no Release build has been checked.
+  builds by a build phase; no Release build's Info.plist has been checked for it.
 - Nobody has listened to the sounds.
 - The share extension was built but not driven from another app's share
   sheet. Its compose view and send code were exercised from the app.
