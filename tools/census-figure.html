@@ -2,7 +2,7 @@
 <!--
   Draws site/img/fax-census.png and fax-census-dark.png: a printed chart of
   fax machines in service, 1980 to 2026, in the page's fictional history.
-  Three lines: office machines, home machines and personal (pocket) ones.
+  Three lines: office machines, home machines and portable (pocket) ones.
   768 by 384 dots, every dot black or white, scaled by the same 928/384 as
   the page's other figures. Open with ?dark=1 for the dark copy.
   window.figure() returns a PNG data URL; window.check() returns key numbers.
@@ -18,17 +18,17 @@ canvas { image-rendering: pixelated; display: block; }
 <script>
 const W = 768, H = 384, OUT_W = Math.round(W * 928 / 384), OUT_H = Math.round(H * 928 / 384);
 const dark = new URLSearchParams(location.search).has("dark");
-const Y0 = 1980, Y1 = 2026, YMAX = 2000;
+const Y0 = 1980, Y1 = 2026, YMAX = 3500;
 
 // Millions of machines in service. Fiction, shaped to the page's story.
 const logistic = (y, top, mid, k) => top / (1 + Math.exp(-(y - mid) * k));
 const fade = (y, from, k) => (y > from ? Math.exp(-(y - from) * k) : 1);
-// Office machines: the 1980s and 1990s, peak about 2001.
-const office = (y) => logistic(y, 420, 1990, 0.3) * fade(y, 2001, 0.07);
-// Home machines: fax mania, the early oughts, peak about 2007.
-const home = (y) => logistic(y, 1250, 2002, 0.42) * fade(y, 2006, 0.1);
-// Personal machines: from 2003, past home machines about 2012.
-const personal = (y) => (y < 2003 ? 0 : logistic(y, 2100, 2015, 0.3) - logistic(2003, 2100, 2015, 0.3));
+// Office machines: the 1980s and 1990s, then slow growth from 2001.
+const office = (y) => logistic(y, 380, 1990, 0.3) + Math.max(0, y - 2001) * 4;
+// Home machines: fax mania, the early oughts, then slow growth from 2006.
+const home = (y) => logistic(y, 1000, 2002.5, 0.5) + Math.max(0, y - 2006) * 12;
+// Portable machines: from 2003, past home machines about 2011.
+const portable = (y) => (y < 2003 ? 0 : logistic(y, 3400, 2013, 0.32) - logistic(2003, 3400, 2013, 0.32));
 
 function draw() {
   const c = document.createElement("canvas");
@@ -43,7 +43,7 @@ function draw() {
   g.fillText("FAX MACHINES IN SERVICE", M, 46);
   g.font = "400 11px Mono";
   g.fillText("MILLIONS, 1980 TO 2026", M, 66);
-  const rh = "OFFICE  /  HOME  /  PERSONAL";
+  const rh = "OFFICE  /  HOME  /  PORTABLE";
   g.fillText(rh, W - M - g.measureText(rh).width, 66);
   for (let x = M; x < W - M; x += 2) dot(x, 76);
 
@@ -52,7 +52,7 @@ function draw() {
   const Y = (v) => B - v / YMAX * (B - T);
 
   g.font = "400 10px Mono";
-  for (let v = 0; v <= YMAX; v += 500) {
+  for (let v = 0; v <= YMAX; v += 1000) {
     const yy = Math.round(Y(v));
     if (v) for (let x = L; x < R; x += 3) dot(x, yy);
     const s = String(v);
@@ -85,13 +85,13 @@ function draw() {
   }
   series(office, 1.6, [2, 3]);
   series(home, 2.2, [7, 4]);
-  series(personal, 4, []);
+  series(portable, 4, []);
   g.fillStyle = "#000";
 
   // End labels.
   g.font = "700 11px Mono";
   const end = (f, name, dy = 0) => g.fillText(name, R + 8, Math.round(Y(f(Y1 - 0.01))) + 4 + dy);
-  end(personal, "PERSONAL");
+  end(portable, "PORTABLE");
   end(home, "HOME", -6);
   end(office, "OFFICE", 8);
 
@@ -125,8 +125,8 @@ function draw() {
 window.check = () => {
   const peak = (f) => { let b = 0, by = 0; for (let y = Y0; y <= Y1; y += 0.1) if (f(y) > b) { b = f(y); by = y; } return [by.toFixed(1), b | 0]; };
   let cross = null;
-  for (let y = 2003; y <= Y1; y += 0.1) if (cross === null && personal(y) > home(y)) cross = y.toFixed(1);
-  return { size: [OUT_W, OUT_H], officePeak: peak(office), homePeak: peak(home), personalOverHome: cross, at2026: [office(2026) | 0, home(2026) | 0, personal(2026) | 0] };
+  for (let y = 2003; y <= Y1; y += 0.1) if (cross === null && portable(y) > home(y)) cross = y.toFixed(1);
+  return { size: [OUT_W, OUT_H], officePeak: peak(office), homePeak: peak(home), portableOverHome: cross, at2026: [office(2026) | 0, home(2026) | 0, portable(2026) | 0] };
 };
 window.figure = async () => {
   await document.fonts.load("1000 28px Flex");
