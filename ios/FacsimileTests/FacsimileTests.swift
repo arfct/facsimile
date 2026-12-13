@@ -115,10 +115,11 @@ struct StoreTests {
     @Test func configRoundTrip() throws {
         let store = tempStore()
         #expect(store.loadConfig() == nil)
-        let c = StationConfig(server: "http://localhost:8791", name: "N", number: "+15105550142", stationID: "s", token: "t")
+        let c = MachineConfig(server: "http://localhost:8791", name: "N", number: "+15105550142", machineID: "s", token: "t")
         try store.saveConfig(c)
         #expect(store.loadConfig() == c)
     }
+
 
     @Test func recentsNewestFirstNoDuplicates() {
         let store = tempStore()
@@ -172,6 +173,7 @@ struct ClaimTests {
         #expect(ClaimFailure.from(APIError(status: 403, message: "code-rejected")) == .codeRejected)
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-code")) == .codeRejected)
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-number")) == .badNumber)
+        #expect(ClaimFailure.from(APIError(status: 403, message: "phone-disabled")) == .phoneDisabled)
         #expect(ClaimFailure.from(APIError(status: 429, message: "too-many-requests")) == .tooManyTries)
         #expect(ClaimFailure.from(APIError(status: 503, message: "verification-unavailable")) == .unavailable)
         #expect(ClaimFailure.from(URLError(.notConnectedToInternet)) == .offline)
@@ -187,7 +189,7 @@ struct ClaimTests {
     }
 
     @Test func messagesNameNoAppPhoneScreenOrLink() {
-        let all: [ClaimFailure] = [.badNumber, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
+        let all: [ClaimFailure] = [.badNumber, .phoneDisabled, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
         let texts = all.compactMap(\.errorDescription) + [Sender.unverifiedText]
         for text in texts {
             for word in ["APP", "PHONE", "SCREEN", "LINK", "TAP"] {
@@ -276,16 +278,16 @@ struct HandleHeaderTests {
         #expect(APIClient.handle(fromHeader: "TOO-SHORT") == nil)
     }
 
-    @Test func stationClaimedBeforeHandlesLearnsItsHandle() throws {
+    @Test func machineClaimedBeforeHandlesLearnsItsHandle() throws {
         let store = FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        try store.saveConfig(StationConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", stationID: "s", token: "t"))
+        try store.saveConfig(MachineConfig(server: "http://localhost:8791", name: "N", number: "+151****0142", machineID: "s", token: "t"))
         let defaults = try #require(UserDefaults(suiteName: "handle-\(UUID().uuidString)"))
-        let station = Station(store: store, printer: PrinterService(defaults: defaults))
-        #expect(station.config?.handle == nil)
-        station.learn(handle: nil)
-        #expect(station.config?.handle == nil)
-        station.learn(handle: "7K3M9QXA2F")
-        #expect(station.config?.handle == "7K3M9QXA2F")
+        let machine = Machine(store: store, printer: PrinterService(defaults: defaults))
+        #expect(machine.config?.handle == nil)
+        machine.learn(handle: nil)
+        #expect(machine.config?.handle == nil)
+        machine.learn(handle: "7K3M9QXA2F")
+        #expect(machine.config?.handle == "7K3M9QXA2F")
         #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
     }
 }

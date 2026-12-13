@@ -16,7 +16,8 @@ val keystoreProperties = rootProject.file("keystore/keystore.properties")
 /**
  * Copies files from elsewhere in the repository into a generated assets
  * folder at build time, so the renderer, the sounds and the fixtures have one
- * copy in git: server/public, ios/Facsimile/Sounds and ios/Facsimile/Fixtures.
+ * copy in git: server/public, ios/Facsimile/Sounds, ios/Facsimile/Fixtures and
+ * crosspoint/plugin.
  */
 abstract class BundleFiles : DefaultTask() {
     @get:InputDirectory
@@ -80,6 +81,16 @@ val bundleSounds = tasks.register<BundleFiles>("bundleSounds") {
     into.set("sounds")
     patterns.set(listOf("*.wav"))
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/sounds"))
+}
+
+// The CrossPoint e-reader plugin the app installs on a reader at /plugins/facsimile/
+// (docs/plans/2026-12-13-crosspoint.md). Its canonical copy is crosspoint/plugin;
+// the APK's assets/crosspoint/plugin mirrors it.
+val bundleCrossPoint = tasks.register<BundleFiles>("bundleCrossPoint") {
+    source.set(repo.dir("crosspoint/plugin"))
+    into.set("crosspoint/plugin")
+    patterns.set(listOf("device.json", "README.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/crosspoint"))
 }
 
 val bundleFixtures = tasks.register<BundleFiles>("bundleFixtures") {
@@ -156,6 +167,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleRenderer, BundleFiles::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(bundleSounds, BundleFiles::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleCrossPoint, BundleFiles::outputDir)
         if (variant.buildType == "debug") {
             variant.sources.assets?.addGeneratedSourceDirectory(bundleFixtures, BundleFiles::outputDir)
         }

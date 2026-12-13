@@ -1,4 +1,4 @@
--- Email addresses as stations (hidden). The Worker makes their codes itself,
+-- Email addresses as machines (hidden). The Worker makes their codes itself,
 -- so it keeps them here, hashed: key is SHA-256 of 'email:' and the address,
 -- code_hash SHA-256 of the key, ':' and the code. Neither the address nor the
 -- code is stored. A row lives 10 minutes (expires, ms), is deleted when used,

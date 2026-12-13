@@ -48,13 +48,13 @@ facsimile://to/<handle>/<name>
 - **The `facsimile://` form** has the same path. The apps use it among themselves (widget taps, shortcuts); it is never printed, because a phone without the app does nothing with it.
 - **`to` is the kind.** The first segment names what the link is. `to` is the only kind for now; a later use (a link to one fax, an invitation) takes its own word and leaves `to` alone. **Proposed** word: `to`, as on the sheet's `TO` field.
 - **The handle** is 10 characters of Crockford base32 (`0-9` and `A-Z` without `I`, `L`, `O`, `U`): 50 bits from `crypto.getRandomValues`, made by the server, stable for the address. Anyone who has one can fax the address, so it must not be guessable: at 50 bits there are 2^50 handles for each claimed address. Read case-insensitively, with `I`/`L` as `1` and `O` as `0`, as Crockford prescribes.
-- **The name** is the sender's station name, upper case, percent-encoded, 32 characters at most (the limit `POST /stations` already applies). It is a label, not a credential: the app saves it as the person's name, and the user can change it. A link with no name opens with the name field empty.
+- **The name** is the sender's machine name, upper case, percent-encoded, 32 characters at most (the limit `POST /machines` already applies). It is a label, not a credential: the app saves it as the person's name, and the user can change it. A link with no name opens with the name field empty.
 - **Upper case throughout** lets a QR code use alphanumeric mode. `HTTPS://FACSIMILE.FYI/TO/7K3M9QXA2F/MARGOT` is 42 characters: version 3 at level M (29 modules square) in either mode, since version 3 holds 61 alphanumeric or 42 bytes. With a 32-character name the link is 68: version 4 (33 modules) in alphanumeric mode, version 5 (37 modules) in byte mode. The server and both apps treat the path case-insensitively.
 
 ## The server
 
 - **Migration:** `handles (handle TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE REFERENCES numbers (number), created INTEGER NOT NULL)`.
-- **Issuing:** `POST /api/v1/stations` returns `handle` beside `id` and `token`, making one when the address has none. Stations claimed before this get theirs from the same code path on their next poll, which also returns it.
+- **Issuing:** `POST /api/v1/machines` returns `handle` beside `id` and `token`, making one when the address has none. Machines claimed before this get theirs from the same code path on their next poll, which also returns it.
 - **Sending to a handle:** an entry of `to` in `POST /faxes` may be `~` followed by a handle. The server resolves it to the address and treats it as that address. An unknown handle is `404` for that recipient, as an unclaimed number is.
 - **No lookup.** There is no endpoint that turns a handle into an address or a name. The report's `to` gives back the `~handle` the sender used, not the address.
 - **Transmissions** gain `from.handle`, so the receiving app can reply from the roll and the form can print the link.
@@ -73,7 +73,7 @@ Both apps, the same behaviour.
 - **The add sheet.** A link opens a sheet over the roll: the name in an editable field, the handle under it in small type, and two actions. **Proposed** labels: `ADD` saves the person; `FAX` saves them and opens the compose sheet addressed to them.
 - **Saved people** live in the app group beside the recents, in `people.json` (iOS) and the same file in the app's storage (Android). The recipient picker lists them in their own section after `MYSELF`. **Proposed** heading: `PEOPLE`. A saved person has a handle and a name and no number; nothing is written to the phone's contacts.
 - **Reply from the roll.** Long press on a fax (the house rule: no `...` buttons) offers `REPLY`, which opens the compose sheet addressed to `~<from.handle>` with the sender's name, and `ADD SENDER`, which opens the add sheet.
-- **Before setup,** a link is kept and the add sheet opens once the station is claimed.
+- **Before setup,** a link is kept and the add sheet opens once the machine is claimed.
 
 ## Cover sheets
 
@@ -88,7 +88,7 @@ Both apps, the same behaviour.
 
 Each ends in a test that runs.
 
-1. **Server.** Handles, `~` in `to`, `from.handle`, the page, both `.well-known` files. Exit test: vitest covers a claim returning a handle, a fax to `~handle` arriving at every station on the address, an unknown handle `404`, the report not giving the address back, and both `.well-known` bodies.
+1. **Server.** Handles, `~` in `to`, `from.handle`, the page, both `.well-known` files. Exit test: vitest covers a claim returning a handle, a fax to `~handle` arriving at every machine on the address, an unknown handle `404`, the report not giving the address back, and both `.well-known` bodies.
 2. **iOS.** Entitlement, scheme, parser, add sheet, `PEOPLE`, reply from the roll. Exit test: the parser's fixtures in `FacsimileTests`; `xcrun simctl openurl booted <link>` on the simulator, with a screenshot of the add sheet and of the picker listing the person.
 3. **Android.** The same. Exit test: the same fixtures as unit tests; `adb shell am start -a android.intent.action.VIEW -d <link>` on the emulator, with the same two screenshots beside the iOS ones.
 4. **Cover sheets.** The QR code and the text line on `standard` and `stamp`. Exit test: a render at 384 dots, and the code read back from that 1-bit PNG by a decoder.

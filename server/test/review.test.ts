@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { REVIEW_CLAIMS_PER_ADDRESS } from "../src/review";
 import { SAMPLE_FAXES } from "../src/sample-fax";
-import { address, call, claim, number, poll, requestCode, type Station, send } from "./helpers";
+import { address, call, claim, type Machine, number, poll, requestCode, send } from "./helpers";
 
 // wrangler.jsonc's REVIEW_ADDRESS.
 const REVIEW = "arfct.test@gmail.com";
@@ -12,7 +12,7 @@ const HTML = "<article><p>Hi</p></article>";
 const TWILIO = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "test-auth-token",
-  TWILIO_VERIFY_SERVICE_SID: "VA00000000000000000000000000000000",
+  TWILIO_FROM: "+18005550100",
 };
 
 afterEach(() => {
@@ -20,17 +20,17 @@ afterEach(() => {
 });
 
 async function claimReview(body: Record<string, unknown> = {}, ip = address()): Promise<Response> {
-  return call("/api/v1/stations", {
+  return call("/api/v1/machines", {
     method: "POST",
     body: { name: "Reviewer", number: REVIEW, kind: "phone", width: 384, ...body },
     headers: { "cf-connecting-ip": ip },
   });
 }
 
-async function reviewStation(): Promise<Station> {
+async function reviewMachine(): Promise<Machine> {
   const r = await claimReview();
   expect(r.status).toBe(201);
-  return (await r.json()) as Station;
+  return (await r.json()) as Machine;
 }
 
 // Calls the Worker directly with some bindings changed.
@@ -43,7 +43,7 @@ async function direct(overrides: Record<string, unknown>, path: string, body: un
   return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides } as typeof env);
 }
 
-async function printAll(s: Station) {
+async function printAll(s: Machine) {
   const got: Record<string, unknown>[] = [];
   for (;;) {
     const r = await poll(s);
@@ -66,7 +66,7 @@ describe("signing in as the review account", () => {
   it("claims with no code, with any code, and in any case", async () => {
     const plain = await claimReview();
     expect(plain.status).toBe(201);
-    expect(((await plain.json()) as Station).number).toBe(REVIEW);
+    expect(((await plain.json()) as Machine).number).toBe(REVIEW);
     expect((await claimReview({ code: "123456" })).status).toBe(201);
     expect((await claimReview({ number: "ARFCT.Test@Gmail.com" })).status).toBe(201);
   });
@@ -77,7 +77,7 @@ describe("signing in as the review account", () => {
     const live = { ...TWILIO, VERIFY_DEV_CODE: "", EMAIL: { send: mail } };
     const r = await direct(live, "/api/v1/verifications", { number: REVIEW });
     expect(r.status).toBe(200);
-    const c = await direct(live, "/api/v1/stations", { name: "R", number: REVIEW, kind: "phone", width: 384 });
+    const c = await direct(live, "/api/v1/machines", { name: "R", number: REVIEW, kind: "phone", width: 384 });
     expect(c.status).toBe(201);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(mail).not.toHaveBeenCalled();
@@ -90,12 +90,12 @@ describe("signing in as the review account", () => {
 
   it("leaves every other address needing a code", async () => {
     const other = "someone.else@example.com";
-    const none = await call("/api/v1/stations", {
+    const none = await call("/api/v1/machines", {
       method: "POST",
       body: { name: "M", number: other, kind: "phone", width: 384 },
     });
     expect(none.status).toBe(401);
-    const wrong = await call("/api/v1/stations", {
+    const wrong = await call("/api/v1/machines", {
       method: "POST",
       body: { name: "M", number: number(), kind: "phone", width: 384, code: "999999" },
     });
@@ -116,7 +116,7 @@ describe("signing in as the review account", () => {
 describe("the review account's roll", () => {
   it("gets the sample faxes, in order, on every sign-in", async () => {
     for (let round = 0; round < 2; round++) {
-      const s = await reviewStation();
+      const s = await reviewMachine();
       const got = await printAll(s);
       expect(got.map((t) => t.html)).toEqual(SAMPLE_FAXES.map((f) => f.html));
       expect(got.map((t) => t.photos)).toEqual(SAMPLE_FAXES.map((f) => f.photos.length));
@@ -125,7 +125,7 @@ describe("the review account's roll", () => {
   });
 
   it("serves the sample's picture, and deletes each sample once printed", async () => {
-    const s = await reviewStation();
+    const s = await reviewMachine();
     const r = await poll(s);
     const t = (await r.json()) as { id: string };
     const img = await call(`/v1/transmissions/${t.id}/photos/0`, { token: s.token });
@@ -138,13 +138,13 @@ describe("the review account's roll", () => {
     expect(left).toEqual({ n: 0 });
   });
 
-  it("sends no samples to any other station", async () => {
+  it("sends no samples to any other machine", async () => {
     expect((await poll(await claim("Margot"))).status).toBe(204);
   });
 
-  it("faxes itself, at the sending station only", async () => {
-    const a = await reviewStation();
-    const b = await reviewStation();
+  it("faxes itself, at the sending machine only", async () => {
+    const a = await reviewMachine();
+    const b = await reviewMachine();
     await printAll(a);
     await printAll(b);
     const sent = await send(a, [REVIEW], HTML);
@@ -156,7 +156,7 @@ describe("the review account's roll", () => {
   });
 
   it("cannot fax anyone else, and nobody else can fax it", async () => {
-    const r = await reviewStation();
+    const r = await reviewMachine();
     const margot = await claim("Margot");
     const out = await send(r, [margot.number], HTML);
     expect(out.status).toBe(403);

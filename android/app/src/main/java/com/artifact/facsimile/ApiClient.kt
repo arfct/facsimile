@@ -41,7 +41,7 @@ class ApiClient(server: String, private val token: String? = null) {
     suspend fun register(name: String, number: String, code: String?, kind: String = "phone", width: Int = 384): Registration {
         val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width)
         if (code != null) body.put("code", code)
-        val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
+        val text = request("POST", "/api/v1/machines", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
         return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
     }
@@ -62,13 +62,19 @@ class ApiClient(server: String, private val token: String? = null) {
         return parseSent(text)
     }
 
+    /** `GET /api/v1/faxes/{id}/report`: the body, or null for `404` (the fax's records are deleted). */
+    suspend fun report(faxId: String): String? {
+        val r = request("GET", "/api/v1/faxes/$faxId/report", null, null, auth = true, expect = setOf(200, 404), readTimeoutMs = 15_000)
+        return if (r.status == 404) null else r.text
+    }
+
     // Receiving
 
-    /** A poll's transmission JSON (null for `204`) and this station's handle from the `Facsimile-Handle` header. */
+    /** A poll's transmission JSON (null for `204`) and this machine's handle from the `Facsimile-Handle` header. */
     data class Poll(val text: String?, val handle: String?)
 
-    suspend fun poll(stationId: String, wait: Int = 25): Poll {
-        val r = request("GET", "/v1/stations/$stationId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
+    suspend fun poll(machineId: String, wait: Int = 25): Poll {
+        val r = request("GET", "/v1/machines/$machineId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
         return Poll(if (r.status == 204 || r.text.isBlank()) null else r.text, DeepLink.handle(r.handle))
     }
 
@@ -83,6 +89,24 @@ class ApiClient(server: String, private val token: String? = null) {
     suspend fun reportFailed(transmission: String, reason: String): Int {
         val body = JSONObject().put("reason", reason.take(500))
         return request("POST", "/v1/transmissions/$transmission/failed", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204)).status
+    }
+
+    // E-readers (docs/plans/2026-12-13-crosspoint.md, "API")
+
+    /** A token for this machine's CrossPoint reader, `rd_…`. Replaces any earlier reader. */
+    suspend fun addReader(machineId: String): String {
+        val text = request("POST", "/v1/machines/$machineId/reader", null, null, auth = true, expect = setOf(200, 201)).text
+        return JSONObject(text).getString("token")
+    }
+
+    /** Forgets the reader and its page. */
+    suspend fun removeReader(machineId: String) {
+        request("DELETE", "/v1/machines/$machineId/reader", null, null, auth = true, expect = setOf(200, 204, 404))
+    }
+
+    /** The page the reader shows next, a BMP. `404 no-reader` (an [ApiError]) when no reader is set up. */
+    suspend fun putReaderScreen(machineId: String, bmp: ByteArray) {
+        request("PUT", "/v1/machines/$machineId/reader/screen", bmp, "image/bmp", auth = true, expect = setOf(200, 204))
     }
 
     // Plumbing
@@ -128,7 +152,7 @@ class ApiClient(server: String, private val token: String? = null) {
 
     companion object {
         private const val JSON = "application/json"
-        /** Every poll response, 200 or 204, names the station's own handle here. */
+        /** Every poll response, 200 or 204, names the machine's own handle here. */
         const val HANDLE_HEADER = "Facsimile-Handle"
 
         /** The error text from a JSON body `{ "error": … }` or the raw body. */

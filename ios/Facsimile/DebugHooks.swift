@@ -6,10 +6,10 @@ import WidgetKit
 /// Environment hooks so a debug build can be driven without taps. Pass them
 /// with `SIMCTL_CHILD_<NAME>=… xcrun simctl launch …`. See ios/README.md.
 ///
-///     FACSIMILE_RESET=1            forget the station and every saved fax
+///     FACSIMILE_RESET=1            forget the machine and every saved fax
 ///     FACSIMILE_SERVER=url         the server to register with
-///     FACSIMILE_STATION_NAME=…     with _NUMBER: ask for a code and claim
-///     FACSIMILE_STATION_NUMBER=…   with FACSIMILE_CODE, without the sheet
+///     FACSIMILE_MACHINE_NAME=…     with _NUMBER: ask for a code and claim
+///     FACSIMILE_MACHINE_NUMBER=…   with FACSIMILE_CODE, without the sheet
 ///     FACSIMILE_CODE=digits        the code to claim with; on the simulator
 ///                                  it is 000000 when unset, the
 ///                                  VERIFY_DEV_CODE of server/.dev.vars.example
@@ -17,8 +17,8 @@ import WidgetKit
 ///     FACSIMILE_SETUP_NUMBER=…     press SEND CODE, type FACSIMILE_CODE and
 ///                                  press CLAIM, through the sheet itself
 ///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
-///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no station
-///     FACSIMILE_FAKE_STATION=NAME  save a made-up claimed station (no server;
+///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no machine
+///     FACSIMILE_FAKE_MACHINE=NAME  save a made-up claimed machine (no server;
 ///                                  polls fail), for screenshots of the sheets
 ///     FACSIMILE_LINK=url           open this link as if tapped
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
@@ -27,7 +27,11 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
+///     FACSIMILE_SENT_FIXTURES=1    keep three made-up sent faxes, as Sender keeps
+///                                  them, with each status (no server)
+///     FACSIMILE_ROLL=sent          open the roll on SENT
+///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
+///     FACSIMILE_SHOW=setup|printer|reader|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
@@ -45,78 +49,94 @@ enum DebugHooks {
 
     /// FACSIMILE_SETUP_NAME and _NUMBER: the setup sheet fills itself in and
     /// presses its own buttons.
-    static func setupDrive(station: Station) -> SetupView.Drive? {
+    static func setupDrive(machine: Machine) -> SetupView.Drive? {
         guard let name = env["FACSIMILE_SETUP_NAME"], let number = env["FACSIMILE_SETUP_NUMBER"],
               let code else { return nil }
-        let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
+        let server = env["FACSIMILE_SERVER"] ?? machine.config?.server ?? MachineConfig.defaultServer
         let pause = env["FACSIMILE_SETUP_PAUSE"].flatMap(Double.init) ?? 3
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
-    /// FACSIMILE_SHOW=printer: setup opens on its Printer page.
-    static var opensPrinter: Bool {
-        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "printer"
+    /// FACSIMILE_SHOW=printer or reader: setup opens on that page.
+    static var opensPage: SetupView.Page? {
+        switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
+        case "printer": .printer
+        case "reader": .reader
+        default: nil
+        }
     }
 
-    static func run(station: Station, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
+    static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
                     showPrinter: @escaping () -> Void) async {
         let env = env
-        let store = station.store
+        let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
             try? store.removeAllFaxes()
+            try? store.removeAllSent()
             try? FileManager.default.removeItem(at: store.configURL)
             try? FileManager.default.removeItem(at: store.recentsURL)
             try? FileManager.default.removeItem(at: store.peopleURL)
             store.saveUnprinted([])
-            station.config = nil
-            station.reload()
+            machine.config = nil
+            machine.reload()
             WidgetCenter.shared.reloadAllTimelines()
-            Log.debug.info("Reset station and faxes")
+            Log.debug.info("Reset machine and faxes")
         }
-        if let name = env["FACSIMILE_STATION_NAME"], let number = env["FACSIMILE_STATION_NUMBER"] {
-            let server = env["FACSIMILE_SERVER"] ?? station.config?.server ?? StationConfig.defaultServer
+        if let name = env["FACSIMILE_MACHINE_NAME"], let number = env["FACSIMILE_MACHINE_NUMBER"] {
+            let server = env["FACSIMILE_SERVER"] ?? machine.config?.server ?? MachineConfig.defaultServer
             do {
                 guard let code = code else { throw ClaimFailure.other("set FACSIMILE_CODE") }
-                let sent = try await station.requestCode(number: number, server: server)
-                try await station.register(name: name, number: sent.number, server: server, code: sent.codeRequired ? code : nil)
-                Log.debug.info("Registered from env: \(station.config?.stationID ?? "-", privacy: .public)")
+                let sent = try await machine.requestCode(number: number, server: server)
+                try await machine.register(name: name, number: sent.number, server: server, code: sent.codeRequired ? code : nil)
+                Log.debug.info("Registered from env: \(machine.config?.machineID ?? "-", privacy: .public)")
             } catch {
                 Log.debug.error("Register from env failed: \(error.localizedDescription, privacy: .public)")
             }
         }
-        if let name = env["FACSIMILE_FAKE_STATION"] {
-            let fake = StationConfig(server: env["FACSIMILE_SERVER"] ?? StationConfig.defaultServer, name: name,
-                                     number: "+15105550142", stationID: "fake-station", token: "fake-token",
+        if let name = env["FACSIMILE_FAKE_MACHINE"] {
+            let fake = MachineConfig(server: env["FACSIMILE_SERVER"] ?? MachineConfig.defaultServer, name: name,
+                                     number: "+15105550142", machineID: "fake-machine", token: "fake-token",
                                      handle: "4M8RZT2KQB")
             try? store.saveConfig(fake)
-            station.config = fake
-            Log.debug.info("Saved a fake claimed station")
+            machine.config = fake
+            Log.debug.info("Saved a fake claimed machine")
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
-            loadFixtures(into: station)
+            loadFixtures(into: machine)
+        }
+        if env["FACSIMILE_SENT_FIXTURES"] == "1" {
+            loadSentFixtures(into: machine)
         }
         if env["FACSIMILE_UNPRINTED"] == "1" {
-            for fax in station.faxes { station.mark(fax.id, unprinted: true) }
-            Log.debug.info("Marked \(station.faxes.count) faxes unprinted")
+            for fax in machine.faxes { machine.mark(fax.id, unprinted: true) }
+            Log.debug.info("Marked \(machine.faxes.count) faxes unprinted")
         }
         if env["FACSIMILE_RENDER_SAMPLES"] == "1" {
-            await renderSamples(station: station)
+            await renderSamples(machine: machine)
         }
         if env["FACSIMILE_PRINT_FIXTURE"] == "1" {
             Task {
                 try? await Task.sleep(for: .seconds(2.5))
-                printFixture(station: station)
+                printFixture(machine: machine)
             }
         }
-        if let to = env["FACSIMILE_SEND_TEST"], let config = station.config {
+        if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
+        }
+        if let host = env["FACSIMILE_READER_HOST"] {
+            do {
+                try await machine.installReader(host: host)
+                Log.machine.info("Reader installed at \(host, privacy: .public)")
+            } catch {
+                Log.machine.error("Reader not installed: \(error.localizedDescription, privacy: .public)")
+            }
         }
         if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
             await UIApplication.shared.open(link)
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer": showPrinter()
+        case "printer", "reader": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)
@@ -128,25 +148,58 @@ enum DebugHooks {
         (1...8).compactMap { Bundle.main.url(forResource: "fixture-\($0)", withExtension: "png") }
     }
 
-    static func loadFixtures(into station: Station) {
+    static func loadFixtures(into machine: Machine) {
         let urls = fixtureURLs()
         let base = Date().addingTimeInterval(-3600)
         for (i, url) in urls.enumerated() {
             let id = "fixture-\(i + 1)"
-            guard !station.store.contains(id: id), let data = try? Data(contentsOf: url),
+            guard !machine.store.contains(id: id), let data = try? Data(contentsOf: url),
                   let image = UIImage(data: data), let cg = image.cgImage else { continue }
-            _ = try? station.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
+            _ = try? machine.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
                                            ref: "FX-00000\(i + 1)", from: Party(name: "MARGOT", number: nil, handle: "7K3M9QXA2F"),
                                            date: nil, receivedAt: base.addingTimeInterval(Double(i) * 60))
         }
-        station.reload()
+        machine.reload()
         WidgetCenter.shared.reloadAllTimelines()
-        Log.debug.info("Loaded \(urls.count) fixtures; roll has \(station.faxes.count)")
+        Log.debug.info("Loaded \(urls.count) fixtures; roll has \(machine.faxes.count)")
+    }
+
+    /// Three sent faxes as `Sender` keeps them, one OK, one WAITING to two
+    /// recipients, one UNCLAIMED, with a photo; drawn when SENT shows.
+    static func loadSentFixtures(into machine: Machine) {
+        let store = machine.store
+        let from = Party(name: machine.config?.name.uppercased() ?? "MARGOT",
+                         number: SentStatus.mask(machine.config?.number ?? "+15105550142"),
+                         handle: machine.config?.handle)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 500)).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 500))
+            UIColor.black.setFill()
+            for i in 0..<9 { ctx.fill(CGRect(x: 40 + i * 95, y: 40 + i * 40, width: 60, height: 420 - i * 40)) }
+        }
+        let jpeg = ImageScaler.jpeg(photo).map { [$0] } ?? []
+        let now = Date()
+        let fixtures: [(SentFax, String, [Data])] = [
+            (SentFax(id: "sent-fixture-1", ref: "FX-000101", sentAt: now.addingTimeInterval(-7200), from: from, photos: 0,
+                     recipients: [SentRecipient(to: "+14155550188", name: "Dan", status: .ok)]),
+             Payload.html(form: .standard, re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
+            (SentFax(id: "sent-fixture-2", ref: "FX-000102", sentAt: now.addingTimeInterval(-1800), from: from, photos: jpeg.count,
+                     recipients: [SentRecipient(to: "~7K3M9QXA2F", name: "Margot", status: .ok),
+                                  SentRecipient(to: "+14155550123", name: "Studio", status: .waiting)]),
+             Payload.html(form: .stamp, re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
+            (SentFax(id: "sent-fixture-3", ref: "FX-000103", sentAt: now.addingTimeInterval(-60), from: from, photos: 0,
+                     recipients: [SentRecipient(to: "+14155550199", name: nil, status: .unclaimed)]),
+             Payload.html(form: .none, re: nil, message: "Is this thing on?", photoCount: 0), []),
+        ]
+        for (fax, html, jpegs) in fixtures where !store.listSent().contains(where: { $0.id == fax.id }) {
+            try? store.saveSent(fax, html: html, jpegs: jpegs)
+        }
+        machine.reload()
+        Log.debug.info("Kept \(fixtures.count) sent fixtures; SENT has \(machine.sent.count)")
     }
 
     /// Renders each of `window.facsimileSamples` through the same path a
     /// received transmission takes, minus the server.
-    static func renderSamples(station: Station) async {
+    static func renderSamples(machine: Machine) async {
         do {
             let json = try await FaxRenderer.shared.evaluate("return JSON.stringify(window.facsimileSamples || {});") as? String ?? "{}"
             let samples = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
@@ -159,8 +212,8 @@ enum DebugHooks {
                 let photos = sample["photos"] as? [String] ?? []
                 do {
                     let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos)
-                    try? FileManager.default.removeItem(at: station.store.faxesDirectory.appendingPathComponent("\(id).json"))
-                    let saved = try station.store.saveFax(id: id, png: result.png, width: result.bitmap.width,
+                    try? FileManager.default.removeItem(at: machine.store.faxesDirectory.appendingPathComponent("\(id).json"))
+                    let saved = try machine.store.saveFax(id: id, png: result.png, width: result.bitmap.width,
                                                           height: result.bitmap.height, ref: transmission["ref"] as? String,
                                                           from: Party(name: name.uppercased(), number: nil), date: nil)
                     Log.debug.info("Rendered sample \(name, privacy: .public): \(saved.width)x\(saved.height)")
@@ -168,26 +221,26 @@ enum DebugHooks {
                     Log.debug.error("Sample \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
-            station.reload()
+            machine.reload()
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             Log.debug.error("Samples failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    static func printFixture(station: Station) {
+    static func printFixture(machine: Machine) {
         guard let url = fixtureURLs().first, let data = try? Data(contentsOf: url),
               let cg = UIImage(data: data)?.cgImage else { return }
         let id = "print-\(Int(Date().timeIntervalSince1970))"
-        guard let saved = try? station.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
+        guard let saved = try? machine.store.saveFax(id: id, png: data, width: cg.width, height: cg.height,
                                                      ref: "FX-TEST", from: Party(name: "MARGOT", number: nil), date: nil)
         else { return }
         Log.debug.info("Printing fixture as \(id, privacy: .public)")
-        station.arrive(saved)
+        machine.arrive(saved)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    static func sendTest(to raw: String, config: StationConfig, store: FaxStore) async {
+    static func sendTest(to raw: String, config: MachineConfig, store: FaxStore) async {
         let region = PhoneNumber.region(ofE164: config.number) ?? PhoneNumber.localeRegion
         guard let number = PhoneNumber.address(raw, region: region) else {
             Log.debug.error("SEND_TEST: \(raw, privacy: .public) is not a number")

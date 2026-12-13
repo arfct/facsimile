@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// One sheet, two steps. First the station's name and number (and in debug
+/// One sheet, two steps. First the machine's name and number (and in debug
 /// builds the server) and SEND CODE; then the code texted to the number and
 /// CLAIM. Claiming a number is the whole account.
 struct SetupView: View {
-    @Environment(Station.self) private var station
+    @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
 
     enum Step: Equatable {
@@ -24,12 +24,12 @@ struct SetupView: View {
     }
 
     var drive: Drive?
-    /// Opens on the Printer page.
-    var openPrinter = false
+    /// Opens on this page.
+    var openPage: Page?
 
     @State private var name = ""
     @State private var number = ""
-    @State private var server = StationConfig.defaultServer
+    @State private var server = MachineConfig.defaultServer
     @State private var code = ""
     @State private var step = Step.number
     @State private var clock = ResendClock()
@@ -40,6 +40,7 @@ struct SetupView: View {
 
     enum Page: Hashable {
         case printer
+        case reader
     }
 
     var body: some View {
@@ -55,16 +56,20 @@ struct SetupView: View {
                             .accessibilityIdentifier("setup-error")
                     }
                 }
-                if let config = station.config, config.isRegistered {
+                if let config = machine.config, config.isRegistered {
                     Section {
-                        LabeledContent("STATION", value: PhoneNumber.display(config.number))
+                        LabeledContent("MACHINE", value: PhoneNumber.display(config.number))
                     }
                 }
                 Section {
                     NavigationLink(value: Page.printer) {
-                        LabeledContent("PRINTER", value: station.printer.chosen?.name ?? "NONE")
+                        LabeledContent("PRINTER", value: machine.printer.chosen?.name ?? "NONE")
                     }
                     .accessibilityIdentifier("setup-printer")
+                    NavigationLink(value: Page.reader) {
+                        LabeledContent("E-READER", value: machine.config?.reader == true ? "CROSSPOINT" : "NONE")
+                    }
+                    .accessibilityIdentifier("setup-reader")
                 }
                 Section {
                     // The build number is the commit count; the commit follows it.
@@ -75,16 +80,17 @@ struct SetupView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .printer: PrinterView()
+                case .reader: ReaderView()
                 }
             }
             .font(.body.monospaced())
-            .navigationTitle("STATION")
+            .navigationTitle("MACHINE")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .interactiveDismissDisabled(station.needsSetup)
+            .interactiveDismissDisabled(machine.needsSetup)
         }
         .onAppear {
-            if let c = station.config {
+            if let c = machine.config {
                 name = c.name
                 number = c.number
                 server = c.server
@@ -92,9 +98,9 @@ struct SetupView: View {
         }
         .task {
             // A push while the sheet is still coming up is dropped.
-            guard openPrinter, path.isEmpty else { return }
+            guard let openPage, path.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            path = [.printer]
+            path = [openPage]
         }
         .task {
             if let drive { await run(drive) }
@@ -117,7 +123,8 @@ struct SetupView: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup-number")
         } footer: {
-            Text("YOUR PHONE NUMBER IS THIS STATION'S FAX NO. A CODE GOES TO IT BY TEXT MESSAGE.")
+            // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
+            Text("FOR NOW, WRITE AN EMAIL ADDRESS AS THE FAX NO. A CODE GOES TO IT BY EMAIL. TEXT MESSAGES TO PHONES COME LATER.")
         }
         #if DEBUG
         Section("SERVER") {
@@ -166,7 +173,7 @@ struct SetupView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !station.needsSetup {
+        if !machine.needsSetup {
             ToolbarItem(placement: .cancellationAction) {
                 Button("CANCEL") { dismiss() }
             }
@@ -177,8 +184,8 @@ struct SetupView: View {
             } else {
                 switch step {
                 case .number:
-                    if station.isRename(number: number, server: server) {
-                        // The same station re-saving its name keeps its claim.
+                    if machine.isRename(number: number, server: server) {
+                        // The same machine re-saving its name keeps its claim.
                         Button("SAVE") { save() }
                             .disabled(blankName)
                     } else {
@@ -201,7 +208,7 @@ struct SetupView: View {
 
     private func save() {
         do {
-            try station.rename(name)
+            try machine.rename(name)
             dismiss()
         } catch {
             self.error = error.localizedDescription
@@ -213,7 +220,7 @@ struct SetupView: View {
         error = nil
         defer { busy = false }
         do {
-            let sent = try await station.requestCode(number: number, server: server)
+            let sent = try await machine.requestCode(number: number, server: server)
             // The review account needs no code: claim at once.
             if !sent.codeRequired {
                 await claim(sent.number, withCode: false)
@@ -232,7 +239,7 @@ struct SetupView: View {
         error = nil
         defer { busy = false }
         do {
-            try await station.register(name: name, number: sentTo, server: server, code: withCode ? code : nil)
+            try await machine.register(name: name, number: sentTo, server: server, code: withCode ? code : nil)
             dismiss()
         } catch {
             self.error = error.localizedDescription

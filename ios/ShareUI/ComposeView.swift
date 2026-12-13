@@ -31,7 +31,7 @@ final class Composer {
     var state: State = .editing
 
     let store: FaxStore
-    let config: StationConfig?
+    let config: MachineConfig?
 
     init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared) {
         self.content = content
@@ -56,8 +56,8 @@ final class Composer {
         guard let recipient, let config else { return }
         state = .sending
         do {
-            let sent = try await Sender(config: config).send(
-                to: [recipient.address], form: form, re: re, message: message, images: content.images)
+            let sent = try await Sender(config: config, store: store).send(
+                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message, images: content.images)
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -66,9 +66,9 @@ final class Composer {
         } catch let error as APIError where error.status == 404 {
             Log.share.error("Send 404: \(error.message, privacy: .public)")
             if recipient.handle != nil {
-                state = .failed("NO STATION ANSWERS TO \(recipient.displayAddress).")
+                state = .failed("NO MACHINE ANSWERS TO \(recipient.displayAddress).")
             } else {
-                state = .failed("NO STATION HAS CLAIMED \(PhoneNumber.display(recipient.number)).")
+                state = .failed("NO MACHINE HAS CLAIMED \(PhoneNumber.display(recipient.number)).")
             }
         } catch {
             Log.share.error("Send failed: \(error.localizedDescription, privacy: .public)")
@@ -143,7 +143,7 @@ struct ComposeView: View {
                 }
                 if composer.config?.isRegistered != true {
                     Section {
-                        Text("THIS STATION IS NOT SET UP. OPEN FACSIMILE FIRST.")
+                        Text("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
                     }
                 }
                 status

@@ -32,7 +32,7 @@ form and the machine. `MARGOT SENT A FAX` reports a fact the server knows;
 
 The sheets are office paperwork, filled in correctly, about dinner.
 
-1. **Use the paper form's own words.** Each form is a real kind of paper, and its labels are the ones that paper carries: `ROUTING SLIP`, `WHILE YOU WERE OUT`, `TRANSMISSION REPORT`, `REMOTE STATION`, `INCL. COVER`, `ATTN`. A label nobody has seen on paper is the wrong label.
+1. **Use the paper form's own words.** Each form is a real kind of paper, and its labels are the ones that paper carries: `ROUTING SLIP`, `WHILE YOU WERE OUT`, `TRANSMISSION REPORT`, `REMOTE MACHINE`, `INCL. COVER`, `ATTN`. A label nobody has seen on paper is the wrong label.
 2. **Change the medium and nothing else.** Where the paper form names another medium, swap in the fax and keep the rest. The phone-message pad's `TELEPHONED`, `PLEASE CALL` and `WILL CALL AGAIN` became `FAXED`, `PLEASE FAX BACK` and `WILL FAX AGAIN`: the same boxes in the same order.
 3. **The form keeps a straight face.** Fixed text states and instructs. It has no exclamation marks, no puns, no greeting, and no comment on itself. No fixed text on the board says the fax is fun, small or old-fashioned.
 4. **At most one line per form bends.** One line may be stricter or more literal than the occasion needs, said in the same flat voice as the rest. The board has five:
@@ -43,7 +43,7 @@ The sheets are office paperwork, filled in correctly, about dinner.
    - `12`: the three swapped check boxes, which count as one
 
    Seven sheets have none. A form doesn't need one.
-5. **Name only paper and the machine.** Fixed text mentions pages, the cover, the tray, the station, the transmission. No string on the board mentions an app, a phone, a screen or a link. The sender's link is filled text and prints with no fixed words around it: no `SCAN`, no `REPLY AT`.
+5. **Name only paper and the machine.** Fixed text mentions pages, the cover, the tray, the machine, the transmission. No string on the board mentions an app, a phone, a screen or a link. The sender's link is filled text and prints with no fixed words around it: no `SCAN`, no `REPLY AT`.
 6. **Instructions are imperatives.** `FAX BACK.` `PASS IT ON WHEN READ.` `DO NOT LEAVE IN THE TRAY`. `PLEASE` appears only in check boxes that paper forms print that way (`PLEASE REPLY`, `PLEASE COMMENT`, `PLEASE FAX BACK`).
 7. **`YOU` appears only where the paper form says it.** `WHILE YOU WERE OUT`, `YOU ARE HERE`, `IF YOU DID NOT RECEIVE ALL 03 PAGES`, `IF IT REACHED YOU BY MISTAKE`.
 
@@ -56,7 +56,7 @@ The sheets are office paperwork, filled in correctly, about dinner.
 | `PAGE`, `PAGES` | Sheets in the fax. The count includes the cover. |
 | `COVER` | This sheet. `END OF COVER`, `INCL. COVER`. |
 | `TRANSMISSION` | The act of sending, in mastheads and reports |
-| `STATION` | A machine, in a transmission report: `REMOTE STATION` |
+| `MACHINE` | A machine, in a transmission report: `REMOTE MACHINE` |
 | `REPLY` | What the recipient may do. `REPLY REQUESTED BY`, `PLEASE REPLY`, `READ AND REPLY`. |
 
 ### Labels
@@ -65,7 +65,7 @@ One meaning has one label, except where the paper form uses another.
 
 | Meaning | Label | Variants on the board |
 |---|---|---|
-| Recipient | `TO` | `ATTN` and `ATTENTION` on attention forms (`08`, `09`); `A FAX FOR` and `FAX FOR` as kickers (`05`, `07`, `10`); `REMOTE STATION` in a report (`06`) |
+| Recipient | `TO` | `ATTN` and `ATTENTION` on attention forms (`08`, `09`); `A FAX FOR` and `FAX FOR` as kickers (`05`, `07`, `10`); `REMOTE MACHINE` in a report (`06`) |
 | Sender | `FROM` | `TRANSMISSION FROM` as a kicker (`04`); `SENDER` in a report (`06`) |
 | Recipient's or sender's number | `FAX NO.` | `FAX` in a cell (`02`) |
 | Date and time | `DATE` | `DATE` and `TIME` as two cells (`02`, `12`); `START` in a report (`06`) |
@@ -112,7 +112,7 @@ The TTI line is one filled string with fixed punctuation:
 12 DEC 2026 09:14   FROM: MARGOT  +1 510 555 0188   P.01/03
 ```
 
-Date and time with one space, three spaces, `FROM:` and the station name, two
+Date and time with one space, three spaces, `FROM:` and the machine name, two
 spaces, the number, three spaces, the page of pages.
 
 The footer caption is `END OF COVER  /  PAGE 01 OF 03`.

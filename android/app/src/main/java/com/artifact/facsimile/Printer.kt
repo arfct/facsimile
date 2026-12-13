@@ -222,9 +222,9 @@ class Printer private constructor(private val app: Context) {
             save(null)
             _status.value = PrinterStatus()
             // Nothing to print on any more: no fax is waiting for it.
-            val station = Station.get(app)
-            station.faxes.value.filter { it.unprinted }.forEach { station.store.setUnprinted(it.id, false) }
-            station.reload()
+            val machine = Machine.get(app)
+            machine.faxes.value.filter { it.unprinted }.forEach { machine.store.setUnprinted(it.id, false) }
+            machine.reload()
         }
     }
 
@@ -250,7 +250,7 @@ class Printer private constructor(private val app: Context) {
     /** On opening the app: connects only when a fax is waiting to be printed. */
     fun connectIfWaiting() {
         if (_saved.value == null || !hasPermission() || !isBluetoothOn) return
-        if (Station.get(app).faxes.value.none { it.unprinted }) return
+        if (Machine.get(app).faxes.value.none { it.unprinted }) return
         scope.launch { connect() }
     }
 
@@ -349,10 +349,10 @@ class Printer private constructor(private val app: Context) {
     /** Prints a saved fax. Marks it unprinted when it fails, and printed when it works. */
     suspend fun print(fax: SavedFax): Boolean {
         if (_saved.value == null) return false
-        val station = Station.get(app)
+        val machine = Machine.get(app)
         val ok = jobs.withLock {
             try {
-                val (rows, height) = withContext(Dispatchers.Default) { rowsOf(station.store.imageFile(fax).path) }
+                val (rows, height) = withContext(Dispatchers.Default) { rowsOf(machine.store.imageFile(fax).path) }
                 send(rows, height)
                 logInfo(Tag.PRINTER, "Printed ${fax.id}, $height rows")
                 true
@@ -363,16 +363,16 @@ class Printer private constructor(private val app: Context) {
                 false
             }
         }
-        station.store.setUnprinted(fax.id, !ok)
-        station.reload()
+        machine.store.setUnprinted(fax.id, !ok)
+        machine.reload()
         return ok
     }
 
     /** Prints every fax waiting for the printer, oldest first, stopping at the first that fails. */
     suspend fun printUnprinted() {
-        val station = Station.get(app)
-        station.reload()
-        for (fax in station.faxes.value.filter { it.unprinted }.sortedBy { it.receivedAt }) {
+        val machine = Machine.get(app)
+        machine.reload()
+        for (fax in machine.faxes.value.filter { it.unprinted }.sortedBy { it.receivedAt }) {
             if (!print(fax)) return
         }
     }
@@ -381,7 +381,7 @@ class Printer private constructor(private val app: Context) {
     suspend fun received(fax: SavedFax) {
         if (_saved.value == null) return
         try {
-            Station.get(app).store.setUnprinted(fax.id, true)
+            Machine.get(app).store.setUnprinted(fax.id, true)
             print(fax)
         } catch (e: CancellationException) {
             throw e
@@ -398,7 +398,7 @@ class Printer private constructor(private val app: Context) {
         try {
             val p = _saved.value ?: return@withLock false
             val (rows, height) = withContext(Dispatchers.Default) {
-                val sheet = testSheet(Station.get(app).config.value?.name, p)
+                val sheet = testSheet(Machine.get(app).config.value?.name, p)
                 val pixels = IntArray(sheet.width * sheet.height)
                 sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
                 PrinterRaster.pack(pixels, sheet.width, sheet.height) to sheet.height
@@ -425,7 +425,7 @@ class Printer private constructor(private val app: Context) {
     }
 
     /** A test sheet: what the printer is and how it is reached, and solid, striped and fine patterns. */
-    private fun testSheet(station: String?, p: SavedPrinter): Bitmap {
+    private fun testSheet(machine: String?, p: SavedPrinter): Bitmap {
         val w = PrinterRaster.WIDTH
         val h = 300
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -436,7 +436,7 @@ class Printer private constructor(private val app: Context) {
         val small = Paint(ink).apply { typeface = Typeface.MONOSPACE; textSize = 20f }
         c.drawText("FACSIMILE", 8f, 44f, big)
         c.drawText("TEST SHEET", 8f, 74f, small)
-        station?.takeIf { it.isNotBlank() }?.let { c.drawText(it.uppercase().take(30), 8f, 100f, small) }
+        machine?.takeIf { it.isNotBlank() }?.let { c.drawText(it.uppercase().take(30), 8f, 100f, small) }
         c.drawText(p.name.uppercase().take(30), 8f, 126f, small)
         c.drawText("${p.profile.label}, ${p.transport.label}, ${(p.dialect ?: PrinterDialect.CAT).label}", 8f, 152f, small)
         c.drawText(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 8f, 178f, small)

@@ -1,6 +1,6 @@
 # Server
 
-The `facsimile` Cloudflare Worker: accounts, sending, the per-station queue,
+The `facsimile` Cloudflare Worker: accounts, sending, the per-machine queue,
 and the renderer in `public/`. `npm run dev` runs it
 locally. `npm run deploy` applies the D1 migrations and deploys it to
 `facsimile.fyi` and `print.facsimile.fyi` in the Artifact Cloudflare account,
@@ -18,14 +18,23 @@ npm run check   # Biome, tsc, forms bundle up to date, Vitest
 
 ## Secrets
 
-Claiming a number is proven by a code texted to it through Twilio Verify. In
-production these are Workers secrets:
+Claiming a number is proven by a code the Worker makes and texts to it
+through Twilio Messaging. In production these are Workers secrets:
 
-| Secret                      | What                                          |
-| --------------------------- | --------------------------------------------- |
-| `TWILIO_ACCOUNT_SID`        | The Twilio account                            |
-| `TWILIO_AUTH_TOKEN`         | Its auth token (HTTP Basic auth with the SID) |
-| `TWILIO_VERIFY_SERVICE_SID` | The Verify service that sends the codes       |
+| Secret               | What                                                  |
+| -------------------- | ----------------------------------------------------- |
+| `TWILIO_ACCOUNT_SID` | The Twilio account                                    |
+| `TWILIO_AUTH_TOKEN`  | Its auth token (HTTP Basic auth with the SID)         |
+| `TWILIO_FROM`        | The verified toll-free number the codes are sent from |
+
+The number must pass Twilio's toll-free verification before texts to US and
+Canadian numbers are delivered; until then Twilio accepts each send and the
+carrier blocks it (error 30032), so the app waits for a code that never comes.
+So `ENABLE_PHONE`, a var in `wrangler.jsonc`, is `"false"` until the number is
+approved: then no number can be claimed, by code or by token, and only email
+addresses can. Asking for a code for a number, or claiming one, answers
+`403 { "error": "phone-disabled" }`, and nothing is sent. Anything but `"true"`
+is off.
 
 Without all three, `POST /api/v1/verifications` and a claim by code answer
 `503 { "error": "verification-unavailable" }`, and nobody can claim a number.
@@ -54,11 +63,12 @@ onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 | Path                        | What                                                                        |
 | --------------------------- | --------------------------------------------------------------------------- |
 | `src/index.ts`              | Routes, accounts, sending, receiving                                        |
-| `src/verify.ts`             | The code provider: Twilio Verify over `fetch`, or the dev code              |
-| `src/email.ts`              | Email-address stations (hidden): codes made, hashed, mailed and checked     |
+| `src/verify.ts`             | Codes for numbers: texted by Twilio Messaging over `fetch`, or the dev code |
+| `src/codes.ts`              | Codes the Worker makes: six digits, hashed in D1, checked once              |
+| `src/email.ts`              | Email-address machines (hidden): codes made, hashed, mailed and checked     |
 | `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself          |
 | `src/sample-fax.ts`         | The review account's sample faxes, text and picture                         |
-| `src/machine.ts`            | `Machine` Durable Object (SQLite): one per station, its queue and long poll |
+| `src/machine.ts`            | `Machine` Durable Object (SQLite): one per machine, its queue and long poll |
 | `src/store.ts`              | Finishing a transmission and deleting R2 content                            |
 | `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                       |
 | `src/handle.ts`             | Handles: made, read and resolved                                            |
@@ -134,13 +144,17 @@ call except asking for a code and claiming by code needs
 
 **Ask for a code:** `POST /api/v1/verifications` with `{ number }`.
 
-- `202`, no body. Twilio Verify texts a six-digit code to the number.
-- `400` `bad-number` if `number` is not E.164, or Twilio will not text it.
+- `202`, no body. The Worker texts a six-digit code to the number through
+  Twilio Messaging: `FACSIMILE CODE 123456. IT WORKS ONCE, FOR 10 MINUTES.`
+  and a last line `@facsimile.fyi #123456`, for iOS and the browser to offer it.
+- `403` `phone-disabled` for a number while `ENABLE_PHONE` is off.
+- `400` `bad-number` if `number` is not E.164, or Twilio will not text it
+  (not a mobile, a country not allowed, or the number texted STOP).
 - `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
   hour from one client address (`CF-Connecting-IP`), or when Twilio's own
-  limit for the number is reached.
+  request limit is reached.
 - `503` `verification-unavailable` without the Twilio secrets (and no dev
-  code), or when Twilio fails or refuses our credentials.
+  code), or when Twilio fails or refuses our credentials or our number.
 
 The hourly limits are counted in D1 (`verification_requests`), one row per
 request under `number:` or `address:` and a SHA-256 hex digest, never the
@@ -148,48 +162,53 @@ number or the address itself. Rows older than an hour are deleted on each
 request. A request counts before the text is sent. Not the Workers rate
 limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
 
-**Claim:** `POST /api/v1/stations` with `{ name, number, kind, width, code }`.
+**Claim:** `POST /api/v1/machines` with `{ name, number, kind, width, code }`.
 
 - `number` is E.164 (`+14155550142`), `kind` is `phone` or `bridge`, `width`
-  is the station's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
+  is the machine's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
   the digits texted to the number.
 - `201` `{ id, token, number, name, kind, width, handle }`. The token is shown
   once and stored as a SHA-256 hash. `handle` is the address's handle (below).
-- `403` `code-rejected` for a wrong or expired code. Twilio limits wrong
-  guesses per code itself.
+- `403` `phone-disabled` for a number while `ENABLE_PHONE` is off, by code or
+  by token.
+- `403` `code-rejected` for a wrong, used or expired code. A code dies at
+  the fifth wrong guess.
 - `400` `bad-code` if `code` is not a string of 4 to 10 digits.
 - `503` `verification-unavailable` as above.
 
-A claimed number takes another station with a fresh code; that is how a
+A claimed number takes another machine with a fresh code; that is how a
 second phone joins. A machine that cannot read a text (a bridge, a printer)
-is added with no `code` and the token of a station already on that number.
+is added with no `code` and the token of a machine already on that number.
 Without a code:
 
 - `401` `verification-required` with no token, or a token that is no
-  station's.
-- `403` `forbidden` with the token of a station on another number.
+  machine's.
+- `403` `forbidden` with the token of a machine on another number.
 
-**Verified numbers.** A station made with a code is verified; one added with
-a token is verified if the station whose token it used is. Stations claimed
-before verification existed are not. Only a station on a verified number can
+**Verified numbers.** A machine made with a code is verified; one added with
+a token is verified if the machine whose token it used is. Machines claimed
+before verification existed are not. Only a machine on a verified number can
 send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
 `403 { "error": "unverified" }` otherwise. Receiving is not restricted.
 
-The server never stores a code: Twilio holds it, and the Worker asks Twilio
-whether a code is right (`VerificationCheck`, approved when its `status` is
-`approved`).
+The server stores no code and no number for it: `email_codes` (migration
+`0003`, named before numbers used it) keys a number's row by SHA-256 of
+`number:` and the number, and keeps SHA-256 of the key and the code. A code
+lives 10 minutes, works once, dies at the fifth wrong guess, and is replaced
+by the next one asked for. A failed send removes it. Checking a code does not
+call Twilio, which bills the text only.
 
 #### Handles
 
 Each claimed address has one handle: 10 characters of Crockford base32
 (`0-9A-Z` without `I`, `L`, `O`, `U`), 50 bits from `crypto.getRandomValues`,
-in the table `handles` (migration `0005`). Every station on the address shares
+in the table `handles` (migration `0005`). Every machine on the address shares
 it. Anyone holding it can fax the address without learning it.
 
-- **Delivery to stations.** The claim response has `handle`, made then if the
+- **Delivery to machines.** The claim response has `handle`, made then if the
   address has none. Every poll response, `200` or `204`, carries the
-  station's handle in the `Facsimile-Handle` header, made then if the address
-  has none: that is how a station claimed before handles gets one. A
+  machine's handle in the `Facsimile-Handle` header, made then if the address
+  has none: that is how a machine claimed before handles gets one. A
   transmission's `to.handle` is the same value.
 - **Read case-insensitively,** with `I` and `L` as `1` and `O` as `0`. The
   server gives a handle back in canonical form: upper case, no substitutes.
@@ -200,7 +219,7 @@ it. Anyone holding it can fax the address without learning it.
 #### Email addresses (hidden)
 
 An email address works wherever a number does: as `number` in
-`POST /api/v1/verifications` and `POST /api/v1/stations`, and as any `to` in
+`POST /api/v1/verifications` and `POST /api/v1/machines`, and as any `to` in
 `POST /api/v1/faxes`. The apps do not mention it. A value with an `@` is an
 address: checked simply (one `@`, a dotted domain, at most 254 characters),
 stored lower-cased, otherwise `400 bad-number` (`bad-to` in a send). It is
@@ -209,8 +228,8 @@ renderer where the number would be (cut to 24 characters around `...` when
 longer, to fit the strip), and never logged.
 
 - The Worker makes the code itself: six digits from `crypto.getRandomValues`,
-  mailed as plain text by `env.EMAIL.send(...)`. No Twilio; claiming by email
-  works with no Twilio secrets.
+  mailed as plain text by `env.EMAIL.send(...)`, as a number's code is texted
+  (`src/codes.ts`). No Twilio; claiming by email works with no Twilio secrets.
 - D1 keeps only hashes (`email_codes`, migration `0003`): the key is SHA-256 of
   the address, the code is SHA-256 of the key and the code. A code lives 10
   minutes, works once, dies at the fifth wrong guess, and is replaced by the
@@ -227,16 +246,16 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 - `POST /api/v1/verifications` for it sends nothing, counts nothing and
   answers `200 { "codeRequired": false }`. The apps then claim at once with
   no `code`. Other numbers and addresses still answer `202`, no body.
-- `POST /api/v1/stations` for it needs no `code` and accepts any (older
+- `POST /api/v1/machines` for it needs no `code` and accepts any (older
   builds show the code step). Limited to 10 claims an hour per client address
   (`verification_requests`, `review:` keys), then `429 too-many-requests`.
-- Each station claimed on it receives the faxes in `src/sample-fax.ts`, in
-  order, from the house station (`FACSIMILE.FYI`, id `house`, made on first
+- Each machine claimed on it receives the faxes in `src/sample-fax.ts`, in
+  order, from the house machine (`FACSIMILE.FYI`, id `house`, made on first
   use; it can never be claimed or faxed and no token matches it), and nothing
   held from earlier. So every sign-in shows the same roll. The samples are
   ordinary faxes: deleted once printed, and a new sign-in gets new copies.
 - It faxes only itself (any other `to` is `403 review-only`), and only the
-  sending station receives it, so two reviewers' devices do not mix. Nobody
+  sending machine receives it, so two reviewers' devices do not mix. Nobody
   else can fax it: from anyone else it is `404 unclaimed`, by number or handle.
 
 ### Sending
@@ -249,19 +268,19 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 
 `POST /api/v1/faxes`:
 
-- Every station on each claimed number in `to` gets one transmission.
+- Every machine on each claimed number in `to` gets one transmission.
 - `201` `{ id, ref, transmissions: [{ id, to }], recipients: [{ to, status }] }`.
   `recipients` has one entry per distinct number: `status` 201, or 404 with
   `error: "unclaimed"`.
 - `404` `{ error: "unclaimed", recipients }` when no number in `to` is claimed.
   Nothing is stored.
 - An entry of `to` may be `~` and a handle (`~7K3M9QXA2F`, any case, `I`/`L`
-  for `1` and `O` for `0` accepted). It goes to every station on the address
+  for `1` and `O` for `0` accepted). It goes to every machine on the address
   the handle stands for. An unknown handle is `404` `unclaimed` for that
   recipient, as an unclaimed number is; a malformed one is `400` `bad-to`.
   `recipients[].to`, `transmissions[].to` and the report's `to` say
   `~HANDLE` in canonical form, never the address. An address named twice,
-  once by number and once by handle, gets one transmission per station,
+  once by number and once by handle, gets one transmission per machine,
   under the first form given.
 - `id` is the client's UUID. Sending the same `id` again returns `200` with
   the first result (without `recipients`); a different sender gets `409`.
@@ -272,28 +291,28 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 
 | Request                                                     | Response                                                             |
 | ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| `GET /v1/stations/{id}/poll?wait=25`                        | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
+| `GET /v1/machines/{id}/poll?wait=25`                        | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
 | `GET /v1/transmissions/{id}/photos/{n}`                     | the image; `404` once the fax is deleted                             |
 | `POST /v1/transmissions/{id}/printed`                       | `204`                                                                |
 | `POST /v1/transmissions/{id}/failed`, optional `{ reason }` | `204`                                                                |
-| `GET /v1/stations/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
+| `GET /v1/machines/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
 
 A transmission is as in the plan, with handles:
 `{ id, ref, from: { name, number, handle }, to: { name, number, handle }, date, html, photos }`.
 Names are upper case; numbers are masked (`+151****0188`). `from.handle` is
 the sender's handle, for replying (`~` and it in `to`) and for the link on a
-cover sheet; `to.handle` is the receiving station's own. The journal's `from`
-has `handle` too. Every poll response carries the station's handle in the
+cover sheet; `to.handle` is the receiving machine's own. The journal's `from`
+has `handle` too. Every poll response carries the machine's handle in the
 `Facsimile-Handle` header.
 
 Each poll that hands out a transmission is an attempt. A `failed` report, or
 a poll while a transmission is still out unconfirmed, puts it back at the end
-of the station's queue, with its `reason` set (`unconfirmed` for the poll).
+of the machine's queue, with its `reason` set (`unconfirmed` for the poll).
 There is no limit on attempts: a transmission is held until it is `OK`, or
 until 99 hours after the fax was sent (`HOLD_MS` in `src/store.ts`).
 
-A station claimed on a number also gets a transmission for each fax to that
-number that is still held: sent within 99 hours and not done at every station
+A machine claimed on a number also gets a transmission for each fax to that
+number that is still held: sent within 99 hours and not done at every machine
 it went to. A phone set up again after a fax was sent still receives it.
 
 A cron trigger every 15 minutes (`expireHeld` in `src/index.ts`) ends each
