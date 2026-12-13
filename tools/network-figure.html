@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
   Draws site/img/network.png and network-dark.png: the fax effect as a printed
-  sheet, 384 dots across, every dot black or white. Each row adds one station
-  and joins it to every station before it, so n stations hold n(n-1)/2 lines.
+  sheet, 384 dots across, every dot black or white. Each row adds one machine
+  and joins it to every machine before it, so n machines hold n(n-1)/2 lines.
 
   Open with ?dark=1 for the dark copy. window.figure() returns a PNG data URL
   scaled to 928 px wide, nearest neighbour, like the other site images.
@@ -36,7 +36,7 @@ function line(g, x0, y0, x1, y1) {
 
 // A receipt printer seen from the front: a body, the slot, and a strip of
 // paper coming out of the top with two printed lines on it.
-function station(g, cx, cy) {
+function machine(g, cx, cy) {
   const bw = 22, bh = 13, pw = 12, ph = 9;
   const bx = Math.round(cx - bw / 2), by = Math.round(cy - bh / 2 + 3);
   const px = Math.round(cx - pw / 2), py = by - ph;
@@ -70,7 +70,7 @@ function draw() {
   g.fontStretch = "condensed";
   g.fillText("THE FAX EFFECT", M, 48);
   g.font = "400 11px Mono";
-  g.fillText("ONE MORE STATION, A LINE TO EVERY OTHER", M, 68);
+  g.fillText("ONE MORE MACHINE, A LINE TO EVERY OTHER", M, 68);
   for (let x = M; x < W - M; x += 2) g.fillRect(x, 78, 1, 1);
 
   const rows = [1, 2, 3, 4, 5], rowH = 88, top = 86;
@@ -82,11 +82,11 @@ function draw() {
       pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
     }
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) line(g, ...pts[a], ...pts[b]);
-    pts.forEach(p => station(g, ...p));
+    pts.forEach(p => machine(g, ...p));
 
     const lines = n * (n - 1) / 2, lx = M + 184;
     g.font = "700 12px Mono";
-    g.fillText("STATIONS " + String(n).padStart(2, "0"), lx, cy - 4);
+    g.fillText("MACHINES " + String(n).padStart(2, "0"), lx, cy - 4);
     g.font = "400 12px Mono";
     g.fillText("LINES    " + String(lines).padStart(2, "0"), lx, cy + 12);
     if (i < rows.length - 1) for (let x = M; x < W - M; x += 4) g.fillRect(x, top + (i + 1) * rowH, 2, 1);
