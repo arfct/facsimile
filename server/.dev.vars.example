@@ -6,8 +6,13 @@
 # addresses too: no mail is sent through the EMAIL binding while it is set.
 VERIFY_DEV_CODE=000000
 
+# wrangler.jsonc sets ENABLE_PHONE to "false" until the toll-free number is
+# approved: then only email addresses can be claimed. "true" here lets numbers
+# be claimed locally with the dev code.
+ENABLE_PHONE=true
+
 # Workers secrets in production (`wrangler secret put`). Leave blank locally
 # unless you mean to send real texts.
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
-TWILIO_VERIFY_SERVICE_SID=
+TWILIO_FROM=

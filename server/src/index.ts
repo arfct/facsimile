@@ -12,6 +12,7 @@ import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
   devCode,
+  phoneEnabled,
   VerifierBadNumber,
   VerifierLimited,
   VerifierUnavailable,
@@ -151,6 +152,7 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
     return json({ codeRequired: false }, 200);
   }
   const email = isEmail(number);
+  if (!email && !phoneEnabled(env)) throw new HttpError(403, "phone-disabled");
   const dev = devCode(env);
   // A number needs Twilio (or the dev code); an address needs the EMAIL binding.
   const verifier = email ? null : verifierFor(env);
@@ -213,6 +215,8 @@ async function claim(req: Request, env: Env): Promise<Response> {
   let verified: number | null;
   let by: "code" | "token" | "review";
   const review = isReview(env, number);
+  // With ENABLE_PHONE off, no number is claimed by any path: code or token.
+  if (!review && !isEmail(number) && !phoneEnabled(env)) throw new HttpError(403, "phone-disabled");
   if (review) {
     // No code needed, and any code an older build sends is accepted.
     if (!(await allowReviewClaim(env, req.headers.get("cf-connecting-ip") ?? "unknown", now))) {

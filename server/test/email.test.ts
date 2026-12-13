@@ -209,7 +209,7 @@ describe("email addresses", () => {
     const twilio = {
       TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
       TWILIO_AUTH_TOKEN: "test-auth-token",
-      TWILIO_VERIFY_SERVICE_SID: "VA00000000000000000000000000000000",
+      TWILIO_FROM: "+18005550100",
       VERIFY_DEV_CODE: DEV_CODE,
     };
     expect((await real(mail.binding, "/api/v1/verifications", { number: addr }, { extra: twilio })).status).toBe(202);

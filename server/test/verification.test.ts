@@ -28,7 +28,7 @@ async function direct(
 const TWILIO = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "test-auth-token",
-  TWILIO_VERIFY_SERVICE_SID: "VA00000000000000000000000000000000",
+  TWILIO_FROM: "+18005550100",
 };
 
 afterEach(() => {
@@ -145,35 +145,54 @@ describe("the provider", () => {
     expect(await c.json()).toEqual({ error: "verification-unavailable" });
   });
 
-  it("ignores the dev code when the Twilio secrets are present", async () => {
-    const calls: { url: string; body: string }[] = [];
+  it("texts its own code through Twilio, takes it once, and ignores the dev code", async () => {
+    const calls: { url: string; form: URLSearchParams }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      calls.push({ url, body: String(init?.body ?? "") });
-      if (url.endsWith("/Verifications")) return Response.json({ status: "pending" }, { status: 201 });
-      // Twilio has no pending verification the dev code would match.
-      return Response.json({ code: 20404 }, { status: 404 });
+      calls.push({
+        url: String(input instanceof Request ? input.url : input),
+        form: new URLSearchParams(String(init?.body ?? "")),
+      });
+      return Response.json({ sid: "SM00000000000000000000000000000000", status: "queued" }, { status: 201 });
     });
     const num = number();
     const twilioEnv = { ...TWILIO, VERIFY_DEV_CODE: DEV_CODE };
     expect((await direct(twilioEnv, "/api/v1/verifications", { body: { number: num } })).status).toBe(202);
-    const c = await direct(twilioEnv, "/api/v1/stations", {
-      body: { name: "M", number: num, kind: "phone", width: 384, code: DEV_CODE },
-    });
-    expect(c.status).toBe(403);
-    expect(await c.json()).toEqual({ error: "code-rejected" });
-    expect(calls.map((x) => x.url)).toEqual([
-      `https://verify.twilio.com/v2/Services/${TWILIO.TWILIO_VERIFY_SERVICE_SID}/Verifications`,
-      `https://verify.twilio.com/v2/Services/${TWILIO.TWILIO_VERIFY_SERVICE_SID}/VerificationCheck`,
-    ]);
+    expect(calls).toHaveLength(1);
+    const sent = calls[0] as (typeof calls)[number];
+    expect(sent.url).toBe(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO.TWILIO_ACCOUNT_SID}/Messages.json`);
+    expect(sent.form.get("To")).toBe(num);
+    expect(sent.form.get("From")).toBe(TWILIO.TWILIO_FROM);
+    const code = /#([0-9]{6})$/.exec(sent.form.get("Body") ?? "")?.[1] as string;
+    expect(code).toMatch(/^[0-9]{6}$/);
+    const claimWith = (c: string) =>
+      direct(twilioEnv, "/api/v1/stations", { body: { name: "M", number: num, kind: "phone", width: 384, code: c } });
+    if (code !== DEV_CODE) {
+      const dev = await claimWith(DEV_CODE);
+      expect(dev.status).toBe(403);
+      expect(await dev.json()).toEqual({ error: "code-rejected" });
+    }
+    expect((await claimWith(code)).status).toBe(201);
+    // Used once.
+    expect((await claimWith(code)).status).toBe(403);
+    // Checking never calls Twilio.
+    expect(calls).toHaveLength(1);
+    // D1 holds no number and no code.
+    const rows = await env.DB.prepare("SELECT key, code_hash FROM email_codes").all<{
+      key: string;
+      code_hash: string;
+    }>();
+    for (const row of rows.results) {
+      expect(row.key).toMatch(/^[0-9a-f]{64}$/);
+      expect(row.code_hash).not.toContain(code);
+    }
   });
 
-  it("claims through Twilio when it approves the code", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ status: "approved" }));
-    const c = await direct(TWILIO, "/api/v1/stations", {
-      body: { name: "M", number: number(), kind: "phone", width: 384, code: "482913" },
-    });
-    expect(c.status).toBe(201);
+  it("answers 400 bad-number when Twilio will not text the number, and keeps no code", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ code: 21614 }, { status: 400 }));
+    const num = number();
+    const r = await direct(TWILIO, "/api/v1/verifications", { body: { number: num } });
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "bad-number" });
   });
 
   it("answers 503 when Twilio refuses our credentials", async () => {

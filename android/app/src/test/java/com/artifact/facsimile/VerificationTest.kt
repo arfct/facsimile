@@ -42,6 +42,7 @@ class ClaimTest {
         assertSame(ClaimFailure.CodeRejected, ClaimFailure.from(ApiError(403, "code-rejected")))
         assertSame(ClaimFailure.CodeRejected, ClaimFailure.from(ApiError(400, "bad-code")))
         assertSame(ClaimFailure.BadNumber, ClaimFailure.from(ApiError(400, "bad-number")))
+        assertSame(ClaimFailure.PhoneDisabled, ClaimFailure.from(ApiError(403, "phone-disabled")))
         assertSame(ClaimFailure.TooManyTries, ClaimFailure.from(ApiError(429, "too-many-requests")))
         assertSame(ClaimFailure.Unavailable, ClaimFailure.from(ApiError(503, "verification-unavailable")))
         assertSame(ClaimFailure.Offline, ClaimFailure.from(UnknownHostException("x")))

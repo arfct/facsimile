@@ -172,6 +172,7 @@ struct ClaimTests {
         #expect(ClaimFailure.from(APIError(status: 403, message: "code-rejected")) == .codeRejected)
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-code")) == .codeRejected)
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-number")) == .badNumber)
+        #expect(ClaimFailure.from(APIError(status: 403, message: "phone-disabled")) == .phoneDisabled)
         #expect(ClaimFailure.from(APIError(status: 429, message: "too-many-requests")) == .tooManyTries)
         #expect(ClaimFailure.from(APIError(status: 503, message: "verification-unavailable")) == .unavailable)
         #expect(ClaimFailure.from(URLError(.notConnectedToInternet)) == .offline)
@@ -187,7 +188,7 @@ struct ClaimTests {
     }
 
     @Test func messagesNameNoAppPhoneScreenOrLink() {
-        let all: [ClaimFailure] = [.badNumber, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
+        let all: [ClaimFailure] = [.badNumber, .phoneDisabled, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
         let texts = all.compactMap(\.errorDescription) + [Sender.unverifiedText]
         for text in texts {
             for word in ["APP", "PHONE", "SCREEN", "LINK", "TAP"] {
