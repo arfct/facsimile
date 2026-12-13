@@ -88,7 +88,7 @@ describe("asking for a code", () => {
 describe("sending needs a verified number", () => {
   async function unverified() {
     const s = await claim("Old");
-    await env.DB.prepare("UPDATE stations SET verified = NULL WHERE id = ?").bind(s.id).run();
+    await env.DB.prepare("UPDATE machines SET verified = NULL WHERE id = ?").bind(s.id).run();
     return s;
   }
 

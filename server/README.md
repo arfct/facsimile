@@ -164,11 +164,6 @@ limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
 
 **Claim:** `POST /api/v1/machines` with `{ name, number, kind, width, code }`.
 
-Machines were called stations until 2026-12-13. The Worker still answers
-`POST /api/v1/stations` and `GET /v1/stations/{id}/poll` and `/journal`, for
-builds installed before then. D1 keeps the old names: the table `stations` and
-the column `transmissions.station`.
-
 - `number` is E.164 (`+14155550142`), `kind` is `phone` or `bridge`, `width`
   is the machine's dots (96 to 4096), `name` is 1 to 32 characters, `code` is
   the digits texted to the number.

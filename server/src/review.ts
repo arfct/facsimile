@@ -64,7 +64,7 @@ async function ensureHouse(env: Env, now: number): Promise<void> {
       now,
     ),
     env.DB.prepare(
-      `INSERT INTO stations (id, number, name, kind, width, token_hash, created, verified)
+      `INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified)
        VALUES (?, ?, ?, 'bridge', 384, ?, ?, ?) ON CONFLICT DO NOTHING`,
     ).bind(HOUSE_ID, HOUSE_NUMBER, SAMPLE_FROM_NAME, `${HOUSE_ID}:no-token`, now, now),
   ]);
@@ -107,7 +107,7 @@ export async function deliverSamples(env: Env, machine: { id: string; number: st
         env.DB.prepare("INSERT INTO fax_photos (fax_id, n, photo_id) VALUES (?, ?, ?)").bind(faxId, n, p),
       ),
       env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, NULL, ?)",
+        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, NULL, ?)",
       ).bind(tid, faxId, machine.id, machine.number, now),
     ]);
     tids.push(tid);

@@ -24,7 +24,7 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | Support page | https://facsimile.fyi/support. Live: 200. |
 | Terms | https://facsimile.fyi/terms. Live: 200. |
 | Contact email (shown on the listing, required) | support@artifact.com |
-| Account deletion URL | https://facsimile.fyi/support#delete. The section tells a person to email support@artifact.com to have their station and faxes deleted. It is live once the server is deployed from this branch's merge; `/support` is live now without the section. Nothing in the app or the server deletes a station: a person does it by hand. |
+| Account deletion URL | https://facsimile.fyi/support#delete. The section tells a person to email support@artifact.com to have their machine and faxes deleted. It is live once the server is deployed from this branch's merge; `/support` is live now without the section. Nothing in the app or the server deletes a machine: a person does it by hand. |
 | How Play's reviewers sign in | App access: "All or some functionality is restricted". User name `arfct.test@gmail.com`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print (`server/src/review.ts`). |
 | Target age | 13 and over |
 | Category | Communication |
@@ -55,7 +55,7 @@ Fax a friend's number. It prints on their receipt printer, or on their screen.
 ```
 A friend faxes your phone number. The small receipt printer beside you starts, and a strip of paper 58mm wide feeds out: URGENT across the top in heavy black, DO NOT LEAVE IN THE TRAY under it, then your name, the sender's, and a line about dinner on Saturday. You tear it off at the bar.
 
-Facsimile makes your phone number a fax station. You claim the number with a six-digit code sent to it by text. After that, anyone with a station can fax you, and you can fax any number that has been claimed.
+Facsimile makes your phone number a fax machine. You claim the number with a six-digit code sent to it by text. After that, anyone with a machine can fax you, and you can fax any number that has been claimed.
 
 Every fax is drawn the way a thermal printer draws it: black dots on white paper, 384 dots across. Photos become dots too. Nothing is grey and nothing is in colour.
 
@@ -81,7 +81,7 @@ WHAT IT DOES NOT DO
 - It does not send notifications. A fax that arrives while the app is closed is on the roll when you open it.
 - It does not print on paper without a phone. The printer has no number of its own and gets its faxes from the app over Bluetooth.
 - There are no feeds, likes or read receipts.
-- You cannot yet block a sender or delete your station in the app. To have your station and faxes deleted, see facsimile.fyi/support#delete.
+- You cannot yet block a sender or delete your machine in the app. To have your machine and faxes deleted, see facsimile.fyi/support#delete.
 
 PRIVACY
 The app does not read your address book. To address a fax, type a number or pick one from the phone's own contact picker, which gives the app that one contact. Only the number you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
@@ -92,13 +92,13 @@ The app does not read your address book. To address a fax, type a number or pick
 ```
 The first build of Facsimile.
 
-- Claim your phone number as a station with a code sent by text.
+- Claim your phone number as a machine with a code sent by text.
 - Fax any claimed number, from the app or from the share sheet.
 - Faxes print on the roll with sound, and stay there.
 - Attach a Core Innovations CTP500 receipt printer and faxes print on paper too.
 - A widget shows the latest fax on the home screen.
 
-Not in this build: notifications, blocking a sender, deleting a station in the app.
+Not in this build: notifications, blocking a sender, deleting a machine in the app.
 ```
 
 Internal testing needs no notes; closed and open testing do.
@@ -146,7 +146,7 @@ screen. Leave setup out; it changes with verification.
 |---|---|
 | Category | Social networking or communication |
 | Violence, sexuality, language, controlled substances, gambling in the app's own content | No |
-| Can users interact or exchange content? | Yes. Text and photos, between any two stations. |
+| Can users interact or exchange content? | Yes. Text and photos, between any two machines. |
 | Is that content moderated or filtered? | No |
 | Can users block or report? | No |
 | Shares the user's location with others | No |
@@ -170,11 +170,11 @@ where noted:
 
 | Play's data type | What it is here | Rests on |
 |---|---|---|
-| Personal info: Phone number | The number claimed as the station. Kept by the server; sent to Twilio to text the code. | `POST /api/v1/verifications`, `POST /api/v1/machines`; D1 `stations`, `numbers`. |
-| Personal info: Name | The station's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/machines` field `name`. |
+| Personal info: Phone number | The number claimed as the machine. Kept by the server; sent to Twilio to text the code. | `POST /api/v1/verifications`, `POST /api/v1/machines`; D1 `machines`, `numbers`. |
+| Personal info: Name | The machine's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/machines` field `name`. |
 | Personal info: Email address | Optional. Only if a person claims an email address in place of a number; the code goes by Cloudflare Email Sending from hello@facsimile.fyi. | The plan's "Email addresses". |
-| Personal info: User IDs | The station's ID and its bearer token (hashed on the server). | D1 `stations.id`, `stations.token_hash`. |
-| Messages: Other in-app messages | The text of a fax. Held until printed at every station it was sent to, and 99 hours at most (`HOLD_MS` in `server/src/store.ts`). | `POST /api/v1/faxes`; R2. |
+| Personal info: User IDs | The machine's ID and its bearer token (hashed on the server). | D1 `machines.id`, `machines.token_hash`. |
+| Messages: Other in-app messages | The text of a fax. Held until printed at every machine it was sent to, and 99 hours at most (`HOLD_MS` in `server/src/store.ts`). | `POST /api/v1/faxes`; R2. |
 | Photos and videos: Photos | Photos in a fax, scaled to 576 px wide before upload. Held the same way. Optional. | `PUT /api/v1/photos/{id}`; R2. |
 | Contacts | The numbers a person faxes: one number each time, typed or chosen in the system contact picker. The address book is not read or uploaded. The server keeps who faxed which number and when only while the fax is held; the record is deleted with the fax. | `ACTION_PICK` on `Phone.CONTENT_URI` (no `READ_CONTACTS`); `to` in `POST /api/v1/faxes`; D1 `transmissions`; `server/migrations/0004_delete_fax_records.sql`. |
 
@@ -205,7 +205,7 @@ Contacts permission declaration in Console.
 
 - **The Android app was not run for this listing**, except the contact picker, checked on an emulator in #35.
 - **A fax arriving and printing on paper by itself.** A CTP500 has printed a test sheet from an iPhone and from an Android phone; a fax arriving and printing by itself has not been checked on a printer.
-- **Account deletion is by hand.** No endpoint deletes a station, and no one has carried out a deletion yet.
+- **Account deletion is by hand.** No endpoint deletes a machine, and no one has carried out a deletion yet.
 - **Forms.** The iOS listing names the cover-sheet forms. This one does not, because `android/README.md` does not say the Android compose sheet has them.
 - **Verification is described from the plan, not from code.**
 - **The data safety answers for Twilio and for email** rest on the plan alone.

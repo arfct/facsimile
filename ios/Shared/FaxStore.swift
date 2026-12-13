@@ -2,7 +2,7 @@ import Foundation
 
 /// Files in the app group container:
 ///
-///     station.json           the MachineConfig, token included (the old name, kept)
+///     machine.json           the MachineConfig, token included
 ///     faxes/<id>.png         a rendered fax, 1-bit, `width` pixels wide
 ///     faxes/<id>.json        its SavedFax record
 ///
@@ -28,7 +28,7 @@ struct FaxStore: Sendable {
     }()
 
     var faxesDirectory: URL { root.appendingPathComponent("faxes", isDirectory: true) }
-    var configURL: URL { root.appendingPathComponent("station.json") }
+    var configURL: URL { root.appendingPathComponent("machine.json") }
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()

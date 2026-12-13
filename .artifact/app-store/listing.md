@@ -35,7 +35,7 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | Copyright | TBD (Nicholas) | The Primer names the legal entity Artifact Creative Foundation, which would make the line `2026 Artifact Creative Foundation`; not confirmed. |
 | The widget's private API | Undecided | `ios/FacsimileWidget/TransparentWidgetBackground.m` uses private WidgetKit API. App Review may reject it. See `review-notes.md`. |
 | Blocking and reporting | Not built | Guideline 1.2 asks for both in an app where people send each other content. The support page takes reports by email. |
-| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com; nothing in the app or on the server deletes a station. |
+| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com; nothing in the app or on the server deletes a machine. |
 | Privacy policy link in the app | Not checked | Guideline 5.1.1(i). This row said no screen in `ios/` links to it; `ios/` was not read again for this revision. |
 | `PrivacyInfo.xcprivacy` | Not checked | This row said `ios/` has no privacy manifest; not read again for this revision. |
 | Category | Social Networking, then Utilities | A recommendation, not a decision. Play's category is decided as Communication; the App Store has no category of that name. |
@@ -68,7 +68,7 @@ Fax a friend's phone number. It prints on the Bluetooth receipt printer beside t
 ```
 A friend faxes your phone number. The small receipt printer beside you starts, and a strip of paper 58mm wide feeds out: URGENT across the top in heavy black, DO NOT LEAVE IN THE TRAY under it, then your name, the sender's, and a line about dinner on Saturday. You tear it off at the bar.
 
-Facsimile makes your phone number a fax station. You claim the number with a six-digit code sent to it by text. After that, anyone with a station can fax you, and you can fax any number that has been claimed.
+Facsimile makes your phone number a fax machine. You claim the number with a six-digit code sent to it by text. After that, anyone with a machine can fax you, and you can fax any number that has been claimed.
 
 Every fax is drawn the way a thermal printer draws it: black dots on white paper, 384 dots across. Photos are dithered into dots. Nothing is grey and nothing is in colour.
 
@@ -94,7 +94,7 @@ WHAT IT DOES NOT DO
 - It does not send notifications. A fax that arrives while the app is closed prints when you open it.
 - It does not print on paper without a phone, or while the app is in the background. The printer has no number of its own and gets its faxes from the app over Bluetooth.
 - There are no feeds, likes or read receipts.
-- You cannot yet block a sender or delete your station in the app. To have your station and faxes deleted, see facsimile.fyi/support#delete.
+- You cannot yet block a sender or delete your machine in the app. To have your machine and faxes deleted, see facsimile.fyi/support#delete.
 
 PRIVACY
 Your contacts are read on your phone to address a fax and are not uploaded. Only the number you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
@@ -103,7 +103,7 @@ Your contacts are read on your phone to address a fax and are not uploaded. Only
 ### Keywords — 99 / 100
 
 ```
-fax,thermal,receipt,printer,paper,cover sheet,dither,1-bit,station,message,retro,widget,photo,print
+fax,thermal,receipt,printer,paper,cover sheet,dither,1-bit,machine,message,retro,widget,photo,print
 ```
 
 ### URLs
@@ -153,18 +153,18 @@ to be raised by the two "Yes" answers.
 Tracking: **No.** No data is used to track. There is no advertising SDK, no
 analytics SDK and no third-party SDK of any kind in `ios/`.
 
-Data collected, all **linked to the person** (each is tied to a station, which
+Data collected, all **linked to the person** (each is tied to a machine, which
 is tied to a phone number) and all for **App Functionality** only:
 
 | Apple's data type | What it is here | Rests on |
 |---|---|---|
-| Contact Info: Phone Number | The number claimed as the station. Sent to the server and kept. Sent to Twilio, which texts the code. | `POST /api/v1/verifications` and `POST /api/v1/machines` in the plan's "Accounts"; D1 tables `stations` and `numbers`. |
-| Contact Info: Name | The station's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/machines` field `name`; D1 `stations.name`. |
+| Contact Info: Phone Number | The number claimed as the machine. Sent to the server and kept. Sent to Twilio, which texts the code. | `POST /api/v1/verifications` and `POST /api/v1/machines` in the plan's "Accounts"; D1 tables `machines` and `numbers`. |
+| Contact Info: Name | The machine's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/machines` field `name`; D1 `machines.name`. |
 | Contact Info: Email Address | Only if a person claims an email address in place of a number. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | The plan's "Email addresses". |
-| User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every station it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2 `faxes/<id>.html`; deleted when every transmission is finished; `HOLD_MS` in `server/src/store.ts`; R2 lifecycle rule. |
+| User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every machine it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2 `faxes/<id>.html`; deleted when every transmission is finished; `HOLD_MS` in `server/src/store.ts`; R2 lifecycle rule. |
 | User Content: Photos or Videos | Photos in a fax, scaled to 576 pixels wide on the phone before upload. Held the same way. | `PUT /api/v1/photos/{id}`; R2. |
 | Contacts | The numbers a person faxes. One number is sent each time, the one chosen; the address book is never uploaded. The server keeps who faxed which number, when, and whether it printed only while the fax is held; the record is deleted with the fax (`server/migrations/0004_delete_fax_records.sql`). | `CNContactStore` is read only in the picker (`ios/ShareUI/RecipientPicker.swift`); `to` in `POST /api/v1/faxes`; D1 `faxes` and `transmissions`. |
-| Identifiers: User ID | The station's ID, and a bearer token kept on the phone and stored hashed on the server. | D1 `stations.id`, `stations.token_hash`; `station.json` in the app group container. |
+| Identifiers: User ID | The machine's ID, and a bearer token kept on the phone and stored hashed on the server. | D1 `machines.id`, `machines.token_hash`; `machine.json` in the app group container. |
 
 Not collected: location, health, financial information, browsing history,
 search history, purchases, diagnostics, usage data, device or advertising
@@ -176,7 +176,7 @@ Notes on these answers:
 - **The verification code** is not kept. The server makes it, texts or mails it, and keeps a hash for ten minutes.
 - **Contacts is a judgement call.** Apple's type is "a list of contacts in the user's phone, address book, or social graph". The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
 - **Fax content is declared** although it is deleted once printed, because it is held for longer than the request that carries it.
-- **What stays on the phone** and is not collected: the prints (PNG files), the last eight recipients, and the station's token, all in the app group container.
+- **What stays on the phone** and is not collected: the prints (PNG files), the last eight recipients, and the machine's token, all in the app group container.
 - **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Twilio (Messaging). Both act for Facsimile. Nothing is sold or passed to anyone for their own use.
 
 ## Screenshots
@@ -208,7 +208,7 @@ The setup screen is left out on purpose: it changes with verification.
 ### Beta App Description — 534 / 4000
 
 ```
-Facsimile is a small network of faxes. You claim your phone number as a station with a code sent to it by text, and anyone else with a station can fax it. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a Core Innovations CTP500 receipt printer if one is attached. Prints stay on a roll on your phone, and a widget shows the latest one on the Home Screen.
+Facsimile is a small network of faxes. You claim your phone number as a machine with a code sent to it by text, and anyone else with a machine can fax it. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a Core Innovations CTP500 receipt printer if one is attached. Prints stay on a roll on your phone, and a widget shows the latest one on the Home Screen.
 
 This is the first build. It is for people who will fax each other and say what breaks.
 ```
@@ -216,7 +216,7 @@ This is the first build. It is for people who will fax each other and say what b
 ### What to Test, build 0.1 — 2336 / 4000
 
 ```
-Facsimile 0.1 is the first build. Your phone number becomes a fax station, and faxes print on a roll of paper on the screen and on a Bluetooth receipt printer if you have one.
+Facsimile 0.1 is the first build. Your phone number becomes a fax machine, and faxes print on a roll of paper on the screen and on a Bluetooth receipt printer if you have one.
 
 SETTING UP
 - Enter a name and your phone number. A six-digit code arrives by text. Enter it to claim the number.
@@ -231,7 +231,7 @@ RECEIVING
 
 SENDING
 - Open the FAX sheet, pick a contact or type a number, and send once with each FORM: NONE, STANDARD, ADDRESSED, STAMP.
-- Fax a number nobody has claimed. You should be told that no station has claimed it.
+- Fax a number nobody has claimed. You should be told that no machine has claimed it.
 - From Photos, Safari and Notes, share a photo, a link and some text to Facsimile. Try four photos at once.
 - Refuse access to contacts, then check that you can still type a number.
 
@@ -245,7 +245,7 @@ WIDGET
 
 KNOWN IN THIS BUILD
 - There are no notifications. A fax that arrives while the app is closed prints when you next open it.
-- You cannot block a sender, report a fax or delete your station in the app.
+- You cannot block a sender, report a fax or delete your machine in the app.
 - It does not print on paper while the app is in the background.
 
 PLEASE TELL US ABOUT
@@ -276,7 +276,7 @@ external group needs all of it.
 - **The P1 mini thermal printer** is left out of the description: the site says nothing has printed on one.
 - **The screenshots show the roll on the screen only.** None shows a printer.
 - **App Privacy** was corrected for the 99-hour hold and the fax record only. Whether Bluetooth or the printer changes any answer was not worked through; the site says the server is told nothing about a printer.
-- **Account deletion is by hand.** No endpoint deletes a station, and no one has carried out a deletion yet.
+- **Account deletion is by hand.** No endpoint deletes a machine, and no one has carried out a deletion yet.
 - **Verification is described from the plan, not from code.** The setup steps, the error for a wrong code and the second phone on one number are from the plan's "Accounts". The app in the screenshots was built before that code existed.
 - **The privacy answers for Twilio and for email** rest on the plan alone. Check them against `server/` when the code lands.
 - **The age rating** App Store Connect computes has not been seen.

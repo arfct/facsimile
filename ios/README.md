@@ -112,7 +112,7 @@ claims any number.
   sheet on `~HANDLE` with the sender's name) and ADD SENDER (the add sheet),
   in the same menu as PRINT when a printer is chosen. A fax without a handle
   offers only PRINT, or has no menu without a printer.
-- **The machine's handle** from the claim is kept in `station.json`.
+- **The machine's handle** from the claim is kept in `machine.json`.
 
 `xcrun simctl openurl <udid> 'facsimile://to/7K3M9QXA2F/MARGOT'` raises
 SpringBoard's "Open in Facsimile?" prompt, which a headless simulator cannot

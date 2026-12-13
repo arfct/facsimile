@@ -20,22 +20,10 @@ describe("claiming a number", () => {
     expect(b.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(b.token).toMatch(/^fx_[A-Za-z0-9_-]{43}$/);
     expect(b).toMatchObject({ number: num, name: "Margot", kind: "phone", width: 384 });
-    const row = await env.DB.prepare("SELECT verified FROM stations WHERE id = ?")
+    const row = await env.DB.prepare("SELECT verified FROM machines WHERE id = ?")
       .bind(b.id)
       .first<{ verified: number | null }>();
     expect(row?.verified).toBeTypeOf("number");
-  });
-
-  it("still answers at the old /stations paths, for builds already installed", async () => {
-    const num = number();
-    const r = await call("/api/v1/stations", { method: "POST", body: machine(num, { code: DEV_CODE }) });
-    expect(r.status).toBe(201);
-    const b = (await r.json()) as { id: string; token: string };
-    const p = await call(`/v1/stations/${b.id}/poll?wait=0`, { token: b.token });
-    expect(p.status).toBe(204);
-    const j = await call(`/v1/stations/${b.id}/journal`, { token: b.token });
-    expect(j.status).toBe(200);
-    expect(await j.json()).toEqual({ transmissions: [] });
   });
 
   it("refuses a wrong code with 403 code-rejected", async () => {

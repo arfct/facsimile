@@ -1,10 +1,10 @@
--- Accounts: a claimed number is the account. Each device on it is a station.
+-- Accounts: a claimed number is the account. Each device on it is a machine.
 CREATE TABLE numbers (
   number TEXT PRIMARY KEY,
   created INTEGER NOT NULL
 );
 
-CREATE TABLE stations (
+CREATE TABLE machines (
   id TEXT PRIMARY KEY,
   number TEXT NOT NULL REFERENCES numbers (number),
   name TEXT NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE stations (
   token_hash TEXT NOT NULL UNIQUE,
   created INTEGER NOT NULL
 );
-CREATE INDEX stations_number ON stations (number);
+CREATE INDEX machines_number ON machines (number);
 
 -- Photos uploaded before a fax is sent. Content is in R2 under photos/<id>.
 CREATE TABLE photos (
@@ -28,7 +28,7 @@ CREATE TABLE photos (
 CREATE TABLE faxes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,
-  sender TEXT NOT NULL REFERENCES stations (id),
+  sender TEXT NOT NULL REFERENCES machines (id),
   sender_number TEXT NOT NULL,
   photos INTEGER NOT NULL,
   created INTEGER NOT NULL,
@@ -42,11 +42,11 @@ CREATE TABLE fax_photos (
   PRIMARY KEY (fax_id, n)
 );
 
--- One per receiving station. state: queued, sent, done. result: OK or FAIL once done.
+-- One per receiving machine. state: queued, sent, done. result: OK or FAIL once done.
 CREATE TABLE transmissions (
   id TEXT PRIMARY KEY,
   fax_id TEXT NOT NULL REFERENCES faxes (id),
-  station TEXT NOT NULL REFERENCES stations (id),
+  machine TEXT NOT NULL REFERENCES machines (id),
   to_number TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'queued',
   result TEXT,
@@ -57,4 +57,4 @@ CREATE TABLE transmissions (
   created INTEGER NOT NULL
 );
 CREATE INDEX transmissions_fax ON transmissions (fax_id);
-CREATE INDEX transmissions_station ON transmissions (station, created);
+CREATE INDEX transmissions_machine ON transmissions (machine, created);

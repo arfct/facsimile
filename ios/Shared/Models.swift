@@ -55,13 +55,6 @@ struct MachineConfig: Codable, Sendable, Equatable {
 
     var isRegistered: Bool { machineID != nil && token != nil }
 
-    /// Configs saved before machines were called machines have `stationID`;
-    /// the key on disk keeps that name so they still load.
-    enum CodingKeys: String, CodingKey {
-        case server, name, number, token, width, handle
-        case machineID = "stationID"
-    }
-
     /// The simulator talks to `npm run dev` on the Mac; a phone talks to
     /// the deployed Worker.
     #if targetEnvironment(simulator)

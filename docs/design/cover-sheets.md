@@ -31,7 +31,7 @@ and the hazard stripes do.
 
 ### Units and scale
 
-The product's unit is 1/192 of the sheet's width, and a station draws a form
+The product's unit is 1/192 of the sheet's width, and a machine draws a form
 at the scale its head allows (Nicholas, 2026-12-12; [issue #3](https://github.com/arfct/facsimile/issues/3)).
 
 | Head | Scale | One unit |
@@ -328,9 +328,9 @@ line can be, and how to word a new form are in [`wording.md`](wording.md).
 
 - **Nothing has been printed.** Every claim about legibility comes from thresholding Figma's export, not from paper.
 - **The smallest-size rule is from one test**, described under [Smallest size](#smallest-size). The board has not been redrawn to meet it.
-- **The TTI line with a long station name.** With `MARGOT AND BARTHOLOMEW` as the sender, the fitter lands on size 12 at `wdth` 42.9, where the line was designed at 17 and the smallest-size rule asks for 10 on live text. The station name needs a length limit, or the line needs a second layout. Neither is decided.
+- **The TTI line with a long machine name.** With `MARGOT AND BARTHOLOMEW` as the sender, the fitter lands on size 12 at `wdth` 42.9, where the line was designed at 17 and the smallest-size rule asks for 10 on live text. The machine name needs a length limit, or the line needs a second layout. Neither is decided.
 - **Other scales.** No sheet has been drawn at 3x for a 576-dot head, or at the two scales that aren't whole numbers. Whether the 3-dot and 6-dot rules should scale or stay fixed is a guess until one is.
-- **The product's renderer.** The board is drawn in Figma. In the product the receiving station draws the form in a browser or web view (issue #3). Whether a browser's text measurement solves a fitted line to the same `wdth` as `tools/fit.py`, and whether Safari and Chrome threshold to the same dots, is not tested.
+- **The product's renderer.** The board is drawn in Figma. In the product the receiving machine draws the form in a browser or web view (issue #3). Whether a browser's text measurement solves a fitted line to the same `wdth` as `tools/fit.py`, and whether Safari and Chrome threshold to the same dots, is not tested.
 - **`tools/fit.py`** reproduces the board's settings for `MIKE`, `NICHOLAS`, `BARTHOLOMEW`, `A FAX FOR` and the TTI line. The other lines were not re-run after the tool was tidied for the repo.
 - **Photos and dithering** are not covered. No sheet has an image.
 - **The sender's link on paper.** The QR code decodes from the renderer's 1-bit capture at 360, 384, 512 and 576 dots (jsQR, 2026-12-12). It has not been printed or scanned with a phone camera. The text line's `S` and `5` are close at 1-bit; a handle can hold both.

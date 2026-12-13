@@ -120,14 +120,6 @@ struct StoreTests {
         #expect(store.loadConfig() == c)
     }
 
-    @Test func configSavedBeforeTheRenameLoads() throws {
-        let store = tempStore()
-        let old = #"{"server":"http://localhost:8791","name":"N","number":"+151****0142","stationID":"s","token":"t","width":384}"#
-        try FileManager.default.createDirectory(at: store.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(old.utf8).write(to: store.configURL)
-        #expect(store.loadConfig()?.machineID == "s")
-        #expect(store.loadConfig()?.isRegistered == true)
-    }
 
     @Test func recentsNewestFirstNoDuplicates() {
         let store = tempStore()

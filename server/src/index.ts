@@ -84,7 +84,7 @@ async function bearer(req: Request, env: Env): Promise<MachineRow | null> {
   const h = req.headers.get("authorization") ?? "";
   const m = /^Bearer (\S+)$/.exec(h);
   if (!m?.[1]) return null;
-  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM stations WHERE token_hash = ?")
+  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM machines WHERE token_hash = ?")
     .bind(await hashToken(m[1]))
     .first<MachineRow>();
 }
@@ -261,7 +261,7 @@ async function claim(req: Request, env: Env): Promise<Response> {
   const id = crypto.randomUUID();
   const token = newToken();
   await env.DB.prepare(
-    "INSERT INTO stations (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
@@ -292,7 +292,7 @@ async function deliverHeld(env: Env, machineId: string, number: string, now: num
   await env.DB.batch(
     held.results.map((f, i) =>
       env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
       ).bind(tids[i], f.id, machineId, number, f.to_handle, now),
     ),
   );
@@ -307,7 +307,7 @@ async function deliverHeld(env: Env, machineId: string, number: string, now: num
 export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
   const cutoff = now - HOLD_MS;
   const open = await env.DB.prepare(
-    `SELECT t.id, t.station AS machine FROM transmissions t JOIN faxes f ON f.id = t.fax_id
+    `SELECT t.id, t.machine FROM transmissions t JOIN faxes f ON f.id = t.fax_id
      WHERE t.state != 'done' AND f.created <= ? LIMIT 500`,
   )
     .bind(cutoff)
@@ -419,7 +419,7 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
         ? { results: [] }
         : fromReview
           ? { results: [{ id: me.id }] }
-          : await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
+          : await env.DB.prepare("SELECT id FROM machines WHERE number = ? ORDER BY created")
               .bind(e.number)
               .all<{ id: string }>();
     if (e.number === null || rows.results.length === 0) {
@@ -454,7 +454,7 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   targets.forEach((t, i) => {
     stmts.push(
       env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
       ).bind(tids[i], id, t.machine, t.number, t.handle, now),
     );
   });
@@ -554,11 +554,11 @@ interface TransmissionRow {
 
 async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
   return env.DB.prepare(
-    `SELECT t.id, t.fax_id, t.station AS machine, t.state, f.seq, f.created, f.photos,
+    `SELECT t.id, t.fax_id, t.machine, t.state, f.seq, f.created, f.photos,
             s.name AS from_name, s.number AS from_number, h.handle AS from_handle,
             r.name AS to_name, r.number AS to_number
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id
-     JOIN stations s ON s.id = f.sender JOIN stations r ON r.id = t.station
+     JOIN machines s ON s.id = f.sender JOIN machines r ON r.id = t.machine
      LEFT JOIN handles h ON h.number = s.number
      WHERE t.id = ?`,
   )
@@ -615,7 +615,7 @@ async function photo(req: Request, env: Env, tid: string, n: number): Promise<Re
 
 async function confirm(req: Request, env: Env, tid: string, outcome: "printed" | "failed"): Promise<Response> {
   const me = await requireMachine(req, env);
-  const t = await env.DB.prepare("SELECT station AS machine, state, result FROM transmissions WHERE id = ?")
+  const t = await env.DB.prepare("SELECT machine, state, result FROM transmissions WHERE id = ?")
     .bind(tid)
     .first<{ machine: string; state: string; result: string | null }>();
   if (!t || t.machine !== me.id) throw new HttpError(404, "not-found");
@@ -638,9 +638,9 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
   await ownMachine(req, env, machineId);
   const rows = await env.DB.prepare(
     `SELECT t.id, f.seq, s.name, s.number, h.handle, t.start, t.result
-     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN stations s ON s.id = f.sender
+     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN machines s ON s.id = f.sender
      LEFT JOIN handles h ON h.number = s.number
-     WHERE t.station = ? ORDER BY t.created DESC LIMIT 100`,
+     WHERE t.machine = ? ORDER BY t.created DESC LIMIT 100`,
   )
     .bind(machineId)
     .all<{
@@ -669,13 +669,12 @@ type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Res
 
 const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
-  // /stations is the old name of /machines, kept for builds already installed.
-  ["POST", /^\/api\/v1\/(?:machines|stations)$/, (q, e) => claim(q, e)],
+  ["POST", /^\/api\/v1\/machines$/, (q, e) => claim(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
-  ["GET", /^\/v1\/(?:machines|stations)\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
-  ["GET", /^\/v1\/(?:machines|stations)\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
+  ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
+  ["GET", /^\/v1\/machines\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
   [
     "GET",
     /^\/v1\/transmissions\/([^/]+)\/photos\/([0-9]{1,2})$/,
