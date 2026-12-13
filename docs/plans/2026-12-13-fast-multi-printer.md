@@ -112,7 +112,7 @@ is not the bottleneck. Worth trying once the bands work.
 One info line per job, under the printer log tag (`Tag.PRINTER` on Android,
 the `printer` category on iOS):
 
-    Job NT-861: 162345 bytes, 2250 rows, stored-bands, fast writes, 4.02 s, 39.4 KB/s
+    Job NT-861: 162345 bytes, 2250 rows, stored-bands, fast writes, 4.02 s, 40.4 KB/s
 
 `stored-bands`, `legacy` (GS v 0, the cat dialect) for the encoding, and
 `fast writes`, `acknowledged writes` or `paced writes` for the path. KB is
