@@ -66,8 +66,8 @@ struct TornPaper: Shape {
 /// from the widget's edges with a shadow around it and nothing behind it, so
 /// the widget's glass shows. Top of the sheet first.
 ///
-/// - A sheet that fits ends in a torn edge. A longer one runs off the bottom
-///   of the widget.
+/// - A sheet that fits ends in a torn edge and is centred vertically. A
+///   longer one starts at the top inset and runs off the bottom of the widget.
 /// - `.hard` (medium, large): each dot is a whole number of device pixels, the
 ///   largest that fits inside the inset, drawn with no smoothing.
 /// - `.smooth` (small): the sheet is scaled down to the width inside the
@@ -116,7 +116,7 @@ struct FaxSheetView: View {
             }
             .frame(width: width, height: height)
             .frame(width: size.width, height: size.height, alignment: .top)
-            .offset(y: inset)
+            .offset(y: fits ? (size.height - height) / 2 : inset)
         }
     }
 
