@@ -13,6 +13,16 @@ in front prints by itself when the printer turns on. Nothing to open, nothing
 to tap. A fax that cannot print stays unprinted on the roll, as before, and
 prints on the next connect.
 
+## One phone per printer
+
+Decision (Nicholas, 2026-12-13): a printer is paired with one phone. The iOS
+app holds the link while the printer is on and reconnects as soon as it drops,
+so a second phone cannot reach a printer an iPhone has. A typical Low Energy
+printer takes one connection at a time and stops advertising while connected
+(not measured on the Stone Printer). Sharing one printer between phones would
+need iOS to release the link after each job and find the printer by a
+background scan, which needs the printer to advertise a service UUID.
+
 ## How it works
 
 - **iOS:** a standing Bluetooth Low Energy connect to the saved printer that
