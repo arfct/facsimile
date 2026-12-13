@@ -34,6 +34,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
@@ -93,6 +104,18 @@ object Roll {
     val TEAR = 10.dp
     val LIP = 12.dp
 
+    /** What the roll shows (docs/plans/2026-12-13-sent-faxes.md). */
+    enum class Mode(val label: String) { RECEIVED("RECEIVED"), SENT("SENT") }
+
+    /** Set by the debug `roll` extra to open on SENT. */
+    @Volatile var startMode: Mode = Mode.RECEIVED
+
+    fun label(fax: SentFax): String = buildList {
+        add("FAX SENT")
+        add(fax.ref)
+        fax.recipients.forEach { add("TO ${it.display} ${it.status.label}") }
+    }.joinToString(" ")
+
     fun label(fax: SavedFax): String = buildList {
         add("FAX")
         fax.from?.name?.let { add("FROM $it") }
@@ -117,6 +140,12 @@ fun RollScreen(
     val view = LocalView.current
     val density = LocalDensity.current
     val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
+    val sent by machine.sent.collectAsState()
+    var mode by rememberSaveable { mutableStateOf(Roll.startMode) }
+    LaunchedEffect(mode) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
+    // A fax coming in is shown coming in.
+    LaunchedEffect(printing?.id) { if (printing != null) mode = Roll.Mode.RECEIVED }
 
     var printedRows by remember { mutableFloatStateOf(0f) }
     var tailRows by remember { mutableFloatStateOf(0f) }
@@ -170,7 +199,7 @@ fun RollScreen(
         val viewport = maxHeight - Roll.slotHeight
         val scroll = rememberScrollState()
         // Stay at the slot: the roll grows upward.
-        LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+        LaunchedEffect(scroll.maxValue, mode) { scroll.scrollTo(scroll.maxValue) }
 
         val waiting = queue.map { it.id }.toSet()
         val shown = faxes.filter { it.id !in waiting }
@@ -181,7 +210,20 @@ fun RollScreen(
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (fax in shown) {
+                if (mode == Roll.Mode.SENT) {
+                    if (sent.isEmpty()) {
+                        Text(
+                            "NO FAXES SENT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF737373),
+                            modifier = Modifier.padding(bottom = 24.dp).testTag("sent-empty"),
+                        )
+                    }
+                    for (fax in sent) {
+                        SentPiece(machine.image(fax), fax, ppd, paperWidth)
+                    }
+                }
+                if (mode == Roll.Mode.RECEIVED) for (fax in shown) {
                     val isPrinting = printing?.id == fax.id
                     FaxPiece(
                         image = machine.image(fax),
@@ -211,6 +253,8 @@ fun RollScreen(
             paperWidth = paperWidth,
             onSetup = onSetup,
             onCompose = onCompose,
+            mode = mode,
+            onMode = { mode = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -320,8 +364,107 @@ private fun FaxPiece(
     }
 }
 
+/** A fax this phone sent: the sheet as drawn, then who it went to and how far it got. Not printed; no menu. */
 @Composable
-private fun Slot(paperWidth: Dp, onSetup: () -> Unit, onCompose: () -> Unit, modifier: Modifier = Modifier) {
+private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp) {
+    val density = LocalDensity.current
+    val imageBitmap = remember(image) { image?.asImageBitmap() }
+    val rows = fax.rows()
+    val description = Roll.label(fax)
+    Box(Modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
+        Piece(TornPaperShape(top = true, bottom = true)) {
+            Column(Modifier.width(paperWidth)) {
+                Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
+                if (imageBitmap != null) {
+                    Canvas(Modifier.width(paperWidth).height(with(density) { (rows * ppd).roundToInt().toDp() })) {
+                        drawImage(
+                            image = imageBitmap,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(imageBitmap.width, imageBitmap.height),
+                            dstOffset = IntOffset((Roll.MARGIN_DOTS * ppd).roundToInt(), 0),
+                            dstSize = IntSize((Roll.PRINT_DOTS * ppd).roundToInt(), (rows * ppd).roundToInt()),
+                            filterQuality = FilterQuality.None,
+                        )
+                    }
+                } else {
+                    Box(Modifier.width(paperWidth).height(80.dp), contentAlignment = Alignment.Center) {
+                        Text(fax.ref, style = MaterialTheme.typography.labelSmall, color = Color(0xFF737373))
+                    }
+                }
+                // On the paper fed after the sheet.
+                Column(
+                    Modifier
+                        .width(paperWidth)
+                        .heightIn(min = with(density) { (Roll.TAIL_DOTS * ppd).roundToInt().toDp() })
+                        .padding(horizontal = with(density) { (Roll.MARGIN_DOTS * ppd).roundToInt().toDp() }, vertical = 10.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
+                ) {
+                    for (r in fax.recipients) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(
+                                "TO ${r.display}",
+                                fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF333333),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                r.status.label,
+                                fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF333333),
+                                fontWeight = if (r.status == DeliveryStatus.OK) FontWeight.Medium else FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp).testTag("sent-status"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** RECEIVED | SENT: two segments in the housing, the closest Compose match to the iOS segmented control. */
+@Composable
+private fun ModeSwitch(mode: Roll.Mode, onMode: (Roll.Mode) -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier
+            .clip(shape)
+            // The housing is dark: the switch is too.
+            .background(Color(0xFF2C2C2E))
+            .border(1.dp, Color(0xFF1C1C1E), shape)
+            .padding(2.dp)
+            .testTag("roll-mode"),
+    ) {
+        for (m in Roll.Mode.entries) {
+            val on = m == mode
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (on) Color(0xFF636366) else Color.Transparent)
+                    .clickable(role = Role.Tab) { onMode(m) }
+                    .semantics { selected = on }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    m.label,
+                    fontSize = 11.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (on) Color.White else Color(0xFFD1D1D6),
+                    letterSpacing = 0.5.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Slot(
+    paperWidth: Dp,
+    onSetup: () -> Unit,
+    onCompose: () -> Unit,
+    mode: Roll.Mode,
+    onMode: (Roll.Mode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier
             .fillMaxWidth()
@@ -347,10 +490,12 @@ private fun Slot(paperWidth: Dp, onSetup: () -> Unit, onCompose: () -> Unit, mod
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(top = 10.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onCompose) {
                 Icon(Icons.Filled.Edit, contentDescription = "SEND A FAX", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
+            ModeSwitch(mode, onMode)
             IconButton(onClick = onSetup) {
                 Icon(Icons.Filled.Settings, contentDescription = "MACHINE", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }

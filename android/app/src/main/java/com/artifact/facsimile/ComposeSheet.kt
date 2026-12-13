@@ -138,14 +138,16 @@ fun ComposeSheet(
         state = SendState.Sending
         scope.launch {
             state = try {
-                val sent = Sender(config).send(
+                val sent = Sender(config, machine.sentStore).send(
                     to = listOf(r.number),
+                    names = listOf(r.name),
                     form = form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
                     images = content.images,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
+                machine.reloadSent()
                 if (refused == null) machine.remember(r)
                 if (refused != null) {
                     SendState.Failed(unclaimed(r))
