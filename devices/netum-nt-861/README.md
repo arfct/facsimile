@@ -52,7 +52,7 @@ of 1500 ms caught them. The online reply was `16` each time.
 ## On the network it takes raw ESC/POS on port 9100 and serves an open web page
 
 With an Ethernet cable in, the printer took an address from DHCP
-(`10.0.5.35` on 2026-12-13) and answered on two ports. It does not
+(`10.0.5.35` on 2026-12-13) and has three TCP ports open: 80, 4000 and 9100. It does not
 announce itself over Bonjour, so a phone has to be given the address or
 find it by the MAC address, `00-A5-A6-BB-4C-72` on the self-test page.
 
@@ -70,7 +70,18 @@ find it by the MAC address, `00-A5-A6-BB-4C-72` on the self-test page.
   offline), `prt_test.htm` (send up to 512 characters, as text or hex;
   open the drawer; cut) and a Restart button. It asks for no password.
   It has no beeper or alarm settings.
-- Ports 515 (LPD) and 631 (IPP) are closed.
+- **Port 4000** is open and sends nothing on connect. The maker's
+  PrinterTest tool builds socket addresses for 9100 and 4000
+  (`0x40d63c`), so 4000 is likely the maker's own control port. Nothing
+  was sent to it.
+- A connect scan of all 65,535 TCP ports from a Mac on the same subnet,
+  400 at a time with a 1 s timeout, took 164 s and found 4000 and 9100.
+  It missed port 80, which answered when tried on its own: the web
+  server drops connections under that load. Every other port, including
+  515 (LPD) and 631 (IPP), was closed. UDP was not scanned.
+- Anyone on the subnet can print, send settings commands over 9100, and
+  change the address or restart the printer from the web page. None of
+  it asks for a password.
 
 ## The commands were read from the maker's setting tool
 
