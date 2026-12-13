@@ -34,6 +34,9 @@ import WidgetKit
 ///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
 ///                                  default and first (127.0.0.1:port is the Mac)
 ///     FACSIMILE_NET_TEST=1         then print a test sheet on it
+///     FACSIMILE_NET_ADD=host:port  add what answers there as ADDRESS's ADD does
+///                                  (then FACSIMILE_NET_TEST=1 prints on it)
+///     FACSIMILE_NET_FOUND=host:port  ADD MACHINE's network search, of that host only
 ///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
@@ -144,6 +147,23 @@ enum DebugHooks {
             } else {
                 Log.debug.error("FACSIMILE_NET_PRINTER: not an address")
             }
+        }
+        if let text = env["FACSIMILE_NET_ADD"] {
+            do {
+                let probe = try await machine.printer.probe(text)
+                let id = machine.printer.addNetwork(probe)
+                machine.printer.setDefault(id)
+                Log.debug.info("Added \(probe.maker ?? "-", privacy: .public) \(probe.model ?? "-", privacy: .public) at \(probe.address, privacy: .public)")
+                if env["FACSIMILE_NET_TEST"] == "1", let rows = TestSheet.rows(machine: machine.config) {
+                    try await machine.printer.print(rows, on: id)
+                    Log.debug.info("Net test sheet printed")
+                }
+            } catch {
+                Log.debug.error("FACSIMILE_NET_ADD failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if let text = env["FACSIMILE_NET_FOUND"], let a = NetPrinter.parseAddress(text) {
+            machine.printer.searchNetwork(only: [a.host], port: a.port)
         }
         if env["FACSIMILE_SENT_FIXTURES"] == "1" {
             loadSentFixtures(into: machine)

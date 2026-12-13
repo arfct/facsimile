@@ -149,13 +149,13 @@ object NetPrinter {
     }
 
     /** TCP 9100 on each of [hosts], [SEARCH_PARALLEL] at a time; each that connects is probed. */
-    suspend fun search(hosts: List<String>, onFound: (Probe) -> Unit = {}): List<Probe> = coroutineScope {
+    suspend fun search(hosts: List<String>, port: Int = PORT, onFound: (Probe) -> Unit = {}): List<Probe> = coroutineScope {
         val gate = Semaphore(SEARCH_PARALLEL)
         hosts.map { h ->
             async {
                 gate.withPermit {
-                    if (!reachable(h, PORT, SEARCH_CONNECT_MS)) null
-                    else probe(h, PORT, CONNECT_MS)?.also(onFound)
+                    if (!reachable(h, port, SEARCH_CONNECT_MS)) null
+                    else probe(h, port, CONNECT_MS)?.also(onFound)
                 }
             }
         }.awaitAll().filterNotNull()

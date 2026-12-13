@@ -383,7 +383,7 @@ private fun NetworkSection(onAdded: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(NetPrinter.nameFor(f.profile))
-            Text(f.host, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+            Text(if (f.port == NetPrinter.PORT) f.host else f.address, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     }

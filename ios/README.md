@@ -72,6 +72,10 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
 | `FACSIMILE_LINK=url` | Open this link from inside the app after launch |
+| `FACSIMILE_NET_PRINTER=host:port` | Add a network NT-861 at that address, first and the default (`127.0.0.1:<port>` is the Mac, for a stand-in printer) |
+| `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
+| `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
+| `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
 | `FACSIMILE_READER_HOST=host` | Set up the e-reader at this host, as its INSTALL button does (`localhost:<port>` for a stand-in file server) |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |

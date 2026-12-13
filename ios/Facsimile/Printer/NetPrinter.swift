@@ -178,7 +178,7 @@ enum NetPrinter {
     /// TCP 9100 on each of `hosts`, `searchParallel` at a time; each that
     /// connects is asked what it is. Throws only when the local network is
     /// not allowed.
-    static func search(_ hosts: [String], onFound: @escaping @Sendable (Probe) async -> Void) async throws -> [Probe] {
+    static func search(_ hosts: [String], port: UInt16 = port, onFound: @escaping @Sendable (Probe) async -> Void) async throws -> [Probe] {
         try await withThrowingTaskGroup(of: Probe?.self) { group in
             var found: [Probe] = []
             var next = 0

@@ -108,8 +108,9 @@ and is not offered.
 ## Tests
 
 Both apps: job framing through the network transport against a local test
-TCP server (byte-exact: the server receives `10 04 01`, answers `16`, then a
-second connection receives exactly the profile's job); status parse (`16`
+TCP server (byte-exact: one connection per job receives `10 04 01`, answers
+`16`, then exactly the profile's job; OFFLINE `1E` gets nothing after the
+question); status parse (`16`
 online, `1E` offline, empty none); identity parse (`_ZYWELL\0`,
 `P80-Serials`); subnet enumeration (254 hosts, own excluded, non-/24 masks
 clamp to the /24); address parse (`host`, `host:9101`, bad ports); book
@@ -119,3 +120,11 @@ End to end on this Mac: a Python stand-in printer on 127.0.0.1 (answers
 status and `GS I`, saves what it gets); the Simulator adds it by address and
 prints the test sheet. The real NT-861 (10.0.5.35, Nicholas's network) is
 not reachable from here: printing on it is unverified.
+
+Result: the Simulator's test sheet arrived as 25,112 bytes (`10 04 01`, then
+a 25,109-byte job starting `1B 40`, stored bands; log line `Job NT-861: 25109
+bytes, 232 rows, stored-bands, network`), both through FACSIMILE_NET_PRINTER
+and through ADD's probe-then-add (FACSIMILE_NET_ADD). The Android emulator
+printed 32,475 bytes the same way, through `adb reverse` to the stand-in: the
+emulator drops the app's own connections to 10.0.2.2 (its server poll too),
+while the shell's go through.

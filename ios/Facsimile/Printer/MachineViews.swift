@@ -335,7 +335,7 @@ private struct NetworkSection: View {
                     HStack {
                         Text(NetPrinter.name(for: f.profile))
                         Spacer()
-                        Text(f.host).foregroundStyle(.secondary)
+                        Text(f.port == NetPrinter.port ? f.host : f.address).foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityIdentifier("printer-net-found")

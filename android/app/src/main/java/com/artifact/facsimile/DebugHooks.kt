@@ -39,7 +39,9 @@ import org.json.JSONObject
  *     unprinted=1          mark the newest fax on the roll as not printed
  *     fake_printers=1      add three made-up printers (none reachable), the first the default, for screens
  *     net_printer=host:port  add a network NT-861 at that address, first and the default
- *                          (10.0.2.2:port is this Mac from the emulator)
+ *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
+ *     net_test=1           then print a test sheet on it
+ *     net_found=host:port  ADD MACHINE's network search, of that host only
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
@@ -96,7 +98,16 @@ object DebugHooks {
                 p.debugReplace(listOf(SavedPrinter(address, "NT-861", PrinterTransport.NETWORK, PrinterDialect.ESCPOS, profile = PrinterProfile.NT861)) + rest, default = address)
                 p.checkLater(address)
                 logInfo(Tag.DEBUG, "Took a network printer at $address")
+                if (e("net_test") == "1") {
+                    CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                        val ok = p.printTestSheet(address)
+                        logInfo(Tag.DEBUG, "Net test sheet ${if (ok) "printed" else "failed"}")
+                    }
+                }
             }
+        }
+        e("net_found")?.let { text ->
+            NetPrinter.parseAddress(text)?.let { (host, port) -> Printer.get(context).searchNetwork(listOf(host), port) }
         }
         val name = e("name")
         val number = e("number")

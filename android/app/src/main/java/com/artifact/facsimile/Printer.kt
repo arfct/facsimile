@@ -377,15 +377,17 @@ class Printer private constructor(private val app: Context) {
      * Tries TCP 9100 on every other address of this phone's /24, [NetPrinter.SEARCH_PARALLEL] at a
      * time, and asks each that answers what it is. False when the phone is on no Wi-Fi.
      */
-    fun searchNetwork(): Boolean {
-        val own = localIpv4() ?: return false
+    /** [only] (debug builds): just those hosts, on [port]. */
+    fun searchNetwork(only: List<String>? = null, port: Int = NetPrinter.PORT): Boolean {
+        val hosts = only ?: NetPrinter.subnetHosts(localIpv4() ?: return false)
+        if (hosts.isEmpty()) return false
         netSearch?.cancel()
         _netFound.value = emptyList()
         _netSearching.value = true
-        logInfo(Tag.PRINTER, "Searching $own/24 for printers on ${NetPrinter.PORT}")
+        logInfo(Tag.PRINTER, "Searching ${hosts.size} addresses for printers on $port")
         netSearch = scope.launch {
             try {
-                val found = NetPrinter.search(NetPrinter.subnetHosts(own)) { p ->
+                val found = NetPrinter.search(hosts, port) { p ->
                     _netFound.value = (_netFound.value.filterNot { it.address == p.address } + p).sortedBy { NetPrinter.sortKey(it.host) }
                 }
                 logInfo(Tag.PRINTER, "Network search: ${found.size} found")

@@ -162,6 +162,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
 | `unprinted=1` | Mark the newest fax not printed. |
+| `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
+| `net_test=1` | With `net_printer`, print a test sheet on it. |
+| `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no

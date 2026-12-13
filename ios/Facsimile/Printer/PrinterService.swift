@@ -580,18 +580,24 @@ final class PrinterService: NSObject {
 
     /// Searches this phone's Wi-Fi /24 for TCP 9100. False with no IPv4
     /// address to search from.
+    /// `only` (debug builds) searches just those hosts, on `port`.
     @discardableResult
-    func searchNetwork() -> Bool {
+    func searchNetwork(only: [String]? = nil, port: UInt16 = NetPrinter.port) -> Bool {
         stopNetworkSearch()
-        guard let own = NetPrinter.localIPv4() else { return false }
-        let hosts = NetPrinter.subnetHosts(own)
+        let hosts: [String]
+        if let only {
+            hosts = only
+        } else {
+            guard let own = NetPrinter.localIPv4() else { return false }
+            hosts = NetPrinter.subnetHosts(own)
+        }
         guard !hosts.isEmpty else { return false }
         netFound = []
         netSearching = true
         log.info("Searching \(hosts.count) addresses for port 9100")
         netSearch = Task { [weak self] in
             do {
-                let all = try await NetPrinter.search(hosts) { probe in
+                let all = try await NetPrinter.search(hosts, port: port) { probe in
                     await MainActor.run {
                         guard let self else { return }
                         self.netFound = (self.netFound + [probe]).sorted { NetPrinter.sortKey($0.host) < NetPrinter.sortKey($1.host) }
