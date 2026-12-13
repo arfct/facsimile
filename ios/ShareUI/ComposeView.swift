@@ -56,8 +56,8 @@ final class Composer {
         guard let recipient, let config else { return }
         state = .sending
         do {
-            let sent = try await Sender(config: config).send(
-                to: [recipient.address], form: form, re: re, message: message, images: content.images)
+            let sent = try await Sender(config: config, store: store).send(
+                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message, images: content.images)
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {

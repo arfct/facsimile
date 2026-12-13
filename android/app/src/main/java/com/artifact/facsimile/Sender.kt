@@ -15,16 +15,19 @@ import kotlin.math.roundToInt
  * compose sheet (from the FAX button and the share target) and the
  * `send_test` debug hook use this.
  */
-class Sender(private val config: MachineConfig?) {
+class Sender(private val config: MachineConfig?, private val keep: SentStore? = null) {
     class Failure(message: String) : Exception(message)
 
-    suspend fun send(to: List<String>, form: FaxForm, re: String?, message: String?, images: List<Bitmap>): ApiClient.Sent {
+    /** [names] are the names picked for [to], in order, for the SENT copy. */
+    suspend fun send(to: List<String>, form: FaxForm, re: String?, message: String?, images: List<Bitmap>, names: List<String?> = emptyList()): ApiClient.Sent {
         if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
         if (numbers.isEmpty()) throw Failure("NO FAX NO.")
         val client = ApiClient(config.server, config.token)
+        val jpegs = mutableListOf<ByteArray>()
         val photoIds = images.map { image ->
             val jpeg = ImageScaler.jpeg(image) ?: throw Failure("PHOTO OVER 2 MB")
+            jpegs.add(jpeg)
             val id = Machine.newId()
             client.uploadPhoto(id, jpeg)
             logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
@@ -34,7 +37,28 @@ class Sender(private val config: MachineConfig?) {
         val faxId = Machine.newId()
         val sent = client.sendFax(faxId, numbers, html, photoIds)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")
+        keep(faxId, sent, numbers, names, html, jpegs)
         return sent
+    }
+
+    /** Writes the SENT copy (docs/plans/2026-12-13-sent-faxes.md). A failure here is logged; the fax is sent. */
+    private fun keep(id: String, sent: ApiClient.Sent, to: List<String>, names: List<String?>, html: String, jpegs: List<ByteArray>) {
+        val store = keep ?: return
+        val config = config ?: return
+        val fax = SentFax(
+            id = id,
+            ref = sent.ref,
+            sentAt = System.currentTimeMillis(),
+            from = Party(config.name.uppercase(), SentStatus.mask(config.number), config.handle),
+            photos = jpegs.size,
+            recipients = SentStatus.initial(to, names, sent.recipients),
+        )
+        try {
+            store.save(fax, html, jpegs)
+            logInfo(Tag.SHARE, "Kept fax $id for SENT")
+        } catch (e: Exception) {
+            logError(Tag.SHARE, "Could not keep fax $id: ${e.message}")
+        }
     }
 }
 
