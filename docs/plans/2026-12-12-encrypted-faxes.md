@@ -194,9 +194,12 @@ facsimile://to/<HANDLE>.<KID>/<NAME>
 For the person who receives the fax that printed it, the link verifies
 nothing the signature did not already: both reached them through the server.
 
-**This lands before any cover sheet prints a link.** #22's phase 4 (cover
-sheets) waits for the link format here; its phases 1 to 3 do not, if their
-parsers accept the `.KID` suffix from the start.
+**Decided** (Nicholas, 2026-12-12): #22 shipped without the `kid` (#28), so
+sheets already print links with no fingerprint. Those stay valid as links
+pinned on first use. The parsers in both apps (`DeepLink.swift`,
+`DeepLink.kt`) reject a handle segment that is not 10 characters, so they and
+the server's `/to/` page must accept the `.KID` suffix before any sheet prints
+one.
 
 ## Bridges and printers
 
