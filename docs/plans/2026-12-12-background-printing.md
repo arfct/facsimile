@@ -98,10 +98,7 @@ cat-dialect questions, about 4 s, then ESC/POS) before printing.
 
 ## Android
 
-How the Android app prints received faxes while it is closed. Written
-2026-12-12 for [issue #42](https://github.com/arfct/facsimile/issues/42). The
-iOS side is in [#](#).
-Builds on [2026-12-12-receipt-printers.md](2026-12-12-receipt-printers.md).
+How the Android app prints received faxes while it is closed.
 
 Nicholas's phone is Android; his printer is a CTP500 "Stone Printer" reached
 over Low Energy through the ISSC UART service, speaking ESC/POS.
