@@ -1,5 +1,5 @@
 // The Facsimile Worker. `/api/v1` is for sending and accounts, `/v1` for
-// receiving stations. Static files (the renderer, forms, fonts) are served
+// receiving machines. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
@@ -31,7 +31,7 @@ const CODE = /^[0-9]{4,10}$/;
 const HOUR_MS = 60 * 60 * 1000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
 
-interface Station {
+interface MachineRow {
   id: string;
   number: string;
   name: string;
@@ -70,34 +70,34 @@ function newToken(): string {
     .replace(/=+$/, "")}`;
 }
 
-// What one station shows of another's number ("+1510", stars, the last four)
+// What one machine shows of another's number ("+1510", stars, the last four)
 // or address ("m***@example.com").
 export function mask(number: string): string {
   if (isEmail(number)) return maskEmail(number);
-  // The house station's address (src/review.ts) is no one's: shown as it is.
+  // The house machine's address (src/review.ts) is no one's: shown as it is.
   if (!number.startsWith("+")) return number;
   if (number.length <= 8) return number;
   return number.slice(0, 4) + "*".repeat(number.length - 8) + number.slice(-4);
 }
 
-async function bearer(req: Request, env: Env): Promise<Station | null> {
+async function bearer(req: Request, env: Env): Promise<MachineRow | null> {
   const h = req.headers.get("authorization") ?? "";
   const m = /^Bearer (\S+)$/.exec(h);
   if (!m?.[1]) return null;
-  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM stations WHERE token_hash = ?")
+  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM machines WHERE token_hash = ?")
     .bind(await hashToken(m[1]))
-    .first<Station>();
+    .first<MachineRow>();
 }
 
-async function requireStation(req: Request, env: Env): Promise<Station> {
+async function requireMachine(req: Request, env: Env): Promise<MachineRow> {
   const s = await bearer(req, env);
   if (!s) throw new HttpError(401, "unauthorized");
   return s;
 }
 
-// Sending needs a station on a verified number. Receiving does not.
-async function requireSender(req: Request, env: Env): Promise<Station> {
-  const s = await requireStation(req, env);
+// Sending needs a machine on a verified number. Receiving does not.
+async function requireSender(req: Request, env: Env): Promise<MachineRow> {
+  const s = await requireMachine(req, env);
   if (s.verified === null) throw new HttpError(403, "unverified");
   return s;
 }
@@ -122,11 +122,11 @@ function cleanName(v: unknown): string {
   return s;
 }
 
-const stub = (env: Env, stationId: string) => env.MACHINE.get(env.MACHINE.idFromName(stationId));
+const stub = (env: Env, machineId: string) => env.MACHINE.get(env.MACHINE.idFromName(machineId));
 
 // ---------------------------------------------------------------- accounts
 
-// A station's address: a number in E.164, or (hidden) an email address,
+// A machine's address: a number in E.164, or (hidden) an email address,
 // lower-cased. Both are called "number" on the wire.
 function address(v: unknown): string | null {
   if (typeof v !== "string") return null;
@@ -198,8 +198,8 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
   return empty(202);
 }
 
-// POST /api/v1/stations. Proven by a code texted to the number, or, for a
-// machine that cannot read a text, by the token of a station already on it.
+// POST /api/v1/machines. Proven by a code texted to the number, or, for a
+// machine that cannot read a text, by the token of a machine already on it.
 async function claim(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const name = cleanName(b.name);
@@ -250,7 +250,7 @@ async function claim(req: Request, env: Env): Promise<Response> {
     const holder = await bearer(req, env);
     if (!holder) throw new HttpError(401, "verification-required");
     if (holder.number !== number) throw new HttpError(403, "forbidden");
-    // A station added this way is as verified as the one that added it.
+    // A machine added this way is as verified as the one that added it.
     verified = holder.verified;
     by = "token";
   }
@@ -261,24 +261,24 @@ async function claim(req: Request, env: Env): Promise<Response> {
   const id = crypto.randomUUID();
   const token = newToken();
   await env.DB.prepare(
-    "INSERT INTO stations (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
   const handle = await ensureHandle(env, number);
-  log("station-created", { station: id, by, verified: verified === null ? 0 : 1 });
-  // The review account starts every station on the same sample faxes, and
+  log("machine-created", { machine: id, by, verified: verified === null ? 0 : 1 });
+  // The review account starts every machine on the same sample faxes, and
   // nothing held from another reviewer's device.
   if (review) await deliverSamples(env, { id, number }, now);
   else await deliverHeld(env, id, number, now);
   return json({ id, token, number, name, kind, width, handle }, 201);
 }
 
-// A station claimed on a number also gets the faxes to that number that are
+// A machine claimed on a number also gets the faxes to that number that are
 // still held: sent within HOLD_MS and not yet printed or expired at every
-// station they went to. A fax sent just before a phone was set up again
-// reaches the new station.
-async function deliverHeld(env: Env, stationId: string, number: string, now: number): Promise<void> {
+// machine they went to. A fax sent just before a phone was set up again
+// reaches the new machine.
+async function deliverHeld(env: Env, machineId: string, number: string, now: number): Promise<void> {
   const held = await env.DB.prepare(
     `SELECT f.id, MAX(t.to_handle) AS to_handle FROM faxes f JOIN transmissions t ON t.fax_id = f.id
      WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
@@ -292,13 +292,13 @@ async function deliverHeld(env: Env, stationId: string, number: string, now: num
   await env.DB.batch(
     held.results.map((f, i) =>
       env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(tids[i], f.id, stationId, number, f.to_handle, now),
+        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(tids[i], f.id, machineId, number, f.to_handle, now),
     ),
   );
-  const machine = stub(env, stationId);
+  const machine = stub(env, machineId);
   for (const tid of tids) await machine.enqueue(tid);
-  log("held-delivered", { station: stationId, transmissions: tids.length });
+  log("held-delivered", { machine: machineId, transmissions: tids.length });
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
@@ -307,12 +307,12 @@ async function deliverHeld(env: Env, stationId: string, number: string, now: num
 export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
   const cutoff = now - HOLD_MS;
   const open = await env.DB.prepare(
-    `SELECT t.id, t.station FROM transmissions t JOIN faxes f ON f.id = t.fax_id
+    `SELECT t.id, t.machine FROM transmissions t JOIN faxes f ON f.id = t.fax_id
      WHERE t.state != 'done' AND f.created <= ? LIMIT 500`,
   )
     .bind(cutoff)
-    .all<{ id: string; station: string }>();
-  for (const t of open.results) await stub(env, t.station).expire(t.id);
+    .all<{ id: string; machine: string }>();
+  for (const t of open.results) await stub(env, t.machine).expire(t.id);
   const unsent = await env.DB.prepare(
     `SELECT id FROM photos p WHERE created <= ?
      AND NOT EXISTS (SELECT 1 FROM fax_photos fp WHERE fp.photo_id = p.id) LIMIT 500`,
@@ -346,7 +346,7 @@ async function putPhoto(req: Request, env: Env, photoId: string): Promise<Respon
   )
     .bind(photoId, me.id, type, data.byteLength, Date.now())
     .run();
-  log("photo-stored", { station: me.id, photo: photoId });
+  log("photo-stored", { machine: me.id, photo: photoId });
   return empty(201);
 }
 
@@ -406,20 +406,20 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
 
   // The review account (src/review.ts) faxes only itself, and only the
-  // sending station receives it; nobody else can fax it.
+  // sending machine receives it; nobody else can fax it.
   const fromReview = isReview(env, me.number);
   if (fromReview && entries.some((e) => e.number !== me.number)) throw new HttpError(403, "review-only");
 
-  // Who receives: every station on each claimed number.
+  // Who receives: every machine on each claimed number.
   const recipients: Recipient[] = [];
-  const targets: { station: string; number: string; handle: string | null }[] = [];
+  const targets: { machine: string; number: string; handle: string | null }[] = [];
   for (const e of entries) {
     const rows =
       e.number === null || (!fromReview && isReview(env, e.number))
         ? { results: [] }
         : fromReview
           ? { results: [{ id: me.id }] }
-          : await env.DB.prepare("SELECT id FROM stations WHERE number = ? ORDER BY created")
+          : await env.DB.prepare("SELECT id FROM machines WHERE number = ? ORDER BY created")
               .bind(e.number)
               .all<{ id: string }>();
     if (e.number === null || rows.results.length === 0) {
@@ -427,10 +427,10 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
       continue;
     }
     recipients.push({ to: e.to, status: 201 });
-    for (const r of rows.results) targets.push({ station: r.id, number: e.number, handle: e.handle });
+    for (const r of rows.results) targets.push({ machine: r.id, number: e.number, handle: e.handle });
   }
   if (targets.length === 0) {
-    log("fax-refused", { station: me.id, fax: id, recipients: recipients.length });
+    log("fax-refused", { machine: me.id, fax: id, recipients: recipients.length });
     return json({ error: "unclaimed", recipients }, 404);
   }
 
@@ -454,14 +454,14 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   targets.forEach((t, i) => {
     stmts.push(
       env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, station, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(tids[i], id, t.station, t.number, t.handle, now),
+        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(tids[i], id, t.machine, t.number, t.handle, now),
     );
   });
   await env.DB.batch(stmts);
-  await Promise.all(targets.map((t, i) => stub(env, t.station).enqueue(tids[i] as string)));
+  await Promise.all(targets.map((t, i) => stub(env, t.machine).enqueue(tids[i] as string)));
   log("fax-accepted", {
-    station: me.id,
+    machine: me.id,
     fax: id,
     transmissions: tids.length,
     unclaimed: recipients.filter((r) => r.status === 404).length,
@@ -493,7 +493,7 @@ const ref = (seq: number) => `FX-${String(seq).padStart(6, "0")}`;
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 async function report(req: Request, env: Env, faxId: string): Promise<Response> {
-  const me = await requireStation(req, env);
+  const me = await requireMachine(req, env);
   const fax = await env.DB.prepare("SELECT seq, sender_number FROM faxes WHERE id = ?")
     .bind(faxId)
     .first<{ seq: number; sender_number: string }>();
@@ -531,16 +531,16 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
 
 // ---------------------------------------------------------------- receiving
 
-async function ownStation(req: Request, env: Env, stationId: string): Promise<Station> {
-  const me = await requireStation(req, env);
-  if (me.id !== stationId) throw new HttpError(403, "forbidden");
+async function ownMachine(req: Request, env: Env, machineId: string): Promise<MachineRow> {
+  const me = await requireMachine(req, env);
+  if (me.id !== machineId) throw new HttpError(403, "forbidden");
   return me;
 }
 
 interface TransmissionRow {
   id: string;
   fax_id: string;
-  station: string;
+  machine: string;
   state: string;
   seq: number;
   created: number;
@@ -554,11 +554,11 @@ interface TransmissionRow {
 
 async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
   return env.DB.prepare(
-    `SELECT t.id, t.fax_id, t.station, t.state, f.seq, f.created, f.photos,
+    `SELECT t.id, t.fax_id, t.machine, t.state, f.seq, f.created, f.photos,
             s.name AS from_name, s.number AS from_number, h.handle AS from_handle,
             r.name AS to_name, r.number AS to_number
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id
-     JOIN stations s ON s.id = f.sender JOIN stations r ON r.id = t.station
+     JOIN machines s ON s.id = f.sender JOIN machines r ON r.id = t.machine
      LEFT JOIN handles h ON h.number = s.number
      WHERE t.id = ?`,
   )
@@ -566,20 +566,20 @@ async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow |
     .first<TransmissionRow>();
 }
 
-// Every poll response, 200 or 204, carries the station's own handle in the
+// Every poll response, 200 or 204, carries the machine's own handle in the
 // Facsimile-Handle header, made then if the address has none. That is how a
-// station claimed before handles existed gets one.
+// machine claimed before handles existed gets one.
 const HANDLE_HEADER = "facsimile-handle";
 
-async function poll(req: Request, env: Env, stationId: string, url: URL): Promise<Response> {
-  const me = await ownStation(req, env, stationId);
+async function poll(req: Request, env: Env, machineId: string, url: URL): Promise<Response> {
+  const me = await ownMachine(req, env, machineId);
   const handle = await ensureHandle(env, me.number);
   const withHandle = (r: Response) => {
     r.headers.set(HANDLE_HEADER, handle);
     return r;
   };
   const wait = Number(url.searchParams.get("wait") ?? 0);
-  const tid = await stub(env, stationId).poll(Number.isFinite(wait) ? Math.min(wait, MAX_WAIT_SECONDS) : 0);
+  const tid = await stub(env, machineId).poll(Number.isFinite(wait) ? Math.min(wait, MAX_WAIT_SECONDS) : 0);
   if (!tid) return withHandle(empty(204));
   const t = await transmissionRow(env, tid);
   if (!t) return withHandle(empty(204));
@@ -598,9 +598,9 @@ async function poll(req: Request, env: Env, stationId: string, url: URL): Promis
 }
 
 async function photo(req: Request, env: Env, tid: string, n: number): Promise<Response> {
-  const me = await requireStation(req, env);
+  const me = await requireMachine(req, env);
   const t = await transmissionRow(env, tid);
-  if (!t || t.station !== me.id) throw new HttpError(404, "not-found");
+  if (!t || t.machine !== me.id) throw new HttpError(404, "not-found");
   if (t.state === "done") throw new HttpError(410, "gone");
   const p = await env.DB.prepare("SELECT photo_id FROM fax_photos WHERE fax_id = ? AND n = ?")
     .bind(t.fax_id, n)
@@ -614,11 +614,11 @@ async function photo(req: Request, env: Env, tid: string, n: number): Promise<Re
 }
 
 async function confirm(req: Request, env: Env, tid: string, outcome: "printed" | "failed"): Promise<Response> {
-  const me = await requireStation(req, env);
-  const t = await env.DB.prepare("SELECT station, state, result FROM transmissions WHERE id = ?")
+  const me = await requireMachine(req, env);
+  const t = await env.DB.prepare("SELECT machine, state, result FROM transmissions WHERE id = ?")
     .bind(tid)
-    .first<{ station: string; state: string; result: string | null }>();
-  if (!t || t.station !== me.id) throw new HttpError(404, "not-found");
+    .first<{ machine: string; state: string; result: string | null }>();
+  if (!t || t.machine !== me.id) throw new HttpError(404, "not-found");
   const machine = stub(env, me.id);
   if (outcome === "printed") {
     if (t.state === "done" && t.result === "OK") return empty(204);
@@ -634,15 +634,15 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
   return empty(204);
 }
 
-async function journal(req: Request, env: Env, stationId: string): Promise<Response> {
-  await ownStation(req, env, stationId);
+async function journal(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
   const rows = await env.DB.prepare(
     `SELECT t.id, f.seq, s.name, s.number, h.handle, t.start, t.result
-     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN stations s ON s.id = f.sender
+     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN machines s ON s.id = f.sender
      LEFT JOIN handles h ON h.number = s.number
-     WHERE t.station = ? ORDER BY t.created DESC LIMIT 100`,
+     WHERE t.machine = ? ORDER BY t.created DESC LIMIT 100`,
   )
-    .bind(stationId)
+    .bind(machineId)
     .all<{
       id: string;
       seq: number;
@@ -669,12 +669,12 @@ type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Res
 
 const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
-  ["POST", /^\/api\/v1\/stations$/, (q, e) => claim(q, e)],
+  ["POST", /^\/api\/v1\/machines$/, (q, e) => claim(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
-  ["GET", /^\/v1\/stations\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
-  ["GET", /^\/v1\/stations\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
+  ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
+  ["GET", /^\/v1\/machines\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
   [
     "GET",
     /^\/v1\/transmissions\/([^/]+)\/photos\/([0-9]{1,2})$/,

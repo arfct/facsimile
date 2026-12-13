@@ -4,12 +4,12 @@ import UIKit
 /// Setup's Printer page: search, pick, print a test sheet, forget. One
 /// printer per phone.
 struct PrinterView: View {
-    @Environment(Station.self) private var station
+    @Environment(Machine.self) private var machine
     @State private var message: String?
     @State private var testing = false
 
     var body: some View {
-        let printer = station.printer
+        let printer = machine.printer
         Form {
             if let note = Self.radioNote(printer.radio) {
                 Section {
@@ -27,7 +27,7 @@ struct PrinterView: View {
                     Button("PRINT TEST SHEET") { Task { await printTest() } }
                         .disabled(!printer.isReady || testing)
                     Button("FORGET PRINTER", role: .destructive) {
-                        station.forgetPrinter()
+                        machine.forgetPrinter()
                         message = nil
                     }
                 }
@@ -85,8 +85,8 @@ struct PrinterView: View {
         message = nil
         defer { testing = false }
         do {
-            guard let rows = TestSheet.rows(station: station.config) else { throw PrinterError.badImage }
-            try await station.printer.print(rows)
+            guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
+            try await machine.printer.print(rows)
         } catch {
             message = error.localizedDescription
         }
@@ -117,11 +117,11 @@ struct PrinterView: View {
     }
 }
 
-/// The test sheet: the station, the date, and a few patterns that show
+/// The test sheet: the machine, the date, and a few patterns that show
 /// whether every dot of the head prints.
 enum TestSheet {
     @MainActor
-    static func rows(station: StationConfig?) -> PrintRows? {
+    static func rows(machine: MachineConfig?) -> PrintRows? {
         let width = CGFloat(PrintRows.dots)
         let height: CGFloat = 232
         let format = UIGraphicsImageRendererFormat()
@@ -147,9 +147,9 @@ enum TestSheet {
             ("FACSIMILE" as NSString).draw(at: CGPoint(x: 0, y: 68), withAttributes: attrs(big))
             ("PRINTER TEST" as NSString).draw(at: CGPoint(x: 0, y: 108), withAttributes: attrs(small))
             var lines: [String] = []
-            if let station {
-                lines.append(station.name.uppercased())
-                lines.append(PhoneNumber.display(station.number))
+            if let machine {
+                lines.append(machine.name.uppercased())
+                lines.append(PhoneNumber.display(machine.number))
             }
             lines.append(Date().formatted(.iso8601.year().month().day().dateSeparator(.dash)))
             for (i, line) in lines.enumerated() {

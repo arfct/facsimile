@@ -53,13 +53,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One sheet, two steps. First the station's name and FAX NO. (and in debug
+ * One sheet, two steps. First the machine's name and FAX NO. (and in debug
  * builds the server) and SEND CODE; then the code texted to the number and
  * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
-    val config by station.config.collectAsState()
+fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
+    val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
     var number by remember(config) { mutableStateOf(config?.number?.let(PhoneNumber::display).orEmpty()) }
@@ -89,10 +89,10 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
         error = null
         scope.launch {
             try {
-                val sent = station.requestCode(number, server.trim())
+                val sent = machine.requestCode(number, server.trim())
                 if (!sent.codeRequired) {
                     // The review account needs no code: claim at once.
-                    station.register(name, sent.number, server.trim(), null)
+                    machine.register(name, sent.number, server.trim(), null)
                     onDone()
                     return@launch
                 }
@@ -112,7 +112,7 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
         error = null
         scope.launch {
             try {
-                station.register(name, to, server.trim(), code)
+                machine.register(name, to, server.trim(), code)
                 onDone()
             } catch (e: ClaimFailure) {
                 error = e.message
@@ -134,12 +134,12 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
     if (sentTo != null || !needsSetup) BackHandler(onBack = ::back)
 
     val to = sentTo
-    val rename = to == null && station.isRename(number, server.trim())
+    val rename = to == null && machine.isRename(number, server.trim())
     val trailing: Pair<String, () -> Unit> = when {
         busy -> (if (to == null && !rename) "SENDING" else "SAVING") to {}
         to != null -> "CLAIM" to { claim(to) }
         rename -> "SAVE" to {
-            station.rename(name)
+            machine.rename(name)
             onDone()
         }
         else -> "SEND CODE" to ::sendCode
@@ -151,7 +151,7 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
-            title = "STATION",
+            title = "MACHINE",
             leading = if (needsSetup) null else "CANCEL" to onDone,
             trailing = trailing,
             trailingEnabled = trailingEnabled,
@@ -224,7 +224,7 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
             val c = config
             if (c != null && c.isRegistered) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("STATION", color = MaterialTheme.colorScheme.secondary)
+                    Text("MACHINE", color = MaterialTheme.colorScheme.secondary)
                     Text(PhoneNumber.display(c.number))
                 }
             }
@@ -247,7 +247,7 @@ fun SetupSheet(station: Station, onPrinter: () -> Unit, onDone: () -> Unit) {
 
 /**
  * The FAX NO. field's keyboard: no capitals, no corrections. Its ?123 page
- * has the digits and +, and the letters page an @, for the address a station
+ * has the digits and +, and the letters page an @, for the address a machine
  * may also be (never named in the app).
  */
 val FaxNumberKeyboard = KeyboardOptions(
@@ -264,12 +264,12 @@ val FaxNumberKeyboard = KeyboardOptions(
  * that fits.
  */
 @Composable
-fun WidgetPreviews(station: Station, short: Boolean = false, onDone: () -> Unit) {
+fun WidgetPreviews(machine: Machine, short: Boolean = false, onDone: () -> Unit) {
     BackHandler(onBack = onDone)
     val density = LocalDensity.current
-    val fax = remember { station.store.latest() }
+    val fax = remember { machine.store.latest() }
     val source = remember(fax, short) {
-        fax?.let { station.image(it) }?.let { if (short) Bitmap.createBitmap(it, 0, 0, it.width, minOf(it.height, 160)) else it }
+        fax?.let { machine.image(it) }?.let { if (short) Bitmap.createBitmap(it, 0, 0, it.width, minOf(it.height, 160)) else it }
     }
     // Widths in dp of a 2x2, 3x2 and 4x2 widget on a phone; the same height.
     val sizes = listOf("SMALL" to 150, "MEDIUM" to 230, "LARGE" to 340)

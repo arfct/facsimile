@@ -77,7 +77,7 @@ android {
         applicationId = "com.artifact.facsimile"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
+        versionCode = 4
         versionName = "0.1.0"
         buildConfigField("String", "PUBLIC_SERVER", "\"https://facsimile.fyi\"")
     }

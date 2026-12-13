@@ -73,8 +73,8 @@ class DeepLinkTest {
     }
 
     @Test
-    fun stationLearnsItsHandleFromThePoll() {
-        val old = StationConfig("https://facsimile.fyi", "N", "+15105550142", "s", "t")
+    fun machineLearnsItsHandleFromThePoll() {
+        val old = MachineConfig("https://facsimile.fyi", "N", "+15105550142", "s", "t")
         assertNull(old.withHandle(null))
         val learned = old.withHandle(DeepLink.handle(" 7k3m9qxa2f "))
         assertEquals("7K3M9QXA2F", learned?.handle)

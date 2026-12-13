@@ -1,6 +1,6 @@
 # Facsimile for Android
 
-The Android app: a station that receives faxes onto a roll of receipt paper,
+The Android app: a machine that receives faxes onto a roll of receipt paper,
 sends them, a home-screen widget, and a share target. Kotlin, Jetpack Compose,
 Glance. Package `com.artifact.facsimile`, minSdk 29.
 
@@ -54,13 +54,13 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
-  `POST /api/v1/stations`. SEND AGAIN waits 30 seconds after each send
+  `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send
   (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. The server's
   answers map to the iOS sheet's messages (`ClaimFailure` in `Claim.kt`):
   `403 code-rejected` and `400 bad-code` are a wrong or expired code, `429`
   too many codes, `503` codes cannot be sent, `400 bad-number` not a fax no.,
   and a network failure no connection. A send answered `403 unverified` (a
-  station claimed before verification) says to claim the number again.
+  machine claimed before verification) says to claim the number again.
 - **Email addresses (hidden).** Anything with an `@` typed as the FAX NO. in
   setup, or as a typed recipient in the compose sheet, is taken as an email
   address: checked simply (one `@`, a dotted domain, at most 254 characters)
@@ -70,8 +70,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   mentions email; the FAX NO. field's keyboard can type an `@`. The system
   contact picker offers phone numbers only, so a contact's email address is
   typed.
-- **Receiving.** The station registers as a `phone` station 384 dots wide.
-  While the app is open it long-polls `/v1/stations/{id}/poll?wait=25`; when
+- **Receiving.** The machine registers as a `phone` machine 384 dots wide.
+  While the app is open it long-polls `/v1/machines/{id}/poll?wait=25`; when
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
   rendered in an off-screen WebView loading the bundled renderer, captured at
   384 dots, thresholded to black and white, saved as a PNG, and confirmed with
@@ -92,14 +92,14 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   cropped to the widget's size before it goes to RemoteViews.
   The widget has no background of its own: the wallpaper shows around the
   print.
-- **Sending and sharing.** The TO sheet lists MYSELF (the station's own
+- **Sending and sharing.** The TO sheet lists MYSELF (the machine's own
   number), saved people and recent recipients, a row for a typed number, and
   CHOOSE A CONTACT, which opens the system's contact picker for a phone number
   (`ACTION_PICK` on `Phone.CONTENT_URI`). The app holds no contacts permission:
   the picker grants read access to the one row chosen, and the app reads its
   name, number and label. A number that will not convert says so and asks for
   it typed. The picked name is kept on the phone with the recent recipients
-  once a fax is sent. Numbers become E.164 using the region of the station's
+  once a fax is sent. Numbers become E.164 using the region of the machine's
   own number. Only the number a fax is addressed to leaves the phone. Photos
   are scaled to 576 px wide. The app is a share target for text and images,
   and publishes recent recipients as sharing shortcuts, so they appear by name
@@ -111,7 +111,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   them case-insensitively (I and L read as 1, O as 0; names cut to 32
   characters), against `docs/fixtures/deep-links.json`, which the iOS tests
   read too. Another kind or a bad handle just opens the app. A link opened
-  before setup is kept and opens once the station is claimed. Saved people are
+  before setup is kept and opens once the machine is claimed. Saved people are
   `people.json` in the app's storage and the PEOPLE section of the recipient
   picker; a fax to one is sent to `~HANDLE`. Long press on a fax whose sender
   has a handle offers REPLY and ADD SENDER, in one menu with PRINT when a
@@ -123,7 +123,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 - **Token.** Encrypted with an AES-GCM key held in the Android Keystore, never
   in a plain file. (EncryptedSharedPreferences is deprecated; this is the same
   idea without the library.)
-- **Receipt printer.** STATION > PRINTER attaches one CTP500 per phone
+- **Receipt printer.** MACHINE > PRINTER attaches one CTP500 per phone
   (`Printer.kt`). Low Energy printers are found by scanning and speak the cat
   dialect (service AE30 or AF30, MTU 247, the printer's pause and resume
   honoured). A Classic printer is paired in Bluetooth settings first, then
@@ -150,12 +150,12 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 
 | Extra | Does |
 |---|---|
-| `reset=1` | Forget the station, every saved fax and the recent recipients. |
+| `reset=1` | Forget the machine, every saved fax and the recent recipients. |
 | `server=URL` | The server to register with. |
 | `name=…` `number=…` | Ask for a code for this number (or address), claim it with `code`, and skip setup. |
 | `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
-| `skip_setup=1` | Do not open setup when there is no station. |
-| `fake_station=1` | Take a made-up claimed station without the server, for screens (sending fails). |
+| `skip_setup=1` | Do not open setup when there is no machine. |
+| `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |

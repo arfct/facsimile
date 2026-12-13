@@ -41,7 +41,7 @@ class ApiClient(server: String, private val token: String? = null) {
     suspend fun register(name: String, number: String, code: String?, kind: String = "phone", width: Int = 384): Registration {
         val body = JSONObject().put("name", name).put("number", number).put("kind", kind).put("width", width)
         if (code != null) body.put("code", code)
-        val text = request("POST", "/api/v1/stations", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
+        val text = request("POST", "/api/v1/machines", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
         return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
     }
@@ -64,11 +64,11 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Receiving
 
-    /** A poll's transmission JSON (null for `204`) and this station's handle from the `Facsimile-Handle` header. */
+    /** A poll's transmission JSON (null for `204`) and this machine's handle from the `Facsimile-Handle` header. */
     data class Poll(val text: String?, val handle: String?)
 
-    suspend fun poll(stationId: String, wait: Int = 25): Poll {
-        val r = request("GET", "/v1/stations/$stationId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
+    suspend fun poll(machineId: String, wait: Int = 25): Poll {
+        val r = request("GET", "/v1/machines/$machineId/poll?wait=$wait", null, null, auth = true, expect = setOf(200, 204), readTimeoutMs = (wait + 20) * 1000)
         return Poll(if (r.status == 204 || r.text.isBlank()) null else r.text, DeepLink.handle(r.handle))
     }
 
@@ -128,7 +128,7 @@ class ApiClient(server: String, private val token: String? = null) {
 
     companion object {
         private const val JSON = "application/json"
-        /** Every poll response, 200 or 204, names the station's own handle here. */
+        /** Every poll response, 200 or 204, names the machine's own handle here. */
         const val HANDLE_HEADER = "Facsimile-Handle"
 
         /** The error text from a JSON body `{ "error": … }` or the raw body. */

@@ -4,7 +4,7 @@ import UIKit
 /// Sends a fax: scales and uploads the photos, then posts the HTML. The share
 /// extension and the app's FACSIMILE_SEND_TEST hook both use this.
 struct Sender: Sendable {
-    var config: StationConfig
+    var config: MachineConfig
 
     enum Failure: LocalizedError {
         case notRegistered
@@ -14,7 +14,7 @@ struct Sender: Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .notRegistered: "STATION NOT REGISTERED"
+            case .notRegistered: "MACHINE NOT REGISTERED"
             case .noRecipient: "NO FAX NO."
             case .badServer: "BAD SERVER ADDRESS"
             case .photoTooLarge: "PHOTO OVER 2 MB"
@@ -22,9 +22,9 @@ struct Sender: Sendable {
         }
     }
 
-    /// A 403 `unverified` from the server: this station was claimed before
+    /// A 403 `unverified` from the server: this machine was claimed before
     /// claims needed a code, and may receive but not send.
-    static let unverifiedText = "NOT SENT. THIS STATION'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
+    static let unverifiedText = "NOT SENT. THIS MACHINE'S FAX NO. IS NOT VERIFIED. CLAIM IT AGAIN WITH A CODE TO SEND."
 
     static func isUnverified(_ error: Error) -> Bool {
         guard let api = error as? APIError else { return false }

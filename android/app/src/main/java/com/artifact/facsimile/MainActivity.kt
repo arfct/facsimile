@@ -13,9 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The roll, and the sheets over it: STATION, PRINTER, FAX, ADD and (debug) WIDGETS.
+ * The roll, and the sheets over it: MACHINE, PRINTER, FAX, ADD and (debug) WIDGETS.
  * Opens links to a person (`https://facsimile.fyi/to/…`, `facsimile://to/…`):
- * the add sheet, or after setup when there is no station yet.
+ * the add sheet, or after setup when there is no machine yet.
  */
 class MainActivity : ComponentActivity() {
     enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, PRINTER }
@@ -23,40 +23,40 @@ class MainActivity : ComponentActivity() {
     private var sheet by mutableStateOf(Sheet.NONE)
     private var adding by mutableStateOf<DeepLink?>(null)
     private var composeTo by mutableStateOf<Recipient?>(null)
-    private lateinit var station: Station
+    private lateinit var machine: Machine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        station = Station.get(this)
+        machine = Machine.get(this)
         FaxRenderer.attachHost(findViewById<ViewGroup>(android.R.id.content))
         if (savedInstanceState == null) {
             handleDebug(intent)
             handleLink(intent)
         }
         val registering = BuildConfig.DEBUG && intent?.getStringExtra("number") != null
-        if (station.needsSetup && sheet == Sheet.NONE && !DebugHooks.skipSetup && !registering) sheet = Sheet.SETUP
-        if (!station.needsSetup) PollWorker.schedule(this)
+        if (machine.needsSetup && sheet == Sheet.NONE && !DebugHooks.skipSetup && !registering) sheet = Sheet.SETUP
+        if (!machine.needsSetup) PollWorker.schedule(this)
         setContent {
             FacsimileTheme {
-                val config by station.config.collectAsState()
-                val people by station.people.collectAsState()
-                // A link kept from before setup opens once the station is claimed and setup is closed.
+                val config by machine.config.collectAsState()
+                val people by machine.people.collectAsState()
+                // A link kept from before setup opens once the machine is claimed and setup is closed.
                 LaunchedEffect(config?.isRegistered, sheet) {
                     if (config?.isRegistered == true && sheet == Sheet.NONE) {
-                        station.pendingLink?.let {
-                            station.pendingLink = null
+                        machine.pendingLink?.let {
+                            machine.pendingLink = null
                             open(it)
                         }
                     }
                 }
                 RollScreen(
-                    station,
+                    machine,
                     onSetup = { sheet = Sheet.SETUP },
                     onCompose = { composeTo = null; sheet = Sheet.COMPOSE },
                     onReply = { from ->
                         val handle = from.handle ?: return@RollScreen
-                        composeTo = station.people.value.firstOrNull { it.handle == handle }?.recipient
+                        composeTo = machine.people.value.firstOrNull { it.handle == handle }?.recipient
                             ?: Recipient(from.name, "~$handle")
                         sheet = Sheet.COMPOSE
                     },
@@ -64,19 +64,19 @@ class MainActivity : ComponentActivity() {
                 )
                 when (sheet) {
                     Sheet.NONE -> Unit
-                    Sheet.SETUP -> SetupSheet(station, onPrinter = { sheet = Sheet.PRINTER }) { sheet = Sheet.NONE }
-                    Sheet.COMPOSE -> ComposeSheet(station, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
+                    Sheet.SETUP -> SetupSheet(machine, onPrinter = { sheet = Sheet.PRINTER }) { sheet = Sheet.NONE }
+                    Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
                             link = link,
                             saved = people.firstOrNull { it.handle == link.handle },
                             onAdd = { person ->
-                                station.save(person)
+                                machine.save(person)
                                 adding = null
                                 sheet = Sheet.NONE
                             },
                             onFax = { person ->
-                                station.save(person)
+                                machine.save(person)
                                 adding = null
                                 composeTo = person.recipient
                                 sheet = Sheet.COMPOSE
@@ -84,9 +84,9 @@ class MainActivity : ComponentActivity() {
                             onCancel = { adding = null; sheet = Sheet.NONE },
                         )
                     }
-                    Sheet.WIDGETS -> WidgetPreviews(station) { sheet = Sheet.NONE }
-                    Sheet.WIDGETS_SHORT -> WidgetPreviews(station, short = true) { sheet = Sheet.NONE }
-                    Sheet.PRINTER -> PrinterSheet { sheet = if (station.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.WIDGETS -> WidgetPreviews(machine) { sheet = Sheet.NONE }
+                    Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
+                    Sheet.PRINTER -> PrinterSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
         }
@@ -103,11 +103,11 @@ class MainActivity : ComponentActivity() {
     private fun handleLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val link = DeepLink.parse(intent.dataString)
-        logInfo(Tag.STATION, if (link == null) "Ignored a link that is not to a person" else "Link to ${link.handle}")
+        logInfo(Tag.MACHINE, if (link == null) "Ignored a link that is not to a person" else "Link to ${link.handle}")
         if (link == null) return
-        if (station.needsSetup) {
-            // Kept until the station is claimed; setup opens as it would anyway.
-            station.pendingLink = link
+        if (machine.needsSetup) {
+            // Kept until the machine is claimed; setup opens as it would anyway.
+            machine.pendingLink = link
             return
         }
         open(link)
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDebug(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
-        DebugHooks.run(this, station, intent) { show ->
+        DebugHooks.run(this, machine, intent) { show ->
             sheet = when (show) {
                 "setup" -> Sheet.SETUP
                 "compose" -> Sheet.COMPOSE
@@ -134,15 +134,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        station.reload()
-        station.startPolling()
+        machine.reload()
+        machine.startPolling()
         // A fax that did not print is printed now if the printer is there.
         Printer.get(this).connectIfWaiting()
     }
 
     override fun onPause() {
         super.onPause()
-        station.stopPolling()
+        machine.stopPolling()
     }
 
     override fun onDestroy() {

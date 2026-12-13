@@ -35,14 +35,14 @@ describe("handles", () => {
   it("gives one handle per address on the claim", async () => {
     const a = await claim("Margot");
     const h = await handleOf(a);
-    // A second station on the same number gets the same handle.
+    // A second machine on the same number gets the same handle.
     const b = await claim("Margot two", a.number);
     expect(b.handle).toBe(h);
     const other = await claim("Nicholas");
     expect(await handleOf(other)).not.toBe(h);
   });
 
-  it("makes a handle on the poll for a station claimed before handles", async () => {
+  it("makes a handle on the poll for a machine claimed before handles", async () => {
     const s = await claim("Old");
     await env.DB.prepare("DELETE FROM handles WHERE number = ?").bind(s.number).run();
     const r = await poll(s);
@@ -54,7 +54,7 @@ describe("handles", () => {
     expect((await poll(s)).headers.get("facsimile-handle")).toBe(h);
   });
 
-  it("delivers a fax to ~handle at every station on the address", async () => {
+  it("delivers a fax to ~handle at every machine on the address", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const second = await claim("Nicholas iPad", nicholas.number);
@@ -136,7 +136,7 @@ describe("handles", () => {
     await send(margot, [nicholas.number], HTML);
     const t = (await (await poll(nicholas)).json()) as { from: Record<string, unknown> };
     expect(t.from.handle).toBe(margot.handle);
-    const j = await call(`/v1/stations/${nicholas.id}/journal`, { token: nicholas.token });
+    const j = await call(`/v1/machines/${nicholas.id}/journal`, { token: nicholas.token });
     const journal = (await j.json()) as { transmissions: { from: Record<string, unknown> }[] };
     expect(journal.transmissions[0]?.from.handle).toBe(margot.handle);
   });
