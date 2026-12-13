@@ -107,7 +107,7 @@ function draw() {
     const sx = Math.round(X(2006.25)), top = Math.round(Y(1600)), low = Math.round(Y(Math.max(home(2006), portable(2006)))) - 8;
     for (let y = top + 4; y < low; y += 3) g.fillRect(sx, y, 1, 1);
     g.font = "700 10px Mono";
-    const t = "SMARTPHONE FAD", tw = g.measureText(t).width;
+    const t = '"SMARTPHONE" FAD', tw = g.measureText(t).width;
     g.fillStyle = "#fff"; g.fillRect(sx + 1 - tw, top - 10, tw + 6, 13);
     g.fillStyle = "#000"; g.fillText(t, sx + 4 - tw, top);
   }
