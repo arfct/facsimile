@@ -1,0 +1,171 @@
+{
+  "id": "netum-nt-861",
+  "name": "NETUM NT-861",
+  "kind": "receipt-printer",
+  "identity": {
+    "seller": "NETUM",
+    "firmwareMaker": "ZYWELL",
+    "firmwareModel": "P80-Serials",
+    "firmwareVersion": "2.61ER1_hwv30",
+    "firmwareDate": "2026-03-16",
+    "reportsAs": "EPSON TM-m30-ii"
+  },
+  "match": {
+    "bluetoothNames": ["TM-m30III"],
+    "usb": [{ "vendorId": "04b8", "productId": "0e20" }],
+    "identityReplies": { "GS I 66": "ZYWELL", "GS I 67": "P80-Serials" }
+  },
+  "paper": {
+    "widthMm": 80,
+    "printWidthMm": 72,
+    "dotsPerRow": 576,
+    "cutter": true
+  },
+  "dialect": "escpos",
+  "transports": {
+    "usb": { "class": "printer", "out": "01", "in": "81" },
+    "bluetoothClassic": { "profile": "SPP", "pin": "0000" },
+    "bluetoothLowEnergy": null,
+    "network": {
+      "port": 9100,
+      "dhcp": true,
+      "fallbackAddress": "192.168.1.100",
+      "webPort": 80,
+      "webPages": ["ip_info.htm", "ip_config.htm", "prt_status.htm", "prt_test.htm"]
+    }
+  },
+  "status": {
+    "request": "10 04 01",
+    "online": "16",
+    "readTimeoutMs": 1500
+  },
+  "settingsWrites": {
+    "restartsAfterEach": true,
+    "backOnUsbWithinMs": 5000,
+    "backOnNetworkAfterMs": 4700
+  },
+  "commands": {
+    "cutterAlarm": {
+      "label": "Beep after each cut",
+      "bytes": "1F 1B 1F E0 13 14 {enabled} {count} {time} {mode} 0A 00",
+      "fields": {
+        "enabled": { "type": "bool", "factory": true },
+        "count": { "type": "byte", "factory": 4, "label": "Alarm counter" },
+        "time": { "type": "byte", "factory": 2, "label": "Alarm time, in 50 ms" },
+        "mode": { "type": "byte", "factory": 3, "label": "Alarm mode" }
+      },
+      "selfTest": "Cutter with Alarm",
+      "verified": "self-test",
+      "examples": [
+        {
+          "values": { "enabled": false, "count": 4, "time": 2, "mode": 3 },
+          "bytes": "1F 1B 1F E0 13 14 00 04 02 03 0A 00"
+        }
+      ]
+    },
+    "idleAlarm": {
+      "label": "Beep while a cut receipt is left in the printer",
+      "bytes": "1F 1B 1F E2 13 14 {enabled} {waitSeconds} {onSeconds} {offSeconds} 0A 00",
+      "fields": {
+        "enabled": { "type": "bool", "factory": true },
+        "waitSeconds": { "type": "byte", "factory": 10, "label": "Waiting time (s)" },
+        "onSeconds": { "type": "byte", "factory": 3, "label": "Alarm on (s)" },
+        "offSeconds": { "type": "byte", "factory": 25, "label": "Alarm off (s)" }
+      },
+      "selfTest": "Cutter idle Alarm",
+      "verified": "self-test",
+      "examples": [
+        {
+          "values": { "enabled": false, "waitSeconds": 10, "onSeconds": 3, "offSeconds": 25 },
+          "bytes": "1F 1B 1F E2 13 14 00 0A 03 19 0A 00"
+        }
+      ]
+    },
+    "intelligentAlarm": {
+      "label": "Intelligent alarm",
+      "bytes": "1F 1B 1F BC 13 14 {signals} 0A 00",
+      "fields": {
+        "signals": {
+          "type": "bits",
+          "bits": { "beep": { "bit": 0 }, "led": { "bit": 1 } },
+          "factory": null
+        }
+      },
+      "selfTest": null,
+      "verified": "accepted",
+      "examples": [
+        {
+          "values": { "signals": { "beep": false, "led": true } },
+          "bytes": "1F 1B 1F BC 13 14 02 0A 00"
+        }
+      ]
+    },
+    "density": {
+      "label": "Print density",
+      "bytes": "1F 1B 1F 13 14 {level} 0A 00",
+      "fields": {
+        "level": { "type": "byte", "min": 1, "max": 8, "factory": 5 }
+      },
+      "selfTest": "Density Level",
+      "verified": "decoded",
+      "examples": [
+        { "values": { "level": 5 }, "bytes": "1F 1B 1F 13 14 05 0A 00" }
+      ]
+    },
+    "dipSwitches": {
+      "label": "DIP switches",
+      "bytes": "1F 1B 1F BF {switches} 00",
+      "fields": {
+        "switches": {
+          "type": "bits",
+          "bits": {
+            "cutterDisabled": { "bit": 0 },
+            "beeperEnabled": { "bit": 1 },
+            "paper58mm": { "bit": 2 },
+            "chineseOff": { "bit": 3 },
+            "chars42": { "bit": 4 },
+            "virtualCom": { "bit": 5 },
+            "serialBaud": {
+              "bit": 6,
+              "width": 2,
+              "values": { "19200": 0, "9600": 1, "115200": 2, "38400": 3 }
+            }
+          },
+          "factory": {
+            "cutterDisabled": false,
+            "beeperEnabled": true,
+            "paper58mm": false,
+            "chineseOff": true,
+            "chars42": false,
+            "virtualCom": false,
+            "serialBaud": 0
+          }
+        }
+      },
+      "selfTest": "Cutter enable, Beeper enable, Chinese character, Char line FontA/B, USB Port mode",
+      "verified": "accepted",
+      "examples": [
+        {
+          "values": {
+            "switches": {
+              "cutterDisabled": false,
+              "beeperEnabled": false,
+              "paper58mm": false,
+              "chineseOff": true,
+              "chars42": false,
+              "virtualCom": false,
+              "serialBaud": 0
+            }
+          },
+          "bytes": "1F 1B 1F BF 08 00"
+        }
+      ]
+    }
+  },
+  "toggles": [
+    { "id": "beeper", "label": "Beeper", "command": "dipSwitches", "field": "switches", "bit": "beeperEnabled" },
+    { "id": "beepAfterCut", "label": "Beep after each cut", "command": "cutterAlarm", "field": "enabled" },
+    { "id": "beepWhileWaiting", "label": "Beep until the receipt is taken", "command": "idleAlarm", "field": "enabled" },
+    { "id": "intelligentAlarmBeep", "label": "Intelligent alarm beep", "command": "intelligentAlarm", "field": "signals", "bit": "beep" }
+  ]
+}
