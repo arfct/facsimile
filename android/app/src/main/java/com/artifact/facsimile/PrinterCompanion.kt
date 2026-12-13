@@ -96,11 +96,15 @@ class PrinterCompanion private constructor(private val app: Context) {
             done(true)
             return
         }
+        if (!printer.transport.isBluetooth) {
+            done(false)
+            return
+        }
         val filter = when (printer.transport) {
             PrinterTransport.LE -> BluetoothLeDeviceFilter.Builder()
                 .setScanFilter(ScanFilter.Builder().setDeviceAddress(printer.address).build())
                 .build()
-            PrinterTransport.CLASSIC -> BluetoothDeviceFilter.Builder().setAddress(printer.address).build()
+            PrinterTransport.CLASSIC, PrinterTransport.NETWORK -> BluetoothDeviceFilter.Builder().setAddress(printer.address).build()
         }
         val request = AssociationRequest.Builder().addDeviceFilter(filter).setSingleDevice(true).build()
         pending = printer.address

@@ -155,7 +155,7 @@ object RasterJobs {
             Encoding.LEGACY -> raster(image, profile.rowBytes, h)
         }
         return when (profile) {
-            PrinterProfile.NT861 -> RECEIPT_HEADER + body + RECEIPT_FOOTER
+            PrinterProfile.NT861, PrinterProfile.ESCPOS80 -> RECEIPT_HEADER + body + RECEIPT_FOOTER
             else -> PHOMEMO_HEADER + body + PHOMEMO_FOOTER
         }
     }

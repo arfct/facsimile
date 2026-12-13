@@ -38,6 +38,8 @@ import org.json.JSONObject
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
  *     unprinted=1          mark the newest fax on the roll as not printed
  *     fake_printers=1      add three made-up printers (none reachable), the first the default, for screens
+ *     net_printer=host:port  add a network NT-861 at that address, first and the default
+ *                          (10.0.2.2:port is this Mac from the emulator)
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
@@ -82,6 +84,19 @@ object DebugHooks {
                 SavedPrinter("DC:0D:30:AA:01:03", "Stone Printer", PrinterTransport.CLASSIC, PrinterDialect.CAT, enabled = false),
             ), default = "DC:0D:30:AA:01:04")
             logInfo(Tag.DEBUG, "Took three made-up printers")
+        }
+        e("net_printer")?.let { text ->
+            val parsed = NetPrinter.parseAddress(text)
+            if (parsed == null) {
+                logError(Tag.DEBUG, "net_printer: not an address")
+            } else {
+                val address = NetPrinter.formatAddress(parsed.first, parsed.second)
+                val p = Printer.get(context)
+                val rest = p.printers.value.filterNot { BackgroundPrinting.sameAddress(it.address, address) }
+                p.debugReplace(listOf(SavedPrinter(address, "NT-861", PrinterTransport.NETWORK, PrinterDialect.ESCPOS, profile = PrinterProfile.NT861)) + rest, default = address)
+                p.checkLater(address)
+                logInfo(Tag.DEBUG, "Took a network printer at $address")
+            }
         }
         val name = e("name")
         val number = e("number")

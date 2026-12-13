@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -190,15 +194,20 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
             } else {
                 Toggle("ALSO PRINTS FAXES", p.enabled, Modifier.testTag("machine-on")) { printer.setEnabled(p.address, it) }
             }
+            val network = p.transport == PrinterTransport.NETWORK
             Field("MODEL", p.profile.label)
-            Field("CONNECTION", p.transport.label)
-            Field("KIND", p.dialect?.label ?: "NOT KNOWN YET")
+            Field("CONNECTION", p.transport.label, Modifier.testTag("machine-connection"))
+            if (network) {
+                AddressField(p.address) { text -> printer.setAddress(p.address, text) != null }
+            } else {
+                Field("KIND", p.dialect?.label ?: "NOT KNOWN YET")
+            }
             Field(
                 "STATUS",
                 if (!p.enabled) "OFF" else if (waiting > 0 && status.phase != PrinterStatus.Phase.FAILED) "${status.label}, $waiting WAITING" else status.label,
                 Modifier.testTag("machine-status"),
             )
-            Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
+            if (!network) Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
             Toggle("ROTATE", p.rotate, Modifier.testTag("machine-rotate")) { printer.setRotate(p.address, it) }
             if (p.profile.storesBands) {
                 Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
@@ -211,11 +220,12 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 ) { Text("MAKE DEFAULT") }
             }
             Row(Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = { scope.launch { printer.connect(p.address) } }, enabled = !busy && p.enabled) { Text("CONNECT") }
+                TextButton(onClick = { scope.launch { printer.connect(p.address) } }, enabled = !busy && (p.enabled || network)) { Text(if (network) "CHECK" else "CONNECT") }
                 TextButton(onClick = { scope.launch { printer.printTestSheet(p.address) } }, enabled = !busy) { Text("PRINT TEST SHEET") }
                 TextButton(onClick = { printer.remove(p.address) }, enabled = !busy, modifier = Modifier.testTag("machine-remove")) { Text("REMOVE") }
             }
-            if (companion.isSupported && !background && p.enabled) {
+            if (network) Note("A NETWORK PRINTER PRINTS WHEN THE APP IS OPEN OR CHECKS FOR FAXES IN THE BACKGROUND.")
+            if (companion.isSupported && !background && p.enabled && !network) {
                 TextButton(
                     onClick = { turnOnBackground(p, false) },
                     enabled = !busy,
@@ -291,7 +301,7 @@ fun AddMachineSheet(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         SheetBar(title = "ADD MACHINE", leading = "CANCEL" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Note("A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
+            Note("A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN. TURN IT ON, NEAR THIS PHONE OR ON ITS NETWORK.")
             SectionLabel("NEARBY")
             when {
                 !printer.hasBluetooth -> Note("THIS PHONE HAS NO BLUETOOTH.")
@@ -324,8 +334,128 @@ fun AddMachineSheet(onDone: () -> Unit) {
                     Note("A CLASSIC PRINTER IS PAIRED IN THE PHONE'S BLUETOOTH SETTINGS FIRST, THEN SHOWS HERE.")
                 }
             }
+            NetworkSection(onAdded = onDone)
         }
     }
+}
+
+/**
+ * ADD MACHINE's NETWORK: a search of this phone's Wi-Fi /24 for TCP 9100, and an address typed
+ * in. docs/plans/2026-12-13-network-printers.md.
+ */
+@Composable
+private fun NetworkSection(onAdded: () -> Unit) {
+    val context = LocalContext.current
+    val printer = remember { Printer.get(context) }
+    val printers by printer.printers.collectAsState()
+    val found by printer.netFound.collectAsState()
+    val searching by printer.netSearching.collectAsState()
+    val scope = rememberCoroutineScope()
+    var searched by remember { mutableStateOf(false) }
+    var noWifi by remember { mutableStateOf(false) }
+    var address by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { printer.stopNetworkSearch() } }
+
+    SectionLabel("NETWORK")
+    TextButton(
+        onClick = {
+            if (searching) printer.stopNetworkSearch() else {
+                noWifi = !printer.searchNetwork()
+                searched = !noWifi
+            }
+        },
+        modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-net-search"),
+    ) { Text(if (searching) "SEARCHING, TAP TO STOP" else "SEARCH NETWORK") }
+    if (noWifi) Note("CONNECT TO WI-FI TO SEARCH.")
+    val fresh = found.filter { f -> printers.none { BackgroundPrinting.sameAddress(it.address, f.address) } }
+    for (f in fresh) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    printer.addNetwork(f.address, f.profile)
+                    onAdded()
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("printer-net-found"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(NetPrinter.nameFor(f.profile))
+            Text(f.host, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    }
+    if (searched && !searching && fresh.isEmpty()) Note("NOTHING FOUND ON PORT 9100. TRY THE ADDRESS.")
+    OutlinedTextField(
+        value = address,
+        onValueChange = { address = it.trim(); problem = null },
+        label = { Text("ADDRESS") },
+        placeholder = { Text("10.0.5.35 OR HOST:PORT") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().testTag("printer-net-address"),
+    )
+    TextButton(
+        onClick = {
+            val parsed = NetPrinter.parseAddress(address)
+            if (parsed == null) {
+                problem = "NOT AN ADDRESS."
+                return@TextButton
+            }
+            val full = NetPrinter.formatAddress(parsed.first, parsed.second)
+            if (printers.any { BackgroundPrinting.sameAddress(it.address, full) }) {
+                problem = "ALREADY ADDED."
+                return@TextButton
+            }
+            asking = true
+            scope.launch {
+                val probe = printer.probe(address)
+                asking = false
+                if (probe == null) problem = "NO PRINTER AT ${full.uppercase()}."
+                else {
+                    printer.addNetwork(probe.address, probe.profile)
+                    onAdded()
+                }
+            }
+        },
+        enabled = address.isNotBlank() && !asking,
+        modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-net-add"),
+    ) { Text(if (asking) "ASKING" else "ADD") }
+    problem?.let { Note(it) }
+    Note("A NETWORK PRINTER TAKES ESC/POS ON PORT 9100, AS THE NETUM NT-861 DOES OVER ETHERNET.")
+}
+
+/** A network printer's ADDRESS, tapped to change. [save] returns false when the address is refused. */
+@Composable
+private fun AddressField(address: String, save: (String) -> Boolean) {
+    var editing by remember { mutableStateOf(false) }
+    var text by remember(address) { mutableStateOf(address) }
+    var refused by remember { mutableStateOf(false) }
+    if (!editing) {
+        Row(
+            Modifier.fillMaxWidth().clickable { editing = true }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("machine-address"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("ADDRESS", color = MaterialTheme.colorScheme.secondary)
+            Text(address.uppercase(), modifier = Modifier.padding(start = 16.dp))
+        }
+        return
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it.trim(); refused = false },
+        label = { Text("ADDRESS") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    )
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { if (save(text)) editing = false else refused = true }) { Text("SAVE") }
+        TextButton(onClick = { text = address; editing = false; refused = false }) { Text("CANCEL") }
+    }
+    if (refused) Note("NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT.")
 }
 
 /** A label and its ON or OFF, tapped to change. */

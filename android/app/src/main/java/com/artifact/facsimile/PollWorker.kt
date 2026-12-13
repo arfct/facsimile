@@ -45,7 +45,8 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         machine.reload()
         val waiting = printer.waitingCount
         if (!BackgroundPrinting.shouldPrintAfterPoll(received, printer.hasEnabled, waiting)) return
-        if (!printer.hasPermission() || !printer.isBluetoothOn) return
+        // A network printer needs neither Bluetooth permission nor Bluetooth on.
+        if (!printer.canPrintNow) return
         try {
             // Allowed from the background for a companion app; without it the print is tried anyway.
             setForeground(PrintNotification.foregroundInfo(applicationContext))

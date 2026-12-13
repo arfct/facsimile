@@ -244,7 +244,9 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
     M02S("M02S", 512, true),
     M02_PRO("M02 PRO", 576, true),
     /** The NETUM NT-861: generic ESC/POS, 576 dots, a cutter. */
-    NT861("NT-861", 576, true);
+    NT861("NT-861", 576, true),
+    /** Any other ESC/POS receipt printer found on the network: 80 mm, 576 dots, GS v 0, a cutter. */
+    ESCPOS80("ESC/POS 80MM", 576, true);
 
     val rowBytes: Int get() = (dots + 7) / 8
 

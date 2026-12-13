@@ -15,6 +15,8 @@ data class WritePacing(val mode: Mode, val chunk: Int, val delayMs: Long) {
         FAST("fast writes"),
         ACKNOWLEDGED("acknowledged writes"),
         PACED("paced writes"),
+        /** A TCP stream to a network printer: large writes, TCP paces them. */
+        NETWORK("network"),
     }
 
     companion object {
@@ -39,6 +41,12 @@ data class WritePacing(val mode: Mode, val chunk: Int, val delayMs: Long) {
                 else -> WritePacing(Mode.PACED, payload, LEGACY_LE_DELAY_MS)
             }
         }
+
+        /** Writes to a network printer: what one TCP write takes at a time. */
+        const val NETWORK_CHUNK = 16_384
+
+        /** A TCP connection to a network printer, any model: no pause of our own. */
+        fun network(): WritePacing = WritePacing(Mode.NETWORK, NETWORK_CHUNK, 0)
 
         /** Bluetooth Classic RFCOMM. */
         fun rfcomm(profile: PrinterProfile): WritePacing = when {

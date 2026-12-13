@@ -53,6 +53,10 @@ internal object PrinterBook {
         return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(enabled = list[i].enabled, rotate = list[i].rotate) }
     }
 
+    /** The printer at [old] now at [new], in its place, with its switches. */
+    fun readdress(list: List<SavedPrinter>, old: String, new: String): List<SavedPrinter> =
+        list.map { if (BackgroundPrinting.sameAddress(it.address, old)) it.copy(address = new) else it }
+
     fun remove(list: List<SavedPrinter>, address: String): List<SavedPrinter> =
         list.filterNot { BackgroundPrinting.sameAddress(it.address, address) }
 
@@ -119,6 +123,12 @@ data class PrintQueues(val waiting: Map<String, List<String>> = emptyMap()) {
     fun done(fax: String, address: String): PrintQueues = with(address, of(address) - fax)
 
     /** [address] is removed or turned off: nothing waits for it. */
+    /** What waited for [old] now waits for [new]. */
+    fun readdress(old: String, new: String): PrintQueues {
+        val list = of(old)
+        return if (list.isEmpty()) this else drop(old).with(new, list)
+    }
+
     fun drop(address: String): PrintQueues =
         PrintQueues(waiting.filterKeys { !BackgroundPrinting.sameAddress(it, address) })
 
