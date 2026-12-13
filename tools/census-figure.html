@@ -1,9 +1,11 @@
 <!doctype html>
 <!--
   Draws site/img/fax-census.png and fax-census-dark.png: a printed chart of
-  fax machines in service, 1965 to 2026, in the page's fictional history.
-  384 dots across, every dot black or white. Open with ?dark=1 for the dark
-  copy. window.figure() returns a PNG data URL scaled to 928 px wide.
+  fax machines in service, 1980 to 2026, in the page's fictional history.
+  Three lines: office machines, home machines and personal (pocket) ones.
+  768 by 384 dots, every dot black or white, scaled by the same 928/384 as
+  the page's other figures. Open with ?dark=1 for the dark copy.
+  window.figure() returns a PNG data URL; window.check() returns key numbers.
 -->
 <meta charset="utf-8">
 <style>
@@ -14,23 +16,19 @@ canvas { image-rendering: pixelated; display: block; }
 </style>
 <canvas id="out"></canvas>
 <script>
-const W = 384, H = 480, OUT_W = 928, OUT_H = Math.round(H * OUT_W / W);
+const W = 768, H = 384, OUT_W = Math.round(W * 928 / 384), OUT_H = Math.round(H * 928 / 384);
 const dark = new URLSearchParams(location.search).has("dark");
+const Y0 = 1980, Y1 = 2026, YMAX = 2000;
 
-// Millions of machines in service. Fiction, shaped to the page's story:
-// slow growth, fax mania from 2000, desk machines peak in 2006, the pocket
-// nanofax arrives in 2001 and passes them in 2011.
-function desk(y) {
-  const rise = 18 * Math.exp((y - 1997) * 0.18) * Math.exp(Math.max(0, y - 2000) * 0.42);
-  const fall = 950 * Math.exp(-(y - 2006) * 0.11);
-  const k = 1 / (1 + Math.exp(-(y - 2006) * 1.6));
-  return y < 2003 ? rise : rise * (1 - k) + fall * k;
-}
-function nano(y) {
-  if (y < 2001) return 0;
-  const f = (t) => 4300 / (1 + Math.exp(-(t - 2016.3) * 0.36));
-  return f(y) - f(2001);
-}
+// Millions of machines in service. Fiction, shaped to the page's story.
+const logistic = (y, top, mid, k) => top / (1 + Math.exp(-(y - mid) * k));
+const fade = (y, from, k) => (y > from ? Math.exp(-(y - from) * k) : 1);
+// Office machines: the 1980s and 1990s, peak about 2001.
+const office = (y) => logistic(y, 420, 1990, 0.3) * fade(y, 2001, 0.07);
+// Home machines: fax mania, the early oughts, peak about 2007.
+const home = (y) => logistic(y, 1250, 2002, 0.42) * fade(y, 2006, 0.1);
+// Personal machines: from 2003, past home machines about 2012.
+const personal = (y) => (y < 2003 ? 0 : logistic(y, 2100, 2015, 0.3) - logistic(2003, 2100, 2015, 0.3));
 
 function draw() {
   const c = document.createElement("canvas");
@@ -38,92 +36,75 @@ function draw() {
   const g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
   g.fillStyle = "#000";
+  const dot = (x, y) => g.fillRect(x, y, 1, 1);
 
   const M = 24;
   g.font = "1000 28px Flex";
-  g.fillText("FAX MACHINES", M, 46);
-  g.fillText("IN SERVICE", M, 74);
+  g.fillText("FAX MACHINES IN SERVICE", M, 46);
   g.font = "400 11px Mono";
-  g.fillText("MILLIONS, 1965 TO 2026", M, 94);
-  for (let x = M; x < W - M; x += 2) g.fillRect(x, 104, 1, 1);
+  g.fillText("MILLIONS, 1980 TO 2026", M, 66);
+  const rh = "OFFICE  /  HOME  /  PERSONAL";
+  g.fillText(rh, W - M - g.measureText(rh).width, 66);
+  for (let x = M; x < W - M; x += 2) dot(x, 76);
 
-  // Plot box.
-  const L = M + 34, R = W - M, T = 150, B = 400, YMAX = 4500, Y0 = 1965, Y1 = 2026;
+  const L = M + 34, R = W - M - 78, T = 118, B = 326;
   const X = (y) => L + (y - Y0) / (Y1 - Y0) * (R - L);
   const Y = (v) => B - v / YMAX * (B - T);
 
-  // Grid and y labels.
   g.font = "400 10px Mono";
-  for (let v = 0; v <= 4000; v += 1000) {
+  for (let v = 0; v <= YMAX; v += 500) {
     const yy = Math.round(Y(v));
-    for (let x = L; x < R; x += 3) g.fillRect(x, yy, 1, 1);
+    if (v) for (let x = L; x < R; x += 3) dot(x, yy);
     const s = String(v);
     g.fillText(s, L - 6 - g.measureText(s).width, yy + 4);
   }
-
-  // Columns: desk as a dot screen, nanofax solid on top, desk outline last,
-  // drawn in the opposite colour where it crosses the solid area.
-  const deskTop = [], nanoTop = [];
-  for (let x = L; x < R; x++) {
-    const yr = Y0 + (x - L) / (R - L) * (Y1 - Y0);
-    deskTop[x] = Math.round(Y(desk(yr)));
-    nanoTop[x] = Math.round(Y(nano(yr)));
-    for (let y = deskTop[x]; y < B; y++) if ((x + y) % 3 === 0 && y % 3 === 0) g.fillRect(x, y, 1, 1);
-  }
-  for (let x = L; x < R; x++) g.fillRect(x, nanoTop[x], 1, B - nanoTop[x]);
-  const px = (x, y, on) => { g.fillStyle = on ? "#000" : "#fff"; g.fillRect(x, y, 1, 1); };
-  for (let x = L; x < R; x++) {
-    const a = deskTop[x], b = x + 1 < R ? deskTop[x + 1] : a;
-    for (let y = Math.min(a, b); y <= Math.max(a, b); y++) {
-      for (const dy of [0, 1]) {
-        const yy = y + dy;
-        if (yy >= B) continue;
-        px(x, yy, !(yy >= nanoTop[x]));
-      }
-    }
-  }
-  g.fillStyle = "#000";
   g.fillRect(L, B, R - L, 2);
-  g.fillRect(L - 1, T - 6, 1, B - T + 8);
 
-  // X labels.
+  // Fax mania: the early oughts, shaded with a light screen behind the lines.
+  const m0 = Math.round(X(2000)), m1 = Math.round(X(2006));
+  for (let x = m0; x <= m1; x++) for (let y = T; y < B; y++) if (x % 4 === 0 && y % 4 === 0) dot(x, y);
+  g.fillRect(m0, T - 12, m1 - m0 + 1, 1);
+  g.fillRect(m0, T - 12, 1, 6); g.fillRect(m1, T - 12, 1, 6);
+  g.font = "700 10px Mono";
+  const lab = "FAX MANIA";
+  g.fillText(lab, (m0 + m1) / 2 - g.measureText(lab).width / 2, T - 18);
+
+  // Lines: a white halo first so crossings stay readable, then the ink.
+  function series(f, width, dash) {
+    g.beginPath();
+    let on = false;
+    for (let x = L; x <= R; x += 0.5) {
+      const v = f(Y0 + (x - L) / (R - L) * (Y1 - Y0));
+      if (v <= 0.5) { on = false; continue; }
+      if (on) g.lineTo(x, Y(v)); else { g.moveTo(x, Y(v)); on = true; }
+    }
+    g.lineJoin = "round";
+    g.setLineDash([]); g.strokeStyle = "#fff"; g.lineWidth = width + 4; g.stroke();
+    g.setLineDash(dash); g.strokeStyle = "#000"; g.lineWidth = width; g.stroke();
+    g.setLineDash([]);
+  }
+  series(office, 1.6, [2, 3]);
+  series(home, 2.2, [7, 4]);
+  series(personal, 4, []);
+  g.fillStyle = "#000";
+
+  // End labels.
+  g.font = "700 11px Mono";
+  const end = (f, name, dy = 0) => g.fillText(name, R + 8, Math.round(Y(f(Y1 - 0.01))) + 4 + dy);
+  end(personal, "PERSONAL");
+  end(home, "HOME", -6);
+  end(office, "OFFICE", 8);
+
+  // X axis.
   g.font = "400 10px Mono";
-  for (const yr of [1965, 1980, 2000, 2026]) {
-    const s = String(yr), xx = X(yr);
-    g.fillRect(Math.round(xx), B + 2, 1, 4);
-    const w = g.measureText(s).width;
-    g.fillText(s, Math.min(R - w, Math.max(L - 4, xx - w / 2)), B + 17);
+  for (const yr of [1980, 1990, 2000, 2010, 2026]) {
+    const s = String(yr), xx = Math.round(X(yr));
+    g.fillRect(xx, B + 2, 1, 4);
+    g.fillText(s, xx - g.measureText(s).width / 2, B + 17);
   }
 
-  // Fax mania bracket over 2000 to 2006.
-  const m0 = Math.round(X(2000)), m1 = Math.round(X(2006)), my = T - 20;
-  g.fillRect(m0, my, m1 - m0 + 1, 1);
-  g.fillRect(m0, my, 1, 6); g.fillRect(m1, my, 1, 6);
-  g.font = "700 10px Mono";
-  const mw = g.measureText("FAX MANIA").width;
-  g.fillText("FAX MANIA", Math.min(R - mw, (m0 + m1) / 2 - mw / 2), my - 6);
-  for (let y = my + 8; y < Y(desk(2006)) - 4; y += 3) g.fillRect(m1, y, 1, 1);
-
-  // Series labels.
-  g.font = "700 11px Mono";
-  const dx = Math.round(X(1983));
-  g.fillText("DESK", dx, Y(desk(1983)) - 30);
-  for (let y = Y(desk(1983)) - 26; y < Y(desk(1983)) - 2; y += 2) g.fillRect(dx + 12, y, 1, 1);
-  const nx = Math.round(X(2009));
-  g.fillText("NANOFAX", nx - 70, Y(nano(2019)) + 6);
-  g.fillRect(nx - 70 + 58, Y(nano(2019)) + 2, Math.round(X(2019)) - (nx - 12), 1);
-
-  // Legend.
-  const ly = B + 40;
-  for (let x = 0; x < 14; x++) for (let y = 0; y < 10; y++) if (x % 3 === 0 && y % 3 === 0) g.fillRect(M + x, ly - 9 + y, 1, 1);
-  g.fillRect(M, ly - 10, 14, 1);
-  g.font = "400 11px Mono";
-  g.fillText("DESK", M + 22, ly);
-  g.fillRect(M + 90, ly - 10, 14, 10);
-  g.fillText("NANOFAX, POCKET", M + 112, ly);
-
-  for (let x = M; x < W - M; x += 2) g.fillRect(x, H - 34, 1, 1);
-  g.fillText("END OF REPORT  /  PAGE 01 OF 01", M, H - 16);
+  for (let x = M; x < W - M; x += 2) dot(x, H - 30);
+  g.fillText("END OF REPORT  /  PAGE 01 OF 01", M, H - 12);
 
   const img = g.getImageData(0, 0, W, H), d = img.data;
   const ink = dark ? 255 : 0, paper = dark ? 0 : 255;
@@ -141,7 +122,17 @@ function draw() {
   return o.toDataURL("image/png");
 }
 
-window.check = () => { let cross = null; for (let y = 2001; y <= 2026; y += 0.1) if (cross === null && nano(y) > desk(y)) cross = y.toFixed(1); return { cross, peak2006: desk(2006) | 0, desk2000: desk(2000) | 0, desk2026: desk(2026) | 0, nano2026: nano(2026) | 0 }; };
-window.figure = async () => { await document.fonts.load("1000 28px Flex"); await document.fonts.load("400 11px Mono"); await document.fonts.load("700 11px Mono"); return draw(); };
+window.check = () => {
+  const peak = (f) => { let b = 0, by = 0; for (let y = Y0; y <= Y1; y += 0.1) if (f(y) > b) { b = f(y); by = y; } return [by.toFixed(1), b | 0]; };
+  let cross = null;
+  for (let y = 2003; y <= Y1; y += 0.1) if (cross === null && personal(y) > home(y)) cross = y.toFixed(1);
+  return { size: [OUT_W, OUT_H], officePeak: peak(office), homePeak: peak(home), personalOverHome: cross, at2026: [office(2026) | 0, home(2026) | 0, personal(2026) | 0] };
+};
+window.figure = async () => {
+  await document.fonts.load("1000 28px Flex");
+  await document.fonts.load("400 11px Mono");
+  await document.fonts.load("700 11px Mono");
+  return draw();
+};
 window.figure();
 </script>

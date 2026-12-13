@@ -539,6 +539,15 @@ figcaption::before {
   margin-bottom: 22px;
 }
 
+/* A landscape figure that spans the column, under a section intro. */
+figure.wide {
+  margin-top: 48px;
+}
+
+figure.wide .sheet.strip {
+  padding: 4% 5%;
+}
+
 .claims {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
