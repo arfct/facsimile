@@ -4,7 +4,7 @@ For Beta App Review (external TestFlight) and App Review. The first part is the
 text for the Notes field. The second part is for us: what is likely to be
 rejected, and what has to be decided before anything is submitted.
 
-## Notes field — 2074 / 4000
+## Notes field — 2427 / 4000
 
 ```
 Facsimile is a small messaging app in the form of a fax machine. A person claims a phone number as a "station". Anyone with a station can send a fax to any claimed number. A fax is text and photos, drawn in black dots 384 across, and shown as a strip of thermal receipt paper that prints down the screen with sound. It does not connect to the telephone network or to real fax machines; "fax" is the app's word for a message.
@@ -24,10 +24,12 @@ WHAT TO KNOW
 - Sound: the print plays three short sounds. They follow the silent switch.
 - There are no purchases, no ads, no analytics and no third-party SDKs.
 - Encryption: HTTPS only.
-- Fax contents are deleted from our server once printed at every station they were sent to, and after three days at most.
+- Fax contents are deleted from our server once printed at every station they were sent to, and after 99 hours at most.
+- Printer: a Bluetooth receipt printer (Core Innovations CTP500) can be attached under the gear on the roll. It is optional. Without one, faxes print on the screen, and review needs no printer.
+- Deleting an account: there is no control in the app yet. https://facsimile.fyi/support#delete says how to have a station and its faxes deleted by email.
 
 CONTACT
-TBD (Nicholas)
+support@artifact.com
 ```
 
 ## Risks, plainly
@@ -38,9 +40,9 @@ TBD (Nicholas)
 
 3. **No blocking or reporting.** Anyone with a station can fax any claimed number, with any text and photo. Guideline 1.2 asks for a way to report content, a way to block a person, contact details, and action on reports within 24 hours. The plan says mute and block are not designed. Expect a rejection from App Review; Beta App Review is usually lighter but applies the same rule.
 
-4. **No account deletion.** Guideline 5.1.1(v) asks for deletion to start in the app. There is no screen and no server endpoint that releases a number or deletes a station.
+4. **Account deletion is by email, not in the app.** Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. There is no screen and no server endpoint that releases a number or deletes a station.
 
-5. **No privacy policy in the app, and the page is not live.** Guideline 5.1.1(i) asks for the link in the app and in App Store Connect. `https://facsimile.fyi/privacy` does not exist yet.
+5. **No privacy policy in the app.** Guideline 5.1.1(i) asks for the link in the app and in App Store Connect. `https://facsimile.fyi/privacy` is live (200 on 2026-12-12). Whether a screen in `ios/` links to it was not checked again.
 
 6. **A feature the app does not mention.** An email address can be claimed and faxed. Guideline 2.3.1 forbids hidden features, so the Notes field tells review about it. The listing, What to Test and the screenshots do not mention it, as decided.
 
