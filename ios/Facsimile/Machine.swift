@@ -64,12 +64,22 @@ final class Machine {
         return current.number == number && current.server == server
     }
 
-    /// Renames the machine set up already, keeping its claim.
-    func rename(_ name: String) throws {
-        guard var current = config else { return }
-        current.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Renames the machine set up already, keeping its claim: on the server
+    /// first, as faxes it sends are headed with the server's name, then here.
+    func rename(_ name: String) async throws {
+        guard var current = config, let client = APIClient(config: current) else { return }
+        let name = try RenameFailure.check(name)
+        if name == current.name { return }
+        do {
+            current.name = try await client.rename(name: name)
+        } catch {
+            let failure = RenameFailure.from(error)
+            Log.machine.error("Rename failed: \(String(describing: failure), privacy: .public)")
+            throw failure
+        }
         try store.saveConfig(current)
         config = current
+        Log.machine.info("Renamed machine")
     }
 
     /// Step 2 of setup: claims `number` for this phone with the code texted to

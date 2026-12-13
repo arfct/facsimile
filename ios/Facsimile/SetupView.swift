@@ -100,10 +100,12 @@ struct SetupView: View {
 
     @ViewBuilder private var numberStep: some View {
         Section {
-            TextField("NAME", text: $name)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("setup-name")
+            if machine.config?.isRegistered == true {
+                // Set up already: the name is a row of its own, saved with SAVE.
+                LabeledContent("NAME") { nameField.multilineTextAlignment(.trailing) }
+            } else {
+                nameField
+            }
             TextField("FAX NO.", text: $number)
                 // Digits first, and an @ reachable (the phone pad has none).
                 .keyboardType(.numbersAndPunctuation)
@@ -123,6 +125,19 @@ struct SetupView: View {
                 .autocorrectionDisabled()
         }
         #endif
+    }
+
+    private var nameField: some View {
+        TextField("NAME", text: $name)
+            .textInputAutocapitalization(.characters)
+            .autocorrectionDisabled()
+            .submitLabel(machine.isRename(number: number, server: server) ? .done : .next)
+            .accessibilityIdentifier("setup-name")
+            .onSubmit {
+                if !busy, !blankName, machine.isRename(number: number, server: server) {
+                    Task { await save() }
+                }
+            }
     }
 
     // MARK: Step 2
@@ -175,8 +190,9 @@ struct SetupView: View {
                 case .number:
                     if machine.isRename(number: number, server: server) {
                         // The same machine re-saving its name keeps its claim.
-                        Button("SAVE") { save() }
+                        Button("SAVE") { Task { await save() } }
                             .disabled(blankName)
+                            .accessibilityIdentifier("setup-save")
                     } else {
                         Button("SEND CODE") { Task { await sendCode() } }
                             .disabled(blankName || number.isEmpty)
@@ -195,9 +211,12 @@ struct SetupView: View {
 
     // MARK: Actions
 
-    private func save() {
+    private func save() async {
+        busy = true
+        error = nil
+        defer { busy = false }
         do {
-            try machine.rename(name)
+            try await machine.rename(name)
             dismiss()
         } catch {
             self.error = error.localizedDescription

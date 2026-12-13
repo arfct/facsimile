@@ -66,6 +66,22 @@ struct APIClient: Sendable {
         return try JSONDecoder().decode(Registration.self, from: data)
     }
 
+    /// Renames this machine: the name faxes it sends from now on are headed
+    /// with. Returns the name as the server stored it. 400 `bad-name`.
+    func rename(name: String) async throws -> String {
+        let data = try await perform(try renameRequest(name: name), expect: [200]).0
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return body?["name"] as? String ?? name
+    }
+
+    /// `PATCH /api/v1/machines/me` with `{ name }` and the token.
+    func renameRequest(name: String) throws -> URLRequest {
+        var request = makeRequest("PATCH", "/api/v1/machines/me", auth: true)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["name": name])
+        return request
+    }
+
     // MARK: Sending
 
     func uploadPhoto(id: String, jpeg: Data) async throws {
