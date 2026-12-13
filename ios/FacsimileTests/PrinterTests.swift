@@ -325,3 +325,11 @@ struct PrinterLinkTests {
         #expect(PrinterDialect.escpos.label == "ESC/POS")
     }
 }
+
+struct AcknowledgedWriteTests {
+    @Test @MainActor func chunkIsWhatIOSAllowsUpTo180() {
+        #expect(PrinterService.ackedChunk(max: 512) == 180)
+        #expect(PrinterService.ackedChunk(max: 100) == 100)
+        #expect(PrinterService.ackedChunk(max: 0) == 20)
+    }
+}
