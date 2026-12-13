@@ -5,7 +5,7 @@ package com.artifact.facsimile
  * they can be tested: which association is the saved printer's, which are left
  * over from another printer, when a poll should wake the printer, and how
  * often the printer appearing may start a print.
- * docs/plans/2026-12-12-background-printing-android.md has the design.
+ * docs/plans/2026-12-12-background-printing.md (Android section) has the design.
  */
 internal object BackgroundPrinting {
     /** One companion association: its id (-1 before Android 13, which gives none) and its Bluetooth address. */
