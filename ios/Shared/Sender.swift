@@ -6,6 +6,8 @@ import ImageIO
 /// extension and the app's FACSIMILE_SEND_TEST hook both use this.
 struct Sender: Sendable {
     var config: MachineConfig
+    /// Where a copy of each fax sent is kept for SENT; nil keeps none.
+    var store: FaxStore? = .shared
 
     enum Failure: LocalizedError {
         case notRegistered
@@ -32,25 +34,45 @@ struct Sender: Sendable {
         return api.status == 403 && api.message == "unverified"
     }
 
-    func send(to numbers: [String], form: FaxForm, re: String?, message: String?, images: [UIImage]) async throws -> APIClient.Sent {
+    /// `names` are the names picked for `numbers`, in order, for the SENT copy.
+    func send(to numbers: [String], names: [String?] = [], form: FaxForm, re: String?, message: String?, images: [UIImage]) async throws -> APIClient.Sent {
         guard config.isRegistered else { throw Failure.notRegistered }
         let to = numbers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !to.isEmpty else { throw Failure.noRecipient }
         guard let client = APIClient(config: config) else { throw Failure.badServer }
 
         var photoIDs: [String] = []
+        var jpegs: [Data] = []
         for image in images {
             guard let jpeg = ImageScaler.jpeg(image) else { throw Failure.photoTooLarge }
             let id = UUID().uuidString.lowercased()
             try await client.uploadPhoto(id: id, jpeg: jpeg)
             Log.share.info("Uploaded photo \(id, privacy: .public), \(jpeg.count) bytes")
             photoIDs.append(id)
+            jpegs.append(jpeg)
         }
         let html = Payload.html(form: form, re: re, message: message, photoCount: photoIDs.count)
         let faxID = UUID().uuidString.lowercased()
         let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs)
         Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")
+        keep(id: faxID, sent: sent, to: to, names: names, html: html, jpegs: jpegs)
         return sent
+    }
+
+    /// Writes the SENT copy. A failure here is logged; the fax is sent.
+    private func keep(id: String, sent: APIClient.Sent, to: [String], names: [String?], html: String, jpegs: [Data]) {
+        guard let store else { return }
+        let fax = SentFax(
+            id: id, ref: sent.ref, sentAt: Date(),
+            from: Party(name: config.name.uppercased(), number: SentStatus.mask(config.number), handle: config.handle),
+            photos: jpegs.count,
+            recipients: SentStatus.initial(addresses: to, names: names, response: sent.recipients))
+        do {
+            try store.saveSent(fax, html: html, jpegs: jpegs)
+            Log.share.info("Kept fax \(id, privacy: .public) for SENT")
+        } catch {
+            Log.share.error("Could not keep fax \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
     }
 }
 

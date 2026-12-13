@@ -27,8 +27,12 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|machine|add-machine|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
-///                                  machine (or printer): the first printer's page; picker: the FAX sheet on TO;
+///     FACSIMILE_SENT_FIXTURES=1    keep three made-up sent faxes, as Sender keeps
+///                                  them, with each status (no server)
+///     FACSIMILE_ROLL=sent          open the roll on SENT
+///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
+///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
+///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
@@ -55,11 +59,13 @@ enum DebugHooks {
     }
 
     /// FACSIMILE_SHOW=machine (or printer): FAX NUMBER opens on the first
-    /// printer's page (ON SCREEN's with none); add-machine: on ADD MACHINE.
+    /// printer's page (ON SCREEN's with none); add-machine: on ADD MACHINE;
+    /// reader: on the e-reader's page.
     static func opensPage(machine: Machine) -> SetupView.Page? {
         switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
         case "machine", "printer": .machine(machine.printer.printers.first?.id)
         case "add-machine": .addMachine
+        case "reader": .reader
         default: nil
         }
     }
@@ -70,6 +76,7 @@ enum DebugHooks {
         let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
             try? store.removeAllFaxes()
+            try? store.removeAllSent()
             try? FileManager.default.removeItem(at: store.configURL)
             try? FileManager.default.removeItem(at: store.recentsURL)
             try? FileManager.default.removeItem(at: store.peopleURL)
@@ -111,6 +118,9 @@ enum DebugHooks {
             ], default: m02)
             Log.debug.info("Added three made-up printers")
         }
+        if env["FACSIMILE_SENT_FIXTURES"] == "1" {
+            loadSentFixtures(into: machine)
+        }
         if env["FACSIMILE_UNPRINTED"] == "1" {
             for fax in machine.faxes { machine.mark(fax.id, unprinted: true) }
             Log.debug.info("Marked \(machine.faxes.count) faxes unprinted")
@@ -127,12 +137,20 @@ enum DebugHooks {
         if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
         }
+        if let host = env["FACSIMILE_READER_HOST"] {
+            do {
+                try await machine.installReader(host: host)
+                Log.machine.info("Reader installed at \(host, privacy: .public)")
+            } catch {
+                Log.machine.error("Reader not installed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
             await UIApplication.shared.open(link)
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer", "machine", "add-machine": showPrinter()
+        case "printer", "machine", "add-machine", "reader": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)
@@ -158,6 +176,39 @@ enum DebugHooks {
         machine.reload()
         WidgetCenter.shared.reloadAllTimelines()
         Log.debug.info("Loaded \(urls.count) fixtures; roll has \(machine.faxes.count)")
+    }
+
+    /// Three sent faxes as `Sender` keeps them, one OK, one WAITING to two
+    /// recipients, one UNCLAIMED, with a photo; drawn when SENT shows.
+    static func loadSentFixtures(into machine: Machine) {
+        let store = machine.store
+        let from = Party(name: machine.config?.name.uppercased() ?? "MARGOT",
+                         number: SentStatus.mask(machine.config?.number ?? "+15105550142"),
+                         handle: machine.config?.handle)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 500)).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 500))
+            UIColor.black.setFill()
+            for i in 0..<9 { ctx.fill(CGRect(x: 40 + i * 95, y: 40 + i * 40, width: 60, height: 420 - i * 40)) }
+        }
+        let jpeg = ImageScaler.jpeg(photo).map { [$0] } ?? []
+        let now = Date()
+        let fixtures: [(SentFax, String, [Data])] = [
+            (SentFax(id: "sent-fixture-1", ref: "FX-000101", sentAt: now.addingTimeInterval(-7200), from: from, photos: 0,
+                     recipients: [SentRecipient(to: "+14155550188", name: "Dan", status: .ok)]),
+             Payload.html(form: .standard, re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
+            (SentFax(id: "sent-fixture-2", ref: "FX-000102", sentAt: now.addingTimeInterval(-1800), from: from, photos: jpeg.count,
+                     recipients: [SentRecipient(to: "~7K3M9QXA2F", name: "Margot", status: .ok),
+                                  SentRecipient(to: "+14155550123", name: "Studio", status: .waiting)]),
+             Payload.html(form: .stamp, re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
+            (SentFax(id: "sent-fixture-3", ref: "FX-000103", sentAt: now.addingTimeInterval(-60), from: from, photos: 0,
+                     recipients: [SentRecipient(to: "+14155550199", name: nil, status: .unclaimed)]),
+             Payload.html(form: .none, re: nil, message: "Is this thing on?", photoCount: 0), []),
+        ]
+        for (fax, html, jpegs) in fixtures where !store.listSent().contains(where: { $0.id == fax.id }) {
+            try? store.saveSent(fax, html: html, jpegs: jpegs)
+        }
+        machine.reload()
+        Log.debug.info("Kept \(fixtures.count) sent fixtures; SENT has \(machine.sent.count)")
     }
 
     /// Renders each of `window.facsimileSamples` through the same path a

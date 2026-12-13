@@ -72,10 +72,11 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
 | `FACSIMILE_LINK=url` | Open this link from inside the app after launch |
+| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this host, as its INSTALL button does (`localhost:<port>` for a stand-in file server) |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|compose\|picker\|widgets\|widgets-short` | Open setup, the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code

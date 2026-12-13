@@ -18,6 +18,26 @@ struct RollView: View {
     @State private var printedRows: CGFloat = 0
     @State private var tailRows: CGFloat = 0
     @State private var feedTask: Task<Void, Never>?
+    /// RECEIVED or SENT (docs/plans/2026-12-13-sent-faxes.md).
+    @State private var mode: Mode = Self.initialMode
+    @Environment(\.scenePhase) private var scenePhase
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case received
+        case sent
+
+        var id: String { rawValue }
+        var label: String { self == .received ? "RECEIVED" : "SENT" }
+    }
+
+    /// `FACSIMILE_ROLL=sent` in a debug build opens on SENT.
+    private static var initialMode: Mode {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_ROLL"] == "sent" ? .sent : .received
+        #else
+        .received
+        #endif
+    }
 
     /// The paper is 58 mm with 48 mm printed: 384 dots and 24 dots each side.
     static let printDots = 384
@@ -42,7 +62,9 @@ struct RollView: View {
             ZStack(alignment: .bottom) {
                 Palette.ground.ignoresSafeArea()
                 ScrollView(.vertical) {
-                    paper(pt: pt)
+                    Group {
+                        if mode == .sent { sentPaper(pt: pt) } else { paper(pt: pt) }
+                    }
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height - Self.slotHeight, alignment: .bottom)
                 }
@@ -55,8 +77,95 @@ struct RollView: View {
             }
         }
         .onChange(of: machine.printing?.id, initial: true) { _, id in
-            if id != nil { feed() }
+            if id != nil {
+                // A fax coming in is shown coming in.
+                mode = .received
+                feed()
+            }
         }
+        .onChange(of: mode, initial: true) { _, mode in
+            if mode == .sent { machine.refreshSent() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, mode == .sent { machine.refreshSent() }
+        }
+    }
+
+    // MARK: Sent
+
+    /// The faxes this phone sent, on the same paper, newest nearest the slot.
+    /// They do not print: no feed, no menu.
+    private func sentPaper(pt: CGFloat) -> some View {
+        let width = CGFloat(Self.paperDots) * pt
+        return VStack(spacing: 0) {
+            if machine.sent.isEmpty {
+                Text("NO FAXES SENT")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.45))
+                    .padding(.bottom, 24)
+                    .accessibilityIdentifier("sent-empty")
+            }
+            ForEach(machine.sent) { fax in
+                sentRow(fax, pt: pt, width: width)
+            }
+            piece(TornPaper(top: true, bottom: false), width: width) {
+                Palette.paper.frame(width: width, height: Self.lip)
+            }
+        }
+    }
+
+    private func sentRow(_ fax: SentFax, pt: CGFloat, width: CGFloat) -> some View {
+        let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
+        let shape = TornPaper(top: true, bottom: true)
+        let inset = CGFloat(Self.marginDots) * pt
+        return piece(shape, width: width) {
+            VStack(spacing: 0) {
+                Palette.paper.frame(width: width, height: Self.headDots * pt)
+                if let image = machine.image(for: fax) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.none)
+                        .antialiased(false)
+                        .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
+                        .frame(width: width)
+                        .background(Palette.paper)
+                } else {
+                    Text(fax.ref)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color(white: 0.45))
+                        .frame(width: width, height: 80)
+                        .background(Palette.paper)
+                }
+                // On the paper fed after the sheet: who it went to and how far it got.
+                VStack(spacing: 3) {
+                    ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
+                        HStack(spacing: 8) {
+                            Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(r.status.label)
+                                .fontWeight(r.status == .ok ? .medium : .semibold)
+                                .accessibilityIdentifier("sent-status")
+                        }
+                    }
+                }
+                .font(.system(size: 10, weight: .regular, design: .monospaced))
+                .foregroundStyle(Color(white: 0.2))
+                .padding(.horizontal, inset)
+                .padding(.vertical, 10)
+                .frame(width: width, alignment: .leading)
+                .frame(minHeight: Self.tailDots * pt)
+                .background(Palette.paper)
+            }
+        }
+        .padding(.bottom, Self.tear)
+        .accessibilityElement()
+        .accessibilityLabel(Self.label(for: fax))
+    }
+
+    static func label(for fax: SentFax) -> String {
+        var parts = ["FAX SENT", fax.ref]
+        for r in fax.recipients { parts.append("TO \(r.display) \(r.status.label)") }
+        return parts.joined(separator: " ")
     }
 
     // MARK: Paper
@@ -168,6 +277,15 @@ struct RollView: View {
                     Image(systemName: "square.and.pencil")
                 }
                 .accessibilityLabel("SEND A FAX")
+                Spacer()
+                Picker("ROLL", selection: $mode) {
+                    ForEach(Mode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                // The housing is dark in either appearance.
+                .environment(\.colorScheme, .dark)
+                .frame(width: 180)
+                .accessibilityIdentifier("roll-mode")
                 Spacer()
                 Button(action: onSetup) {
                     Image(systemName: "gearshape")

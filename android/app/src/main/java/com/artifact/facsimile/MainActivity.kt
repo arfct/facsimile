@@ -18,7 +18,7 @@ import androidx.compose.runtime.setValue
  * the add sheet, or after setup when there is no machine yet.
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     /** The machine whose page is open: a printer's address, or null for ON SCREEN. */
@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
                         machine,
                         onMachine = { machineShown = it; sheet = Sheet.MACHINE },
                         onAddMachine = { sheet = Sheet.ADD_MACHINE },
+                        onReader = { sheet = Sheet.READER },
                     ) { sheet = Sheet.NONE }
                     Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
                     Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
                     Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
+                    Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
         }
@@ -139,6 +141,7 @@ class MainActivity : ComponentActivity() {
                     Sheet.MACHINE
                 }
                 "add_machine" -> Sheet.ADD_MACHINE
+                "reader" -> Sheet.READER
                 else -> sheet
             }
         }

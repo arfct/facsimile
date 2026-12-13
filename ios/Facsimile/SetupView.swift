@@ -43,6 +43,7 @@ struct SetupView: View {
         /// A machine's page: a printer, or ON SCREEN with nil.
         case machine(UUID?)
         case addMachine
+        case reader
     }
 
     var body: some View {
@@ -63,12 +64,21 @@ struct SetupView: View {
                         LabeledContent("MACHINE", value: PhoneNumber.display(config.number))
                     }
                 }
-                if step == .number { MachinesSection() }
+                if step == .number {
+                    MachinesSection()
+                    Section {
+                        NavigationLink(value: Page.reader) {
+                            LabeledContent("E-READER", value: machine.config?.reader == true ? "CROSSPOINT" : "NONE")
+                        }
+                        .accessibilityIdentifier("setup-reader")
+                    }
+                }
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .machine(let id): MachineView(id: id)
                 case .addMachine: AddMachineView()
+                case .reader: ReaderView()
                 }
             }
             .font(.body.monospaced())

@@ -7,4 +7,10 @@
         <domain includeSubdomains="false">localhost</domain>
         <domain includeSubdomains="false">127.0.0.1</domain>
     </domain-config>
+    <!-- The CrossPoint e-reader's file-transfer server is HTTP only
+         (docs/plans/2026-12-13-crosspoint.md, decision 6). Only by this name:
+         an address typed as an IP is refused, and the e-reader sheet says so. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">crosspoint.local</domain>
+    </domain-config>
 </network-security-config>

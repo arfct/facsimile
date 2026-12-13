@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
  * comes out on ([MachinesSection]). As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () -> Unit, onDone: () -> Unit) {
+fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () -> Unit, onReader: () -> Unit, onDone: () -> Unit) {
     val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
@@ -73,6 +73,7 @@ fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
+    val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // SEND AGAIN counts down while step 2 shows.
@@ -232,6 +233,20 @@ fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () 
           }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
             if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine)
+            // The e-reader needs the machine's token, so only once it is claimed.
+            if (to == null && !needsSetup) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !busy, onClick = onReader)
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                        .testTag("setup-reader"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("E-READER", color = MaterialTheme.colorScheme.secondary)
+                    Text(if (reader) "CROSSPOINT" else "NONE")
+                }
+            }
         }
     }
 }

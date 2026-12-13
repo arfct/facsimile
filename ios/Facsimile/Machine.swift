@@ -15,6 +15,8 @@ final class Machine {
     var printing: SavedFax?
     /// Set to show the arrival of a fax already in `faxes`.
     var printQueue: [SavedFax] = []
+    /// Every fax this phone sent and kept, oldest first (docs/plans/2026-12-13-sent-faxes.md).
+    var sent: [SentFax] = []
 
     /// The receipt printers added.
     let printer: PrinterService
@@ -31,6 +33,7 @@ final class Machine {
         self.printer = printer
         self.config = store.loadConfig()
         self.faxes = store.listFaxes()
+        self.sent = store.listSent()
         self.queues = Self.loadQueues(store: store, migrated: printer.migrated, faxes: faxes)
         printer.onReady = { [weak self] id in self?.printUnprinted(on: id) }
         printer.start()
@@ -186,6 +189,9 @@ final class Machine {
             WidgetCenter.shared.reloadAllTimelines()
             arrive(saved)
             sendToPrinter(saved)
+            if config?.reader == true {
+                Task { await sendToReader(transmission: raw, photos: photos) }
+            }
         } catch {
             let reason = error.localizedDescription
             Log.machine.error("Transmission \(tid, privacy: .public) failed: \(reason, privacy: .public)")
@@ -219,6 +225,7 @@ final class Machine {
 
     func reload() {
         faxes = store.listFaxes()
+        sent = store.listSent()
         queues = store.loadQueues()
     }
 
@@ -232,6 +239,84 @@ final class Machine {
         store.saveQueues(queues)
         store.saveUnprinted([])
         return queues
+    }
+
+    // MARK: Sent
+
+    @ObservationIgnored private var sentTask: Task<Void, Never>?
+
+    /// SENT is showing: reread the store (the share extension writes to it),
+    /// draw the faxes not yet drawn, then ask the server how far each got.
+    func refreshSent() {
+        guard sentTask == nil else { return }
+        sentTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.sentTask = nil }
+            self.sent = self.store.listSent()
+            await self.renderSent()
+            await self.reportSent()
+        }
+    }
+
+    private func renderSent() async {
+        for fax in sent where !fax.isRendered {
+            guard let html = store.sentHTML(fax) else { continue }
+            var photos: [String] = []
+            for n in 0..<fax.photos {
+                guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
+                photos.append("data:image/jpeg;base64,\(data.base64EncodedString())")
+            }
+            do {
+                let result = try await FaxRenderer.shared.render(
+                    transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
+                try result.png.write(to: store.sentImageURL(fax), options: .atomic)
+                var next = fax
+                next.width = result.bitmap.width
+                next.height = result.bitmap.height
+                try store.updateSent(next)
+                replaceSent(next)
+                Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
+            } catch {
+                Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func reportSent() async {
+        let client = config.flatMap(APIClient.init(config:))
+        for fax in sent where !fax.isSettled {
+            var next: SentFax?
+            if let gone = SentStatus.expired(fax) {
+                next = gone
+            } else if let client, SentStatus.worthAsking(fax) {
+                do {
+                    if let data = try await client.report(fax: fax.id) {
+                        next = SentStatus.applying(report: data, to: fax)
+                    } else {
+                        next = SentStatus.applyingGone(to: fax)
+                    }
+                } catch {
+                    Log.machine.error("Report on \(fax.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            guard let next, next != fax else { continue }
+            try? store.updateSent(next)
+            replaceSent(next)
+        }
+    }
+
+    private func replaceSent(_ fax: SentFax) {
+        if let i = sent.firstIndex(where: { $0.id == fax.id }) { sent[i] = fax }
+    }
+
+    @ObservationIgnored private var sentImageCache: [String: UIImage] = [:]
+
+    func image(for fax: SentFax) -> UIImage? {
+        guard fax.isRendered else { return nil }
+        if let cached = sentImageCache[fax.id] { return cached }
+        let image = UIImage(contentsOfFile: store.sentImageURL(fax).path)
+        sentImageCache[fax.id] = image
+        return image
     }
 
     // MARK: The printer
@@ -369,6 +454,69 @@ final class Machine {
     func setPrinterEnabled(_ id: UUID, _ on: Bool) {
         printer.setEnabled(id, on)
         if !on { changeQueues { $0.drop(id) } }
+    }
+
+    // MARK: The e-reader
+
+    /// Renders a fax again at the reader's width and uploads its page. A
+    /// failure is logged; the fax has printed either way.
+    private func sendToReader(transmission raw: [String: Any], photos: [String]) async {
+        do {
+            let result = try await FaxRenderer.shared.render(transmission: raw, photos: photos, dots: ReaderPage.width)
+            try await uploadReaderPage(ReaderPage.compose(result.bitmap))
+        } catch {
+            Log.machine.error("Reader page not sent: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The newest saved fax as the reader's page, scaled from its print.
+    func sendNewestToReader() async throws {
+        guard let fax = faxes.max(by: { $0.receivedAt < $1.receivedAt }),
+              let image = UIImage(contentsOfFile: store.imageURL(for: fax).path)?.cgImage,
+              let bitmap = Threshold.bitmap(from: image, width: image.width, height: image.height)
+        else { return }
+        try await uploadReaderPage(ReaderPage.compose(bitmap))
+    }
+
+    private func uploadReaderPage(_ page: Threshold.Bitmap) async throws {
+        guard let config, let id = config.machineID, let client = APIClient(config: config) else { return }
+        do {
+            try await client.putReaderScreen(machineID: id, bmp: ReaderPage.bmp(page))
+            Log.machine.info("Sent the reader its page")
+        } catch let error as APIError where error.status == 404 && error.message == "no-reader" {
+            setReader(false)
+            throw error
+        }
+    }
+
+    /// Sets up the e-reader at `host`: a reader token from the server, the
+    /// plugin on the reader, then the newest fax as its first page.
+    func installReader(host: String) async throws {
+        guard let config, let id = config.machineID, let client = APIClient(config: config) else {
+            throw ReaderInstaller.Failure(message: "CLAIM A NUMBER FIRST")
+        }
+        let token = try await client.addReader(machineID: id)
+        try await ReaderInstaller(host: host).install(server: config.server, token: token)
+        setReader(true)
+        try? await sendNewestToReader()
+    }
+
+    func removeReader() async throws {
+        if let config, let id = config.machineID, let client = APIClient(config: config) {
+            try await client.removeReader(machineID: id)
+        }
+        setReader(false)
+    }
+
+    private func setReader(_ on: Bool) {
+        guard var current = config else { return }
+        current.reader = on ? true : nil
+        do {
+            try store.saveConfig(current)
+            config = current
+        } catch {
+            Log.machine.error("Could not save the reader: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     @ObservationIgnored private var imageCache: [String: UIImage] = [:]

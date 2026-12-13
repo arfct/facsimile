@@ -44,6 +44,15 @@ struct APIClient: Sendable {
     struct Sent: Sendable {
         var ref: String
         var transmissions: Int
+        /// One per distinct address; absent from a repeated send (`200`).
+        var recipients: [RecipientResult] = []
+    }
+
+    /// One recipient's outcome in the send response: `status` 201, or 404 with `error: "unclaimed"`.
+    struct RecipientResult: Sendable, Equatable {
+        var to: String
+        var status: Int
+        var error: String?
     }
 
     // MARK: Accounts
@@ -81,7 +90,28 @@ struct APIClient: Sendable {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let ref = object["ref"] as? String ?? ""
         let count = (object["transmissions"] as? [Any])?.count ?? 0
-        return Sent(ref: ref, transmissions: count)
+        return Sent(ref: ref, transmissions: count, recipients: Self.recipients(object["recipients"]))
+    }
+
+    static func recipients(_ value: Any?) -> [RecipientResult] {
+        ((value as? [[String: Any]]) ?? []).compactMap { r in
+            guard let to = r["to"] as? String else { return nil }
+            return RecipientResult(to: to, status: (r["status"] as? NSNumber)?.intValue ?? 0, error: r["error"] as? String)
+        }
+    }
+
+    /// `GET /api/v1/faxes/{id}/report`: the body, or nil for `404` (the fax's records are deleted).
+    func report(fax id: String) async throws -> Data? {
+        var request = makeRequest("GET", "/api/v1/faxes/\(id)/report", auth: true)
+        request.timeoutInterval = 15
+        let (data, response) = try await Self.session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return nil }
+        guard status == 200 else {
+            Log.api.error("GET report -> \(status)")
+            throw APIError(status: status, message: Self.message(from: data))
+        }
+        return data
     }
 
     // MARK: Receiving
@@ -124,6 +154,28 @@ struct APIClient: Sendable {
 
     func reportFailed(transmission id: String, reason: String) async throws {
         _ = try await send("POST", "/v1/transmissions/\(id)/failed", json: ["reason": reason], auth: true, expect: [200, 204])
+    }
+
+    // MARK: The e-reader
+
+    /// A token for this machine's e-reader, replacing any before it.
+    func addReader(machineID: String) async throws -> String {
+        let data = try await send("POST", "/v1/machines/\(machineID)/reader", json: nil, auth: true, expect: [201])
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard let token = object?["token"] as? String else { throw APIError(status: 201, message: "NO TOKEN") }
+        return token
+    }
+
+    func removeReader(machineID: String) async throws {
+        _ = try await send("DELETE", "/v1/machines/\(machineID)/reader", json: nil, auth: true, expect: [204])
+    }
+
+    /// The page the reader shows next. 404 "no-reader" when none is set up.
+    func putReaderScreen(machineID: String, bmp: Data) async throws {
+        var request = makeRequest("PUT", "/v1/machines/\(machineID)/reader/screen", auth: true)
+        request.setValue("image/bmp", forHTTPHeaderField: "Content-Type")
+        request.httpBody = bmp
+        _ = try await perform(request, expect: [204])
     }
 
     // MARK: Plumbing
