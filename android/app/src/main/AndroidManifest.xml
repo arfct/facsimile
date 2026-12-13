@@ -2,8 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The recipient picker. Contacts never leave the phone. -->
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- The receipt printer. Finding it says nothing about where the phone is. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
