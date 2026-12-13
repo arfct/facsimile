@@ -16,9 +16,11 @@ export default defineConfig(async () => {
             // Tests never reach Twilio: its secrets are blank whatever
             // .dev.vars holds, and the dev code is what the claims send.
             VERIFY_DEV_CODE: "000000",
+            // Numbers are on in tests; test/phone-disabled.test.ts turns them off.
+            ENABLE_PHONE: "true",
             TWILIO_ACCOUNT_SID: "",
             TWILIO_AUTH_TOKEN: "",
-            TWILIO_VERIFY_SERVICE_SID: "",
+            TWILIO_FROM: "",
           },
         },
       }),

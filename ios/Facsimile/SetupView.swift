@@ -112,7 +112,8 @@ struct SetupView: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup-number")
         } footer: {
-            Text("YOUR PHONE NUMBER IS THIS STATION'S FAX NO. A CODE GOES TO IT BY TEXT MESSAGE.")
+            // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
+            Text("FOR NOW, WRITE AN EMAIL ADDRESS AS THE FAX NO. A CODE GOES TO IT BY EMAIL. TEXT MESSAGES TO PHONES COME LATER.")
         }
         #if DEBUG
         Section("SERVER") {

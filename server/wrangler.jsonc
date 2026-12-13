@@ -58,7 +58,11 @@
   // REVIEW_ADDRESS: the review account for Apple's and Google's app review
   // (src/review.ts). It signs in with no code and receives the sample faxes in
   // src/sample-fax.ts. Remove it to turn the account off.
-  "vars": { "SEND_FROM_EMAIL": "hello@facsimile.fyi", "REVIEW_ADDRESS": "arfct.test@gmail.com" },
+  "vars": {
+    "SEND_FROM_EMAIL": "hello@facsimile.fyi",
+    "REVIEW_ADDRESS": "arfct.test@gmail.com",
+    "ENABLE_PHONE": "false"
+  },
   "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "facsimile-content" }],
   "durable_objects": {
     "bindings": [{ "name": "MACHINE", "class_name": "Machine" }]

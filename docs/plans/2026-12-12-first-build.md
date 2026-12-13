@@ -110,20 +110,25 @@ origin. In production `/api/v1` is on `facsimile.fyi` and `/v1` is on
 
 A claim is proven by a code sent to the number, and only a station on a
 verified number can send (Nicholas, 2026-12-12). This settles decision 1 in
-issue #3: the phone number, by SMS code, through Twilio Verify.
+issue #3: the phone number, by SMS code. The Worker makes the code and texts
+it through Twilio Messaging from a verified toll-free number, not Twilio
+Verify (Nicholas, 2026-12-12): a US text costs $0.0118 to $0.0133 that way
+against $0.0618 to $0.0633 for a completed Verify signup, whose $0.05 is
+charged only on a correct check. Verify's custom codes cost more: $0.05 on
+every code sent. Prices from Twilio's pricing pages, read 2026-12-12.
 
 | Step | Request | Response |
 |---|---|---|
-| Ask for a code | `POST /api/v1/verifications` with `number` | `202`. Twilio Verify texts a six-digit code to the number. |
+| Ask for a code | `POST /api/v1/verifications` with `number` | `202`. The Worker texts a six-digit code to the number through Twilio Messaging. |
 | Claim | `POST /api/v1/stations` with `name`, `number`, `kind` (`phone` or `bridge`), `width` and `code` | `201` with the station's `id` and a bearer `token`, stored hashed |
 
 - **A wrong or expired code** returns `403 {"error":"code-rejected"}`. A claim with neither a code nor a token returns `401 {"error":"verification-required"}`.
 - **A number that is already claimed** takes another station with a fresh code: the code proves the same thing the first claim did. That is how a second phone joins.
 - **A machine that cannot read a text** (a bridge, a printer) is added with the bearer token of a station already on that number, and no code.
 - **Sending** needs the sender's station to be on a verified number. Every station made by the two paths above is; a station that is not gets `403 {"error":"unverified"}` from `POST /faxes` and `PUT /photos/{id}`. Receiving is not restricted.
-- **Limits on asking for codes**, because each one costs money and a script can ask for thousands: 3 an hour for a number and 10 an hour for an address, by the Workers rate limiting binding, with `429` beyond that. Twilio Verify limits wrong guesses per code itself.
-- **The server never stores a code.** Twilio holds it; the Worker asks Twilio whether the code is right.
-- **Secrets:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`, as Workers secrets. Without them `POST /verifications` returns `503 {"error":"verification-unavailable"}` and nobody can claim a number. Artifact has no Twilio account yet.
+- **Limits on asking for codes**, because each one costs money and a script can ask for thousands: 3 an hour for a number and 10 an hour for an address, counted in D1, with `429` beyond that. A code dies at the fifth wrong guess. With no Twilio Fraud Guard, these limits and Twilio's SMS Geo Permissions (only the countries we allow) are the protection against SMS pumping.
+- **The server stores only hashes,** as for email addresses: six digits from `crypto.getRandomValues`, a hash in D1, good for 10 minutes, used once, 5 wrong guesses at most. Checking does not call Twilio.
+- **Secrets:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (the toll-free number), as Workers secrets. Texts to US and Canadian numbers are blocked until the number passes Twilio's toll-free verification (free, 3 to 5 business days by Twilio's estimate). Until then `ENABLE_PHONE` is `"false"` and only email addresses can be claimed; the apps say to use one (Nicholas, 2026-12-13). Without them `POST /verifications` returns `503 {"error":"verification-unavailable"}` and nobody can claim a number. Artifact has no Twilio account yet.
 - **Local development and tests** set `VERIFY_DEV_CODE` in `.dev.vars`: no text is sent and that code is accepted. The variable is ignored when the Twilio secrets are present, and it is never set in production.
 - **The apps** ask for the name and number, send the code, and take the six digits on a second step. iOS offers the code from Messages above the keyboard.
 - A station's token authorises both sending and receiving.
