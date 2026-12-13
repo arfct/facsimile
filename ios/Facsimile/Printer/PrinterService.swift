@@ -318,39 +318,45 @@ final class PrinterService: NSObject {
     /// ESC/POS has no flow control, and a write without response can be
     /// dropped by the printer's Bluetooth module when its buffer to the
     /// printer is full, which leaves the printer waiting for the rest of an
-    /// image. A write with response is held until the module takes it, so
-    /// each chunk waits for the one before. The pacing stays as an upper bound.
+    /// image. A write with response is held until the module takes it, so the
+    /// module sets the pace. A few writes are kept in flight, with no pacing
+    /// of our own, so the data keeps up with the print head and the paper
+    /// does not stop and start between chunks.
     private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
         let chunk = Self.ackedChunk(max: p.maximumWriteValueLength(for: .withResponse))
+        let start = writeAcks
+        writeFailed = false
         var i = 0
-        while i < bytes.count {
+        var sent = 0
+        var waited = 0.0
+        while i < bytes.count || writeAcks - start < sent {
             guard p.state == .connected else { throw PrinterError.disconnected }
-            let n = min(chunk, bytes.count - i)
-            let before = writeAcks
-            writeFailed = false
-            p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)
-            var waited = 0.0
-            while writeAcks == before {
-                guard p.state == .connected else { throw PrinterError.disconnected }
-                guard waited < Self.ackTimeout else {
-                    log.error("No acknowledgement at byte \(i) of \(bytes.count)")
-                    throw PrinterError.stalled
-                }
-                try await Task.sleep(for: .milliseconds(5))
-                waited += 0.005
-            }
             if writeFailed {
-                log.error("Write refused at byte \(i) of \(bytes.count)")
+                log.error("Write refused near byte \(i) of \(bytes.count)")
                 throw PrinterError.stalled
             }
-            i += n
-            try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
+            if i < bytes.count, sent - (writeAcks - start) < Self.ackedInFlight {
+                let n = min(chunk, bytes.count - i)
+                p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)
+                i += n
+                sent += 1
+                waited = 0
+                continue
+            }
+            guard waited < Self.ackTimeout else {
+                log.error("No acknowledgement near byte \(i) of \(bytes.count)")
+                throw PrinterError.stalled
+            }
+            let acks = writeAcks
+            try await Task.sleep(for: .milliseconds(2))
+            waited = writeAcks == acks ? waited + 0.002 : 0
         }
     }
 
-    /// Chunk size for acknowledged writes: what iOS allows, at most 180
-    /// bytes, the size CTP500-Print-Server sends.
-    nonisolated static func ackedChunk(max allowed: Int) -> Int { Swift.max(20, Swift.min(180, allowed)) }
+    /// Chunk size for acknowledged writes: what iOS allows for one write, at
+    /// most 512 bytes.
+    nonisolated static func ackedChunk(max allowed: Int) -> Int { Swift.max(20, Swift.min(512, allowed)) }
+    static let ackedInFlight = 3
     static let ackTimeout = 10.0
 
     private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
