@@ -390,9 +390,9 @@ struct BackgroundPrintingTests {
 }
 
 struct AcknowledgedWriteTests {
-    @Test @MainActor func chunkIsWhatIOSAllowsUpTo180() {
-        #expect(PrinterService.ackedChunk(max: 512) == 180)
-        #expect(PrinterService.ackedChunk(max: 100) == 100)
+    @Test @MainActor func chunkIsWhatIOSAllowsUpTo512() {
+        #expect(PrinterService.ackedChunk(max: 600) == 512)
+        #expect(PrinterService.ackedChunk(max: 244) == 244)
         #expect(PrinterService.ackedChunk(max: 0) == 20)
     }
 }
