@@ -1,5 +1,6 @@
 package com.artifact.facsimile
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -257,14 +258,18 @@ val FaxNumberKeyboard = KeyboardOptions(
 /**
  * The widget's picture at three sizes, as the launcher would ask for them,
  * drawn by the same [WidgetPicture] code and shown one bitmap pixel per
- * device pixel. A debug screen: `-e show widgets`.
+ * device pixel. A debug screen: `-e show widgets`. With `short`
+ * (`-e show widgets_short`) only the top 160 rows of the latest fax, a sheet
+ * that fits.
  */
 @Composable
-fun WidgetPreviews(station: Station, onDone: () -> Unit) {
+fun WidgetPreviews(station: Station, short: Boolean = false, onDone: () -> Unit) {
     BackHandler(onBack = onDone)
     val density = LocalDensity.current
     val fax = remember { station.store.latest() }
-    val source = remember(fax) { fax?.let { station.image(it) } }
+    val source = remember(fax, short) {
+        fax?.let { station.image(it) }?.let { if (short) Bitmap.createBitmap(it, 0, 0, it.width, minOf(it.height, 160)) else it }
+    }
     // Widths in dp of a 2x2, 3x2 and 4x2 widget on a phone; the same height.
     val sizes = listOf("SMALL" to 150, "MEDIUM" to 230, "LARGE" to 340)
     Column(Modifier.fillMaxSize().background(Palette.ground).statusBarsPadding().navigationBarsPadding()) {

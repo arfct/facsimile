@@ -75,7 +75,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|compose\|picker\|widgets` | Open setup, the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes |
+| `FACSIMILE_SHOW=setup\|compose\|picker\|widgets\|widgets-short` | Open setup, the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code

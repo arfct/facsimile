@@ -175,6 +175,7 @@ class DotScaleTest {
         assertFalse(fit.fits)
         // Runs off the bottom: the piece reaches the widget's bottom edge.
         assertEquals(446 - 37, fit.pieceHeight)
+        assertEquals(37, fit.pieceY)
         // Only the visible rows of the source are drawn.
         assertEquals((446 - 37 - 21 + 1) / 2, fit.sourceRows)
     }
@@ -190,6 +191,8 @@ class DotScaleTest {
         val fit = WidgetFit.of(893, 446, 384, 100, inset = 37, head = 21)
         assertTrue(fit.fits)
         assertEquals(200 + 42, fit.pieceHeight)
+        // Centred vertically in the widget.
+        assertEquals((446 - 242) / 2, fit.pieceY)
         assertEquals(100, fit.sourceRows)
     }
 

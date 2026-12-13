@@ -23,8 +23,8 @@ object DotScale {
  *   number of pixels per dot that fits, centred, no smoothing; when not even
  *   one fits, the sheet is scaled down to that width and smoothed.
  * - [head] blank pixels lie above (and, when the sheet fits, below) the print.
- * - A sheet that fits ends in a torn edge ([fits]); a longer one runs off the
- *   bottom of the widget. Blank paper (no fax) fills the inset.
+ * - A sheet that fits ends in a torn edge ([fits]) and is centred vertically;
+ *   a longer one starts at the top inset and runs off the bottom of the widget. Blank paper (no fax) fills the inset.
  * - [sourceRows] is how many rows of the source show, so the bitmap handed to
  *   RemoteViews holds only what is visible.
  */
@@ -62,7 +62,7 @@ data class WidgetFit(
             val sourceRows = if (sourceHeight == null) 0 else minOf(sourceHeight, ceil(shownImage / scale).toInt())
             return WidgetFit(
                 pieceX = (boxWidth - pieceWidth) / 2,
-                pieceY = inset,
+                pieceY = if (fits) (boxHeight - pieceHeight) / 2 else inset,
                 pieceWidth = pieceWidth,
                 pieceHeight = pieceHeight,
                 imageHeight = shownImage,

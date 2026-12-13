@@ -27,7 +27,8 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets   open that screen (picker: the FAX sheet on TO)
+///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
+///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -118,6 +119,7 @@ enum DebugHooks {
         case "printer": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
+        case "widgets-short": showWidgets(short: true)
         default: break
         }
     }
@@ -210,10 +212,10 @@ enum DebugHooks {
 
     // MARK: Widget preview
 
-    static func showWidgets() {
+    static func showWidgets(short: Bool = false) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let root = scene.windows.first?.rootViewController else { return }
-        let host = UIHostingController(rootView: WidgetPreview())
+        let host = UIHostingController(rootView: WidgetPreview(short: short))
         host.modalPresentationStyle = .fullScreen
         root.present(host, animated: false)
     }
@@ -221,10 +223,14 @@ enum DebugHooks {
 
 /// The widget's view at the iPhone's small, medium and large sizes, drawn in
 /// the app so it can be screenshotted. Sizes are those of a 402 pt wide phone.
+/// `short` draws only the top rows of the latest fax, a sheet that fits.
 struct WidgetPreview: View {
+    var short = false
+
     var body: some View {
         let store = FaxStore.shared
-        let image = store.latest().flatMap { UIImage(contentsOfFile: store.imageURL(for: $0).path) }
+        let latest = store.latest().flatMap { UIImage(contentsOfFile: store.imageURL(for: $0).path) }
+        let image = short ? latest.flatMap(Self.top) : latest
         ScrollView {
             VStack(spacing: 24) {
                 HStack(spacing: 24) {
@@ -238,6 +244,14 @@ struct WidgetPreview: View {
             .frame(maxWidth: .infinity)
         }
         .background(LinearGradient(colors: [.orange, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    /// The top 160 rows of a sheet: short enough to fit the small and medium
+    /// widgets whole.
+    static func top(of image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage,
+              let cut = cg.cropping(to: CGRect(x: 0, y: 0, width: cg.width, height: min(cg.height, 160))) else { return nil }
+        return UIImage(cgImage: cut, scale: image.scale, orientation: .up)
     }
 
     private func tile(_ view: some View, width: CGFloat, height: CGFloat) -> some View {
