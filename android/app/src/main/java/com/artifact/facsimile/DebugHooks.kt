@@ -37,6 +37,9 @@ import org.json.JSONObject
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
  *     unprinted=1          mark the newest fax on the roll as not printed
+ *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
+ *                          with each status (no server)
+ *     roll=sent            open the roll on SENT
  *     show=setup|compose|widgets|widgets_short|printer   open that screen
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
@@ -65,6 +68,7 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the machine and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+151****0142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
             logInfo(Tag.DEBUG, "Took a made-up machine")
@@ -86,6 +90,7 @@ object DebugHooks {
                 }
             }
             if (e("fixtures") == "1") loadFixtures(context, machine)
+            if (e("sent_fixtures") == "1") loadSentFixtures(machine)
             if (e("render_samples") == "1") renderSamples(context, machine)
             if (e("print_fixture") == "1") {
                 delay(3_000)
@@ -104,6 +109,41 @@ object DebugHooks {
             }
             e("show")?.let(show)
         }
+    }
+
+    /** Three sent faxes as Sender keeps them, one OK, one to two recipients, one UNCLAIMED; drawn when SENT shows. */
+    fun loadSentFixtures(machine: Machine) {
+        val config = machine.config.value
+        val from = Party(config?.name?.uppercase() ?: "MARGOT", SentStatus.mask(config?.number ?: "+15105550142"), config?.handle)
+        val image = Bitmap.createBitmap(900, 500, Bitmap.Config.ARGB_8888)
+        Canvas(image).apply {
+            drawColor(Color.WHITE)
+            val paint = Paint().apply { color = Color.BLACK }
+            for (i in 0 until 9) drawRect(40f + i * 95, 40f + i * 40, 100f + i * 95, 460f, paint)
+        }
+        val jpeg = listOfNotNull(ImageScaler.jpeg(image))
+        val now = System.currentTimeMillis()
+        val fixtures = listOf(
+            Triple(
+                SentFax("sent-fixture-1", "FX-000101", now - 7_200_000, from, 0,
+                    listOf(SentRecipient("+14155550188", "Dan", DeliveryStatus.OK))),
+                Payload.html(FaxForm.STANDARD, "Lunch", "Noon at the usual place.\nBring the map.", 0), emptyList(),
+            ),
+            Triple(
+                SentFax("sent-fixture-2", "FX-000102", now - 1_800_000, from, jpeg.size,
+                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.OK), SentRecipient("+14155550123", "Studio", DeliveryStatus.WAITING))),
+                Payload.html(FaxForm.STAMP, "Bars", "Nine bars of black.", jpeg.size), jpeg,
+            ),
+            Triple(
+                SentFax("sent-fixture-3", "FX-000103", now - 60_000, from, 0,
+                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED))),
+                Payload.html(FaxForm.NONE, null, "Is this thing on?", 0), emptyList(),
+            ),
+        )
+        val have = machine.sentStore.list().map { it.id }.toSet()
+        for ((fax, html, jpegs) in fixtures) if (fax.id !in have) machine.sentStore.save(fax, html, jpegs)
+        machine.reloadSent()
+        logInfo(Tag.DEBUG, "Kept ${fixtures.size} sent fixtures")
     }
 
     private fun fixtureNames(context: Context): List<String> =
@@ -183,8 +223,9 @@ object DebugHooks {
             for (i in 0 until 9) drawRect(40f + i * 95, 60f + i * 50, 100f + i * 95, 540f, paint)
         }
         try {
-            val sent = Sender(machine.config.value).send(listOf(number), FaxForm.STAMP, "TEST", "A TEST FROM THE ANDROID MACHINE.", listOf(image))
+            val sent = Sender(machine.config.value, machine.sentStore).send(listOf(number), FaxForm.STAMP, "TEST", "A TEST FROM THE ANDROID MACHINE.", listOf(image))
             machine.remember(Recipient(null, number))
+            machine.reloadSent()
             logInfo(Tag.DEBUG, "send_test sent ref ${sent.ref}, recipients ${sent.recipients.map { it.status }}")
         } catch (x: Exception) {
             logError(Tag.DEBUG, "send_test failed: ${x.message}")

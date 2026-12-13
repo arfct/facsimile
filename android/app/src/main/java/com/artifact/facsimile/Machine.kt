@@ -16,6 +16,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -124,6 +125,8 @@ class Machine private constructor(private val app: Context) {
     fun reset() {
         stopPolling()
         store.removeAllFaxes()
+        sentStore.removeAll()
+        _sent.value = emptyList()
         store.forgetRecents()
         store.forgetPeople()
         _people.value = emptyList()
@@ -246,6 +249,86 @@ class Machine private constructor(private val app: Context) {
 
     fun reload() {
         _faxes.value = store.listFaxes()
+        reloadSent()
+    }
+
+    // Sent (docs/plans/2026-12-13-sent-faxes.md)
+
+    val sentStore = SentStore(store.root)
+    private val _sent = MutableStateFlow(sentStore.list())
+    /** Every fax this phone sent and kept, oldest first. */
+    val sent: StateFlow<List<SentFax>> = _sent.asStateFlow()
+    private var sentJob: Job? = null
+
+    fun reloadSent() {
+        _sent.value = sentStore.list()
+    }
+
+    /** SENT is showing: reread, draw the faxes not yet drawn, then ask the server how far each got. */
+    fun refreshSent() {
+        if (sentJob?.isActive == true) return
+        sentJob = scope.launch {
+            reloadSent()
+            renderSent()
+            reportSent()
+        }
+    }
+
+    private suspend fun renderSent() {
+        val dots = _config.value?.width ?: 384
+        for (fax in _sent.value.filter { !it.isRendered }) {
+            val html = withContext(Dispatchers.IO) { sentStore.html(fax) } ?: continue
+            try {
+                val photos = withContext(Dispatchers.IO) {
+                    (0 until fax.photos).mapNotNull { n ->
+                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), "image/jpeg") }
+                    }
+                }
+                val result = FaxRenderer.render(app, SentStatus.transmission(fax, html), photos, dots)
+                val next = fax.copy(width = result.bitmap.width, height = result.bitmap.height)
+                withContext(Dispatchers.IO) {
+                    sentStore.savePng(fax, result.png)
+                    sentStore.update(next)
+                }
+                replaceSent(next)
+                logInfo(Tag.MACHINE, "Drew sent ${fax.id} as ${next.width}x${next.height}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.MACHINE, "Could not draw sent ${fax.id}: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun reportSent() {
+        val config = _config.value
+        val client = config?.takeIf { it.isRegistered }?.let { ApiClient(it.server, it.token) }
+        for (fax in _sent.value.filter { !it.isSettled }) {
+            val next = SentStatus.expired(fax) ?: if (client != null && SentStatus.worthAsking(fax)) {
+                try {
+                    client.report(fax.id)?.let { SentStatus.applying(it, fax) } ?: SentStatus.applyingGone(fax)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(Tag.MACHINE, "Report on ${fax.id} failed: ${e.message}")
+                    null
+                }
+            } else null
+            if (next == null || next == fax) continue
+            withContext(Dispatchers.IO) { sentStore.update(next) }
+            replaceSent(next)
+        }
+    }
+
+    private fun replaceSent(fax: SentFax) {
+        _sent.value = _sent.value.map { if (it.id == fax.id) fax else it }
+    }
+
+    private val sentImages = HashMap<String, Bitmap?>()
+
+    fun image(fax: SentFax): Bitmap? = synchronized(sentImages) {
+        if (!fax.isRendered) return null
+        sentImages.getOrPut(fax.id) { BitmapFactory.decodeFile(sentStore.imageFile(fax).path) }
     }
 
     fun refreshWidgets() {

@@ -62,6 +62,12 @@ class ApiClient(server: String, private val token: String? = null) {
         return parseSent(text)
     }
 
+    /** `GET /api/v1/faxes/{id}/report`: the body, or null for `404` (the fax's records are deleted). */
+    suspend fun report(faxId: String): String? {
+        val r = request("GET", "/api/v1/faxes/$faxId/report", null, null, auth = true, expect = setOf(200, 404), readTimeoutMs = 15_000)
+        return if (r.status == 404) null else r.text
+    }
+
     // Receiving
 
     /** A poll's transmission JSON (null for `204`) and this machine's handle from the `Facsimile-Handle` header. */
