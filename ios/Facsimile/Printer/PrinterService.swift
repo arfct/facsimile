@@ -181,6 +181,8 @@ final class PrinterService: NSObject {
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var seen: [UUID: CBPeripheral] = [:]
     @ObservationIgnored private var writer: CBCharacteristic?
+    @ObservationIgnored private var writeAcks = 0
+    @ObservationIgnored private var writeFailed = false
     @ObservationIgnored private var notifier: CBCharacteristic?
     @ObservationIgnored private var servicesLeft = 0
     @ObservationIgnored private var inbox: [UInt8] = []
@@ -320,10 +322,53 @@ final class PrinterService: NSObject {
     /// is written.
     private func runEscPos(_ rows: PrintRows, to p: CBPeripheral, via w: CBCharacteristic) async throws {
         let job = await Task.detached(priority: .userInitiated) { rows.escPosJob() }.value
-        log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS")
-        try await send(job, to: p, via: w, profile: .ctp500, flow: false)
+        if w.properties.contains(.write) {
+            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS, acknowledged")
+            try await sendAcknowledged(job, to: p, via: w)
+        } else {
+            log.info("Sending \(job.count) bytes, \(rows.height) rows, ESC/POS")
+            try await send(job, to: p, via: w, profile: .ctp500, flow: false)
+        }
         log.info("Sent \(rows.height) rows")
     }
+
+    /// ESC/POS has no flow control, and a write without response can be
+    /// dropped by the printer's Bluetooth module when its buffer to the
+    /// printer is full, which leaves the printer waiting for the rest of an
+    /// image. A write with response is held until the module takes it, so
+    /// each chunk waits for the one before. The pacing stays as an upper bound.
+    private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
+        let chunk = Self.ackedChunk(max: p.maximumWriteValueLength(for: .withResponse))
+        var i = 0
+        while i < bytes.count {
+            guard p.state == .connected else { throw PrinterError.disconnected }
+            let n = min(chunk, bytes.count - i)
+            let before = writeAcks
+            writeFailed = false
+            p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)
+            var waited = 0.0
+            while writeAcks == before {
+                guard p.state == .connected else { throw PrinterError.disconnected }
+                guard waited < Self.ackTimeout else {
+                    log.error("No acknowledgement at byte \(i) of \(bytes.count)")
+                    throw PrinterError.stalled
+                }
+                try await Task.sleep(for: .milliseconds(5))
+                waited += 0.005
+            }
+            if writeFailed {
+                log.error("Write refused at byte \(i) of \(bytes.count)")
+                throw PrinterError.stalled
+            }
+            i += n
+            try await Task.sleep(for: .seconds(Double(n) / Self.bytesPerSecond))
+        }
+    }
+
+    /// Chunk size for acknowledged writes: what iOS allows, at most 180
+    /// bytes, the size CTP500-Print-Server sends.
+    nonisolated static func ackedChunk(max allowed: Int) -> Int { Swift.max(20, Swift.min(180, allowed)) }
+    static let ackTimeout = 10.0
 
     private func send(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
                       profile: CatProtocol.Profile, flow: Bool = true) async throws {
@@ -712,6 +757,15 @@ extension PrinterService: @preconcurrency CBPeripheralDelegate {
         guard peripheral === self.peripheral, characteristic.uuid == notifier?.uuid else { return }
         guard error == nil, characteristic.isNotifying else { return fail(.noService) }
         detect()
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral === self.peripheral else { return }
+        if let error {
+            log.error("Write failed: \(error.localizedDescription, privacy: .public)")
+            writeFailed = true
+        }
+        writeAcks += 1
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
