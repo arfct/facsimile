@@ -52,6 +52,9 @@ struct MachineConfig: Codable, Sendable, Equatable {
     /// This address's handle, from the claim. Nil for a machine claimed
     /// before handles existed.
     var handle: String?
+    /// True while a CrossPoint e-reader is set up for this machine
+    /// (docs/plans/2026-12-13-crosspoint.md). Nil on machines saved before.
+    var reader: Bool?
 
     var isRegistered: Bool { machineID != nil && token != nil }
 

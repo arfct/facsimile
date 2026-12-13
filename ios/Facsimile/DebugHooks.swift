@@ -27,7 +27,8 @@ import WidgetKit
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
 ///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
-///     FACSIMILE_SHOW=setup|printer|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
+///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
+///     FACSIMILE_SHOW=setup|printer|reader|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
@@ -53,9 +54,13 @@ enum DebugHooks {
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
-    /// FACSIMILE_SHOW=printer: setup opens on its Printer page.
-    static var opensPrinter: Bool {
-        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "printer"
+    /// FACSIMILE_SHOW=printer or reader: setup opens on that page.
+    static var opensPage: SetupView.Page? {
+        switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
+        case "printer": .printer
+        case "reader": .reader
+        default: nil
+        }
     }
 
     static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
@@ -111,12 +116,20 @@ enum DebugHooks {
         if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
         }
+        if let host = env["FACSIMILE_READER_HOST"] {
+            do {
+                try await machine.installReader(host: host)
+                Log.machine.info("Reader installed at \(host, privacy: .public)")
+            } catch {
+                Log.machine.error("Reader not installed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
             await UIApplication.shared.open(link)
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer": showPrinter()
+        case "printer", "reader": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)

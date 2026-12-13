@@ -24,8 +24,8 @@ struct SetupView: View {
     }
 
     var drive: Drive?
-    /// Opens on the Printer page.
-    var openPrinter = false
+    /// Opens on this page.
+    var openPage: Page?
 
     @State private var name = ""
     @State private var number = ""
@@ -40,6 +40,7 @@ struct SetupView: View {
 
     enum Page: Hashable {
         case printer
+        case reader
     }
 
     var body: some View {
@@ -65,11 +66,16 @@ struct SetupView: View {
                         LabeledContent("PRINTER", value: machine.printer.chosen?.name ?? "NONE")
                     }
                     .accessibilityIdentifier("setup-printer")
+                    NavigationLink(value: Page.reader) {
+                        LabeledContent("E-READER", value: machine.config?.reader == true ? "CROSSPOINT" : "NONE")
+                    }
+                    .accessibilityIdentifier("setup-reader")
                 }
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .printer: PrinterView()
+                case .reader: ReaderView()
                 }
             }
             .font(.body.monospaced())
@@ -87,9 +93,9 @@ struct SetupView: View {
         }
         .task {
             // A push while the sheet is still coming up is dropped.
-            guard openPrinter, path.isEmpty else { return }
+            guard let openPage, path.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            path = [.printer]
+            path = [openPage]
         }
         .task {
             if let drive { await run(drive) }
