@@ -161,3 +161,68 @@ the `printer` category on iOS):
 - Phomemo M02 over fast writes (no M02 here to try).
 - Two printers printing at once from one phone: the Bluetooth stack shares
   the radio; each gets roughly half the rate.
+- ROTATE on a real M02: that bottom first is what he wants. It is one switch
+  per printer to undo.
+
+## 6. Machines (FAX NUMBER)
+
+Nicholas: "Phomemo should probably print bottom first. lets add an option for
+rotate. Lets have the list of printers show up in the machine settings. Lets
+call those settings Fax Number, then use machines to list the printer.
+Include On Screen as the first machine. You can also pick a default, or tap
+on a machine to see its settings. Add Add Machine to the bottom."
+
+**Screens.** The setup sheet (name, number, code) is now titled FAX NUMBER, on
+both phones; the roll's button that opens it is labelled FAX NUMBER for
+accessibility. Under the number, once claimed, a MACHINES section lists:
+
+1. ON SCREEN, this phone's roll. Always first, cannot be removed.
+2. Each printer by name, with its model and state in brief (`M02 PRO, READY`,
+   `TM-M30III, OFF`, `..., 2 WAITING`).
+3. ADD MACHINE, which runs the old printer search and add (on Android, with
+   the companion association that turns background printing on).
+
+The default is marked DEFAULT. Tapping a machine opens its page:
+
+- ON SCREEN: one line on what it is, DEFAULT YES/NO, MAKE DEFAULT.
+- A printer: DEFAULT, ALSO PRINTS FAXES (or PRINTS FAXES: EVERY FAX when it
+  is the default), MODEL, CONNECTION, KIND, STATUS, IN THE BACKGROUND
+  (Android), ROTATE, STORE THEN PRINT where the model takes it, MAKE
+  DEFAULT, CONNECT (Android), PRINT TEST SHEET, REMOVE.
+
+The separate PRINTER page and its row are gone. Debug hooks: `show=machine`
+/ `FACSIMILE_SHOW=machine` opens the first printer's page (`printer` still
+works), `show=add_machine` / `FACSIMILE_SHOW=add-machine` opens ADD MACHINE;
+the fake printers are an M02 Pro (the default), a TM-m30III, and a Stone
+Printer that is off.
+
+**Default (Nicholas's call).** Exactly one default machine: ON SCREEN or one
+printer.
+
+- The default gets every fax. A printer that is the default always prints;
+  its ALSO PRINTS FAXES switch is replaced by PRINTS FAXES: EVERY FAX, and
+  turning it off is refused. Making a printer the default turns it on.
+- ON SCREEN as the default means faxes are only shown, not printed by it.
+- Every other printer prints every fax only if its own switch is on. The
+  switch (was PRINTS FAXES) reads ALSO PRINTS FAXES so it is clear next to
+  DEFAULT.
+- The roll shows every fax regardless.
+- Receivers of a fax = the default printer plus every printer that is on
+  (`PrinterBook.receivers`), each with its own queue as before.
+- Stored as `defaultMachine`: `on-screen` or the printer's ID (iOS
+  UserDefaults, a UUID) / address (Android SharedPreferences). A new install
+  stores `on-screen`. Nothing stored with printers set up (an install from
+  before machines, including one migrated from the single printer) makes the
+  first printer that is on the default, or ON SCREEN with none on. A stored
+  printer that is no longer in the list, or that is removed, falls back to
+  ON SCREEN.
+
+**ROTATE.** Per printer, prints the fax turned 180° so its bottom comes out
+first. On by default for the Phomemo M02 family (M02, M02S, M02 Pro), off for
+the rest; a printer stored before ROTATE gets its model's default. It applies
+to faxes and the test sheet. The 1-bit image is turned after scaling to the
+printer's width and before encoding (`RasterJobs.rotate180`: last row first,
+each row right to left; padding bits past the printer's dots stay white), so
+with STORE THEN PRINT the whole image is turned, then cut into bands. Tests:
+byte-exact turns with and without padding, twice is the same, a turned job
+equals the job of the turned image for every profile with and without bands.
