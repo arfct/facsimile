@@ -58,7 +58,7 @@ import kotlinx.coroutines.launch
  * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
+fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, onDone: () -> Unit) {
     val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
@@ -73,6 +73,7 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
     val printer by Printer.get(androidx.compose.ui.platform.LocalContext.current).saved.collectAsState()
+    val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // SEND AGAIN counts down while step 2 shows.
@@ -239,6 +240,20 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onDone: () -> Unit) {
                 ) {
                     Text("PRINTER", color = MaterialTheme.colorScheme.secondary)
                     Text(printer?.name?.uppercase() ?: "NONE")
+                }
+            }
+            // The e-reader needs the machine's token, so only once it is claimed.
+            if (to == null && !needsSetup) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !busy, onClick = onReader)
+                        .padding(vertical = 20.dp)
+                        .testTag("setup-reader"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("E-READER", color = MaterialTheme.colorScheme.secondary)
+                    Text(if (reader) "CROSSPOINT" else "NONE")
                 }
             }
         }

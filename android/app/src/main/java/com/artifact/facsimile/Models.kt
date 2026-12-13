@@ -13,6 +13,7 @@ object Tag {
     const val WIDGET = "Facsimile.widget"
     const val DEBUG = "Facsimile.debug"
     const val PRINTER = "Facsimile.printer"
+    const val READER = "Facsimile.reader"
 }
 
 internal fun logInfo(tag: String, message: String) {

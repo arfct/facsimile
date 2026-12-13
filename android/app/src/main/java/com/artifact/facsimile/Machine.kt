@@ -128,6 +128,7 @@ class Machine private constructor(private val app: Context) {
         store.forgetPeople()
         _people.value = emptyList()
         prefs.clear()
+        Reader.get(app).forget()
         _config.value = null
         _queue.value = emptyList()
         _printing.value = null
@@ -210,6 +211,8 @@ class Machine private constructor(private val app: Context) {
             arrive(saved)
             // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
             Printer.get(app).received(saved)
+            // And on the e-reader's sleep screen, if one is set up. Never throws.
+            Reader.get(app).received(t.raw, photos)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

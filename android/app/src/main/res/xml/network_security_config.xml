@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Release: HTTPS only. The debug source set allows the local Worker. -->
+<!-- Release: HTTPS only, but for the e-reader. The debug source set also allows the local Worker. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
+    <!-- The CrossPoint e-reader's file-transfer server is HTTP only
+         (docs/plans/2026-12-13-crosspoint.md, decision 6). Only by this name:
+         an address typed as an IP is refused, and the e-reader sheet says so. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">crosspoint.local</domain>
+    </domain-config>
 </network-security-config>
