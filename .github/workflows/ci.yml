@@ -20,3 +20,47 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run check
+
+  # Deploys the Worker to facsimile.fyi on every green push to main
+  # (release-prod: auto). `npm run deploy` applies the D1 migrations, then
+  # runs `wrangler deploy`. The account id is in wrangler.jsonc; the token is
+  # the org's CLOUDFLARE_API_TOKEN secret, which this repo must be granted.
+  # Without it the job skips, so main stays green.
+  deploy:
+    needs: server
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://facsimile.fyi
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Check for the Cloudflare token
+        id: token
+        working-directory: .
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No CLOUDFLARE_API_TOKEN secret; not deployed."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.present == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        if: steps.token.outputs.present == 'true'
+      - run: npm run deploy
+        if: steps.token.outputs.present == 'true'

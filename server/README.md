@@ -8,6 +8,10 @@ with the D1 database `facsimile` and the R2 bucket `facsimile-content`. A fax
 is held 99 hours at most (`HOLD_MS`); the R2 bucket's lifecycle rule deletes
 objects after 5 days, as a backstop.
 
+CI deploys it the same way on every green push to `main` (the `deploy` job in
+`.github/workflows/ci.yml`; `release-prod` is `auto`), so a deploy by hand is
+only for a run that failed.
+
 ```
 cp .dev.vars.example .dev.vars   # VERIFY_DEV_CODE=000000, no Twilio
 npm install
