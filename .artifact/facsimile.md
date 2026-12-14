@@ -9,7 +9,7 @@ links:
   testflight: https://testflight.apple.com/join/mpBa86KZ
 media:
   - src: fired.png
-    caption: A fax on CUSCO letterhead, for an employee in Hill Valley
+    caption: A fax on CUSCO letterhead, from Hill Valley
     alt: A white sheet with a red square logo holding a white circular mark, and CUSCO in heavy red capitals beside it. Under the logo, the address 11249 Business Center Road, Hill Valley, CA 95420-4345 in thin slanted digital capitals on two lines. Below, YOU'RE FIRED!!! fills the sheet in tall, thin black capitals whose curves and diagonals step like pixels
   - src: roll.png
     caption: An urgent fax and a fax for Ines on the roll, a fax to Margot being written, and a photo fax of a laid table
