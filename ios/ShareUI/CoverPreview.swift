@@ -14,6 +14,8 @@ struct CoverInput: Equatable, Sendable {
     var photoCount: Int
     /// The photos attached, by identity, so a photo swapped for another redraws.
     var photoIDs: [ObjectIdentifier]
+    /// Each photo's dithering, so the cover preview prints it as the fax will.
+    var styles: [PhotoStyle]
 
     @MainActor
     init(composer: Composer) {
@@ -30,6 +32,7 @@ struct CoverInput: Equatable, Sendable {
         message = composer.message
         photoCount = composer.content.images.count
         photoIDs = composer.content.images.map(ObjectIdentifier.init)
+        styles = composer.content.photos.map(\.style)
     }
 
     /// The transmission `render()` takes, for `form`. The ref is empty: the
@@ -48,7 +51,7 @@ struct CoverInput: Equatable, Sendable {
             "from": party(fromName, fromNumber, fromHandle),
             "to": party(toName, toNumber),
             "date": ISO8601DateFormatter().string(from: date),
-            "html": Payload.html(form: form, re: re, message: message, photoCount: photoCount),
+            "html": Payload.html(form: form, re: re, message: message, photos: styles),
             "photos": photoCount,
         ]
     }

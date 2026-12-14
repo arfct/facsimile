@@ -6,7 +6,23 @@ import UIKit
 struct SharedContent: Sendable {
     var text: String?
     var url: URL?
-    var images: [UIImage] = []
+    /// Each photo with how it is to be dithered; removing a photo removes
+    /// its style with it.
+    var photos: [Photo] = []
+
+    struct Photo: Identifiable, Sendable {
+        let id = UUID()
+        var image: UIImage
+        var style = PhotoStyle()
+    }
+
+    init(text: String? = nil, url: URL? = nil, images: [UIImage] = []) {
+        self.text = text
+        self.url = url
+        self.photos = images.map { Photo(image: $0) }
+    }
+
+    var images: [UIImage] { photos.map(\.image) }
 
     /// The most photos one fax carries: the share sheet's limit
     /// (`NSExtensionActivationSupportsImageWithMaxCount`), and the picker's.
@@ -66,7 +82,7 @@ final class Composer {
     var typesMessage: Bool { content.message.isEmpty }
 
     /// How many more photos the picker may add.
-    var photosLeft: Int { max(0, SharedContent.maxPhotos - content.images.count) }
+    var photosLeft: Int { max(0, SharedContent.maxPhotos - content.photos.count) }
 
     /// Adds photos chosen from the library, scaled as the share sheet scales them.
     func add(_ items: [PhotosPickerItem]) async {
@@ -77,17 +93,23 @@ final class Composer {
                     Log.share.error("Picked photo unreadable")
                     continue
                 }
-                content.images.append(image)
+                content.photos.append(.init(image: image))
             } catch {
                 Log.share.error("Picked photo not loaded: \(error.localizedDescription, privacy: .public)")
             }
         }
-        Log.share.info("Photos attached: \(self.content.images.count)")
+        Log.share.info("Photos attached: \(self.content.photos.count)")
     }
 
     func removePhoto(at index: Int) {
-        guard content.images.indices.contains(index) else { return }
-        content.images.remove(at: index)
+        guard content.photos.indices.contains(index) else { return }
+        content.photos.remove(at: index)
+    }
+
+    /// Sets how the photo `id` is dithered; nothing if it has been removed.
+    func setStyle(_ style: PhotoStyle, of id: SharedContent.Photo.ID) {
+        guard let i = content.photos.firstIndex(where: { $0.id == id }) else { return }
+        content.photos[i].style = style
     }
 
     var message: String { typesMessage ? typed : content.message }
@@ -101,7 +123,8 @@ final class Composer {
         state = .sending
         do {
             let sent = try await Sender(config: config, store: store).send(
-                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message, images: content.images)
+                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message,
+                images: content.images, styles: content.photos.map(\.style))
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -128,11 +151,21 @@ struct ComposeView: View {
     @State private var picking = Self.opensPicker
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
+    /// `FACSIMILE_COMPOSE_PREVIEW=1` in a debug build opens the first photo's preview.
+    @State private var opensPreview = Self.opensPreview
 
     /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
     private static var opensPicker: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "picker"
+        #else
+        false
+        #endif
+    }
+
+    private static var opensPreview: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_COMPOSE_PREVIEW"] == "1"
         #else
         false
         #endif
@@ -174,12 +207,12 @@ struct ComposeView: View {
                             .font(.footnote.monospaced())
                             .lineLimit(8)
                     }
-                    if !composer.content.images.isEmpty {
+                    if !composer.content.photos.isEmpty {
                         ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(Array(composer.content.images.enumerated()), id: \.offset) { index, image in
-                                    PhotoThumb(image: image, index: index) {
-                                        previewing = PhotoPreview.Item(index: index, image: image)
+                            HStack(alignment: .top) {
+                                ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
+                                    PhotoThumb(photo: photo, index: index) {
+                                        previewing = PhotoPreview.Item(index: index, photo: photo)
                                     } onRemove: {
                                         composer.removePhoto(at: index)
                                     }
@@ -195,7 +228,7 @@ struct ComposeView: View {
                         selectionBehavior: .ordered,
                         matching: .images
                     ) {
-                        Text(composer.content.images.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
+                        Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
                     }
                     .disabled(composer.photosLeft == 0 || composer.state == .sending)
                     .onChange(of: pickedPhotos) { _, items in
@@ -244,7 +277,14 @@ struct ComposeView: View {
                     picking = false
                 }
             }
-            .sheet(item: $previewing) { PhotoPreview(item: $0) }
+            .sheet(item: $previewing) { item in
+                PhotoPreview(item: item) { composer.setStyle($0, of: item.photo.id) }
+            }
+            .task {
+                guard opensPreview, let first = composer.content.photos.first else { return }
+                opensPreview = false
+                previewing = PhotoPreview.Item(index: 0, photo: first)
+            }
         }
     }
 
@@ -262,77 +302,166 @@ struct ComposeView: View {
     }
 }
 
-/// An attached photo in black and white, as it prints. A tap opens it large;
-/// a long press removes it.
+/// An attached photo in black and white, as it prints, by its method, which
+/// is named under it. A tap opens it large; a long press removes it.
 private struct PhotoThumb: View {
-    let image: UIImage
+    let photo: SharedContent.Photo
     let index: Int
     let onOpen: () -> Void
     let onRemove: () -> Void
     @State private var dithered: UIImage?
 
+    private struct Key: Hashable {
+        let image: ObjectIdentifier
+        let style: PhotoStyle
+    }
+
+    /// The method and an initial for each option on: "DBS +L+C+S".
+    static func caption(_ style: PhotoStyle) -> String {
+        let options = style.optionNames.map { "+" + $0.prefix(1) }.joined()
+        return style.method.displayName + (options.isEmpty ? "" : " " + options)
+    }
+
+    /// The method and the options on, as the preview's switches name them.
+    static func spoken(_ style: PhotoStyle) -> String {
+        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil,
+                       style.standard ? "STANDARD MODE" : nil].compactMap { $0 }
+        return ([style.method.displayName] + options).joined(separator: ", ")
+    }
+
     var body: some View {
         Button(action: onOpen) {
-            Group {
-                if let dithered {
-                    Image(uiImage: dithered).resizable().interpolation(.none).scaledToFill()
-                } else {
-                    Color.white
+            VStack(spacing: 4) {
+                Group {
+                    if let dithered {
+                        Image(uiImage: dithered).resizable().interpolation(.none).scaledToFill()
+                    } else {
+                        Color.white
+                    }
                 }
+                .frame(width: 72, height: 72)
+                .clipped()
+                .border(Color.secondary.opacity(0.4), width: 0.5)
+                Text(Self.caption(photo.style))
+                    .font(.system(size: 8, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: 72)
+                    .foregroundStyle(.secondary)
             }
-            .frame(width: 72, height: 72)
-            .clipped()
-            .border(Color.secondary.opacity(0.4), width: 0.5)
         }
         .buttonStyle(.plain)
         .contextMenu {
             Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
         }
         .accessibilityLabel("PHOTO \(index + 1)")
-        .task(id: ObjectIdentifier(image)) {
-            let source = image
-            dithered = await Task.detached(priority: .userInitiated) { Dither.atkinson(source) }.value
+        .accessibilityValue(Self.spoken(photo.style))
+        .task(id: Key(image: ObjectIdentifier(photo.image), style: photo.style)) {
+            let source = photo.image, style = photo.style
+            dithered = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style) }.value
         }
     }
 }
 
 /// One photo full width, dithered at the dots it prints at, each dot sharp.
+/// It swipes between the methods, in `Dither.Method`'s order; the page shown
+/// is the photo's method, and the switches under it are its options.
 struct PhotoPreview: View {
     struct Item: Identifiable {
         let index: Int
-        let image: UIImage
-        var id: Int { index }
+        let photo: SharedContent.Photo
+        var id: SharedContent.Photo.ID { photo.id }
     }
 
     let item: Item
+    /// Called with the photo's new style on every swipe and toggle.
+    let onChange: (PhotoStyle) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var dithered: UIImage?
+    @State private var method: Dither.Method
+    @State private var levels: Bool
+    @State private var contrast: Bool
+    @State private var standard: Bool
+    @State private var luminance: Dither.Luminance?
+    /// Each method and set of options, dithered once.
+    @State private var cache: [PhotoStyle: UIImage] = [:]
+
+    init(item: Item, onChange: @escaping (PhotoStyle) -> Void) {
+        self.item = item
+        self.onChange = onChange
+        _method = State(initialValue: item.photo.style.method)
+        _levels = State(initialValue: item.photo.style.levels)
+        _contrast = State(initialValue: item.photo.style.contrast)
+        _standard = State(initialValue: item.photo.style.standard)
+    }
+
+    private var style: PhotoStyle { options(method) }
+
+    /// `m` with the switches as they are.
+    private func options(_ m: Dither.Method) -> PhotoStyle {
+        PhotoStyle(method: m, levels: levels, contrast: contrast, standard: standard)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                if let dithered {
-                    Image(uiImage: dithered)
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("PHOTO \(item.index + 1) IN BLACK AND WHITE")
-                } else {
-                    ProgressView().padding()
+            VStack(spacing: 0) {
+                TabView(selection: $method) {
+                    ForEach(Dither.Method.allCases) { m in
+                        page(m).tag(m)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .accessibilityIdentifier("METHODS")
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+                .background(Color.white)
+                VStack(spacing: 12) {
+                    Text(method.displayName)
+                        .font(.headline.monospaced())
+                        .accessibilityLabel("METHOD \(method.displayName)")
+                    Toggle("AUTO LEVELS", isOn: $levels)
+                    Toggle("HIGH CONTRAST", isOn: $contrast)
+                    Toggle("STANDARD MODE", isOn: $standard)
+                }
+                .padding()
             }
-            .background(Color.white)
             .navigationTitle("PHOTO \(item.index + 1)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("DONE") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("DONE") {
+                        onChange(style)
+                        dismiss()
+                    }
+                }
             }
             .font(.body.monospaced())
         }
+        .onChange(of: style) { _, new in onChange(new) }
         .task {
-            let source = item.image
-            dithered = await Task.detached(priority: .userInitiated) { Dither.atkinson(source) }.value
+            let source = item.photo.image
+            luminance = await Task.detached(priority: .userInitiated) { Dither.luminance(source) }.value
+        }
+    }
+
+    @ViewBuilder private func page(_ m: Dither.Method) -> some View {
+        let key = options(m)
+        Group {
+            if let image = cache[key] {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("PHOTO \(item.index + 1) IN BLACK AND WHITE")
+                    .accessibilityValue(m.displayName)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.bottom, 40) // room for the page dots
+        .task(id: luminance == nil ? nil : key) {
+            guard let luminance, cache[key] == nil else { return }
+            let image = await Task.detached(priority: .userInitiated) { Dither.image(luminance, style: key) }.value
+            cache[key] = image
         }
     }
 }
