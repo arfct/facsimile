@@ -15,15 +15,19 @@ import androidx.compose.runtime.setValue
 /**
  * The roll, and the sheets over it: FAX NUMBER, a machine's page, ADD MACHINE, FAX, ADD and (debug) WIDGETS.
  * Opens links to a person (`https://facsimile.fyi/to/…`, `facsimile://to/…`):
- * the add sheet, or after setup when there is no machine yet.
+ * the add sheet, or after setup when there is no machine yet. Opens a
+ * reader's pairing link (`https://facsimile.fyi/r/…`, `facsimile://r/…`):
+ * PAIR THIS E-READER?
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER, PAIR_READER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     /** The machine whose page is open: a printer's address, or null for ON SCREEN. */
     private var machineShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
+    /** The code of the reader a pairing link asks to pair, normalized. */
+    private var pairing by mutableStateOf<String?>(null)
     private var composeTo by mutableStateOf<Recipient?>(null)
     private lateinit var machine: Machine
 
@@ -96,6 +100,12 @@ class MainActivity : ComponentActivity() {
                     Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
                     Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
                     Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.PAIR_READER -> pairing?.let { code ->
+                        ReaderPairSheet(code) {
+                            pairing = null
+                            sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE
+                        }
+                    }
                 }
             }
         }
@@ -108,9 +118,19 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
     }
 
-    /** A link to a person. Anything else (another kind, a bad handle) just opens the app. */
+    /**
+     * A reader's pairing link, or a link to a person. Anything else (another
+     * kind, a bad handle or code) just opens the app. A pairing link on an
+     * unclaimed machine opens its sheet too, which says to finish setup first.
+     */
     private fun handleLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
+        ReaderCode.parseLink(intent.dataString)?.let { code ->
+            logInfo(Tag.MACHINE, "Link to pair a reader")
+            pairing = code
+            sheet = Sheet.PAIR_READER
+            return
+        }
         val link = DeepLink.parse(intent.dataString)
         logInfo(Tag.MACHINE, if (link == null) "Ignored a link that is not to a person" else "Link to ${link.handle}")
         if (link == null) return

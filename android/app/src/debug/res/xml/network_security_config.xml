@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: cleartext to the local `npm run dev` Worker. The
-     e-reader is reached on plain sockets, as in release (ReaderNet.kt). -->
+<!-- Debug builds only: cleartext to the local `npm run dev` Worker, and
+     nothing else. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">

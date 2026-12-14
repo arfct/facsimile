@@ -5,8 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The Wi-Fi address, for the network printer search. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Android 17: network printers (TCP 9100) and the e-reader are on the local
-         network, which needs this runtime permission (Nearby devices). LocalNetwork.kt -->
+    <!-- Android 17: network printers (TCP 9100) are on the local network, which
+         needs this runtime permission (Nearby devices). LocalNetwork.kt -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The receipt printer. Finding it says nothing about where the phone is. -->
     <uses-permission
@@ -63,6 +63,25 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="facsimile" />
                 <data android:host="to" />
+            </intent-filter>
+            <!-- A CrossPoint reader's pairing QR: https://facsimile.fyi/r/<code>
+                 (docs/plans/2026-12-13-reader-pairing.md, decision 6). Both cases of
+                 the kind, as above. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="facsimile.fyi" />
+                <data android:pathPrefix="/r/" />
+                <data android:pathPrefix="/R/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="facsimile" />
+                <data android:host="r" />
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
