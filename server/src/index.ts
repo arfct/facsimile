@@ -15,7 +15,7 @@ import {
 import { MAX_WAIT_SECONDS } from "./machine";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
-import { type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
+import { deleteFaxIfDone, type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
@@ -296,28 +296,42 @@ async function rename(req: Request, env: Env): Promise<Response> {
 // A machine claimed on a number also gets the faxes to that number that are
 // still held: sent within HOLD_MS and not yet printed or expired at every
 // machine they went to. A fax sent just before a phone was set up again
-// reaches the new machine.
+// reaches the new machine. So does a fax sent to the number before anyone
+// had claimed it (the table `pending`): its rows become transmissions to this
+// machine and are deleted, and a later machine on the number finds it by
+// those transmissions, as above.
 async function deliverHeld(env: Env, machineId: string, number: string, now: number): Promise<void> {
-  const held = await env.DB.prepare(
-    `SELECT f.id, MAX(t.to_handle) AS to_handle FROM faxes f JOIN transmissions t ON t.fax_id = f.id
-     WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
-       AND EXISTS (SELECT 1 FROM transmissions o WHERE o.fax_id = f.id AND o.state != 'done')
-     GROUP BY f.id ORDER BY f.seq`,
-  )
-    .bind(number, now - HOLD_MS)
-    .all<{ id: string; to_handle: string | null }>();
-  if (held.results.length === 0) return;
-  const tids = held.results.map(() => crypto.randomUUID());
-  await env.DB.batch(
-    held.results.map((f, i) =>
+  const since = now - HOLD_MS;
+  const [held, waiting] = await env.DB.batch<{ id: string; seq: number; to_handle: string | null }>([
+    env.DB.prepare(
+      `SELECT f.id, f.seq, MAX(t.to_handle) AS to_handle FROM faxes f JOIN transmissions t ON t.fax_id = f.id
+       WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
+         AND EXISTS (SELECT 1 FROM transmissions o WHERE o.fax_id = f.id AND o.state != 'done')
+       GROUP BY f.id`,
+    ).bind(number, since),
+    env.DB.prepare(
+      `SELECT f.id, f.seq, NULL AS to_handle FROM faxes f JOIN pending p ON p.fax_id = f.id
+       WHERE p.number = ? AND f.deleted IS NULL AND f.created > ?`,
+    ).bind(number, since),
+  ]);
+  // Two machines claimed at once can both read a pending row: one fax each.
+  const faxes = new Map<string, { id: string; seq: number; to_handle: string | null }>();
+  for (const f of [...(held?.results ?? []), ...(waiting?.results ?? [])]) if (!faxes.has(f.id)) faxes.set(f.id, f);
+  const list = [...faxes.values()].sort((a, b) => a.seq - b.seq);
+  const fromPending = waiting?.results.length ?? 0;
+  if (list.length === 0) return;
+  const tids = list.map(() => crypto.randomUUID());
+  await env.DB.batch([
+    ...list.map((f, i) =>
       env.DB.prepare(
         "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
       ).bind(tids[i], f.id, machineId, number, f.to_handle, now),
     ),
-  );
+    env.DB.prepare("DELETE FROM pending WHERE number = ?").bind(number),
+  ]);
   const machine = stub(env, machineId);
   for (const tid of tids) await machine.enqueue(tid);
-  log("held-delivered", { machine: machineId, transmissions: tids.length });
+  log("held-delivered", { machine: machineId, transmissions: tids.length, pending: fromPending });
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
@@ -332,6 +346,13 @@ export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
     .bind(cutoff)
     .all<{ id: string; machine: string }>();
   for (const t of open.results) await stub(env, t.machine).expire(t.id);
+  // Addresses still unclaimed when the hold ends: the fax is no longer held
+  // for them, and is deleted if nothing else is open.
+  const lapsed = await env.DB.prepare("DELETE FROM pending WHERE created <= ? RETURNING fax_id")
+    .bind(cutoff)
+    .all<{ fax_id: string }>();
+  const lapsedFaxes = [...new Set(lapsed.results.map((r) => r.fax_id))];
+  for (const f of lapsedFaxes) await deleteFaxIfDone(env, f);
   const unsent = await env.DB.prepare(
     `SELECT id FROM photos p WHERE created <= ?
      AND NOT EXISTS (SELECT 1 FROM fax_photos fp WHERE fp.photo_id = p.id) LIMIT 500`,
@@ -343,7 +364,7 @@ export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
     await env.DB.batch(unsent.results.map((p) => env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(p.id)));
   }
   await env.DB.prepare("DELETE FROM fax_ids WHERE created <= ?").bind(cutoff).run();
-  log("expired", { transmissions: open.results.length, photos: unsent.results.length });
+  log("expired", { transmissions: open.results.length, pending: lapsed.results.length, photos: unsent.results.length });
 }
 
 // ---------------------------------------------------------------- sending
@@ -369,9 +390,12 @@ async function putPhoto(req: Request, env: Env, photoId: string): Promise<Respon
   return empty(201);
 }
 
+// 201: delivered to every machine on the address. 202: nobody has claimed
+// the address yet; the fax is held for it (the table `pending`). 404: an
+// unknown handle, or the review address, which nobody else can fax.
 interface Recipient {
   to: string;
-  status: 201 | 404;
+  status: 201 | 202 | 404;
   error?: "unclaimed";
 }
 
@@ -429,9 +453,12 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
   const fromReview = isReview(env, me.number);
   if (fromReview && entries.some((e) => e.number !== me.number)) throw new HttpError(403, "review-only");
 
-  // Who receives: every machine on each claimed number.
+  // Who receives: every machine on each claimed number. An address nobody
+  // has claimed is held for whoever claims it within HOLD_MS. An unknown
+  // handle stands for no address, and the review address is never held.
   const recipients: Recipient[] = [];
   const targets: { machine: string; number: string; handle: string | null }[] = [];
+  const pending: string[] = [];
   for (const e of entries) {
     const rows =
       e.number === null || (!fromReview && isReview(env, e.number))
@@ -441,14 +468,19 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
           : await env.DB.prepare("SELECT id FROM machines WHERE number = ? ORDER BY created")
               .bind(e.number)
               .all<{ id: string }>();
-    if (e.number === null || rows.results.length === 0) {
+    if (e.number === null || (!fromReview && isReview(env, e.number))) {
       recipients.push({ to: e.to, status: 404, error: "unclaimed" });
+      continue;
+    }
+    if (rows.results.length === 0) {
+      recipients.push({ to: e.to, status: 202 });
+      pending.push(e.number);
       continue;
     }
     recipients.push({ to: e.to, status: 201 });
     for (const r of rows.results) targets.push({ machine: r.id, number: e.number, handle: e.handle });
   }
-  if (targets.length === 0) {
+  if (targets.length === 0 && pending.length === 0) {
     log("fax-refused", { machine: me.id, fax: id, recipients: recipients.length });
     return json({ error: "unclaimed", recipients }, 404);
   }
@@ -477,12 +509,16 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
       ).bind(tids[i], id, t.machine, t.number, t.handle, now),
     );
   });
+  for (const n of pending) {
+    stmts.push(env.DB.prepare("INSERT INTO pending (fax_id, number, created) VALUES (?, ?, ?)").bind(id, n, now));
+  }
   await env.DB.batch(stmts);
   await Promise.all(targets.map((t, i) => stub(env, t.machine).enqueue(tids[i] as string)));
   log("fax-accepted", {
     machine: me.id,
     fax: id,
     transmissions: tids.length,
+    pending: pending.length,
     unclaimed: recipients.filter((r) => r.status === 404).length,
   });
   const result = await sendResult(env, id);
@@ -532,9 +568,14 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
       reason: string | null;
       attempts: number;
     }>();
+  // Addresses nobody has claimed yet: the fax is held for them.
+  const waiting = await env.DB.prepare("SELECT number FROM pending WHERE fax_id = ? ORDER BY rowid")
+    .bind(faxId)
+    .all<{ number: string }>();
   return json({
     id: faxId,
     ref: ref(fax.seq),
+    pending: waiting.results.map((r) => ({ to: r.number })),
     transmissions: rows.results.map((r) => ({
       id: r.id,
       to: sentTo(r),

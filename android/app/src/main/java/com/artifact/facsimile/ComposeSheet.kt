@@ -81,7 +81,11 @@ fun sendFailure(e: Throwable, recipient: Recipient): String = when {
     else -> "NOT SENT. ${(e.message ?: e.javaClass.simpleName).uppercase()}"
 }
 
-/** A recipient no machine answers to: a number nobody claimed, or a handle the server does not know. */
+/**
+ * A recipient the server refused (404): a handle it does not know, or the
+ * review address. A number nobody has claimed yet is not refused: the server
+ * holds the fax for it (202) and the sent roll shows it WAITING.
+ */
 fun unclaimed(recipient: Recipient): String =
     if (recipient.handle != null) "NO MACHINE HAS THE HANDLE ${recipient.handle}." else "NO MACHINE HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
 

@@ -64,6 +64,9 @@ struct SentFaxTests {
         #expect(r[1].name == nil)
         // A repeated send has no recipients: all waiting.
         #expect(SentStatus.initial(addresses: ["+14155550188"], names: [], response: []).map(\.status) == [.waiting])
+        // 202: nobody has claimed the address yet; the server holds the fax for it.
+        let held = [APIClient.RecipientResult(to: "+14155550199", status: 202, error: nil)]
+        #expect(SentStatus.initial(addresses: ["+14155550199"], names: [], response: held).map(\.status) == [.waiting])
     }
 
     @Test func parsesSendResponseRecipients() {

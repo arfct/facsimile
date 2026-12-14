@@ -84,26 +84,119 @@ describe("sending and receiving", () => {
     expect(JSON.stringify(journal)).not.toContain("Noodles");
   });
 
-  it("returns 404 for an unclaimed number", async () => {
+  it("holds a fax to an unclaimed number for whoever claims it", async () => {
     const margot = await claim("Margot");
-    const nobody = number();
-    const sent = await send(margot, [nobody], HTML);
-    expect(sent.status).toBe(404);
-    expect(sent.body).toEqual({ error: "unclaimed", recipients: [{ to: nobody, status: 404, error: "unclaimed" }] });
-    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    const later = number();
+    const sent = await send(margot, [later], HTML);
+    expect(sent.status).toBe(201);
+    expect(sent.body.recipients).toEqual([{ to: later, status: 202 }]);
+    expect(sent.body.transmissions).toEqual([]);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+    const before = (await (await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(before).toMatchObject({ pending: [{ to: later }], transmissions: [] });
+
+    // The cron leaves it alone within the hold.
+    await expireHeld(env);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+
+    const phone = await claim("Later", later);
+    const r = await poll(phone);
+    expect(r.status).toBe(200);
+    const t = (await r.json()) as { id: string; ref: string; html: string; from: { name: string } };
+    expect(t).toMatchObject({ ref: sent.body.ref, html: HTML, from: { name: "MARGOT" } });
+    const after = await report(margot, sent.id);
+    expect(after).toMatchObject({ pending: [], transmissions: [{ id: t.id, to: later, state: "sent" }] });
+
+    // A second machine on the number gets it from the transmission, not the pending row.
+    const printer = await claim("Later printer", later, phone.token);
+    expect((await poll(printer)).status).toBe(200);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pending WHERE fax_id = ?").bind(sent.id).first()).toEqual({
+      n: 0,
+    });
   });
 
-  it("reports per recipient when some numbers are unclaimed", async () => {
+  it("holds a fax for an unclaimed email address", async () => {
+    const margot = await claim("Margot");
+    const later = `later${Math.floor(Math.random() * 1e9)}@example.com`;
+    const sent = await send(margot, [later.toUpperCase()], HTML);
+    expect(sent.status).toBe(201);
+    expect(sent.body.recipients).toEqual([{ to: later, status: 202 }]);
+    const mail = await claim("Mail", later);
+    expect((await poll(mail)).status).toBe(200);
+  });
+
+  it("deletes a fax once printed by the claimed recipients and by an address claimed later", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
-    const nobody = number();
-    const sent = await send(margot, [nicholas.number, nobody], HTML);
+    const later = number();
+    const sent = await send(margot, [nicholas.number, later], HTML);
     expect(sent.status).toBe(201);
     expect(sent.body.recipients).toEqual([
       { to: nicholas.number, status: 201 },
-      { to: nobody, status: 404, error: "unclaimed" },
+      { to: later, status: 202 },
     ]);
     expect(sent.body.transmissions).toHaveLength(1);
+    const a = (await (await poll(nicholas)).json()) as { id: string };
+    await call(`/v1/transmissions/${a.id}/printed`, { method: "POST", token: nicholas.token });
+    // Still held for the unclaimed address.
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+    const phone = await claim("Later", later);
+    const b = (await (await poll(phone)).json()) as { id: string };
+    await call(`/v1/transmissions/${b.id}/printed`, { method: "POST", token: phone.token });
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    await expectForgotten(sent.id);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pending WHERE fax_id = ?").bind(sent.id).first()).toEqual({
+      n: 0,
+    });
+  });
+
+  it("stops holding a fax for an unclaimed number after 99 hours, and deletes it", async () => {
+    const margot = await claim("Margot");
+    const later = number();
+    const sent = await send(margot, [later], HTML);
+    await expireHeld(env, Date.now() + HOLD_MS - 60 * 60 * 1000);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
+    await expireHeld(env, Date.now() + HOLD_MS + 1000);
+    expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).toBeNull();
+    // Past the hold its ID is forgotten too, in the same run.
+    const left = await env.DB.batch([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM faxes WHERE id = ?").bind(sent.id),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM pending WHERE fax_id = ?").bind(sent.id),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM fax_ids WHERE id = ?").bind(sent.id),
+    ]);
+    expect(left.map((r) => (r.results[0] as { n: number }).n)).toEqual([0, 0, 0]);
+    expect((await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).status).toBe(404);
+    const phone = await claim("Later", later);
+    expect((await poll(phone)).status).toBe(204);
+  });
+
+  it("does not give a machine claimed after the hold a fax the cron has not reached yet", async () => {
+    const margot = await claim("Margot");
+    const later = number();
+    const sent = await send(margot, [later], HTML);
+    const old = Date.now() - HOLD_MS - 1000;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE faxes SET created = ? WHERE id = ?").bind(old, sent.id),
+      env.DB.prepare("UPDATE pending SET created = ? WHERE fax_id = ?").bind(old, sent.id),
+    ]);
+    const phone = await claim("Later", later);
+    expect((await poll(phone)).status).toBe(204);
+  });
+
+  it("is idempotent on the client's fax id for a fax held for an unclaimed number", async () => {
+    const margot = await claim("Margot");
+    const later = number();
+    const id = crypto.randomUUID();
+    const first = await send(margot, [later], HTML, [], id);
+    const again = await send(margot, [later], HTML, [], id);
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ id, ref: first.body.ref, transmissions: [] });
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM pending WHERE fax_id = ?").bind(id).first();
+    expect(n).toEqual({ n: 1 });
   });
 
   it("sends one transmission to each machine on a number, and keeps content until both are done", async () => {

@@ -271,19 +271,23 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 
 ### Sending
 
-| Request                                                                                          | Response                                                                                     |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `PUT /api/v1/photos/{uuid}`, body the image, `content-type` jpeg/png/webp/gif/heic, 2 MB at most | `201`                                                                                        |
-| `POST /api/v1/faxes` `{ id, to: [addresses or ~handles], html, photos: [uuids] }`                | see below                                                                                    |
-| `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
+| Request                                                                                          | Response                                                                                                        |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `PUT /api/v1/photos/{uuid}`, body the image, `content-type` jpeg/png/webp/gif/heic, 2 MB at most | `201`                                                                                                           |
+| `POST /api/v1/faxes` `{ id, to: [addresses or ~handles], html, photos: [uuids] }`                | see below                                                                                                       |
+| `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, pending: [{ to }], transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
 
 `POST /api/v1/faxes`:
 
 - Every machine on each claimed number in `to` gets one transmission.
+- A number or email address nobody has claimed gets no transmission. The fax
+  is held for it (table `pending`): a machine claimed on it within 99 hours
+  of the send gets the fax, as below. Nothing is sent to the address.
 - `201` `{ id, ref, transmissions: [{ id, to }], recipients: [{ to, status }] }`.
-  `recipients` has one entry per distinct number: `status` 201, or 404 with
-  `error: "unclaimed"`.
-- `404` `{ error: "unclaimed", recipients }` when no number in `to` is claimed.
+  `recipients` has one entry per distinct number: `status` 201 (delivered to
+  its machines), 202 (held until it is claimed), or 404 with
+  `error: "unclaimed"` (an unknown handle, or the review address).
+- `404` `{ error: "unclaimed", recipients }` when every entry of `to` is 404.
   Nothing is stored.
 - An entry of `to` may be `~` and a handle (`~7K3M9QXA2F`, any case, `I`/`L`
   for `1` and `O` for `0` accepted). It goes to every machine on the address
@@ -324,12 +328,18 @@ until 99 hours after the fax was sent (`HOLD_MS` in `src/store.ts`).
 
 A machine claimed on a number also gets a transmission for each fax to that
 number that is still held: sent within 99 hours and not done at every machine
-it went to. A phone set up again after a fax was sent still receives it.
+it went to. A phone set up again after a fax was sent still receives it. A
+fax sent to the number before anyone claimed it is held the same way: the
+first machine claimed on it within 99 hours gets it, its `pending` row is
+deleted, and later machines on the number find it by that transmission. The
+report lists such an address under `pending` until then.
 
 A cron trigger every 15 minutes (`expireHeld` in `src/index.ts`) ends each
 transmission of a fax sent more than 99 hours ago as `FAIL`, reason
-`expired`, and deletes photos uploaded that long ago and never sent. When
-every transmission of a fax is done (OK or FAIL), its HTML and photos are
+`expired`, deletes the `pending` rows of faxes sent that long ago, and
+deletes photos uploaded that long ago and never sent. When
+every transmission of a fax is done (OK or FAIL) and it is held for no
+unclaimed address, its HTML and photos are
 deleted from R2, and every row about it is deleted from D1 (`deleteFaxIfDone`
 in `src/store.ts`). What is kept is the fax's ID and reference number in
 `fax_ids`, for 99 hours from when it was sent: a `POST /api/v1/faxes` retried
