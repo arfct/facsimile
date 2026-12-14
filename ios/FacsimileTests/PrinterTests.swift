@@ -384,6 +384,13 @@ struct BackgroundPrintingTests {
         #expect(!Machine.keepsWaiting(status: .failed("X"), busy: false, unprinted: false))
     }
 
+    @Test func connectPollsFirstOutOfTheForegroundLongPoll() {
+        #expect(Machine.pollsBriefly(claimed: true, longPolling: false))
+        #expect(!Machine.pollsBriefly(claimed: true, longPolling: true))
+        #expect(!Machine.pollsBriefly(claimed: false, longPolling: false))
+        #expect(Push.mostOnConnect == 3)
+    }
+
     @Test func refreshStopsWhenReadyAndIdleOrWithoutBluetooth() {
         #expect(!Machine.keepsWaiting(status: .ready, busy: false, unprinted: true))
         #expect(!Machine.keepsWaiting(status: .idle, busy: false, unprinted: true))
