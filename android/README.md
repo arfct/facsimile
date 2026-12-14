@@ -97,6 +97,19 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   mentions email; the FAX NO. field's keyboard can type an `@`. The system
   contact picker offers phone numbers only, so a contact's email address is
   typed.
+- **Linked numbers.** Once claimed, FAX NUMBER lists the account's NUMBERS
+  (docs/plans/2026-12-14-linked-numbers.md): each address in full, the default
+  marked DEFAULT, then ADD NUMBER (`NumberSheets.kt`). ADD NUMBER takes a fax
+  number or address and the code sent to it, with the claim's checks, resend
+  clock and messages (`POST /api/v1/verifications`, then
+  `POST /api/v1/account/numbers`). An address's page has MAKE DEFAULT
+  (`PUT /api/v1/account/default`) and REMOVE, asked first
+  (`DELETE /api/v1/account/numbers/{number}`). The account (`sendFrom` and the
+  numbers, with handles) is kept with the machine's config, read on claim, on
+  opening FAX NUMBER and after each change; failures are `AccountFailure`. Faxes
+  go out from the default: the cover sheet's FROM and the SENT copy's `from`
+  use `sendFrom` and its handle, or the number claimed while the account is not
+  known (a server from before, or a config saved before).
 - **Receiving.** The machine registers as a `phone` machine 384 dots wide.
   While the app is open it long-polls `/v1/machines/{id}/poll?wait=25`; when
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
@@ -217,6 +230,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
 | `skip_setup=1` | Do not open setup when there is no machine. |
 | `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
+| `fake_numbers=1` | Give the machine (a made-up one if none is claimed) a made-up account of three addresses: an email address, the default, and two phone numbers. ADD NUMBER, MAKE DEFAULT and REMOVE then change it on the phone, without the server. |
 | `compose_photos=N` | Open the FAX sheet with N sample photos attached (at most 4). |
 | `compose_preview=N` | With `compose_photos`, open photo N (from 1) large, on the page of its dither method. |
 | `compose_dither=NAME` | The sample photos' dither method: `dbs` (the default), `floyd-steinberg`, `atkinson`, `bayer` or `halftone`. |
@@ -238,7 +252,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `re=…` `message=…` | Fill the compose sheet's RE and MESSAGE. |
 | `to=NUMBER` `to_name=…` | Open the compose sheet to that recipient. |
 | `form_swipe=0.5` | Leave the compose sheet's FORM pager that far towards the next page, as if held mid-swipe. |
-| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
+| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

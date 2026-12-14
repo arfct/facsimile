@@ -55,8 +55,29 @@ struct MachineConfig: Codable, Sendable, Equatable {
     /// True while a CrossPoint e-reader is set up for this machine
     /// (docs/plans/2026-12-13-crosspoint.md). Nil on machines saved before.
     var reader: Bool?
+    /// The person's addresses as the server last answered them
+    /// (docs/plans/2026-12-14-linked-numbers.md). Nil on machines saved
+    /// before, until the server is asked.
+    var account: Account? = nil
 
     var isRegistered: Bool { machineID != nil && token != nil }
+
+    /// The address faxes go out from: the account's default, or the claimed
+    /// number while the account is not known.
+    var fromNumber: String { account?.sendFrom ?? number }
+
+    /// The handle faxes go out with: the default address's, or this
+    /// machine's while the account is not known.
+    var fromHandle: String? {
+        guard let account else { return handle }
+        let entry = account.numbers.first { $0.number == account.sendFrom }
+        return entry?.handle ?? (account.sendFrom == number ? handle : nil)
+    }
+
+    /// The account's addresses in order, or the claimed number alone.
+    var numbers: [LinkedNumber] {
+        account?.numbers ?? [LinkedNumber(number: number, handle: handle, isDefault: true)]
+    }
 
     /// The simulator talks to `npm run dev` on the Mac; a phone talks to
     /// the deployed Worker.
@@ -65,6 +86,44 @@ struct MachineConfig: Codable, Sendable, Equatable {
     #else
     static let defaultServer = "https://facsimile.fyi"
     #endif
+}
+
+/// A person's addresses, linked: the server's answer to `GET /api/v1/account`
+/// and each change, and part of a claim's.
+struct Account: Codable, Sendable, Equatable {
+    /// The default: faxes go out from it.
+    var sendFrom: String
+    /// In the order the addresses joined.
+    var numbers: [LinkedNumber]
+
+    func entry(_ number: String) -> LinkedNumber? { numbers.first { $0.number == number } }
+}
+
+/// One address of an account.
+struct LinkedNumber: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var number: String
+    var handle: String?
+    var isDefault: Bool
+
+    var id: String { number }
+
+    enum CodingKeys: String, CodingKey {
+        case number, handle
+        case isDefault = "default"
+    }
+
+    init(number: String, handle: String?, isDefault: Bool) {
+        self.number = number
+        self.handle = handle
+        self.isDefault = isDefault
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        number = try c.decode(String.self, forKey: .number)
+        handle = try c.decodeIfPresent(String.self, forKey: .handle)
+        isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+    }
 }
 
 /// A fax this phone received and rendered. The PNG lies beside this record.

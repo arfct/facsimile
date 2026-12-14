@@ -25,8 +25,9 @@ struct CoverInput: Equatable, Sendable {
         }
         if let c = composer.config {
             fromName = c.name.uppercased()
-            fromNumber = SentStatus.mask(c.number)
-            fromHandle = c.handle
+            // Faxes go out from the account's default.
+            fromNumber = SentStatus.mask(c.fromNumber)
+            fromHandle = c.fromHandle
         }
         re = composer.re
         message = composer.message

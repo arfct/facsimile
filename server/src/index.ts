@@ -16,7 +16,7 @@ import { MAX_WAIT_SECONDS } from "./machine";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
-import { deleteFaxIfDone, type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
+import { deleteFaxIfDone, type Env, ensureNumber, HOLD_MS, htmlKey, log, photoKey } from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
@@ -47,6 +47,8 @@ interface MachineRow {
   kind: string;
   width: number;
   verified: number | null;
+  // The account of the address it was claimed on (migration 0009).
+  account: string;
 }
 
 class HttpError extends Error {
@@ -93,7 +95,10 @@ async function bearer(req: Request, env: Env): Promise<MachineRow | null> {
   const h = req.headers.get("authorization") ?? "";
   const m = /^Bearer (\S+)$/.exec(h);
   if (!m?.[1]) return null;
-  return env.DB.prepare("SELECT id, number, name, kind, width, verified FROM machines WHERE token_hash = ?")
+  return env.DB.prepare(
+    `SELECT m.id, m.number, m.name, m.kind, m.width, m.verified, n.account
+     FROM machines m JOIN numbers n ON n.number = m.number WHERE m.token_hash = ?`,
+  )
     .bind(await hashToken(m[1]))
     .first<MachineRow>();
 }
@@ -235,38 +240,21 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     verified = now;
     by = "review";
   } else if (b.code !== undefined && b.code !== null) {
-    if (typeof b.code !== "string" || !CODE.test(b.code)) throw new HttpError(400, "bad-code");
-    const email = isEmail(number);
-    const dev = devCode(env);
-    const verifier = email ? null : verifierFor(env);
-    if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
-    let ok: boolean;
-    try {
-      if (!email) ok = await (verifier as NonNullable<typeof verifier>).check(number, b.code);
-      else ok = dev ? b.code === dev : await checkEmail(env.DB, number, b.code);
-    } catch (e) {
-      if (!(e instanceof VerifierUnavailable)) throw e;
-      log("verifier-failed", { step: "check", status: e.status });
-      throw new HttpError(503, "verification-unavailable");
-    }
-    if (!ok) {
-      log("code-rejected", {});
-      throw new HttpError(403, "code-rejected");
-    }
+    await checkCode(env, number, b.code);
     verified = now;
     by = "code";
   } else {
     const holder = await bearer(req, env);
     if (!holder) throw new HttpError(401, "verification-required");
-    if (holder.number !== number) throw new HttpError(403, "forbidden");
+    // Any address of the holder's account: the account is one person's.
+    const target = await accountOf(env, number);
+    if (target === null || target !== holder.account) throw new HttpError(403, "forbidden");
     // A machine added this way is as verified as the one that added it.
     verified = holder.verified;
     by = "token";
   }
 
-  await env.DB.prepare("INSERT INTO numbers (number, created) VALUES (?, ?) ON CONFLICT DO NOTHING")
-    .bind(number, now)
-    .run();
+  await ensureNumber(env, number, now);
   const id = crypto.randomUUID();
   const token = newToken();
   await env.DB.prepare(
@@ -275,12 +263,80 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     .bind(id, number, name, kind, width, await hashToken(token), now, verified)
     .run();
   const handle = await ensureHandle(env, number);
-  log("machine-created", { machine: id, by, verified: verified === null ? 0 : 1 });
+  const account = (await accountOf(env, number)) as string;
+  log("machine-created", { machine: id, account, by, verified: verified === null ? 0 : 1 });
   // The review account starts every machine on the same sample faxes, and
   // nothing held from another reviewer's device.
   if (review) await deliverSamples(env, { id, number }, now);
-  else await deliverHeld(env, ctx, id, number, now);
-  return json({ id, token, number, name, kind, width, handle }, 201);
+  else await deliverHeld(env, ctx, account, [id], now);
+  return json({ id, token, number, name, kind, width, handle, ...(await accountJson(env, account)) }, 201);
+}
+
+// Checks a code sent to the address by POST /api/v1/verifications: by Twilio
+// for a number, against email_codes for an address, or the dev code. Throws
+// the HttpError a claim or a link answers when it is not the code.
+async function checkCode(env: Env, number: string, code: unknown): Promise<void> {
+  if (typeof code !== "string" || !CODE.test(code)) throw new HttpError(400, "bad-code");
+  const email = isEmail(number);
+  const dev = devCode(env);
+  const verifier = email ? null : verifierFor(env);
+  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
+  let ok: boolean;
+  try {
+    if (!email) ok = await (verifier as NonNullable<typeof verifier>).check(number, code);
+    else ok = dev ? code === dev : await checkEmail(env.DB, number, code);
+  } catch (e) {
+    if (!(e instanceof VerifierUnavailable)) throw e;
+    log("verifier-failed", { step: "check", status: e.status });
+    throw new HttpError(503, "verification-unavailable");
+  }
+  if (!ok) {
+    log("code-rejected", {});
+    throw new HttpError(403, "code-rejected");
+  }
+}
+
+// The account an address is in, or null for an address nobody has claimed.
+async function accountOf(env: Env, number: string): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT account FROM numbers WHERE number = ?")
+    .bind(number)
+    .first<{ account: string | null }>();
+  return row?.account ?? null;
+}
+
+// What the account routes and a claim answer: the default and every address,
+// in the order they joined, each with its handle. In full: only the
+// account's own machines are given it.
+async function accountJson(
+  env: Env,
+  account: string,
+): Promise<{ sendFrom: string; numbers: { number: string; handle: string; default: boolean }[] }> {
+  const rows = await env.DB.prepare(
+    `SELECT a.send_from, n.number, h.handle FROM numbers n JOIN accounts a ON a.id = n.account
+     LEFT JOIN handles h ON h.number = n.number WHERE n.account = ? ORDER BY n.joined, n.number`,
+  )
+    .bind(account)
+    .all<{ send_from: string; number: string; handle: string | null }>();
+  const sendFrom = rows.results[0]?.send_from ?? "";
+  const numbers = [];
+  for (const r of rows.results) {
+    numbers.push({
+      number: r.number,
+      handle: r.handle ?? (await ensureHandle(env, r.number)),
+      default: r.number === sendFrom,
+    });
+  }
+  return { sendFrom, numbers };
+}
+
+// The account's machines, on every address of it, oldest first.
+async function accountMachines(env: Env, account: string): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    "SELECT m.id FROM machines m JOIN numbers n ON n.number = m.number WHERE n.account = ? ORDER BY m.created",
+  )
+    .bind(account)
+    .all<{ id: string }>();
+  return rows.results.map((r) => r.id);
 }
 
 // PATCH /api/v1/machines/me: the calling machine's name, as faxes it sends
@@ -294,60 +350,190 @@ async function rename(req: Request, env: Env): Promise<Response> {
   return json({ id: me.id, name });
 }
 
-// A machine claimed on a number also gets the faxes to that number that are
-// still held: sent within HOLD_MS and not yet printed or expired at every
-// machine they went to. A fax sent just before a phone was set up again
-// reaches the new machine. So does a fax sent to the number before anyone
-// had claimed it (the table `pending`): its rows become transmissions to this
-// machine and are deleted, and a later machine on the number finds it by
-// those transmissions, as above.
+// GET /api/v1/account: the calling machine's account.
+async function getAccount(req: Request, env: Env): Promise<Response> {
+  const me = await requireMachine(req, env);
+  return json(await accountJson(env, me.account));
+}
+
+// POST /api/v1/account/numbers {number, code}: links the address to the
+// calling machine's account, proven by a code sent to it as for a claim. An
+// address that has an account already brings it along: its other addresses
+// and their machines join this account, whose default stays the default.
+// Then every machine of the account gets what is still held for any of its
+// addresses that it lacks. Linking an address already on the account answers
+// the account again, without the code being checked.
+async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const me = await requireSender(req, env);
+  const b = await body(req);
+  const number = cleanNumber(b.number);
+  // The review account (src/review.ts) is shared by every reviewer: it is
+  // never joined to a person's addresses, either way.
+  if (isReview(env, me.number) || isReview(env, number)) throw new HttpError(403, "review-only");
+  if (!isEmail(number) && !phoneEnabled(env)) throw new HttpError(403, "phone-disabled");
+  if (typeof b.code !== "string" || !CODE.test(b.code)) throw new HttpError(400, "bad-code");
+  if ((await accountOf(env, number)) === me.account) return json(await accountJson(env, me.account));
+  await checkCode(env, number, b.code);
+
+  const now = Date.now();
+  // An address nobody had claimed gets an account of its own first, so that
+  // linking is always a merge.
+  await ensureNumber(env, number, now);
+  const old = (await accountOf(env, number)) as string;
+  if (old !== me.account) {
+    const moving = await env.DB.prepare("SELECT number FROM numbers WHERE account = ? ORDER BY joined, number")
+      .bind(old)
+      .all<{ number: string }>();
+    // The linked address joins first, the rest of its account after it, in
+    // their old order.
+    const order = [number, ...moving.results.map((r) => r.number).filter((n) => n !== number)];
+    await env.DB.batch([
+      ...order.map((n, i) =>
+        env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(me.account, now + i, n),
+      ),
+      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(old),
+    ]);
+    log("number-linked", { machine: me.id, account: me.account, merged: old, numbers: order.length });
+  }
+  await ensureHandle(env, number);
+  await deliverHeld(env, ctx, me.account, await accountMachines(env, me.account), now);
+  return json(await accountJson(env, me.account));
+}
+
+// The address in a route's path, URL-encoded.
+function pathNumber(segment: string): string {
+  let v: string;
+  try {
+    v = decodeURIComponent(segment);
+  } catch {
+    throw new HttpError(400, "bad-number");
+  }
+  return cleanNumber(v);
+}
+
+// DELETE /api/v1/account/numbers/{number}: the address leaves the account
+// for an account of its own, with no machines, so faxes to it are held as
+// for any unclaimed address. Machines claimed on it stay on this account:
+// they move to its default. The last address cannot leave; when the default
+// leaves, the oldest address left becomes the default.
+async function unlinkNumber(req: Request, env: Env, segment: string): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const number = pathNumber(segment);
+  const rows = await env.DB.prepare(
+    `SELECT n.number, a.send_from FROM numbers n JOIN accounts a ON a.id = n.account
+     WHERE n.account = ? ORDER BY n.joined, n.number`,
+  )
+    .bind(me.account)
+    .all<{ number: string; send_from: string }>();
+  if (!rows.results.some((r) => r.number === number)) throw new HttpError(404, "not-found");
+  if (rows.results.length === 1) throw new HttpError(409, "last-number");
+  const sendFrom = rows.results[0]?.send_from as string;
+  const next = sendFrom === number ? (rows.results.find((r) => r.number !== number)?.number as string) : sendFrom;
+  const now = Date.now();
+  const fresh = crypto.randomUUID().replace(/-/g, "");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO accounts (id, send_from, created) VALUES (?, ?, ?)").bind(fresh, number, now),
+    env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(fresh, now, number),
+    env.DB.prepare("UPDATE accounts SET send_from = ? WHERE id = ?").bind(next, me.account),
+    env.DB.prepare("UPDATE machines SET number = ? WHERE number = ?").bind(next, number),
+  ]);
+  log("number-unlinked", { machine: me.id, account: me.account, into: fresh });
+  return json(await accountJson(env, me.account));
+}
+
+// PUT /api/v1/account/default {number}: the address the account's faxes go
+// out from.
+async function setDefault(req: Request, env: Env): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const number = cleanNumber((await body(req)).number);
+  if ((await accountOf(env, number)) !== me.account) throw new HttpError(404, "not-found");
+  await env.DB.prepare("UPDATE accounts SET send_from = ? WHERE id = ?").bind(number, me.account).run();
+  log("default-changed", { machine: me.id, account: me.account });
+  return json(await accountJson(env, me.account));
+}
+
+// Machines new to an account (one just claimed, or every machine of an
+// account an address was just linked to) get the faxes still held for any
+// address of the account: sent within HOLD_MS and not yet printed or expired
+// at every machine they went to. A fax sent just before a phone was set up
+// again reaches the new machine. So does a fax sent to an address of the
+// account before anyone had claimed it (the table `pending`): its rows become
+// transmissions and are deleted, and a later machine finds it by those
+// transmissions, as above. A machine that has a fax already is not given it
+// again, however many of the account's addresses it was sent to.
 async function deliverHeld(
   env: Env,
   ctx: ExecutionContext,
-  machineId: string,
-  number: string,
+  account: string,
+  machineIds: string[],
   now: number,
 ): Promise<void> {
+  if (machineIds.length === 0) return;
   const since = now - HOLD_MS;
-  const [held, waiting] = await env.DB.batch<{ id: string; seq: number; to_handle: string | null }>([
+  type Held = { id: string; seq: number; to_number: string; to_handle: string | null };
+  const [held, waiting] = await env.DB.batch<Held>([
+    // One row per fax: the first transmission of it to the account (SQLite
+    // takes the bare columns from the MIN row).
     env.DB.prepare(
-      `SELECT f.id, f.seq, MAX(t.to_handle) AS to_handle FROM faxes f JOIN transmissions t ON t.fax_id = f.id
-       WHERE t.to_number = ? AND f.deleted IS NULL AND f.created > ?
+      `SELECT f.id, f.seq, t.to_number, t.to_handle, MIN(t.rowid) AS first
+       FROM faxes f JOIN transmissions t ON t.fax_id = f.id JOIN numbers n ON n.number = t.to_number
+       WHERE n.account = ? AND f.deleted IS NULL AND f.created > ?
          AND EXISTS (SELECT 1 FROM transmissions o WHERE o.fax_id = f.id AND o.state != 'done')
        GROUP BY f.id`,
-    ).bind(number, since),
+    ).bind(account, since),
     env.DB.prepare(
-      `SELECT f.id, f.seq, NULL AS to_handle FROM faxes f JOIN pending p ON p.fax_id = f.id
-       WHERE p.number = ? AND f.deleted IS NULL AND f.created > ?`,
-    ).bind(number, since),
+      `SELECT f.id, f.seq, p.number AS to_number, NULL AS to_handle
+       FROM faxes f JOIN pending p ON p.fax_id = f.id JOIN numbers n ON n.number = p.number
+       WHERE n.account = ? AND f.deleted IS NULL AND f.created > ?`,
+    ).bind(account, since),
   ]);
-  // Two machines claimed at once can both read a pending row: one fax each.
-  const faxes = new Map<string, { id: string; seq: number; to_handle: string | null }>();
+  const faxes = new Map<string, Held>();
   for (const f of [...(held?.results ?? []), ...(waiting?.results ?? [])]) if (!faxes.has(f.id)) faxes.set(f.id, f);
+  const pendingFaxes = new Set((waiting?.results ?? []).map((f) => f.id));
+  if (faxes.size === 0) return;
   const list = [...faxes.values()].sort((a, b) => a.seq - b.seq);
-  const fromPending = waiting?.results.length ?? 0;
-  if (list.length === 0) return;
-  const tids = list.map(() => crypto.randomUUID());
+
+  const deliveries: { machine: string; faxes: Held[]; tids: string[] }[] = [];
+  for (const machine of machineIds) {
+    const has = await env.DB.prepare("SELECT DISTINCT fax_id FROM transmissions WHERE machine = ?")
+      .bind(machine)
+      .all<{ fax_id: string }>();
+    const had = new Set(has.results.map((r) => r.fax_id));
+    const missing = list.filter((f) => !had.has(f.id));
+    if (missing.length > 0) deliveries.push({ machine, faxes: missing, tids: missing.map(() => crypto.randomUUID()) });
+  }
+  const insert =
+    "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)";
   await env.DB.batch([
-    ...list.map((f, i) =>
-      env.DB.prepare(
-        "INSERT INTO transmissions (id, fax_id, machine, to_number, to_handle, created) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(tids[i], f.id, machineId, number, f.to_handle, now),
+    ...deliveries.flatMap((d) =>
+      d.faxes.map((f, i) => env.DB.prepare(insert).bind(d.tids[i], f.id, d.machine, f.to_number, f.to_handle, now)),
     ),
-    env.DB.prepare("DELETE FROM pending WHERE number = ?").bind(number),
+    ...[...pendingFaxes].map((f) =>
+      env.DB.prepare(
+        "DELETE FROM pending WHERE fax_id = ? AND number IN (SELECT number FROM numbers WHERE account = ?)",
+      ).bind(f, account),
+    ),
   ]);
-  const machine = stub(env, machineId);
-  for (const tid of tids) await machine.enqueue(tid);
-  log("held-delivered", { machine: machineId, transmissions: tids.length, pending: fromPending });
-  // One push for the machine, about the newest of the faxes, whatever their
-  // number. It runs after the response.
-  const newest = list[list.length - 1] as (typeof list)[number];
-  const sender = await env.DB.prepare(
-    "SELECT h.handle FROM faxes f LEFT JOIN handles h ON h.number = f.sender_number WHERE f.id = ?",
-  )
-    .bind(newest.id)
-    .first<{ handle: string | null }>();
-  ctx.waitUntil(pushFax(env, [machineId], { fax: newest.id, from: sender?.handle ?? null }));
+  // A pending fax every machine had already is held for nothing now.
+  for (const f of pendingFaxes) await deleteFaxIfDone(env, f);
+  for (const d of deliveries) {
+    const machine = stub(env, d.machine);
+    for (const tid of d.tids) await machine.enqueue(tid);
+    log("held-delivered", {
+      machine: d.machine,
+      transmissions: d.tids.length,
+      pending: d.faxes.filter((f) => pendingFaxes.has(f.id)).length,
+    });
+    // One push for each machine, about the newest of its faxes, whatever
+    // their address. It runs after the response.
+    const newest = d.faxes[d.faxes.length - 1] as Held;
+    const sender = await env.DB.prepare(
+      "SELECT h.handle FROM faxes f LEFT JOIN handles h ON h.number = f.sender_number WHERE f.id = ?",
+    )
+      .bind(newest.id)
+      .first<{ handle: string | null }>();
+    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, from: sender?.handle ?? null }));
+  }
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
@@ -421,11 +607,14 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   const id = b.id;
   if (typeof id !== "string" || !UUID.test(id)) throw new HttpError(400, "bad-id");
 
-  const existing = await env.DB.prepare("SELECT sender_number FROM faxes WHERE id = ?")
+  // A retry may come from any machine of the account that sent it.
+  const existing = await env.DB.prepare(
+    "SELECT n.account FROM faxes f LEFT JOIN numbers n ON n.number = f.sender_number WHERE f.id = ?",
+  )
     .bind(id)
-    .first<{ sender_number: string }>();
+    .first<{ account: string | null }>();
   if (existing) {
-    if (existing.sender_number !== me.number) throw new HttpError(409, "fax-exists");
+    if (existing.account !== me.account) throw new HttpError(409, "fax-exists");
     return json(await sendResult(env, id), 200);
   }
   // Sent and already done: deleted, so the retry is answered without sending
@@ -469,32 +658,35 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   const fromReview = isReview(env, me.number);
   if (fromReview && entries.some((e) => e.number !== me.number)) throw new HttpError(403, "review-only");
 
-  // Who receives: every machine on each claimed number. An address nobody
-  // has claimed is held for whoever claims it within HOLD_MS. An unknown
-  // handle stands for no address, and the review address is never held.
+  // Who receives: every machine of the account of each claimed address, once
+  // each, however many of the account's addresses are in `to`; the first
+  // such address is the transmission's. An address whose account has no
+  // machine (nobody has claimed it, or it was removed from an account) is
+  // held for whoever claims it within HOLD_MS. An unknown handle stands for
+  // no address, and the review address is never held.
   const recipients: Recipient[] = [];
   const targets: { machine: string; number: string; handle: string | null }[] = [];
   const pending: string[] = [];
   for (const e of entries) {
-    const rows =
-      e.number === null || (!fromReview && isReview(env, e.number))
-        ? { results: [] }
-        : fromReview
-          ? { results: [{ id: me.id }] }
-          : await env.DB.prepare("SELECT id FROM machines WHERE number = ? ORDER BY created")
-              .bind(e.number)
-              .all<{ id: string }>();
     if (e.number === null || (!fromReview && isReview(env, e.number))) {
       recipients.push({ to: e.to, status: 404, error: "unclaimed" });
       continue;
     }
-    if (rows.results.length === 0) {
+    let machines: string[] = [];
+    if (fromReview) machines = [me.id];
+    else {
+      const account = await accountOf(env, e.number);
+      if (account !== null) machines = await accountMachines(env, account);
+    }
+    if (machines.length === 0) {
       recipients.push({ to: e.to, status: 202 });
       pending.push(e.number);
       continue;
     }
     recipients.push({ to: e.to, status: 201 });
-    for (const r of rows.results) targets.push({ machine: r.id, number: e.number, handle: e.handle });
+    for (const m of machines) {
+      if (!targets.some((t) => t.machine === m)) targets.push({ machine: m, number: e.number, handle: e.handle });
+    }
   }
   if (targets.length === 0 && pending.length === 0) {
     log("fax-refused", { machine: me.id, fax: id, recipients: recipients.length });
@@ -502,14 +694,19 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
 
   const now = Date.now();
-  // The sender's handle goes out as from.handle, so it must exist.
-  const fromHandle = await ensureHandle(env, me.number);
+  // Headed with the account's default address; its handle goes out as
+  // from.handle, so it must exist.
+  const sendFrom = await env.DB.prepare("SELECT send_from FROM accounts WHERE id = ?")
+    .bind(me.account)
+    .first<{ send_from: string }>();
+  const senderNumber = sendFrom?.send_from ?? me.number;
+  const fromHandle = await ensureHandle(env, senderNumber);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
     env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
       id,
       me.id,
-      me.number,
+      senderNumber,
       photoIds.length,
       now,
     ),
@@ -575,10 +772,13 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 
 async function report(req: Request, env: Env, faxId: string): Promise<Response> {
   const me = await requireMachine(req, env);
-  const fax = await env.DB.prepare("SELECT seq, sender_number FROM faxes WHERE id = ?")
+  // Any machine of the account it was sent from can read it.
+  const fax = await env.DB.prepare(
+    "SELECT f.seq, n.account FROM faxes f LEFT JOIN numbers n ON n.number = f.sender_number WHERE f.id = ?",
+  )
     .bind(faxId)
-    .first<{ seq: number; sender_number: string }>();
-  if (!fax || fax.sender_number !== me.number) throw new HttpError(404, "not-found");
+    .first<{ seq: number; account: string | null }>();
+  if (!fax || fax.account !== me.account) throw new HttpError(404, "not-found");
   const rows = await env.DB.prepare(
     "SELECT id, to_number, to_handle, start, finish, state, result, reason, attempts FROM transmissions WHERE fax_id = ? ORDER BY rowid",
   )
@@ -636,16 +836,17 @@ interface TransmissionRow {
   from_handle: string | null;
   to_name: string;
   to_number: string;
+  to_handle: string | null;
 }
 
 async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
   return env.DB.prepare(
     `SELECT t.id, t.fax_id, t.machine, t.state, f.seq, f.created, f.photos,
-            s.name AS from_name, s.number AS from_number, h.handle AS from_handle,
-            r.name AS to_name, r.number AS to_number
+            s.name AS from_name, f.sender_number AS from_number, h.handle AS from_handle,
+            r.name AS to_name, t.to_number, th.handle AS to_handle
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id
      JOIN machines s ON s.id = f.sender JOIN machines r ON r.id = t.machine
-     LEFT JOIN handles h ON h.number = s.number
+     LEFT JOIN handles h ON h.number = f.sender_number LEFT JOIN handles th ON th.number = t.to_number
      WHERE t.id = ?`,
   )
     .bind(tid)
@@ -675,7 +876,7 @@ async function poll(req: Request, env: Env, machineId: string, url: URL): Promis
       id: t.id,
       ref: ref(t.seq),
       from: { name: t.from_name.toUpperCase(), number: mask(t.from_number), handle: t.from_handle },
-      to: { name: t.to_name.toUpperCase(), number: mask(t.to_number), handle },
+      to: { name: t.to_name.toUpperCase(), number: mask(t.to_number), handle: t.to_handle ?? handle },
       date: new Date(t.created).toISOString(),
       html: obj ? await obj.text() : "",
       photos: t.photos,
@@ -723,9 +924,9 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
 async function journal(req: Request, env: Env, machineId: string): Promise<Response> {
   await ownMachine(req, env, machineId);
   const rows = await env.DB.prepare(
-    `SELECT t.id, f.seq, s.name, s.number, h.handle, t.start, t.result
+    `SELECT t.id, f.seq, s.name, f.sender_number AS number, h.handle, t.start, t.result
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN machines s ON s.id = f.sender
-     LEFT JOIN handles h ON h.number = s.number
+     LEFT JOIN handles h ON h.number = f.sender_number
      WHERE t.machine = ? ORDER BY t.created DESC LIMIT 100`,
   )
     .bind(machineId)
@@ -1010,6 +1211,10 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
   ["POST", /^\/api\/v1\/machines$/, (q, e, _a, _u, c) => claim(q, e, c)],
   ["PATCH", /^\/api\/v1\/machines\/me$/, (q, e) => rename(q, e)],
+  ["GET", /^\/api\/v1\/account$/, (q, e) => getAccount(q, e)],
+  ["POST", /^\/api\/v1\/account\/numbers$/, (q, e, _a, _u, c) => linkNumber(q, e, c)],
+  ["DELETE", /^\/api\/v1\/account\/numbers\/([^/]+)$/, (q, e, [n]) => unlinkNumber(q, e, n as string)],
+  ["PUT", /^\/api\/v1\/account\/default$/, (q, e) => setDefault(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e, _a, _u, c) => sendFax(q, e, c)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],

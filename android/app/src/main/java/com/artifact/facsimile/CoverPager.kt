@@ -95,8 +95,9 @@ data class CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
-            fromNumber = config?.number?.let { SentStatus.mask(it) },
-            fromHandle = config?.handle,
+            // The account's default when it is known (linked numbers), else the number claimed.
+            fromNumber = config?.fromNumber?.let { SentStatus.mask(it) },
+            fromHandle = config?.fromHandle,
             re = re,
             message = message,
             photoCount = photos.size,

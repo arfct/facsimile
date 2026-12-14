@@ -34,6 +34,9 @@ import org.json.JSONObject
  *                          server/.dev.vars.example
  *     skip_setup=1         do not open setup when there is no machine
  *     fake_machine=1       take a made-up claimed machine, offline (for screens, not sending)
+ *     fake_numbers=1       give the machine (a made-up one, if none is claimed) a made-up account
+ *                          of three addresses, an email the default and two phone numbers;
+ *                          ADD NUMBER, MAKE DEFAULT and REMOVE then change it here, no server
  *     fixtures=1           put the bundled fixture faxes on the roll
  *     render_samples=1     render the renderer page's own samples
  *     print_fixture=1      print a fixture a few seconds after launch
@@ -60,8 +63,9 @@ import org.json.JSONObject
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
  *     compose_standard=1   the sample photos' STANDARD MODE on
- *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
- *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
+ *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
+ *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine;
+ *                          number is the first address's page that is not the default; add_number is ADD NUMBER)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.
@@ -97,6 +101,16 @@ object DebugHooks {
     fun code(extra: String?, emulator: Boolean = isEmulator()): String? = extra ?: if (emulator) DEV_CODE else null
 
     const val DEV_CODE = "000000"
+
+    /** The `fake_numbers` account: an email address the default, then two phone numbers (555 numbers, made up). */
+    val FAKE_ACCOUNT = Account(
+        "margot@example.com",
+        listOf(
+            LinkedNumber("margot@example.com", "7K3M9QXA2F", true),
+            LinkedNumber("+1510555" + "0142", "Q4N8T2VB6R", false),
+            LinkedNumber("+4420794" + "60958", "H6W2PZ9C4M", false),
+        ),
+    )
 
     /**
      * Greys to dither: a sky that darkens downwards, a shaded ball and bars
@@ -149,6 +163,14 @@ object DebugHooks {
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
             logInfo(Tag.DEBUG, "Took a made-up machine")
+        }
+        if (e("fake_numbers") == "1") {
+            if (machine.config.value?.isRegistered != true) {
+                machine.adopt(MachineConfig(Servers.default, "MARGOT", FAKE_ACCOUNT.numbers[1].number, "debug-machine", "debug-token", handle = FAKE_ACCOUNT.numbers[1].handle))
+            }
+            machine.config.value?.let { machine.adopt(it.copy(account = FAKE_ACCOUNT)) }
+            machine.offlineAccount = true
+            logInfo(Tag.DEBUG, "Took a made-up account of ${FAKE_ACCOUNT.numbers.size} addresses")
         }
         if (e("fake_printers") == "1") {
             Printer.get(context).debugReplace(listOf(
@@ -222,7 +244,7 @@ object DebugHooks {
     /** Three sent faxes as Sender keeps them, one OK, one to two recipients, one UNCLAIMED; drawn when SENT shows. */
     fun loadSentFixtures(machine: Machine) {
         val config = machine.config.value
-        val from = Party(config?.name?.uppercase() ?: "MARGOT", SentStatus.mask(config?.number ?: "+15105550142"), config?.handle)
+        val from = config?.fromParty() ?: Party("MARGOT", SentStatus.mask("+15105550142"), null)
         val image = Bitmap.createBitmap(900, 500, Bitmap.Config.ARGB_8888)
         Canvas(image).apply {
             drawColor(Color.WHITE)

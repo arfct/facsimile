@@ -104,6 +104,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
+| `FACSIMILE_FAKE_NUMBERS=1` | Give the machine an account of three made-up addresses (`margot@example.com` the default, two phone numbers) with no server, for screenshots of NUMBERS. Needs a machine: with `FACSIMILE_FAKE_MACHINE` |
 | `FACSIMILE_LINK=url` | Open this link from inside the app after launch, through the same handler as `onOpenURL` (a person's `/to/` link, or a reader's `https://facsimile.fyi/r/ABCD-EFGH`, which opens PAIR THIS E-READER?) |
 | `FACSIMILE_NET_PRINTER=host:port` | Add a network NT-861 at that address, first and the default (`127.0.0.1:<port>` is the Mac, for a stand-in printer) |
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
@@ -117,7 +118,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|number\|add-number\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page; `number`: on the account's second address's page; `add-number`: on ADD NUMBER), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
 | `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`dbs`, `floyd-steinberg`, `atkinson`, `bayer`, `halftone`) |

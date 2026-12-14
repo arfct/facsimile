@@ -20,6 +20,8 @@ import WidgetKit
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no machine
 ///     FACSIMILE_FAKE_MACHINE=NAME  save a made-up claimed machine (no server;
 ///                                  polls fail), for screenshots of the sheets
+///     FACSIMILE_FAKE_NUMBERS=1     give the machine an account of three made-up
+///                                  addresses, an email the default (no server)
 ///     FACSIMILE_LINK=url           open this link as if tapped (a person's
 ///                                  /to/ link or a reader's /r/<code>)
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
@@ -43,8 +45,9 @@ import WidgetKit
 ///     FACSIMILE_NET_FOUND=host:port  ADD MACHINE's network search, of that host only
 ///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
 ///                                  (`+`: advertises a printer service)
-///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
+///     FACSIMILE_SHOW=setup|machine|add-machine|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
+///                                  number: the page of the account's second address; add-number: ADD NUMBER;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 ///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
 ///     FACSIMILE_COMPOSE_PHOTO_FILE=path  and with this image file first (a path on the Mac works
@@ -80,12 +83,15 @@ enum DebugHooks {
 
     /// FACSIMILE_SHOW=machine (or printer): FAX NUMBER opens on the first
     /// printer's page (ON SCREEN's with none); add-machine: on ADD MACHINE;
-    /// reader: on the e-reader's page.
+    /// reader: on the e-reader's page; number: on the account's second
+    /// address's; add-number: on ADD NUMBER.
     static func opensPage(machine: Machine) -> SetupView.Page? {
         switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
         case "machine", "printer": .machine(machine.printer.printers.first?.id)
         case "add-machine": .addMachine
         case "reader": .reader
+        case "number": (machine.config?.numbers.dropFirst().first ?? machine.config?.numbers.first).map { .number($0.number) }
+        case "add-number": .addNumber
         default: nil
         }
     }
@@ -127,6 +133,14 @@ enum DebugHooks {
             try? store.saveConfig(fake)
             machine.config = fake
             Log.debug.info("Saved a fake claimed machine")
+        }
+        if env["FACSIMILE_FAKE_NUMBERS"] == "1" {
+            if machine.config != nil {
+                machine.keep(fakeAccount)
+                Log.debug.info("Gave the machine three made-up numbers")
+            } else {
+                Log.debug.error("FACSIMILE_FAKE_NUMBERS: no machine; set FACSIMILE_FAKE_MACHINE too")
+            }
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: machine)
@@ -212,13 +226,20 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer", "machine", "add-machine", "reader": showPrinter()
+        case "printer", "machine", "add-machine", "reader", "number", "add-number": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)
         default: break
         }
     }
+
+    /// FACSIMILE_FAKE_NUMBERS: an email address the default, two phone numbers.
+    static let fakeAccount = Account(sendFrom: "margot@example.com", numbers: [
+        LinkedNumber(number: "margot@example.com", handle: "7K3M9QXA2F", isDefault: true),
+        LinkedNumber(number: "+15105550142", handle: "4M8RZT2KQB", isDefault: false),
+        LinkedNumber(number: "+442071838750", handle: "Q4N8T2VB6R", isDefault: false),
+    ])
 
     /// The FAX sheet's content: `FACSIMILE_COMPOSE_PHOTOS` sample photos,
     /// bars of black as in the sent fixtures, each a different count.
@@ -273,8 +294,8 @@ enum DebugHooks {
     static func loadSentFixtures(into machine: Machine) {
         let store = machine.store
         let from = Party(name: machine.config?.name.uppercased() ?? "MARGOT",
-                         number: SentStatus.mask(machine.config?.number ?? "+15105550142"),
-                         handle: machine.config?.handle)
+                         number: SentStatus.mask(machine.config?.fromNumber ?? "+15105550142"),
+                         handle: machine.config?.fromHandle)
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 500)).image { ctx in
             UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 500))
             UIColor.black.setFill()

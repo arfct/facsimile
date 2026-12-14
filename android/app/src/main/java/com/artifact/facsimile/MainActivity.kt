@@ -22,11 +22,13 @@ import androidx.compose.runtime.setValue
  * PAIR THIS E-READER?
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER, PAIR_READER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER, PAIR_READER, NUMBER, ADD_NUMBER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     /** The machine whose page is open: a printer's address, or null for ON SCREEN. */
     private var machineShown by mutableStateOf<String?>(null)
+    /** The address whose page is open (linked numbers). */
+    private var numberShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
     /** The code of the reader a pairing link asks to pair, normalized. */
     private var pairing by mutableStateOf<String?>(null)
@@ -85,7 +87,11 @@ class MainActivity : ComponentActivity() {
                         onMachine = { machineShown = it; sheet = Sheet.MACHINE },
                         onAddMachine = { sheet = Sheet.ADD_MACHINE },
                         onReader = { sheet = Sheet.READER },
+                        onNumber = { numberShown = it; sheet = Sheet.NUMBER },
+                        onAddNumber = { sheet = Sheet.ADD_NUMBER },
                     ) { sheet = Sheet.NONE }
+                    Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
+                    Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
                     Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
@@ -172,6 +178,13 @@ class MainActivity : ComponentActivity() {
                 }
                 "add_machine" -> Sheet.ADD_MACHINE
                 "reader" -> Sheet.READER
+                "number" -> {
+                    // The first address that is not the default, or the only one.
+                    val shown = machine.config.value?.let { Numbers.shown(it) }.orEmpty()
+                    numberShown = (shown.firstOrNull { !it.isDefault } ?: shown.firstOrNull())?.number
+                    if (numberShown == null) sheet else Sheet.NUMBER
+                }
+                "add_number" -> Sheet.ADD_NUMBER
                 else -> sheet
             }
         }

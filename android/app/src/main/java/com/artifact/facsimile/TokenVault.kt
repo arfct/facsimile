@@ -52,18 +52,11 @@ object TokenVault {
 class MachinePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("machine", Context.MODE_PRIVATE)
 
-    fun load(): MachineConfig? {
-        val number = prefs.getString("number", null) ?: return null
-        return MachineConfig(
-            server = prefs.getString("server", null) ?: Servers.default,
-            name = prefs.getString("name", "").orEmpty(),
-            number = number,
-            machineId = prefs.getString("machineId", null),
-            token = prefs.getString("token", null)?.let { TokenVault.open(it) },
-            width = prefs.getInt("width", 384),
-            handle = prefs.getString("handle", null),
-        )
-    }
+    fun load(): MachineConfig? = MachineConfig.restore(
+        get = { prefs.getString(it, null) },
+        width = prefs.getInt("width", 384),
+        open = TokenVault::open,
+    )
 
     fun save(config: MachineConfig) {
         prefs.edit()
@@ -74,6 +67,7 @@ class MachinePrefs(context: Context) {
             .putString("token", config.token?.let { TokenVault.seal(it) })
             .putInt("width", config.width)
             .putString("handle", config.handle)
+            .putString("account", config.account?.toJson()?.toString())
             .commit()
     }
 
