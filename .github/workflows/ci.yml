@@ -7,7 +7,8 @@ on:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
+    # The org Mac (Danvers): GitHub-hosted minutes are metered.
+    runs-on: [self-hosted, macOS, ARM64]
     defaults:
       run:
         working-directory: server
