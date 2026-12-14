@@ -11,9 +11,6 @@ media:
   - src: fired.png
     caption: A fax on CUSCO letterhead, from Hill Valley
     alt: A white sheet with a red square logo holding a white circular mark, and CUSCO in heavy red capitals beside it. Under the logo, the address 11249 Business Center Road, Hill Valley, CA 95420-4345 in thin slanted digital capitals on two lines. Below, YOU'RE FIRED!!! fills the sheet in tall, thin black capitals whose curves and diagonals step like pixels
-  - src: roll.png
-    caption: An urgent fax and a fax for Ines on the roll, a fax to Margot being written, and a photo fax of a laid table
-    alt: Three iPhone screens side by side on pale grey. Left, two strips of white receipt paper in black type, one headed URGENT between hazard stripes and one with INES in white on a black block. Middle, a sheet titled FAX with TO MARGOT, FORM STAMP and the message "Thursday at 12:30? The place with the long tables." above a keyboard. Right, the INES strip above a strip headed THE TABLE IS SET with a black-and-white dotted photo of a laid table
   - src: bath.png
     caption: A fax read in the bath, credited on Facsimile's site to Faxaficionado magazine, March 2003
     alt: A photo printed in black dots. A woman with big curled hair, earrings and a pearl necklace sits in a bath heaped with bubbles. She holds a long strip of fax paper up in one hand and reads it, with a glass of champagne in the other. A fax machine sits on a tray across the tub, printing
