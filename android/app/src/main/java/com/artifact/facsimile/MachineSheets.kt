@@ -57,8 +57,9 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
     val statuses by printer.statuses.collectAsState()
     val default by printer.defaultMachine.collectAsState()
 
-    SectionLabel("MACHINES")
-    MachineRow("ON SCREEN", "THIS PHONE'S ROLL", default == null, enabled, Modifier.testTag("machine-onscreen")) { onOpen(null) }
+    SectionLabel("FAX MACHINES")
+    val self = thisDevice(context)
+    MachineRow(self, "VIRTUAL POCKET FAX", default == null, enabled, Modifier.testTag("machine-onscreen")) { onOpen(null) }
     printers.forEachIndexed { i, p ->
         val status = statuses[p.address.uppercase()] ?: PrinterStatus()
         val isDefault = PrinterBook.isDefault(p, default)
@@ -75,8 +76,8 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
     ) { Text("ADD MACHINE", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     Note(
-        if (default == null) "EVERY FAX SHOWS ON SCREEN. PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
-        else "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON SCREEN.",
+        if (default == null) "EVERY FAX SHOWS ON $self. PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
+        else "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON $self.",
     )
 }
 
@@ -170,10 +171,10 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
-        SheetBar(title = p?.name?.uppercase() ?: "ON SCREEN", leading = "DONE" to onDone, trailing = null)
+        SheetBar(title = p?.name?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
-                Note("THE ROLL ON THIS PHONE'S SCREEN. IT SHOWS EVERY FAX.")
+                Note("THE ROLL ON ${thisDevice(context)}'S SCREEN. IT SHOWS EVERY FAX.")
                 Field("DEFAULT", if (default == null) "YES" else "NO", Modifier.testTag("machine-default"))
                 if (default != null) {
                     TextButton(
@@ -262,6 +263,7 @@ fun AddMachineSheet(onDone: () -> Unit) {
     val allowed = remember(asked) { printer.hasPermission() }
     val on = remember(asked) { printer.isBluetoothOn }
     var scanned by remember { mutableStateOf(false) }
+    var showOthers by remember { mutableStateOf(false) }
     val companion = remember { PrinterCompanion.get(context) }
     val turnOnBackground = rememberBackgroundPrinting(after = onDone)
 
@@ -320,30 +322,48 @@ fun AddMachineSheet(onDone: () -> Unit) {
                     if (!allowed) Note("FINDING A PRINTER NEEDS PERMISSION FOR NEARBY DEVICES.")
                     else if (!on) Note("BLUETOOTH IS OFF.")
                     val fresh = found.filter { d -> printers.none { BackgroundPrinting.sameAddress(it.address, d.address) } }
-                    for (d in fresh) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { add(d) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(d.name.uppercase())
-                            Text(
-                                if (d.likely) "${d.transport.label}, PRINTER" else d.transport.label,
-                                color = MaterialTheme.colorScheme.secondary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    val (likely, others) = fresh.partition { it.likely }
+                    for (d in likely) FoundRow(d) { add(d) }
+                    if (allowed && on && !scanning && likely.isEmpty() && scanned) Note("NO PRINTER FOUND. IS IT ON?")
+                    if (others.isNotEmpty()) {
+                        TextButton(
+                            onClick = { showOthers = !showOthers },
+                            modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-others"),
+                        ) { Text(if (showOthers) "HIDE OTHER DEVICES" else "SHOW ${others.size} OTHER DEVICES") }
+                        if (showOthers) for (d in others) FoundRow(d) { add(d) }
                     }
-                    if (allowed && on && !scanning && fresh.isEmpty() && scanned) Note("NOTHING FOUND. IS THE PRINTER ON?")
+                    Note("PRINTERS OF A KNOWN MODEL ARE LISTED FIRST, THEN OTHER LIKELY PRINTERS.")
                     Note("A CLASSIC PRINTER IS PAIRED IN THE PHONE'S BLUETOOTH SETTINGS FIRST, THEN SHOWS HERE.")
                 }
             }
             NetworkSection(onAdded = onDone)
         }
     }
+}
+
+/** The on-screen machine's name: `THIS TABLET` on a screen at least 600dp wide its short way, else `THIS PHONE`. */
+fun thisDevice(context: android.content.Context): String =
+    if (context.resources.configuration.smallestScreenWidthDp >= 600) "THIS TABLET" else "THIS PHONE"
+
+/** A device found nearby: its name, the model under it where it is likely a printer, and how it connects. */
+@Composable
+private fun FoundRow(d: FoundDevice, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("printer-found"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(d.name.uppercase(), color = if (d.likely) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary)
+            d.match.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+        }
+        Text(d.transport.label, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 }
 
 /**

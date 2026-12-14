@@ -80,8 +80,58 @@ internal fun looksLikePrinter(name: String?): Boolean {
         PrinterProfile.forName(name) != PrinterProfile.CTP500
 }
 
-/** A device the scan found. [likely] when it advertises the printer service or a printer's name. */
-data class FoundDevice(val address: String, val name: String, val transport: PrinterTransport, val likely: Boolean)
+/**
+ * How a device the scan found ranks in ADD MACHINE's list, and the model it is added as. The iOS
+ * app's `PrinterMatch` is the same rule.
+ */
+data class PrinterMatch(val rank: Rank, val profile: PrinterProfile) {
+    enum class Rank {
+        /** Its name is a model the app knows: P1, M02 family, NT-861, CTP500. */
+        MODEL,
+        /** It advertises a printer service the app speaks. */
+        SERVICE,
+        /** It has a printer's name, and no known model or service. */
+        NAME,
+        /** Anything else, listed under OTHER DEVICES. */
+        OTHER,
+    }
+
+    val likely: Boolean get() = rank != Rank.OTHER
+
+    /** Under the name in the list: the model, or for a likely printer of no known model, the model it prints as. */
+    val caption: String? get() = when (rank) {
+        Rank.MODEL -> profile.label
+        Rank.SERVICE, Rank.NAME -> "PRINTS AS ${profile.label}"
+        Rank.OTHER -> null
+    }
+
+    companion object {
+        val OTHER = PrinterMatch(Rank.OTHER, PrinterProfile.CTP500)
+
+        /** Names a CTP500 advertises: its model, and `Stone Printer` (docs/plans/2026-12-12-receipt-printers.md). */
+        private val CTP500_NAMES = listOf("CTP500", "STONE PRINTER")
+
+        fun of(name: String?, advertisesService: Boolean): PrinterMatch {
+            val profile = PrinterProfile.forName(name)
+            val n = name.orEmpty().uppercase().replace("-", "")
+            return when {
+                profile != PrinterProfile.CTP500 || CTP500_NAMES.any { it in n } -> PrinterMatch(Rank.MODEL, profile)
+                advertisesService -> PrinterMatch(Rank.SERVICE, profile)
+                looksLikePrinter(name) -> PrinterMatch(Rank.NAME, profile)
+                else -> OTHER
+            }
+        }
+
+        /** Known models first, then printer services, then printer names, then everything else; by name within each. */
+        val ORDER: Comparator<FoundDevice> = compareBy<FoundDevice> { it.match.rank }.thenBy { it.name.lowercase() }
+    }
+}
+
+/** A device the scan found, and how likely a printer it is. */
+data class FoundDevice(val address: String, val name: String, val transport: PrinterTransport, val match: PrinterMatch) {
+    /** Advertises a printer's service or has a printer's name. */
+    val likely: Boolean get() = match.likely
+}
 
 data class PrinterStatus(val phase: Phase = Phase.IDLE, val message: String? = null) {
     enum class Phase { IDLE, CONNECTING, CONNECTED, PRINTING, FAILED, ONLINE, OFFLINE, NO_STATUS }
@@ -296,16 +346,25 @@ class Printer private constructor(private val app: Context) {
         private fun add(r: ScanResult) {
             val uuids = r.scanRecord?.serviceUuids.orEmpty()
             val name = r.scanRecord?.deviceName ?: runCatching { r.device.name }.getOrNull()
-            val likely = uuids.any { it in SERVICE_UUIDS } || looksLikePrinter(name)
-            if (name.isNullOrBlank() && !likely) return
-            remember(FoundDevice(r.device.address, name ?: r.device.address, PrinterTransport.LE, likely))
+            val match = PrinterMatch.of(name, uuids.any { it in SERVICE_UUIDS })
+            if (name.isNullOrBlank() && !match.likely) return
+            remember(FoundDevice(r.device.address, name ?: r.device.address, PrinterTransport.LE, match))
         }
     }
 
     private fun remember(d: FoundDevice) {
         val list = _found.value
         if (list.any { it.address == d.address && it.transport == d.transport }) return
-        _found.value = (list + d).sortedWith(compareByDescending<FoundDevice> { it.likely }.thenBy { it.name })
+        _found.value = (list + d).sortedWith(PrinterMatch.ORDER)
+    }
+
+    /** Debug builds: ADD MACHINE's NEARBY list, made up. Each name, `+` first when it advertises a printer service. */
+    fun debugFound(names: List<String>) {
+        _found.value = names.mapIndexed { i, n ->
+            val service = n.startsWith("+")
+            val name = n.removePrefix("+")
+            FoundDevice("00:00:00:00:00:%02X".format(i), name, PrinterTransport.LE, PrinterMatch.of(name, service))
+        }.sortedWith(PrinterMatch.ORDER)
     }
 
     private var scanJob: Job? = null
@@ -318,9 +377,9 @@ class Printer private constructor(private val app: Context) {
         runCatching {
             a.bondedDevices.orEmpty().forEach { d ->
                 val name = runCatching { d.name }.getOrNull() ?: d.address
-                val likely = looksLikePrinter(name)
+                val match = PrinterMatch.of(name, false)
                 if (d.type == BluetoothDevice.DEVICE_TYPE_CLASSIC || d.type == BluetoothDevice.DEVICE_TYPE_DUAL) {
-                    remember(FoundDevice(d.address, name, PrinterTransport.CLASSIC, likely))
+                    remember(FoundDevice(d.address, name, PrinterTransport.CLASSIC, match))
                 }
             }
         }

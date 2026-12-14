@@ -175,8 +175,10 @@ final class PrinterService: NSObject {
     struct Found: Identifiable, Equatable {
         var id: UUID
         var name: String
+        /// How likely a printer it is, and the model it is added as.
+        var match = PrinterMatch.other
         /// Advertises a printer's service or has a printer's name.
-        var likely = false
+        var likely: Bool { match.likely }
     }
 
     /// Advertised by cat printers: AE30 on most, AF30 on some (the P1
@@ -384,6 +386,16 @@ final class PrinterService: NSObject {
         statuses = [:]
         save()
         setDefault(id)
+    }
+
+    /// Fills ADD MACHINE's NEARBY list without Bluetooth: each name, `+` first
+    /// when it advertises a printer service.
+    func debugFound(_ names: [String]) {
+        found = names.map { n in
+            let service = n.hasPrefix("+")
+            let name = service ? String(n.dropFirst()) : n
+            return Found(id: UUID(), name: name, match: PrinterMatch(name: name, advertisesService: service))
+        }.sorted(by: Self.listOrder)
     }
 
     // MARK: Adding
@@ -701,14 +713,14 @@ extension PrinterService: @preconcurrency CBCentralManagerDelegate {
         let named = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
         let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
             + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? [])
-        let likely = uuids.contains(where: Self.allServices.contains) || Self.looksLikePrinter(named)
+        let match = PrinterMatch(name: named, advertisesService: uuids.contains(where: Self.allServices.contains))
         let added = printer(id) != nil
         // The scan is unfiltered: nameless devices that look like nothing are left out.
-        if scanning, !added, likely || !(named ?? "").isEmpty, !found.contains(where: { $0.id == id }) {
+        if scanning, !added, match.likely || !(named ?? "").isEmpty, !found.contains(where: { $0.id == id }) {
             let name = named.flatMap { $0.isEmpty ? nil : $0 } ?? "PRINTER"
-            found.append(Found(id: id, name: name, likely: likely))
+            found.append(Found(id: id, name: name, match: match))
             found.sort(by: Self.listOrder)
-            log.info("Found \(name, privacy: .public)\(likely ? ", likely" : "", privacy: .public)")
+            log.info("Found \(name, privacy: .public), \(String(describing: match.rank), privacy: .public)")
         }
         if added, links[id] == nil { reconnect(id) }
     }
@@ -778,7 +790,7 @@ extension PrinterService {
 
     /// A name a receipt printer goes by, as the Android app's
     /// `looksLikePrinter`.
-    static func looksLikePrinter(_ name: String?) -> Bool {
+    nonisolated static func looksLikePrinter(_ name: String?) -> Bool {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         let n = name.lowercased()
         return ["printer", "ctp", "coreprint", "core print", "yhk"].contains { n.contains($0) }
@@ -809,10 +821,68 @@ extension PrinterService {
         return plan
     }
 
-    /// Likely printers first, then by name.
+    /// Known models first, then printer services, then printer names, then
+    /// everything else; by name within each.
     static func listOrder(_ a: Found, _ b: Found) -> Bool {
-        if a.likely != b.likely { return a.likely }
+        if a.match.rank != b.match.rank { return a.match.rank < b.match.rank }
         return a.name.localizedStandardCompare(b.name) == .orderedAscending
+    }
+}
+
+/// How a device found nearby ranks in ADD MACHINE's list, and the model it is
+/// added as. The Android app's `PrinterMatch` is the same rule.
+struct PrinterMatch: Equatable, Sendable {
+    enum Rank: Int, Comparable, Sendable {
+        /// Its name is a model the app knows: P1, M02 family, NT-861, CTP500.
+        case model
+        /// It advertises a printer service the app speaks.
+        case service
+        /// It has a printer's name, and no known model or service.
+        case name
+        /// Anything else, listed under OTHER DEVICES.
+        case other
+
+        static func < (a: Rank, b: Rank) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    var rank: Rank
+    var profile: CatProtocol.Profile
+
+    static let other = PrinterMatch(rank: .other, profile: .ctp500)
+
+    /// Names a CTP500 advertises: its model, and `Stone Printer` (Nicholas's
+    /// unit, docs/plans/2026-12-12-receipt-printers.md).
+    static let ctp500Names = ["CTP500", "STONE PRINTER"]
+
+    init(rank: Rank, profile: CatProtocol.Profile) {
+        self.rank = rank
+        self.profile = profile
+    }
+
+    init(name: String?, advertisesService: Bool) {
+        let profile = CatProtocol.Profile(name: name ?? "")
+        let n = (name ?? "").uppercased().replacingOccurrences(of: "-", with: "")
+        if profile != .ctp500 || Self.ctp500Names.contains(where: n.contains) {
+            self.init(rank: .model, profile: profile)
+        } else if advertisesService {
+            self.init(rank: .service, profile: profile)
+        } else if PrinterService.looksLikePrinter(name) {
+            self.init(rank: .name, profile: profile)
+        } else {
+            self = .other
+        }
+    }
+
+    var likely: Bool { rank != .other }
+
+    /// Under the name in the list: the model, or for a likely printer of no
+    /// known model, the model it prints as.
+    var caption: String? {
+        switch rank {
+        case .model: profile.label
+        case .service, .name: "PRINTS AS \(profile.label)"
+        case .other: nil
+        }
     }
 }
 

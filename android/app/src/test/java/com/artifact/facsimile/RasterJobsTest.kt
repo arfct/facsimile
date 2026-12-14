@@ -70,4 +70,37 @@ class RasterJobsTest {
         assertTrue(looksLikePrinter("TM-m30III"))
         assertFalse(looksLikePrinter("AirPods"))
     }
+
+    @Test
+    fun matchesNameTheModel() {
+        val cases = listOf(
+            Triple("P1-85F9", false, PrinterMatch.Rank.MODEL to "P1"),
+            Triple("M02S", false, PrinterMatch.Rank.MODEL to "M02S"),
+            Triple("Phomemo M02 Pro", false, PrinterMatch.Rank.MODEL to "M02 PRO"),
+            Triple("T02", false, PrinterMatch.Rank.MODEL to "M02"),
+            Triple("TM-m30III", false, PrinterMatch.Rank.MODEL to "NT-861"),
+            Triple("CTP-500", false, PrinterMatch.Rank.MODEL to "CTP500"),
+            Triple("Stone Printer", false, PrinterMatch.Rank.MODEL to "CTP500"),
+            Triple("GB03", true, PrinterMatch.Rank.SERVICE to "PRINTS AS CTP500"),
+            Triple(null, true, PrinterMatch.Rank.SERVICE to "PRINTS AS CTP500"),
+            Triple("YHK-1234", false, PrinterMatch.Rank.NAME to "PRINTS AS CTP500"),
+            Triple("AirPods", false, PrinterMatch.Rank.OTHER to null),
+            Triple(null, false, PrinterMatch.Rank.OTHER to null),
+        )
+        for ((name, service, want) in cases) {
+            val m = PrinterMatch.of(name, service)
+            assertEquals(name, want.first, m.rank)
+            assertEquals(name, want.second, m.caption)
+        }
+    }
+
+    @Test
+    fun likelyPrintersListFirst() {
+        fun found(name: String, service: Boolean = false) = FoundDevice(name, name, PrinterTransport.LE, PrinterMatch.of(name, service))
+        val list = listOf(found("AirPods"), found("Mini Printer"), found("Stone Printer"), found("Apple TV"), found("GB03", true), found("CTP500"), found("M02 Pro"))
+        assertEquals(
+            listOf("CTP500", "M02 Pro", "Stone Printer", "GB03", "Mini Printer", "AirPods", "Apple TV"),
+            list.sortedWith(PrinterMatch.ORDER).map { it.name },
+        )
+    }
 }

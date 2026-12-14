@@ -45,6 +45,7 @@ import org.json.JSONObject
  *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
  *     net_test=1           then print a test sheet on it
  *     net_found=host:port  ADD MACHINE's network search, of that host only
+ *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service)
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
@@ -176,6 +177,7 @@ object DebugHooks {
                 }
             }
         }
+        e("found")?.let { text -> Printer.get(context).debugFound(text.split(",")) }
         e("net_found")?.let { text ->
             NetPrinter.parseAddress(text)?.let { (host, port) -> Printer.get(context).searchNetwork(listOf(host), port) }
         }
