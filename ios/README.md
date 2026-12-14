@@ -176,8 +176,13 @@ it is the saved machine's or the default (`FACSIMILE_SERVER` in debug). Step 2:
 CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
 offers the code), then CLAIM, which calls `POST /api/v1/machines` with the
 code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to
-step 1. Changing only the name of the machine already set up is SAVE, with no
-code. The sheet's messages (`Facsimile/Claim.swift`):
+step 1. Once set up, NAME is a row of its own: changing only it is SAVE (or
+return), with no code, which calls `PATCH /api/v1/machines/me` and then keeps
+the name the server stored. Faxes sent afterwards are headed with it. Its
+messages are `RenameFailure`: `400 bad-name` is A NAME IS 1 TO 32 CHARACTERS.,
+`401` THIS MACHINE IS NOT ON THE SERVER. SET IT UP AGAIN., `404`/`405` (a
+server from before renaming) THE SERVER CANNOT RENAME MACHINES YET. TRY AGAIN
+LATER. The claim's messages (`Facsimile/Claim.swift`):
 
 | Answer | Message |
 |---|---|

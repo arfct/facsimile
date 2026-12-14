@@ -121,10 +121,12 @@ struct SetupView: View {
 
     @ViewBuilder private var numberStep: some View {
         Section {
-            TextField("NAME", text: $name)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("setup-name")
+            if machine.config?.isRegistered == true {
+                // Set up already: the name is a row of its own, saved with SAVE.
+                LabeledContent("NAME") { nameField.multilineTextAlignment(.trailing) }
+            } else {
+                nameField
+            }
             HStack {
                 TextField("FAX NO.", text: $number)
                     // Digits first, and an @ reachable (the phone pad has none).
@@ -147,6 +149,19 @@ struct SetupView: View {
             // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
             Text("EMAIL FOR NOW. PHONE SUPPORT COMING SOON")
         }
+    }
+
+    private var nameField: some View {
+        TextField("NAME", text: $name)
+            .textInputAutocapitalization(.characters)
+            .autocorrectionDisabled()
+            .submitLabel(machine.isRename(number: number, server: server) ? .done : .next)
+            .accessibilityIdentifier("setup-name")
+            .onSubmit {
+                if !busy, !blankName, machine.isRename(number: number, server: server) {
+                    Task { await save() }
+                }
+            }
     }
 
     // MARK: Step 2
@@ -197,8 +212,13 @@ struct SetupView: View {
                 // VERIFY sits beside the FAX NO. field. The same machine
                 // re-saving its name keeps its claim.
                 if machine.isRename(number: number, server: server) {
-                    Button("SAVE") { save() }
-                        .disabled(blankName || busy)
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("SAVE") { Task { await save() } }
+                            .disabled(blankName)
+                            .accessibilityIdentifier("setup-save")
+                    }
                 }
             case .code(let sentTo):
                 if busy {
@@ -216,9 +236,12 @@ struct SetupView: View {
 
     // MARK: Actions
 
-    private func save() {
+    private func save() async {
+        busy = true
+        error = nil
+        defer { busy = false }
         do {
-            try machine.rename(name)
+            try await machine.rename(name)
             dismiss()
         } catch {
             self.error = error.localizedDescription

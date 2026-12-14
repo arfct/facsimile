@@ -76,7 +76,10 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
   `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send
-  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. The server's
+  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. Once set up,
+  changing only NAME is SAVE (or Done on the keyboard), with no code: it calls
+  `PATCH /api/v1/machines/me` and keeps the name the server stored, so faxes
+  sent afterwards are headed with it; failures are `RenameFailure`, as on iOS. The server's
   answers map to the iOS sheet's messages (`ClaimFailure` in `Claim.kt`):
   `403 code-rejected` and `400 bad-code` are a wrong or expired code, `429`
   too many codes, `503` codes cannot be sent, `400 bad-number` not a fax no.,
