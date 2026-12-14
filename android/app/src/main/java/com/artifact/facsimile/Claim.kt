@@ -77,6 +77,58 @@ sealed class RenameFailure(message: String) : Exception(message) {
     }
 }
 
+/**
+ * What can go wrong linking, removing or making default an address of the account
+ * (docs/plans/2026-12-14-linked-numbers.md, "API"). The code and number answers read as the claim's.
+ */
+sealed class AccountFailure(message: String) : Exception(message) {
+    object BadNumber : AccountFailure(ClaimFailure.BadNumber.message.orEmpty())
+    object PhoneDisabled : AccountFailure(ClaimFailure.PhoneDisabled.message.orEmpty())
+    object CodeRejected : AccountFailure(ClaimFailure.CodeRejected.message.orEmpty())
+    object TooManyTries : AccountFailure(ClaimFailure.TooManyTries.message.orEmpty())
+    object Unavailable : AccountFailure(ClaimFailure.Unavailable.message.orEmpty())
+    object Offline : AccountFailure(ClaimFailure.Offline.message.orEmpty())
+    object Unverified : AccountFailure("THIS MACHINE IS NOT VERIFIED. CLAIM ITS NUMBER AGAIN FIRST.")
+    object ReviewOnly : AccountFailure("THE REVIEW ACCOUNT CANNOT LINK NUMBERS.")
+    object LastNumber : AccountFailure("THE ONLY NUMBER CANNOT BE REMOVED.")
+    object NotFound : AccountFailure("THAT NUMBER IS NOT ON THIS ACCOUNT.")
+    object UnknownMachine : AccountFailure(RenameFailure.UnknownMachine.message.orEmpty())
+    object NotYet : AccountFailure("THE SERVER CANNOT LINK NUMBERS YET. TRY AGAIN LATER.")
+    class Other(detail: String) : AccountFailure("NOT CHANGED. ${detail.uppercase()}")
+
+    companion object {
+        fun from(e: Throwable): AccountFailure = when (e) {
+            is AccountFailure -> e
+            is ClaimFailure -> when (e) {
+                ClaimFailure.BadNumber -> BadNumber
+                ClaimFailure.PhoneDisabled -> PhoneDisabled
+                ClaimFailure.CodeRejected -> CodeRejected
+                ClaimFailure.TooManyTries -> TooManyTries
+                ClaimFailure.Unavailable -> Unavailable
+                ClaimFailure.Offline -> Offline
+                else -> Other(e.message.orEmpty().removePrefix("NOT REGISTERED. "))
+            }
+            is ApiError -> when {
+                e.status == 400 && e.body == "bad-number" -> BadNumber
+                e.status == 400 && e.body == "bad-code" -> CodeRejected
+                e.status == 403 && e.body == "code-rejected" -> CodeRejected
+                e.status == 403 && e.body == "unverified" -> Unverified
+                e.status == 403 && e.body == "phone-disabled" -> PhoneDisabled
+                e.status == 403 && e.body == "review-only" -> ReviewOnly
+                e.status == 409 && e.body == "last-number" -> LastNumber
+                e.status == 404 && e.body == "not-found" -> NotFound
+                e.status == 401 -> UnknownMachine
+                // A server from before linked numbers.
+                e.status == 404 || e.status == 405 -> NotYet
+                e.status == 429 -> TooManyTries
+                e.status == 503 -> Unavailable
+                else -> Other("${e.status} ${e.body}".trim())
+            }
+            else -> if (ClaimFailure.from(e) === ClaimFailure.Offline) Offline else Other(e.message ?: e.javaClass.simpleName)
+        }
+    }
+}
+
 /** The CODE field: the six digits texted to the number. */
 object CodeEntry {
     const val LENGTH = 6

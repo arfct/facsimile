@@ -2,8 +2,9 @@ import SwiftUI
 
 /// FAX NUMBER: one sheet, two steps. First the machine's name and number,
 /// and VERIFY beside the number; then the code sent to it and CLAIM. The
-/// server is not shown: it is the default, or a debug hook's. Claiming a number is the whole account. Below, the
-/// MACHINES a fax comes out on (`MachinesSection`).
+/// server is not shown: it is the default, or a debug hook's. Once claimed,
+/// the account's NUMBERS (`NumbersSection`), then the MACHINES a fax comes
+/// out on (`MachinesSection`).
 struct SetupView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +37,6 @@ struct SetupView: View {
     @State private var clock = ResendClock()
     @State private var busy = false
     @State private var error: String?
-    @FocusState private var codeFocused: Bool
     @State private var path: [Page] = []
 
     enum Page: Hashable {
@@ -44,6 +44,9 @@ struct SetupView: View {
         case machine(UUID?)
         case addMachine
         case reader
+        /// An address of the account's page.
+        case number(String)
+        case addNumber
     }
 
     var body: some View {
@@ -59,18 +62,7 @@ struct SetupView: View {
                             .accessibilityIdentifier("setup-error")
                     }
                 }
-                if let config = machine.config, config.isRegistered {
-                    Section {
-                        // The whole number or address, wrapped when long, never cut short.
-                        LabeledContent("NUMBER") {
-                            Text(PhoneNumber.display(config.number))
-                                .lineLimit(nil)
-                                .multilineTextAlignment(.trailing)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityIdentifier("setup-machine-number")
-                    }
-                }
+                NumbersSection()
                 if step == .number {
                     MachinesSection()
                     Section {
@@ -91,6 +83,8 @@ struct SetupView: View {
                 case .machine(let id): MachineView(id: id)
                 case .addMachine: AddMachineView()
                 case .reader: ReaderView()
+                case .number(let n): NumberView(number: n)
+                case .addNumber: AddNumberView()
                 }
             }
             .font(.body.monospaced())
@@ -115,26 +109,31 @@ struct SetupView: View {
         .task {
             if let drive { await run(drive) }
         }
+        .task {
+            // The account as the server has it now: another machine may have changed it.
+            await machine.refreshAccount()
+        }
     }
 
     // MARK: Step 1
 
     @ViewBuilder private var numberStep: some View {
-        Section {
-            if machine.config?.isRegistered == true {
-                // Set up already: the name is a row of its own, saved with SAVE.
+        if machine.config?.isRegistered == true {
+            // Set up already: the name is a row of its own, saved with SAVE. The
+            // addresses are NUMBERS, below.
+            Section {
                 LabeledContent("NAME") { nameField.multilineTextAlignment(.trailing) }
-            } else {
-                nameField
             }
+        } else {
+            claimSection
+        }
+    }
+
+    @ViewBuilder private var claimSection: some View {
+        Section {
+            nameField
             HStack {
-                TextField("FAX NO.", text: $number)
-                    // Digits first, and an @ reachable (the phone pad has none).
-                    .keyboardType(.numbersAndPunctuation)
-                    .textContentType(.telephoneNumber)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("setup-number")
+                FaxNumberField(text: $number, id: "setup-number")
                 if busy {
                     ProgressView()
                 } else {
@@ -146,8 +145,7 @@ struct SetupView: View {
                 }
             }
         } footer: {
-            // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-            Text("EMAIL FOR NOW. PHONE SUPPORT COMING SOON")
+            Text(FaxNumberField.note)
         }
     }
 
@@ -167,35 +165,13 @@ struct SetupView: View {
     // MARK: Step 2
 
     @ViewBuilder private func codeStep(_ sentTo: String) -> some View {
-        Section {
-            TextField("CODE", text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .focused($codeFocused)
-                .accessibilityIdentifier("setup-code")
-                .onChange(of: code) { _, typed in
-                    let clean = CodeEntry.clean(typed)
-                    if clean != typed { code = clean }
-                }
-        } header: {
-            Text("CODE")
-        } footer: {
-            Text(CodeEntry.sentNote(to: sentTo))
-        }
-        Section {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Button(clock.label(now: context.date)) { Task { await sendCode() } }
-                    .disabled(busy || !clock.canResend(now: context.date))
-                    .accessibilityIdentifier("setup-send-again")
-            }
-            Button("CHANGE FAX NO.") {
-                step = .number
-                code = ""
-                error = nil
-            }
-            .disabled(busy)
-        }
-        .onAppear { codeFocused = true }
+        CodeSections(code: $code, sentTo: sentTo, clock: clock, busy: busy, id: "setup",
+                     resend: { Task { await sendCode() } },
+                     change: {
+                         step = .number
+                         code = ""
+                         error = nil
+                     })
     }
 
     // MARK: Toolbar

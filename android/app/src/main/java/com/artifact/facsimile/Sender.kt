@@ -61,7 +61,7 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             id = id,
             ref = sent.ref,
             sentAt = System.currentTimeMillis(),
-            from = Party(config.name.uppercase(), SentStatus.mask(config.number), config.handle),
+            from = config.fromParty(),
             photos = jpegs.size,
             recipients = SentStatus.initial(to, names, sent.recipients),
         )

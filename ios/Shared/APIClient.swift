@@ -38,6 +38,14 @@ struct APIClient: Sendable {
         var id: String
         var token: String
         var handle: String?
+        /// The account the claim joined; absent from a server from before.
+        var sendFrom: String?
+        var numbers: [LinkedNumber]?
+
+        var account: Account? {
+            guard let sendFrom, let numbers, !numbers.isEmpty else { return nil }
+            return Account(sendFrom: sendFrom, numbers: numbers)
+        }
     }
 
     /// The parts of the send response the app reads.
@@ -90,6 +98,36 @@ struct APIClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["name": name])
         return request
+    }
+
+    // MARK: Linked numbers
+
+    /// `GET /api/v1/account`: this machine's account.
+    func account() async throws -> Account {
+        try await JSONDecoder().decode(Account.self, from: send("GET", "/api/v1/account", json: nil, auth: true, expect: [200]))
+    }
+
+    /// Links `number` to the account with the code sent to it.
+    func linkNumber(_ number: String, code: String?) async throws -> Account {
+        var body: [String: Any] = ["number": number]
+        if let code { body["code"] = code }
+        return try await JSONDecoder().decode(Account.self, from: send("POST", "/api/v1/account/numbers", json: body, auth: true, expect: [200, 201]))
+    }
+
+    /// Takes `number` off the account. 409 `last-number` for the only one.
+    func unlinkNumber(_ number: String) async throws -> Account {
+        try await JSONDecoder().decode(Account.self, from: send("DELETE", Self.numberPath(number), json: nil, auth: true, expect: [200]))
+    }
+
+    /// Makes `number` the address faxes go out from.
+    func setDefault(_ number: String) async throws -> Account {
+        try await JSONDecoder().decode(Account.self, from: send("PUT", "/api/v1/account/default", json: ["number": number], auth: true, expect: [200]))
+    }
+
+    /// `/api/v1/account/numbers/{number}`, the address URL-encoded (`+` and `@` too).
+    static func numberPath(_ number: String) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        return "/api/v1/account/numbers/" + (number.addingPercentEncoding(withAllowedCharacters: allowed) ?? number)
     }
 
     // MARK: Sending

@@ -116,7 +116,7 @@ class Machine private constructor(private val app: Context) {
             val reg = ApiClient(server).register(trimmed, number, code)
             // The machine this one replaces stops getting pushes before its token goes.
             _config.value?.takeIf { it.isRegistered && it.machineId != reg.id }?.let { Push.unregister(app, it) }
-            val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle)
+            val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle, account = reg.account)
             prefs.save(next)
             _config.value = next
             logInfo(Tag.MACHINE, "Registered machine ${reg.id}")
@@ -132,6 +132,68 @@ class Machine private constructor(private val app: Context) {
             throw failure
         }
     }
+
+    // Linked numbers (docs/plans/2026-12-14-linked-numbers.md)
+
+    /** Set by the debug `fake_numbers` hook: the account is changed here, without the server. */
+    var offlineAccount = false
+
+    private fun keep(account: Account) {
+        val next = _config.value?.copy(account = account) ?: return
+        prefs.save(next)
+        _config.value = next
+    }
+
+    /** Reads the account again (FAX NUMBER opening). A failure is logged and the saved account kept. */
+    suspend fun refreshAccount() {
+        val c = _config.value?.takeIf { it.isRegistered } ?: return
+        if (offlineAccount) return
+        try {
+            keep(ApiClient(c.server, c.token).account())
+            logInfo(Tag.MACHINE, "Read the account")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.MACHINE, "Account read failed: ${e.message}")
+        }
+    }
+
+    private suspend fun changeAccount(what: String, offline: (Account) -> Account, call: suspend (ApiClient) -> Account) {
+        val c = _config.value?.takeIf { it.isRegistered } ?: throw AccountFailure.UnknownMachine
+        try {
+            val account = if (offlineAccount) offline(c.account ?: Account(c.number, listOf(LinkedNumber(c.number, c.handle, true))))
+            else call(ApiClient(c.server, c.token))
+            keep(account)
+            logInfo(Tag.MACHINE, what)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = AccountFailure.from(e)
+            logError(Tag.MACHINE, "$what failed: ${failure.message}")
+            throw failure
+        }
+    }
+
+    /** ADD NUMBER, step 1: a code to [rawNumber], checked and made E.164 as a claim's. Returns the address sent to. */
+    suspend fun requestLinkCode(rawNumber: String): String {
+        val c = _config.value?.takeIf { it.isRegistered } ?: throw AccountFailure.UnknownMachine
+        if (offlineAccount) return PhoneNumber.address(rawNumber, region()) ?: throw AccountFailure.BadNumber
+        return try {
+            requestCode(rawNumber, c.server).number
+        } catch (e: ClaimFailure) {
+            throw AccountFailure.from(e)
+        }
+    }
+
+    /** ADD NUMBER, step 2: links [number] (as [requestLinkCode] returned it) with the [code] sent to it. */
+    suspend fun linkNumber(number: String, code: String) =
+        changeAccount("Linked a number", { it.adding(number, null) }) { it.linkNumber(number, code) }
+
+    suspend fun removeNumber(number: String) =
+        changeAccount("Removed a number", { if (it.numbers.size <= 1) throw AccountFailure.LastNumber else it.removing(number) }) { it.unlinkNumber(number) }
+
+    suspend fun makeDefault(number: String) =
+        changeAccount("Made a number the default", { it.makingDefault(number) }) { it.setDefaultNumber(number) }
 
     /** Takes [config] as this machine without the server (the debug `fake_machine` hook). */
     fun adopt(config: MachineConfig) {

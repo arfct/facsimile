@@ -68,7 +68,7 @@ struct Sender: Sendable {
         guard let store else { return }
         let fax = SentFax(
             id: id, ref: sent.ref, sentAt: Date(),
-            from: Party(name: config.name.uppercased(), number: SentStatus.mask(config.number), handle: config.handle),
+            from: Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle),
             photos: jpegs.count,
             recipients: SentStatus.initial(addresses: to, names: names, response: sent.recipients))
         do {

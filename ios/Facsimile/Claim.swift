@@ -100,6 +100,56 @@ enum RenameFailure: LocalizedError, Equatable {
     }
 }
 
+/// What can go wrong adding, removing or choosing the default of an
+/// account's addresses. The code's own failures are the claim's.
+enum AccountFailure: LocalizedError, Equatable {
+    case claim(ClaimFailure)
+    case unverified
+    case reviewOnly
+    case lastNumber
+    case notFound
+    case unknownMachine
+    case notYet
+    case other(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .claim(let failure): failure.errorDescription
+        case .unverified: "THIS MACHINE IS NOT VERIFIED. CLAIM ITS NUMBER AGAIN."
+        case .reviewOnly: "THE REVIEW ACCOUNT CANNOT ADD NUMBERS."
+        case .lastNumber: "THE ONLY NUMBER CANNOT BE REMOVED."
+        case .notFound: "THAT NUMBER IS NOT ON THIS ACCOUNT."
+        case .unknownMachine: RenameFailure.unknownMachine.errorDescription
+        case .notYet: "THE SERVER CANNOT LINK NUMBERS YET. TRY AGAIN LATER."
+        case .other(let s): "NOT CHANGED. \(s.uppercased())"
+        }
+    }
+
+    /// The server's answers to `/api/v1/account` (docs/plans/2026-12-14-linked-numbers.md)
+    /// and the network's failures, as the sheet shows them.
+    static func from(_ error: Error) -> AccountFailure {
+        if let failure = error as? AccountFailure { return failure }
+        if let failure = error as? ClaimFailure { return .claim(failure) }
+        if let api = error as? APIError {
+            switch (api.status, api.message) {
+            case (403, "unverified"): return .unverified
+            case (403, "review-only"): return .reviewOnly
+            case (409, "last-number"): return .lastNumber
+            case (404, "not-found"): return .notFound
+            case (401, _): return .unknownMachine
+            // A server from before linked numbers.
+            case (404, _), (405, _): return .notYet
+            default: break
+            }
+        }
+        let claim = ClaimFailure.from(error)
+        if case .other = claim {
+            return .other((error as? APIError)?.errorDescription ?? error.localizedDescription)
+        }
+        return .claim(claim)
+    }
+}
+
 /// The CODE field: the six digits texted to the number.
 enum CodeEntry {
     static let length = 6

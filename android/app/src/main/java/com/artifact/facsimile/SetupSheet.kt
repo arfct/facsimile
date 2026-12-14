@@ -59,11 +59,19 @@ import kotlinx.coroutines.launch
 /**
  * FAX NUMBER: one sheet, two steps. First the machine's name and FAX NO., and
  * VERIFY beside the number; then the code sent to it and CLAIM. The server is
- * not shown: it is the default, or a debug extra's. Claiming a number is the whole account. Below, the MACHINES a fax
- * comes out on ([MachinesSection]). As SetupView on iOS.
+ * not shown: it is the default, or a debug extra's. Once claimed, the account's NUMBERS
+ * ([NumbersSection]), then the MACHINES a fax comes out on ([MachinesSection]). As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () -> Unit, onReader: () -> Unit, onDone: () -> Unit) {
+fun SetupSheet(
+    machine: Machine,
+    onMachine: (String?) -> Unit,
+    onAddMachine: () -> Unit,
+    onReader: () -> Unit,
+    onNumber: (String) -> Unit = {},
+    onAddNumber: () -> Unit = {},
+    onDone: () -> Unit,
+) {
     val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
@@ -80,6 +88,9 @@ fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () 
     val needsSetup = config?.isRegistered != true
     val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
+
+    // The account's addresses, read again each time FAX NUMBER opens.
+    LaunchedEffect(needsSetup) { if (!needsSetup) machine.refreshAccount() }
 
     // SEND AGAIN counts down while step 2 shows.
     LaunchedEffect(sentTo, clock) {
@@ -192,29 +203,32 @@ fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () 
                     keyboardActions = KeyboardActions(onDone = { if (rename && trailingEnabled) save() }),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("setup-name"),
                 )
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = number,
-                        onValueChange = { number = it },
-                        label = { Text("FAX NO.") },
-                        singleLine = true,
-                        keyboardOptions = FaxNumberKeyboard,
-                        modifier = Modifier.weight(1f).testTag("setup-number"),
+                // Set up already: the addresses are NUMBERS, below.
+                if (config?.isRegistered != true) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = number,
+                            onValueChange = { number = it },
+                            label = { Text("FAX NO.") },
+                            singleLine = true,
+                            keyboardOptions = FaxNumberKeyboard,
+                            modifier = Modifier.weight(1f).testTag("setup-number"),
+                        )
+                        // The number already claimed needs no code: SAVE renames.
+                        TextButton(
+                            onClick = ::sendCode,
+                            enabled = verifyEnabled,
+                            modifier = Modifier.padding(start = 8.dp, top = 8.dp).testTag("setup-verify"),
+                        ) { Text(if (busy && !rename) "SENDING" else "VERIFY") }
+                    }
+                    Text(
+                        // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
+                        "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
-                    // The number already claimed needs no code: SAVE renames.
-                    TextButton(
-                        onClick = ::sendCode,
-                        enabled = verifyEnabled,
-                        modifier = Modifier.padding(start = 8.dp, top = 8.dp).testTag("setup-verify"),
-                    ) { Text(if (busy && !rename) "SENDING" else "VERIFY") }
                 }
-                Text(
-                    // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-                    "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             } else {
                 OutlinedTextField(
                     value = code,
@@ -245,18 +259,12 @@ fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () 
                 LaunchedEffect(to) { runCatching { codeFocus.requestFocus() } }
             }
             error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp).testTag("setup-error")) }
-            val c = config
-            if (c != null && c.isRegistered) {
-                // The whole number or address, wrapped when long, never cut short.
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-machine-number"),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text("NUMBER", color = MaterialTheme.colorScheme.secondary)
-                    Text(PhoneNumber.display(c.number), textAlign = TextAlign.End, softWrap = true, modifier = Modifier.weight(1f))
-                }
-            }
           }
+            // The account's addresses, the default marked. NumberSheets.kt.
+            val c = config
+            if (to == null && c != null && c.isRegistered) {
+                NumbersSection(c, enabled = !busy, onOpen = onNumber, onAdd = onAddNumber)
+            }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
             if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine)
             // The e-reader needs the machine's token, so only once it is claimed.

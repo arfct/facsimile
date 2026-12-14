@@ -18,7 +18,8 @@ class ApiError(val status: Int, val body: String) : IOException("$status $body")
 class ApiClient(server: String, private val token: String? = null) {
     private val base = server.trimEnd('/')
 
-    data class Registration(val id: String, val token: String, val handle: String? = null)
+    /** A claim's answer; [account] is the account's addresses (a server from before linked numbers sends none). */
+    data class Registration(val id: String, val token: String, val handle: String? = null, val account: Account? = null)
 
     /** One recipient's outcome in the send response. */
     data class RecipientResult(val to: String, val status: String, val error: String?)
@@ -43,7 +44,28 @@ class ApiClient(server: String, private val token: String? = null) {
         if (code != null) body.put("code", code)
         val text = request("POST", "/api/v1/machines", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 201)).text
         val o = JSONObject(text)
-        return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")))
+        return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")), Account.fromJson(o))
+    }
+
+    // Linked numbers (docs/plans/2026-12-14-linked-numbers.md, "API"). Each answers the account.
+
+    /** `GET /api/v1/account`. */
+    suspend fun account(): Account = parseAccount(request("GET", ACCOUNT_PATH, null, null, auth = true, expect = setOf(200)).text)
+
+    /** `POST /api/v1/account/numbers {number, code}`: links [number] with the [code] sent to it. */
+    suspend fun linkNumber(number: String, code: String): Account {
+        val body = JSONObject().put("number", number).put("code", code)
+        return parseAccount(request("POST", "$ACCOUNT_PATH/numbers", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 201)).text)
+    }
+
+    /** `DELETE /api/v1/account/numbers/{number}`. */
+    suspend fun unlinkNumber(number: String): Account =
+        parseAccount(request("DELETE", numberPath(number), null, null, auth = true, expect = setOf(200)).text)
+
+    /** `PUT /api/v1/account/default {number}`. */
+    suspend fun setDefaultNumber(number: String): Account {
+        val body = JSONObject().put("number", number)
+        return parseAccount(request("PUT", "$ACCOUNT_PATH/default", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200)).text)
     }
 
     /** Renames this machine: the name faxes it sends from now on are headed with. Returns the name as stored. 400 `bad-name`. */
@@ -181,6 +203,16 @@ class ApiClient(server: String, private val token: String? = null) {
         /** Renaming: `PATCH /api/v1/machines/me` with `{ name }` and the token (Android's HttpURLConnection takes PATCH). */
         const val RENAME_METHOD = "PATCH"
         const val RENAME_PATH = "/api/v1/machines/me"
+
+        const val ACCOUNT_PATH = "/api/v1/account"
+
+        /** An address's path for DELETE, URL-encoded: `+` as `%2B`, `@` as `%40`. */
+        fun numberPath(number: String): String =
+            "$ACCOUNT_PATH/numbers/" + java.net.URLEncoder.encode(number, "UTF-8").replace("+", "%20")
+
+        /** An account answer; an answer without one is an [ApiError] as a bad body would be. */
+        fun parseAccount(text: String): Account =
+            Account.parse(text) ?: throw ApiError(200, "no-account")
 
         fun renameBody(name: String): ByteArray = JSONObject().put("name", name).toString().toByteArray()
 

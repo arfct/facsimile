@@ -100,7 +100,8 @@ final class Machine {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
-            let next = MachineConfig(server: server, name: name, number: number, machineID: reg.id, token: reg.token, handle: reg.handle)
+            let next = MachineConfig(server: server, name: name, number: number, machineID: reg.id, token: reg.token,
+                                     handle: reg.handle, account: reg.account)
             // The machine claimed before stops getting pushes while its
             // token is still here.
             if let old = config, old.machineID != reg.id { await forgetPush(old) }
@@ -114,6 +115,65 @@ final class Machine {
             let failure = ClaimFailure.from(error)
             Log.machine.error("Register failed: \(String(describing: failure), privacy: .public)")
             throw failure
+        }
+    }
+
+    // MARK: Linked numbers
+
+    /// Asks the server for the account and keeps it. A failure keeps the
+    /// account as last answered.
+    func refreshAccount() async {
+        guard let current = config, current.isRegistered, let client = APIClient(config: current) else { return }
+        do {
+            keep(try await client.account())
+        } catch {
+            Log.machine.error("Account not read: \(String(describing: AccountFailure.from(error)), privacy: .public)")
+        }
+    }
+
+    /// Asks for a code to an address to add, as a claim does. Returns the
+    /// address normalised, and whether a code is needed.
+    func requestLinkCode(number rawNumber: String) async throws -> (number: String, codeRequired: Bool) {
+        guard let current = config else { throw AccountFailure.unknownMachine }
+        return try await requestCode(number: rawNumber, server: current.server)
+    }
+
+    /// Adds the address with the code sent to it.
+    func linkNumber(_ number: String, code: String?) async throws {
+        try await changeAccount("Link") { try await $0.linkNumber(number, code: code) }
+    }
+
+    /// Takes an address off the account.
+    func unlinkNumber(_ number: String) async throws {
+        try await changeAccount("Unlink") { try await $0.unlinkNumber(number) }
+    }
+
+    /// Makes an address the one faxes go out from.
+    func makeDefault(_ number: String) async throws {
+        try await changeAccount("Default") { try await $0.setDefault(number) }
+    }
+
+    private func changeAccount(_ what: String, _ call: (APIClient) async throws -> Account) async throws {
+        guard let current = config, let client = APIClient(config: current) else { throw AccountFailure.unknownMachine }
+        do {
+            keep(try await call(client))
+            Log.machine.info("\(what, privacy: .public): account changed")
+        } catch {
+            let failure = AccountFailure.from(error)
+            Log.machine.error("\(what, privacy: .public) failed: \(String(describing: failure), privacy: .public)")
+            throw failure
+        }
+    }
+
+    /// Keeps the account as the server answered it.
+    func keep(_ account: Account) {
+        guard var current = config, current.account != account else { return }
+        current.account = account
+        do {
+            try store.saveConfig(current)
+            config = current
+        } catch {
+            Log.machine.error("Could not save the account: \(error.localizedDescription, privacy: .public)")
         }
     }
 

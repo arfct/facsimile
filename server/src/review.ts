@@ -19,7 +19,7 @@
 //   other's faxes, and an open sign-in cannot be used to fax real people.
 import { cleanEmail } from "./email";
 import { SAMPLE_FAXES, SAMPLE_FROM_NAME } from "./sample-fax";
-import { type Env, htmlKey, log, photoKey } from "./store";
+import { type Env, ensureNumber, htmlKey, log, photoKey } from "./store";
 
 export const REVIEW_CLAIMS_PER_ADDRESS = 10;
 
@@ -58,16 +58,13 @@ export async function allowReviewClaim(env: Env, clientAddress: string, now = Da
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 async function ensureHouse(env: Env, now: number): Promise<void> {
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO numbers (number, created) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(
-      HOUSE_NUMBER,
-      now,
-    ),
-    env.DB.prepare(
-      `INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified)
-       VALUES (?, ?, ?, 'bridge', 384, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    ).bind(HOUSE_ID, HOUSE_NUMBER, SAMPLE_FROM_NAME, `${HOUSE_ID}:no-token`, now, now),
-  ]);
+  await ensureNumber(env, HOUSE_NUMBER, now);
+  await env.DB.prepare(
+    `INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified)
+     VALUES (?, ?, ?, 'bridge', 384, ?, ?, ?) ON CONFLICT DO NOTHING`,
+  )
+    .bind(HOUSE_ID, HOUSE_NUMBER, SAMPLE_FROM_NAME, `${HOUSE_ID}:no-token`, now, now)
+    .run();
 }
 
 /** Sends the sample faxes, in order, to a machine just claimed on the review address. */

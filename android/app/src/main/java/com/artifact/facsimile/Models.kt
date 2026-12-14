@@ -76,12 +76,101 @@ data class MachineConfig(
     val width: Int = 384,
     /** The machine's handle, for links to it (`/to/<handle>/<name>`). Older claims have none. */
     val handle: String? = null,
+    /** The account's addresses as the server last answered them; null until it has (and in configs saved before linked numbers). */
+    val account: Account? = null,
 ) {
     val isRegistered: Boolean get() = machineId != null && token != null
+
+    /** The address faxes go out from: the account's default, or the number claimed when the account is not known. */
+    val fromNumber: String get() = account?.sendFrom ?: number
+
+    /** The handle faxes go out with: the default's, or the machine's when the account is not known. */
+    val fromHandle: String? get() = account?.let { a -> a.sender?.handle ?: handle.takeIf { a.sendFrom == number } } ?: handle
+
+    /** The `from` party a fax is headed and kept with: the name, the default address masked, and its handle. */
+    fun fromParty(): Party = Party(name.uppercase(), SentStatus.mask(fromNumber), fromHandle)
+
+    companion object {
+        /**
+         * The config as [MachinePrefs] saved it: [get] reads a saved string, [open] unseals the token.
+         * Null when no number was saved. A config saved before linked numbers has no `account`.
+         */
+        fun restore(get: (String) -> String?, width: Int = 384, open: (String) -> String? = { it }): MachineConfig? {
+            val number = get("number") ?: return null
+            return MachineConfig(
+                server = get("server") ?: Servers.default,
+                name = get("name").orEmpty(),
+                number = number,
+                machineId = get("machineId"),
+                token = get("token")?.let(open),
+                width = width,
+                handle = get("handle"),
+                account = Account.parse(get("account")),
+            )
+        }
+    }
 
     /** This config with [learned] as its handle (from a poll), or null when there is nothing to change. */
     fun withHandle(learned: String?): MachineConfig? =
         if (learned == null || learned == handle) null else copy(handle = learned)
+}
+
+/** One address of the account: a fax number (E.164) or an email address, its handle, and whether faxes go out from it. */
+data class LinkedNumber(val number: String, val handle: String?, val isDefault: Boolean) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("number", number)
+        handle?.let { put("handle", it) }
+        put("default", isDefault)
+    }
+}
+
+/**
+ * The person's addresses (docs/plans/2026-12-14-linked-numbers.md, "API"):
+ * [sendFrom], the default, and [numbers] in the order they joined.
+ */
+data class Account(val sendFrom: String, val numbers: List<LinkedNumber>) {
+    /** The default's entry. */
+    val sender: LinkedNumber? get() = numbers.firstOrNull { it.number == sendFrom }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("sendFrom", sendFrom)
+        put("numbers", org.json.JSONArray().apply { numbers.forEach { put(it.toJson()) } })
+    }
+
+    /** With [number] the default, as the server answers `PUT /api/v1/account/default` (used offline, by the debug hook). */
+    fun makingDefault(number: String): Account =
+        if (numbers.none { it.number == number }) this
+        else Account(number, numbers.map { it.copy(isDefault = it.number == number) })
+
+    /** Without [number]; the oldest left becomes the default when it was. The last stays. */
+    fun removing(number: String): Account {
+        if (numbers.size <= 1 || numbers.none { it.number == number }) return this
+        val rest = numbers.filter { it.number != number }
+        return if (sendFrom == number) Account(rest.first().number, rest.mapIndexed { i, n -> n.copy(isDefault = i == 0) }) else Account(sendFrom, rest)
+    }
+
+    /** With [number] added last, unless it is there. */
+    fun adding(number: String, handle: String?): Account =
+        if (numbers.any { it.number == number }) this else Account(sendFrom, numbers + LinkedNumber(number, handle, false))
+
+    companion object {
+        /** The account in [o] (an account answer, or a claim's), or null when it has none. */
+        fun fromJson(o: JSONObject?): Account? {
+            val list = o?.optJSONArray("numbers") ?: return null
+            val numbers = (0 until list.length()).mapNotNull { i ->
+                val n = list.optJSONObject(i) ?: return@mapNotNull null
+                val number = n.optStringOrNull("number") ?: return@mapNotNull null
+                LinkedNumber(number, DeepLink.handle(n.optStringOrNull("handle")), n.optBoolean("default", false))
+            }
+            if (numbers.isEmpty()) return null
+            val sendFrom = o.optStringOrNull("sendFrom")?.takeIf { s -> numbers.any { it.number == s } }
+                ?: numbers.firstOrNull { it.isDefault }?.number
+                ?: numbers.first().number
+            return Account(sendFrom, numbers.map { it.copy(isDefault = it.number == sendFrom) })
+        }
+
+        fun parse(text: String?): Account? = text?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() }
+    }
 }
 
 /** A fax this phone received and rendered. The PNG lies beside this record. */

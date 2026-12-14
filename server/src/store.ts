@@ -43,6 +43,21 @@ export function log(event: string, ids: Record<string, string | number | null | 
   console.log(JSON.stringify({ event, ...ids }));
 }
 
+// The address's row in `numbers`, made when it has none, with an account of
+// its own (migration 0009) that sends from it. One batch, so the account is
+// made only when the address is.
+export async function ensureNumber(env: Env, number: string, now = Date.now()): Promise<void> {
+  const account = crypto.randomUUID().replace(/-/g, "");
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO accounts (id, send_from, created) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM numbers WHERE number = ?2)",
+    ).bind(account, number, now),
+    env.DB.prepare(
+      "INSERT INTO numbers (number, created, account, joined) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    ).bind(number, now, account, now),
+  ]);
+}
+
 export const htmlKey = (faxId: string) => `faxes/${faxId}.html`;
 export const photoKey = (photoId: string) => `photos/${photoId}`;
 
