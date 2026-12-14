@@ -410,6 +410,7 @@ struct PhotoPreview: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
+                .accessibilityIdentifier("METHODS")
                 .indexViewStyle(.page(backgroundDisplayMode: .always))
                 .background(Color.white)
                 VStack(spacing: 12) {

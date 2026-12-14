@@ -19,10 +19,15 @@ final class PhotoDitherUITests: XCTestCase {
 
         let label = { (name: String) in app.staticTexts["METHOD \(name)"] }
         XCTAssertTrue(label("DBS").waitForExistence(timeout: 10), "the preview did not open on DBS")
-        let pages = app.scrollViews.firstMatch
+        // The preview's pager, not the cover pager on the sheet behind it.
+        let pages = app.descendants(matching: .any)["METHODS"].firstMatch
         for name in ["FLOYD–STEINBERG", "ATKINSON", "BAYER", "HALFTONE"] {
-            pages.swipeLeft()
-            XCTAssertTrue(label(name).waitForExistence(timeout: 5), "no \(name) after a swipe")
+            // A swipe that lands while the page is still dithering can be
+            // dropped; the page name says whether it moved, so try again.
+            for _ in 0..<3 where !label(name).waitForExistence(timeout: 3) {
+                pages.swipeLeft()
+            }
+            XCTAssertTrue(label(name).exists, "no \(name) after a swipe")
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "halftone"
@@ -37,8 +42,15 @@ final class PhotoDitherUITests: XCTestCase {
         }
 
         app.buttons["DONE"].tap()
+        // The cover pager sits above the photos, so they are below the fold.
+        // Drag from the RE row: a swipe over the pager scrolls the cover page.
         let thumb = app.buttons["PHOTO 1"]
-        XCTAssertTrue(thumb.waitForExistence(timeout: 5), "DONE did not return to the FAX sheet")
+        let window = app.windows.firstMatch
+        for _ in 0..<8 where !(thumb.waitForExistence(timeout: 1) && thumb.isHittable) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        }
+        XCTAssertTrue(thumb.exists, "DONE did not return to the FAX sheet")
         XCTAssertEqual(thumb.value as? String, "HALFTONE, AUTO LEVELS, HIGH CONTRAST, STANDARD MODE")
     }
 }

@@ -291,7 +291,7 @@ fun ComposeSheet(
                 form = form,
                 onForm = { form = it },
                 input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
-                photos = photos,
+                photos = photos.map { it.image },
             )
             SectionLabel("MESSAGE")
             if (typesMessage) {

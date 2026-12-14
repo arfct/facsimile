@@ -70,6 +70,8 @@ data class CoverInput(
     val photoCount: Int,
     /** The photos attached, by identity, so a photo swapped for another redraws. */
     val photoIds: List<Int> = emptyList(),
+    /** Each photo's dithering, so the cover preview prints it as the fax will. */
+    val dithers: List<Dither.Choice> = emptyList(),
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
     fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
@@ -78,7 +80,7 @@ data class CoverInput(
         put("from", party(fromName, fromNumber, fromHandle))
         put("to", party(toName, toNumber, null))
         put("date", date.toString())
-        put("html", Payload.html(form, re, message, photoCount))
+        put("html", Payload.html(form, re, message, List(photoCount) { dithers.getOrElse(it) { Dither.Choice() } }))
         put("photos", photoCount)
     }
 
@@ -89,7 +91,7 @@ data class CoverInput(
     }
 
     companion object {
-        fun of(recipient: Recipient?, config: MachineConfig?, re: String, message: String, photos: List<Bitmap>) = CoverInput(
+        fun of(recipient: Recipient?, config: MachineConfig?, re: String, message: String, photos: List<AttachedPhoto>) = CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
@@ -98,7 +100,8 @@ data class CoverInput(
             re = re,
             message = message,
             photoCount = photos.size,
-            photoIds = photos.map { System.identityHashCode(it) },
+            photoIds = photos.map { System.identityHashCode(it.image) },
+            dithers = photos.map { it.dither },
         )
     }
 }
