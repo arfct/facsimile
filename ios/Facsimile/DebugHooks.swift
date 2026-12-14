@@ -20,7 +20,8 @@ import WidgetKit
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no machine
 ///     FACSIMILE_FAKE_MACHINE=NAME  save a made-up claimed machine (no server;
 ///                                  polls fail), for screenshots of the sheets
-///     FACSIMILE_LINK=url           open this link as if tapped
+///     FACSIMILE_LINK=url           open this link as if tapped (a person's
+///                                  /to/ link or a reader's /r/<code>)
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
 ///                                  as if they had arrived, no server needed
@@ -30,7 +31,6 @@ import WidgetKit
 ///     FACSIMILE_SENT_FIXTURES=1    keep three made-up sent faxes, as Sender keeps
 ///                                  them, with each status (no server)
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
-///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
 ///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
 ///                                  default and first (127.0.0.1:port is the Mac)
 ///     FACSIMILE_NET_TEST=1         then print a test sheet on it
@@ -78,7 +78,7 @@ enum DebugHooks {
     }
 
     static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
-                    showPrinter: @escaping () -> Void) async {
+                    showPrinter: @escaping () -> Void, openLink: @escaping (URL) -> Void) async {
         let env = env
         let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
@@ -185,20 +185,11 @@ enum DebugHooks {
         if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
         }
-        if env["FACSIMILE_FIND_READER"] == "1" {
-            let found = await ReaderNet.discover()
-            Log.machine.info("Reader find: \(found.isEmpty ? "none" : found.map { "\($0.host) (\($0.name ?? "-"))" }.joined(separator: ", "), privacy: .public)")
-        }
-        if let host = env["FACSIMILE_READER_HOST"] {
-            do {
-                try await machine.installReader(host: host)
-                Log.machine.info("Reader installed at \(host, privacy: .public)")
-            } catch {
-                Log.machine.error("Reader not installed: \(error.localizedDescription, privacy: .public)")
-            }
-        }
         if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
-            await UIApplication.shared.open(link)
+            // Straight to the app's handler: an https link given to
+            // UIApplication.open goes to Safari unless the simulator has
+            // verified the Universal Link.
+            openLink(link)
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()

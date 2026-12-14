@@ -144,6 +144,21 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   ```sh
   adb shell am start -a android.intent.action.VIEW -d 'facsimile://to/7K3M9QXA2F/MARGOT'
   ```
+- **E-reader.** FAX NUMBER > E-READER pairs a CrossPoint reader, which then
+  shows the newest fax each time it sleeps
+  (`docs/plans/2026-12-13-reader-pairing.md`). The sheet lists the steps (copy
+  the plugin, from DOWNLOAD THE PLUGIN, to `/plugins/facsimile/`; turn on
+  plugins and the custom sleep screen; open Home > Plugins > Facsimile) and
+  takes the code the reader shows in CODE, with PAIR; REMOVE forgets a paired
+  reader. The reader's QR opens `https://facsimile.fyi/r/<CODE>` (or
+  `facsimile://r/<CODE>`), which asks PAIR THIS E-READER? `ReaderCode.kt`
+  reads codes in any case, spaces and hyphens ignored. The phone never
+  connects to the reader: it approves the code with the server, then uploads
+  a page after each fax (`Reader.kt`).
+
+  ```sh
+  adb shell am start -a android.intent.action.VIEW -d 'https://facsimile.fyi/r/ABCD-EFGH' com.artifact.facsimile
+  ```
 - **Token.** Encrypted with an AES-GCM key held in the Android Keystore, never
   in a plain file. (EncryptedSharedPreferences is deprecated; this is the same
   idea without the library.)
@@ -191,7 +206,6 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `net_test=1` | With `net_printer`, print a test sheet on it. |
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
 
-Debug builds also take `adb shell am broadcast -n com.artifact.facsimile/.ReaderDebugReceiver -a com.artifact.facsimile.FIND_READER`: it runs the e-reader search (FIND READER) and logs `Facsimile.reader: Debug find: 10.0.5.219 (…)`, installing nothing. On Android 17 grant local network access first: `adb shell pm grant com.artifact.facsimile android.permission.ACCESS_LOCAL_NETWORK`.
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no

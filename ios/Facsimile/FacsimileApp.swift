@@ -87,6 +87,8 @@ struct RootView: View {
     @State private var pendingLink: DeepLink?
     /// What to do once the add sheet has gone: FAX opens the FAX sheet.
     @State private var afterAdd: Recipient?
+    /// The reader code a link asks to pair (reader-pairing plan).
+    @State private var pairing: ReaderCode?
     @State private var debugStarted = false
 
     var body: some View {
@@ -122,14 +124,20 @@ struct RootView: View {
                     onCancel: { adding = nil }
                 )
             }
-            .onOpenURL { url in
-                guard let link = DeepLink.parse(url) else {
-                    Log.machine.info("Ignored link \(url.absoluteString, privacy: .public)")
-                    return
-                }
-                Log.machine.info("Link to \(link.handle, privacy: .public)")
-                open(link)
+            .sheet(item: $pairing) { code in
+                ReaderPairView(
+                    code: code,
+                    onSetup: {
+                        pairing = nil
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(500))
+                            showSetup = true
+                        }
+                    },
+                    onDone: { pairing = nil }
+                )
             }
+            .onOpenURL { openURL($0) }
             .onChange(of: machine.config?.isRegistered == true) { _, registered in
                 if registered, !showSetup { openPendingLink() }
             }
@@ -138,13 +146,13 @@ struct RootView: View {
                 debugStarted = true
                 #if DEBUG
                 await DebugHooks.run(machine: machine, showSetup: { showSetup = true }, showCompose: { compose(to: nil) },
-                                     showPrinter: { showSetup = true })
+                                     showPrinter: { showSetup = true }, openLink: { openURL($0) })
                 #endif
                 var skip = false
                 #if DEBUG
                 skip = DebugHooks.env["FACSIMILE_SKIP_SETUP"] == "1"
                 #endif
-                if machine.needsSetup, !skip, composing == nil, adding == nil { showSetup = true }
+                if machine.needsSetup, !skip, composing == nil, adding == nil, pairing == nil { showSetup = true }
                 machine.startPolling()
             }
     }
@@ -161,6 +169,36 @@ struct RootView: View {
 
     private func compose(to recipient: Recipient?) {
         composing = ComposeRequest(recipient: recipient)
+    }
+
+    /// A link to a person or to a reader's code; anything else is ignored.
+    private func openURL(_ url: URL) {
+        if let code = ReaderCode.parse(url) {
+            Log.machine.info("Link to pair a reader")
+            openPairing(code)
+        } else if let link = DeepLink.parse(url) {
+            Log.machine.info("Link to \(link.handle, privacy: .public)")
+            open(link)
+        } else {
+            Log.machine.info("Ignored link \(url.absoluteString, privacy: .public)")
+        }
+    }
+
+    /// Asks to pair a reader. Unclaimed, the sheet says to finish setup, so
+    /// unlike a person's link the code is not kept: it expires in minutes.
+    private func openPairing(_ code: ReaderCode) {
+        composing = nil
+        adding = nil
+        guard showSetup else {
+            pairing = code
+            return
+        }
+        // The E-READER page may be open under the camera: close setup first.
+        showSetup = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            pairing = code
+        }
     }
 
     /// Shows the add sheet for a link, or keeps it until setup is done.

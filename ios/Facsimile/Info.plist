@@ -49,7 +49,7 @@
 	<key>NSContactsUsageDescription</key>
 	<string>Facsimile uses your contacts to address a fax. They stay on this phone.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Facsimile prints on receipt printers and installs its plugin on e-readers on your Wi-Fi network.</string>
+	<string>Facsimile prints on receipt printers on your Wi-Fi network.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

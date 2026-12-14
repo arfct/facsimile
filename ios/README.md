@@ -104,13 +104,11 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
-| `FACSIMILE_LINK=url` | Open this link from inside the app after launch |
+| `FACSIMILE_LINK=url` | Open this link from inside the app after launch, through the same handler as `onOpenURL` (a person's `/to/` link, or a reader's `https://facsimile.fyi/r/ABCD-EFGH`, which opens PAIR THIS E-READER?) |
 | `FACSIMILE_NET_PRINTER=host:port` | Add a network NT-861 at that address, first and the default (`127.0.0.1:<port>` is the Mac, for a stand-in printer) |
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
 | `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
-| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this address (a private or link-local IP, `host:port`, or a `.local` name), as its INSTALL button does (`localhost:<port>` for a stand-in file server, debug builds only) |
-| `FACSIMILE_FIND_READER=1` | Run the e-reader search (UDP `hello` to port 8134 across the Wi-Fi /24) and log what answers: `Reader find: 10.0.5.219 (…)` |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
@@ -169,6 +167,27 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
 `ADD SENDER`) long-presses the roll; launch with `FACSIMILE_FIXTURES=1` first;
 `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>` holds the menu open first.
+
+## Pairing an e-reader
+
+`docs/plans/2026-12-13-reader-pairing.md`. The app never connects to the
+reader. The reader's Facsimile plugin shows a QR code for
+`https://facsimile.fyi/r/<CODE>`; the app opens that link (and
+`facsimile://r/<CODE>`) through the same `onOpenURL` as a person's link, and
+asks PAIR THIS E-READER? with the code and the machine's name
+(`Facsimile/Reader/ReaderPairView.swift`). PAIR calls
+`POST /v1/machines/{id}/reader/pair` with the code as `XXXX-XXXX`, marks the
+reader set up and uploads the newest saved fax's page. An unclaimed machine
+gets SET UP instead. The E-READER page in FAX NUMBER lists the steps and takes
+a typed CODE.
+
+- **Codes:** `Facsimile/Reader/ReaderCode.swift`. 8 characters of
+  `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, read in any case with whitespace and
+  hyphens dropped; the link must be exactly `/r/<code>`. Tests:
+  `ReaderCodeTests`.
+- **Local network:** only network printers use it now (raw TCP, which ATS
+  does not cover). `NSAllowsLocalNetworking` is for the debug server on
+  `http://localhost:8791` and is dropped from Release builds again.
 
 ## Claiming a number
 

@@ -502,14 +502,21 @@ final class Machine {
         }
     }
 
-    /// Sets up the e-reader at `host`: a reader token from the server, the
-    /// plugin on the reader, then the newest fax as its first page.
-    func installReader(host: String) async throws {
+    /// Pairs the reader showing `code` (reader-pairing plan): the server
+    /// gives that reader its token on its next poll. Then the newest fax is
+    /// its first page.
+    func pairReader(_ code: ReaderCode) async throws {
         guard let config, let id = config.machineID, let client = APIClient(config: config) else {
-            throw ReaderInstaller.Failure(message: "CLAIM A NUMBER FIRST")
+            throw ReaderFailure.message("CLAIM A NUMBER FIRST.")
         }
-        let token = try await client.addReader(machineID: id)
-        try await ReaderInstaller(host: host).install(server: config.server, token: token)
+        do {
+            try await client.pairReader(machineID: id, code: code.display)
+        } catch let error as APIError where error.status == 404 {
+            throw ReaderFailure.message("NO READER IS SHOWING \(code.display). CHECK THE CODE ON ITS SCREEN.")
+        } catch let error as APIError where error.status == 410 {
+            throw ReaderFailure.message("\(code.display) HAS EXPIRED. OPEN FACSIMILE ON THE READER AGAIN FOR A NEW CODE.")
+        }
+        Log.machine.info("Paired a reader")
         setReader(true)
         try? await sendNewestToReader()
     }

@@ -252,7 +252,10 @@ describe("email addresses", () => {
     expect(u.to.number).toBe(maskEmail(addr));
     expect(u.from.number).toBe(`${nicholas.number.slice(0, 4)}****${nicholas.number.slice(-4)}`);
 
-    expect((await send(nicholas, ["nobody@example.com"], HTML)).status).toBe(404);
+    // An address nobody has claimed is held for it.
+    const held = await send(nicholas, ["nobody@example.com"], HTML);
+    expect(held.status).toBe(201);
+    expect(held.body.recipients).toEqual([{ to: "nobody@example.com", status: 202 }]);
     expect((await send(nicholas, ["nobody@example"], HTML)).status).toBe(400);
   });
 

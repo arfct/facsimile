@@ -4,7 +4,9 @@ import Foundation
 enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
     /// The send response said no machine has claimed the address. Final.
     case unclaimed
-    /// Held for the recipient's machines, not yet handed out.
+    /// Held for the recipient's machines, not yet handed out. A recipient the
+    /// send response answered 202 (nobody has claimed the address yet) is
+    /// WAITING until a machine claims it.
     case waiting
     /// Handed to a machine, not yet confirmed.
     case sending

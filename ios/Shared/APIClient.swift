@@ -48,7 +48,8 @@ struct APIClient: Sendable {
         var recipients: [RecipientResult] = []
     }
 
-    /// One recipient's outcome in the send response: `status` 201, or 404 with `error: "unclaimed"`.
+    /// One recipient's outcome in the send response: `status` 201 (delivered),
+/// 202 (held until someone claims the address), or 404 with `error: "unclaimed"`.
     struct RecipientResult: Sendable, Equatable {
         var to: String
         var status: Int
@@ -174,12 +175,10 @@ struct APIClient: Sendable {
 
     // MARK: The e-reader
 
-    /// A token for this machine's e-reader, replacing any before it.
-    func addReader(machineID: String) async throws -> String {
-        let data = try await send("POST", "/v1/machines/\(machineID)/reader", json: nil, auth: true, expect: [201])
-        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard let token = object?["token"] as? String else { throw APIError(status: 201, message: "NO TOKEN") }
-        return token
+    /// Approves the pairing a reader is showing `code` for, replacing any
+    /// reader before it. 404 "unknown-code", 410 "expired-code".
+    func pairReader(machineID: String, code: String) async throws {
+        _ = try await send("POST", "/v1/machines/\(machineID)/reader/pair", json: ["code": code], auth: true, expect: [204])
     }
 
     func removeReader(machineID: String) async throws {

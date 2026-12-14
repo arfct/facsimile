@@ -39,11 +39,6 @@ targets:
       - path: ../server/public
         type: folder
         buildPhase: resources
-      # The CrossPoint plugin the E-reader page installs, as a folder named
-      # `plugin` (docs/plans/2026-12-13-crosspoint.md).
-      - path: ../crosspoint/plugin
-        type: folder
-        buildPhase: resources
     dependencies:
       - target: FacsimileWidget
       - target: FacsimileShare
@@ -52,7 +47,8 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.artifact.facsimile
-        # Universal Links for https://facsimile.fyi/to/* (deep-links plan).
+        # Universal Links for https://facsimile.fyi/to/* (deep-links plan)
+        # and /r/* (reader-pairing plan).
         com.apple.developer.associated-domains:
           - applinks:facsimile.fyi
     info:
@@ -65,7 +61,8 @@ targets:
         # The commit the build was made from (ios/scripts/stamp-build.sh).
         FacsimileCommit: $(FACSIMILE_COMMIT)
         CFBundleDisplayName: Facsimile
-        # facsimile://to/<HANDLE>/<NAME>, the same links without the web.
+        # facsimile://to/<HANDLE>/<NAME> and facsimile://r/<CODE>, the same
+        # links without the web.
         CFBundleURLTypes:
           - CFBundleURLName: com.artifact.facsimile
             CFBundleURLSchemes:
@@ -85,9 +82,8 @@ targets:
           - com.artifact.facsimile.poll
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
         NSBluetoothAlwaysUsageDescription: Facsimile uses Bluetooth to print faxes on a receipt printer.
-        NSLocalNetworkUsageDescription: Facsimile prints on receipt printers and installs its plugin on e-readers on your Wi-Fi network.
-        # Plain HTTP to local hosts: the e-reader's file-transfer server
-        # serves HTTP only (docs/plans/2026-12-13-crosspoint.md, decision 6).
+        NSLocalNetworkUsageDescription: Facsimile prints on receipt printers on your Wi-Fi network.
+        # Removed from Release builds by the script below.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -102,6 +98,12 @@ targets:
     postBuildScripts:
       - name: Stamp the build number and commit
         script: '"$SRCROOT/scripts/stamp-build.sh"'
+        basedOnDependencyAnalysis: false
+      - name: Drop the localhost ATS exception from Release
+        script: |
+          if [ "$CONFIGURATION" = "Release" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" || true
+          fi
         basedOnDependencyAnalysis: false
 
   FacsimileWidget:

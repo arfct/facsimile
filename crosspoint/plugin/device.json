@@ -1,12 +1,33 @@
 {
   "title": "Facsimile",
   "description": "Shows your newest fax when the reader sleeps",
-  "config": { "file": "config.json" },
+  "token": { "file": "token.json", "path": "token" },
+  "auth": {
+    "type": "device_code",
+    "request": { "url": "https://facsimile.fyi/v1/reader/pair", "method": "POST" },
+    "poll": {
+      "url": "https://facsimile.fyi/v1/reader/pair/poll",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"device_code\":\"{device_code}\"}"
+    }
+  },
+  "browse": {
+    "url": "https://facsimile.fyi/v1/reader/catalog",
+    "headers": { "Authorization": "Bearer {token}" },
+    "items": "items",
+    "fields": { "title": "title", "author": "author", "id": "id" }
+  },
+  "download": {
+    "url": "https://facsimile.fyi/v1/reader/screen.bmp",
+    "headers": { "Authorization": "Bearer {token}" },
+    "filename": "sleep.bmp"
+  },
   "events": {
     "sleep.enter": {
       "download": {
-        "url": "{cfg.server}/v1/reader/screen.bmp",
-        "headers": { "Authorization": "Bearer {cfg.token}" },
+        "url": "https://facsimile.fyi/v1/reader/screen.bmp",
+        "headers": { "Authorization": "Bearer {token}" },
         "dest": "/sleep.bmp"
       }
     }

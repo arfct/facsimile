@@ -57,7 +57,8 @@ No server change.
 
 - Send time: each recipient gets the status from the send response's
   `recipients`: `404 unclaimed` is **UNCLAIMED** and final; the rest
-  **WAITING**.
+  **WAITING**, including `202`, an address held until someone claims it
+  (docs/plans/2026-12-13-fax-before-signup.md).
 - When SENT is shown, each fax with a recipient not final is reported on.
   Transmissions are grouped by `to` (a number with two machines has two):
   any `FAIL` is **FAIL**, all `OK` is **OK**, any out to a machine (`sent`)

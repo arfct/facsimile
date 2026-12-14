@@ -190,6 +190,59 @@ describe("the page for a link to a person", () => {
   });
 });
 
+describe("the page for an e-reader's pairing code", () => {
+  it("shows a well-formed code as XXXX-XXXX, in any case, with the site's headers", async () => {
+    const page = await (await get("/r/ABCD-EFGH")).text();
+    expect(page).toContain("<h1>ABCD-EFGH</h1>");
+    expect(page).not.toMatch(/<script/i);
+    for (const path of ["/r/abcdefgh", "/R/abcd-efgh/", "/r/ABCD%20EFGH"]) {
+      const r = await get(path);
+      expect(r.status, path).toBe(200);
+      expect(await r.text(), path).toBe(page);
+    }
+    const r = await get("/r/ABCD-EFGH");
+    await r.arrayBuffer();
+    expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+
+  it("leaves out a code that is not one", async () => {
+    for (const path of ["/r/%3Cb%3E", "/r/OOOO-0000", "/r/", "/r/%E0%A4%A"]) {
+      const html = await (await get(path)).text();
+      expect(html, path).toContain("<h1>Pair an e-reader</h1>");
+      expect(html, path).not.toContain("<b>");
+    }
+  });
+
+  it("is not served on the print host", async () => {
+    expect((await get("/r/ABCD-EFGH", "print.facsimile.fyi")).status).toBe(404);
+  });
+});
+
+describe("the CrossPoint plugin", () => {
+  it("has a page that links its files", async () => {
+    for (const path of ["/crosspoint", "/crosspoint/"]) {
+      const r = await get(path);
+      expect(r.status, path).toBe(200);
+      const html = await r.text();
+      expect(html).toContain('href="/crosspoint/device.json"');
+      expect(html).toContain('href="/crosspoint/README.md"');
+    }
+  });
+
+  it("serves the plugin's files, with the server written in", async () => {
+    const r = await env.ASSETS.fetch("https://facsimile.fyi/crosspoint/device.json");
+    expect(r.status).toBe(200);
+    const device = (await r.json()) as Record<string, Record<string, unknown>>;
+    expect(device.token).toEqual({ file: "token.json", path: "token" });
+    expect(device.auth?.type).toBe("device_code");
+    expect(device.browse?.url).toBe("https://facsimile.fyi/v1/reader/catalog");
+    expect(device.config).toBeUndefined();
+    const readme = await env.ASSETS.fetch("https://facsimile.fyi/crosspoint/README.md");
+    expect(readme.status).toBe(200);
+    expect(await readme.text()).toContain("FACSIMILE");
+  });
+});
+
 describe(".well-known", () => {
   it("serves the apple-app-site-association as JSON", async () => {
     const r = await get("/.well-known/apple-app-site-association");
@@ -200,7 +253,10 @@ describe(".well-known", () => {
         details: [
           {
             appIDs: ["TVA9Z8LD95.com.artifact.facsimile"],
-            components: [{ "/": "/to/*", caseSensitive: false }],
+            components: [
+              { "/": "/to/*", caseSensitive: false },
+              { "/": "/r/*", caseSensitive: false },
+            ],
           },
         ],
       },

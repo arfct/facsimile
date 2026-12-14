@@ -1,7 +1,9 @@
-// What facsimile.fyi answers for links to a person without the app: the page
-// at /to/<handle>/<name>, and the two files that let the apps open those
-// links (Universal Links and Android App Links). See "The server" in
-// docs/plans/2026-12-12-deep-links.md.
+// What facsimile.fyi answers for links without the app: the page for a person
+// at /to/<handle>/<name>, the page for an e-reader's pairing code at
+// /r/<code>, the page for the CrossPoint plugin at /crosspoint/, and the two
+// files that let the apps open those links (Universal Links and Android App
+// Links). See "The server" in docs/plans/2026-12-12-deep-links.md and
+// docs/plans/2026-12-13-reader-pairing.md.
 
 // The same response headers site/_headers sets on the static pages, since
 // these responses are made here and not by the static files.
@@ -19,7 +21,10 @@ export const APPLE_APP_SITE_ASSOCIATION = {
     details: [
       {
         appIDs: ["TVA9Z8LD95.com.artifact.facsimile"],
-        components: [{ "/": "/to/*", caseSensitive: false }],
+        components: [
+          { "/": "/to/*", caseSensitive: false },
+          { "/": "/r/*", caseSensitive: false },
+        ],
       },
     ],
   },
@@ -68,17 +73,24 @@ export function linkName(segment: string | undefined): string {
   return s.toUpperCase();
 }
 
-// The page for a link to a person. It depends on the name only: the handle is
-// never looked up, so the page is the same whether it exists or not.
-export function personPage(name: string): Response {
-  const who = name ? escapeHtml(name) : "Someone";
+// A page in the site's style: the transmission line, the header, a stamp, the
+// heading, the body and the footer. Every value is HTML already.
+function page(o: {
+  title: string;
+  description: string;
+  to: string;
+  stamp: string;
+  kicker: string;
+  h1: string;
+  body: string;
+}): Response {
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fax ${who} · Facsimile</title>
-<meta name="description" content="A link to fax someone with Facsimile.">
+<title>${o.title} · Facsimile</title>
+<meta name="description" content="${o.description}">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
@@ -95,7 +107,7 @@ export function personPage(name: string): Response {
     <feComponentTransfer><feFuncA type="discrete" tableValues="0 1"/></feComponentTransfer>
   </filter>
 </svg>
-<p class="tti" aria-hidden="true"><span>FROM: FACSIMILE.FYI</span> <span class="wide">TO: ${who}</span> <span>P.01/01</span></p>
+<p class="tti" aria-hidden="true"><span>FROM: FACSIMILE.FYI</span> <span class="wide">TO: ${o.to}</span> <span>P.01/01</span></p>
 
 <header class="top">
   <a class="mark" href="/">Facsimile</a>
@@ -105,11 +117,10 @@ export function personPage(name: string): Response {
 </header>
 
 <main class="doc">
-<span class="stamp small" aria-hidden="true">Reply</span>
-<p class="updated">Fax</p>
-<h1>${who}</h1>
-<p>This link adds ${name ? who : "a person"} to Facsimile, an app that sends faxes from one phone to another. The fax prints down their screen on a strip of receipt paper.</p>
-<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is not on the App Store or Google Play yet; it is being tested before release.</p>
+<span class="stamp small" aria-hidden="true">${o.stamp}</span>
+<p class="updated">${o.kicker}</p>
+<h1>${o.h1}</h1>
+${o.body}
 <p><a href="/" class="quiet">About Facsimile →</a></p>
 </main>
 
@@ -127,5 +138,58 @@ export function personPage(name: string): Response {
 `;
   return new Response(html, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SITE_HEADERS },
+  });
+}
+
+// The page for a link to a person. It depends on the name only: the handle is
+// never looked up, so the page is the same whether it exists or not.
+export function personPage(name: string): Response {
+  const who = name ? escapeHtml(name) : "Someone";
+  return page({
+    title: `Fax ${who}`,
+    description: "A link to fax someone with Facsimile.",
+    to: who,
+    stamp: "Reply",
+    kicker: "Fax",
+    h1: who,
+    body: `<p>This link adds ${name ? who : "a person"} to Facsimile, an app that sends faxes from one phone to another. The fax prints down their screen on a strip of receipt paper.</p>
+<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is not on the App Store or Google Play yet; it is being tested before release.</p>`,
+  });
+}
+
+// The page an e-reader's QR code opens on a phone without the app. The code
+// is never looked up: it is shown as XXXX-XXXX when it is well formed, and
+// the page is otherwise the same.
+export function readerPairPage(code: string | null): Response {
+  const shown = code ? `${code.slice(0, 4)}-${code.slice(4)}` : null;
+  return page({
+    title: "Pair an e-reader",
+    description: "A code to pair a CrossPoint e-reader with a Facsimile machine.",
+    to: "E-READER",
+    stamp: "Pair",
+    kicker: "E-reader",
+    h1: shown ?? "Pair an e-reader",
+    body: `<p>This code pairs a CrossPoint e-reader with a Facsimile machine, so the reader shows the newest fax the machine received each time it goes to sleep.</p>
+<p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
+  });
+}
+
+// The page for the CrossPoint plugin's files at /crosspoint/, which are
+// served from crosspoint/plugin/ as static files beside it.
+export function pluginPage(): Response {
+  return page({
+    title: "CrossPoint plugin",
+    description: "The Facsimile plugin for CrossPoint e-readers.",
+    to: "E-READER",
+    stamp: "Plugin",
+    kicker: "E-reader",
+    h1: "CrossPoint plugin",
+    body: `<p>This plugin puts the newest fax a Facsimile machine received on a CrossPoint e-reader's sleep screen.</p>
+<ol>
+<li>Download <a href="/crosspoint/device.json">device.json</a> and <a href="/crosspoint/README.md">README.md</a>.</li>
+<li>Copy them to the reader's SD card, into a folder <code>/plugins/facsimile/</code>, over USB or through the reader's File Transfer web page.</li>
+<li>On the reader, turn on Settings &gt; Connectivity &gt; Plugins and set Settings &gt; Display &gt; Sleep Screen to Custom.</li>
+<li>Open Home &gt; Plugins &gt; Facsimile on the reader and scan the code it shows with the machine's phone.</li>
+</ol>`,
   });
 }

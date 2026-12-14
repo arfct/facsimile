@@ -80,17 +80,4 @@ object ReaderPage {
 
     /** [fax] as the reader's page, ready to upload. */
     fun encode(fax: Threshold.Bitmap): ByteArray = bmp(compose(fax))
-
-    /**
-     * The plugin's config.json, flat. CrossPoint inserts each value raw into
-     * `{cfg.KEY}`, so only `"` and `\` are escaped, never `/` as
-     * org.json would.
-     */
-    fun configJson(server: String, token: String): String {
-        fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        return "{\n  \"server\": ${q(server)},\n  \"token\": ${q(token)}\n}\n"
-    }
-
-    /** The reader's address from what was typed: no scheme, no path, lower case, `:port` kept. Null when not an address. */
-    fun host(raw: String): String? = ReaderNet.parse(raw)?.text
 }
