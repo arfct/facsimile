@@ -109,6 +109,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
 | `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
+| `FACSIMILE_FOUND=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service |
 | `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |

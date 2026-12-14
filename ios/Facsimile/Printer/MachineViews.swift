@@ -5,6 +5,13 @@ import UIKit
 /// each printer, the default marked; tapping one opens its page
 /// (`MachineView`), ADD MACHINE searches for a printer (`AddMachineView`).
 /// docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+/// The on-screen machine's name: this device, as close to its kind as iOS
+/// tells an app without the device-name entitlement (`THIS IPHONE`, `THIS IPAD`).
+@MainActor
+enum ThisDevice {
+    static var name: String { "THIS \(UIDevice.current.model.uppercased())" }
+}
+
 struct MachinesSection: View {
     @Environment(Machine.self) private var machine
 
@@ -12,7 +19,7 @@ struct MachinesSection: View {
         let printer = machine.printer
         Section {
             NavigationLink(value: SetupView.Page.machine(nil)) {
-                MachineRow(name: "ON SCREEN", brief: "THIS PHONE'S ROLL", isDefault: printer.defaultMachine == nil)
+                MachineRow(name: ThisDevice.name, brief: "VIRTUAL POCKET FAX", isDefault: printer.defaultMachine == nil)
             }
             .accessibilityIdentifier("machine-onscreen")
             ForEach(Array(printer.printers.enumerated()), id: \.element.id) { i, p in
@@ -30,11 +37,11 @@ struct MachinesSection: View {
             }
             .accessibilityIdentifier("machine-add")
         } header: {
-            Text("MACHINES")
+            Text("FAX MACHINES")
         } footer: {
             Text(printer.defaultMachine == nil
-                 ? "EVERY FAX SHOWS ON SCREEN. PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
-                 : "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON SCREEN.")
+                 ? "EVERY FAX SHOWS ON \(ThisDevice.name). PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
+                 : "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
         }
     }
 }
@@ -87,14 +94,14 @@ struct MachineView: View {
                             .accessibilityIdentifier("machine-make-default")
                     }
                 } header: {
-                    Text("THE ROLL ON THIS PHONE'S SCREEN. IT SHOWS EVERY FAX.")
+                    Text("THE ROLL ON \(ThisDevice.name)'S SCREEN. IT SHOWS EVERY FAX.")
                 } footer: {
                     Text("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. PRINTERS WITH ALSO PRINTS FAXES ON STILL PRINT THEM.")
                 }
             }
         }
         .font(.body.monospaced())
-        .navigationTitle(id.flatMap { printer.printer($0)?.name.uppercased() } ?? "ON SCREEN")
+        .navigationTitle(id.flatMap { printer.printer($0)?.name.uppercased() } ?? ThisDevice.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard let id, let p = printer.printer(id) else { return }
@@ -252,9 +259,13 @@ struct AddMachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
     @State private var before = 0
+    @State private var showOthers = false
 
     var body: some View {
         let printer = machine.printer
+        let fresh = printer.found.filter { f in printer.printer(f.id) == nil }
+        let likely = fresh.filter(\.likely)
+        let others = fresh.filter { !$0.likely }
         Form {
             if let note = MachineView.radioNote(printer.radio) {
                 Section {
@@ -263,18 +274,17 @@ struct AddMachineView: View {
                 }
             }
             Section {
-                ForEach(printer.found.filter { f in printer.printer(f.id) == nil }) { found in
-                    Button {
-                        printer.choose(found)
-                    } label: {
-                        HStack {
-                            Text(found.name)
-                                .foregroundStyle(found.likely ? Color.primary : Color.secondary)
-                            Spacer()
-                            if printer.trying == found.id { ProgressView() }
-                        }
+                ForEach(likely) { foundRow($0) }
+                if likely.isEmpty, !printer.scanning, printer.radio == .on {
+                    Text("NO PRINTER FOUND. IS IT ON?")
+                        .foregroundStyle(.secondary)
+                }
+                if !others.isEmpty {
+                    Button(showOthers ? "HIDE OTHER DEVICES" : "SHOW \(others.count) OTHER DEVICES") { showOthers.toggle() }
+                        .accessibilityIdentifier("printer-others")
+                    if showOthers {
+                        ForEach(others) { foundRow($0) }
                     }
-                    .disabled(printer.trying != nil)
                 }
                 if printer.scanning {
                     HStack {
@@ -291,7 +301,7 @@ struct AddMachineView: View {
             } header: {
                 Text("NEARBY")
             } footer: {
-                Text("A CTP500, A P1, AN M02 OR A NETUM. LIKELY PRINTERS ARE LISTED FIRST. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
+                Text("A CTP500, A P1, AN M02 OR A NETUM. PRINTERS OF A KNOWN MODEL ARE LISTED FIRST, THEN OTHER LIKELY PRINTERS. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
             }
             NetworkSection()
         }
@@ -307,6 +317,31 @@ struct AddMachineView: View {
         .onChange(of: printer.printers.count) { _, count in
             if count > before { dismiss() }
         }
+    }
+
+    /// A device found nearby: its name, and under it the model where it is
+    /// likely a printer.
+    private func foundRow(_ found: PrinterService.Found) -> some View {
+        let printer = machine.printer
+        return Button {
+            printer.choose(found)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(found.name)
+                        .foregroundStyle(found.likely ? Color.primary : Color.secondary)
+                    if let caption = found.match.caption {
+                        Text(caption)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if printer.trying == found.id { ProgressView() }
+            }
+        }
+        .disabled(printer.trying != nil)
+        .accessibilityIdentifier("printer-found")
     }
 }
 

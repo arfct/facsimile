@@ -272,11 +272,35 @@ struct PrinterLinkTests {
     }
 
     @Test func likelyPrintersListFirst() {
-        let list = [PrinterService.Found(id: UUID(), name: "AirPods"),
-                    PrinterService.Found(id: UUID(), name: "Stone Printer", likely: true),
-                    PrinterService.Found(id: UUID(), name: "Apple TV"),
-                    PrinterService.Found(id: UUID(), name: "CTP500", likely: true)]
-        #expect(list.sorted(by: PrinterService.listOrder).map(\.name) == ["CTP500", "Stone Printer", "AirPods", "Apple TV"])
+        func found(_ name: String, service: Bool = false) -> PrinterService.Found {
+            PrinterService.Found(id: UUID(), name: name, match: PrinterMatch(name: name, advertisesService: service))
+        }
+        let list = [found("AirPods"), found("Mini Printer"), found("Stone Printer"), found("Apple TV"),
+                    found("GB03", service: true), found("CTP500"), found("M02 Pro")]
+        #expect(list.sorted(by: PrinterService.listOrder).map(\.name)
+            == ["CTP500", "M02 Pro", "Stone Printer", "GB03", "Mini Printer", "AirPods", "Apple TV"])
+    }
+
+    @Test func matchesNameTheModel() {
+        let cases: [(String?, Bool, PrinterMatch.Rank, String?)] = [
+            ("P1-85F9", false, .model, "P1"),
+            ("M02S", false, .model, "M02S"),
+            ("Phomemo M02 Pro", false, .model, "M02 PRO"),
+            ("T02", false, .model, "M02"),
+            ("TM-m30III", false, .model, "NT-861"),
+            ("CTP-500", false, .model, "CTP500"),
+            ("Stone Printer", false, .model, "CTP500"),
+            ("GB03", true, .service, "PRINTS AS CTP500"),
+            (nil, true, .service, "PRINTS AS CTP500"),
+            ("YHK-1234", false, .name, "PRINTS AS CTP500"),
+            ("AirPods", false, .other, nil),
+            (nil, false, .other, nil),
+        ]
+        for (name, service, rank, caption) in cases {
+            let m = PrinterMatch(name: name, advertisesService: service)
+            #expect(m.rank == rank, "\(name ?? "nil")")
+            #expect(m.caption == caption, "\(name ?? "nil")")
+        }
     }
 
     @Test func prefersCatCharacteristics() throws {

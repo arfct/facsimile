@@ -232,6 +232,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
 | `net_test=1` | With `net_printer`, print a test sheet on it. |
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
+| `found=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service. |
 
 | `form=RAW` | Open the compose sheet on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
 | `re=…` `message=…` | Fill the compose sheet's RE and MESSAGE. |

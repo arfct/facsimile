@@ -41,6 +41,8 @@ import WidgetKit
 ///     FACSIMILE_NET_ADD=host:port  add what answers there as ADDRESS's ADD does
 ///                                  (then FACSIMILE_NET_TEST=1 prints on it)
 ///     FACSIMILE_NET_FOUND=host:port  ADD MACHINE's network search, of that host only
+///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
+///                                  (`+`: advertises a printer service)
 ///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
@@ -137,6 +139,10 @@ enum DebugHooks {
                 PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat, enabled: false),
             ], default: m02)
             Log.debug.info("Added three made-up printers")
+        }
+        if let text = env["FACSIMILE_FOUND"] {
+            machine.printer.debugFound(text.split(separator: ",").map(String.init))
+            Log.debug.info("Made up the NEARBY list")
         }
         if let text = env["FACSIMILE_NET_PRINTER"] {
             if let a = NetPrinter.parseAddress(text) {
