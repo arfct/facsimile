@@ -3,9 +3,13 @@ package com.artifact.facsimile
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +28,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +48,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -56,6 +72,11 @@ import kotlinx.coroutines.withContext
 /** What another app shared: text, a link, photos. */
 data class SharedContent(val text: String? = null, val images: List<Bitmap> = emptyList()) {
     val message: String get() = Payload.message(text, null)
+
+    companion object {
+        /** The most photos one fax carries, shared or picked, as on iOS. */
+        const val MAX_PHOTOS = 4
+    }
 }
 
 /** The state of one compose sheet, as iOS's Composer. */
@@ -117,7 +138,25 @@ fun ComposeSheet(
     var typed by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
-    val typesMessage = content.message.isEmpty() && content.images.isEmpty()
+    var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS)) }
+    var previewing by remember { mutableStateOf<Int?>(null) }
+    val context = LocalContext.current
+    // The system photo picker: no storage permission, and it returns only
+    // what is chosen. The limit is fixed when the launcher is made, so what
+    // comes back is cut to the photos left.
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(SharedContent.MAX_PHOTOS),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val left = SharedContent.MAX_PHOTOS - photos.size
+            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }
+            photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
+            logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
+        }
+    }
+    // A message is typed unless another app shared text or a link.
+    val typesMessage = content.message.isEmpty()
     val registered = config?.isRegistered == true
     val canSend = recipient != null && registered && state != SendState.Sending
 
@@ -148,7 +187,7 @@ fun ComposeSheet(
                     form = form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
-                    images = content.images,
+                    images = photos,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 machine.reloadSent()
@@ -232,17 +271,33 @@ fun ComposeSheet(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            if (content.images.isNotEmpty()) {
+            if (photos.isNotEmpty()) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (image in content.images) {
-                        val bitmap = remember(image) { image.asImageBitmap() }
-                        Image(bitmap, contentDescription = "PHOTO", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp))
+                    photos.forEachIndexed { index, image ->
+                        PhotoThumb(image, index, onOpen = { previewing = index }) {
+                            photos = photos.filterIndexed { i, _ -> i != index }
+                        }
                     }
                 }
             }
+            previewing?.let { index ->
+                photos.getOrNull(index)?.let { PhotoPreview(it, index) { previewing = null } }
+            }
+            val photosLeft = SharedContent.MAX_PHOTOS - photos.size
+            val canPick = photosLeft > 0 && state != SendState.Sending
+            Text(
+                if (photos.isEmpty()) "ADD PHOTOS" else "ADD MORE PHOTOS",
+                fontWeight = FontWeight.SemiBold,
+                color = if (canPick) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(enabled = canPick) {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
             if (!registered) {
                 Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
             }
@@ -255,6 +310,63 @@ fun ComposeSheet(
                 }
                 is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
                 is SendState.Failed -> Notice(s.message)
+            }
+        }
+    }
+}
+
+/** An attached photo in black and white, as it prints. A tap opens it large; a long press opens its menu, which removes it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PhotoThumb(image: Bitmap, index: Int, onOpen: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val dithered by produceState<ImageBitmap?>(null, image) {
+        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+    }
+    Box {
+        Box(
+            Modifier.size(72.dp).background(Color.White).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .semantics { contentDescription = "PHOTO ${index + 1}" },
+        ) {
+            dithered?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
+                menu = false
+                onRemove()
+            })
+        }
+    }
+}
+
+/** One photo full width, dithered at the dots it prints at, each dot sharp. */
+@Composable
+private fun PhotoPreview(image: Bitmap, index: Int, onDone: () -> Unit) {
+    val dithered by produceState<ImageBitmap?>(null, image) {
+        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+    }
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("PHOTO ${index + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("DONE", fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onDone).padding(12.dp))
+            }
+            Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
+                val bitmap = dithered
+                if (bitmap != null) {
+                    Image(
+                        bitmap,
+                        contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE",
+                        contentScale = ContentScale.FillWidth,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
+                }
             }
         }
     }
