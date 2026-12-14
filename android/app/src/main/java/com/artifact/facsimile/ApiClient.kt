@@ -97,12 +97,16 @@ class ApiClient(server: String, private val token: String? = null) {
         return request("POST", "/v1/transmissions/$transmission/failed", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204)).status
     }
 
-    // E-readers (docs/plans/2026-12-13-crosspoint.md, "API")
+    // E-readers (docs/plans/2026-12-13-crosspoint.md, "API"; docs/plans/2026-12-13-reader-pairing.md, "Server API")
 
-    /** A token for this machine's CrossPoint reader, `rd_…`. Replaces any earlier reader. */
-    suspend fun addReader(machineId: String): String {
-        val text = request("POST", "/v1/machines/$machineId/reader", null, null, auth = true, expect = setOf(200, 201)).text
-        return JSONObject(text).getString("token")
+    /**
+     * Approves the reader showing [code] (`XXXX-XXXX`) for this machine, which
+     * replaces any earlier reader. `204`; an [ApiError] `404 unknown-code` or
+     * `410 expired-code`.
+     */
+    suspend fun pairReader(machineId: String, code: String) {
+        val body = JSONObject().put("code", code)
+        request("POST", "/v1/machines/$machineId/reader/pair", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204))
     }
 
     /** Forgets the reader and its page. */

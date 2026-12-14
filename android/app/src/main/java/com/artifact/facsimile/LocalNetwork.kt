@@ -20,11 +20,11 @@ import androidx.compose.ui.platform.LocalContext
  * Android 17's local network protection: an app that targets API 37 reaches
  * nothing on the Wi-Fi network (TCP, UDP, `.local` names) without the
  * ACCESS_LOCAL_NETWORK runtime permission, in the Nearby devices group.
- * Network printers (TCP 9100) and the e-reader need it. An upgrade does not
+ * Network printers (TCP 9100) need it. An upgrade does not
  * carry it over from Bluetooth's grants in the same group (seen on a razr:
  * BLUETOOTH_SCAN and _CONNECT granted, ACCESS_LOCAL_NETWORK not), so it is
  * asked for where the app first reaches the network.
- * docs/plans/2026-12-13-network-printers.md, docs/plans/2026-12-13-crosspoint.md.
+ * docs/plans/2026-12-13-network-printers.md.
  */
 object LocalNetwork {
     /** Null below Android 17, where INTERNET covers the local network. */
