@@ -119,6 +119,19 @@ class ApiClient(server: String, private val token: String? = null) {
         request("PUT", "/v1/machines/$machineId/reader/screen", bmp, "image/bmp", auth = true, expect = setOf(200, 204))
     }
 
+    // Push (docs/plans/2026-12-14-push.md, decision 2)
+
+    /** Registers this install's FCM [pushToken] for the machine, replacing any it had. `204`. */
+    suspend fun putPushToken(machineId: String, pushToken: String) {
+        val body = JSONObject().put("platform", "android").put("token", pushToken)
+        request("PUT", "/v1/machines/$machineId/push", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 204))
+    }
+
+    /** Removes the machine's push token: no more pushes to this install. `204`. */
+    suspend fun deletePushToken(machineId: String) {
+        request("DELETE", "/v1/machines/$machineId/push", null, null, auth = true, expect = setOf(200, 204, 404))
+    }
+
     // Plumbing
 
     private class Response(val status: Int, val bytes: ByteArray, val contentType: String?, val handle: String? = null) {

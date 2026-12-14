@@ -114,6 +114,8 @@ class Machine private constructor(private val app: Context) {
         val trimmed = name.trim()
         try {
             val reg = ApiClient(server).register(trimmed, number, code)
+            // The machine this one replaces stops getting pushes before its token goes.
+            _config.value?.takeIf { it.isRegistered && it.machineId != reg.id }?.let { Push.unregister(app, it) }
             val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle)
             prefs.save(next)
             _config.value = next
@@ -121,6 +123,7 @@ class Machine private constructor(private val app: Context) {
             stopPolling()
             startPolling()
             PollWorker.schedule(app)
+            Push.register(app)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -139,6 +142,8 @@ class Machine private constructor(private val app: Context) {
     /** Forgets the machine, its faxes and its recents (debug reset). */
     fun reset() {
         stopPolling()
+        // The push token goes from the server first, sent with the machine's token taken now.
+        _config.value?.takeIf { it.isRegistered }?.let { Push.unregisterLater(app, it) }
         store.removeAllFaxes()
         sentStore.removeAll()
         _sent.value = emptyList()
@@ -195,6 +200,21 @@ class Machine private constructor(private val app: Context) {
         val text = poll.text ?: return false
         receive(text, client, config, printNow)
         true
+    }
+
+    /**
+     * Polls without the long wait, [max] transmissions at most, saving each fax marked to print
+     * and leaving the printing to the caller. Returns the faxes that came, oldest first. Used
+     * with the app closed: by a push, the 15-minute worker, and a printer connecting or appearing.
+     */
+    suspend fun catchUp(max: Int = BackgroundPrinting.CATCH_UP, wait: Int = 0): List<SavedFax> {
+        val before = store.listFaxes().mapTo(HashSet()) { it.id }
+        var count = 0
+        while (count < max && pollOnce(wait, printNow = false)) count++
+        reload()
+        val received = _faxes.value.filter { it.id !in before }
+        logInfo(Tag.MACHINE, "Caught up: $count transmissions, ${received.size} faxes")
+        return received
     }
 
     /** A machine claimed before handles existed learns its handle from the poll's `Facsimile-Handle` header. */
