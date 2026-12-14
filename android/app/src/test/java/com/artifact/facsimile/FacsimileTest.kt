@@ -64,12 +64,22 @@ class PayloadTest {
     @Test fun photosNameTheirDitherAndLevels() {
         val html = Payload.html(
             FaxForm.NONE, null, null,
-            listOf(Dither.Choice(), Dither.Choice(Dither.Method.FLOYD_STEINBERG, levels = true), Dither.Choice(Dither.Method.HALFTONE)),
+            listOf(
+                Dither.Choice(),
+                Dither.Choice(Dither.Method.FLOYD_STEINBERG, levels = true),
+                Dither.Choice(Dither.Method.HALFTONE),
+                Dither.Choice(Dither.Method.BAYER, contrast = true),
+                Dither.Choice(Dither.Method.ATKINSON, standard = true),
+                Dither.Choice(Dither.Method.DBS, levels = true, contrast = true, standard = true),
+            ),
         )
         assertEquals(
             "<article>\n<img src=\"photo:0\" data-dither=\"dbs\">\n" +
                 "<img src=\"photo:1\" data-dither=\"floyd-steinberg\" data-levels>\n" +
-                "<img src=\"photo:2\" data-dither=\"halftone\">\n</article>",
+                "<img src=\"photo:2\" data-dither=\"halftone\">\n" +
+                "<img src=\"photo:3\" data-dither=\"bayer\" data-contrast>\n" +
+                "<img src=\"photo:4\" data-dither=\"atkinson\" data-standard>\n" +
+                "<img src=\"photo:5\" data-dither=\"dbs\" data-levels data-contrast data-standard>\n</article>",
             html,
         )
     }

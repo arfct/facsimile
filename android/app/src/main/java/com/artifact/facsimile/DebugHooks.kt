@@ -53,6 +53,8 @@ import org.json.JSONObject
  *     compose_preview=n    and with photo n (from 1) open large, on its method's page
  *     compose_dither=name  the sample photos' dither method (dbs, halftone, …; default dbs)
  *     compose_levels=1     the sample photos' AUTO LEVELS on
+ *     compose_contrast=1   the sample photos' HIGH CONTRAST on
+ *     compose_standard=1   the sample photos' STANDARD MODE on
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
@@ -66,7 +68,7 @@ object DebugHooks {
     var composePhotos: List<Bitmap> = emptyList()
         private set
 
-    /** The sample photos' dither method and levels (`compose_dither`, `compose_levels`). */
+    /** The sample photos' dither method and options (`compose_dither`, `compose_levels`, `compose_contrast`, `compose_standard`). */
     var composeDither: Dither.Choice = Dither.Choice()
         private set
 
@@ -116,7 +118,12 @@ object DebugHooks {
         }
         skipSetup = e("skip_setup") == "1"
         composePhotos = samplePhotos(e("compose_photos")?.toIntOrNull() ?: 0)
-        composeDither = Dither.Choice(Dither.Method.fromWire(e("compose_dither")) ?: Dither.Method.DEFAULT, e("compose_levels") == "1")
+        composeDither = Dither.Choice(
+            Dither.Method.fromWire(e("compose_dither")) ?: Dither.Method.DEFAULT,
+            levels = e("compose_levels") == "1",
+            contrast = e("compose_contrast") == "1",
+            standard = e("compose_standard") == "1",
+        )
         composePreview = e("compose_preview")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {

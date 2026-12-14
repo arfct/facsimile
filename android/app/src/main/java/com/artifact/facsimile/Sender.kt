@@ -21,7 +21,7 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
     /**
      * [names] are the names picked for [to], in order, for the SENT copy.
      * [dithers] are how each of [images] is dithered, in order; a photo
-     * without one gets the default (DBS, no levels).
+     * without one gets the default (DBS, no options).
      */
     suspend fun send(
         to: List<String>,

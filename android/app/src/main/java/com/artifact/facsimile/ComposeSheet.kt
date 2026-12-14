@@ -99,7 +99,7 @@ data class AttachedPhoto(val image: Bitmap, val dither: Dither.Choice = Dither.C
 
 /**
  * The FAX sheet's dithered photos, drawn once per photo and dithered once per
- * method and levels, off the main thread. A failed dither fails only itself.
+ * method and options, off the main thread. A failed dither fails only itself.
  */
 class DitherCache {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -405,7 +405,8 @@ private fun PhotoThumb(photo: AttachedPhoto, index: Int, cache: DitherCache, onO
 /**
  * One photo full width, dithered at the dots it prints at, each dot sharp.
  * Swiping sideways goes through the methods; the page shown is the photo's
- * method. AUTO LEVELS under it stretches this photo's levels.
+ * method. AUTO LEVELS, HIGH CONTRAST and STANDARD MODE under it apply to
+ * this photo, on every page.
  */
 @Composable
 private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, onChoice: (Dither.Choice) -> Unit, onDone: () -> Unit) {
@@ -427,7 +428,7 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, o
             }
             HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, key = { methods[it].wire }) { page ->
                 val method = methods[page]
-                val choice = Dither.Choice(method, photo.dither.levels)
+                val choice = photo.dither.copy(method = method)
                 val dithered by produceState<ImageBitmap?>(null, photo.image, choice) {
                     value = cache.get(photo.image, choice)
                 }
@@ -452,24 +453,33 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, o
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .toggleable(value = photo.dither.levels, role = Role.Switch) { onChoice(photo.dither.copy(levels = it)) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("AUTO LEVELS", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = photo.dither.levels,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = Palette.ink,
-                        checkedThumbColor = Palette.paper,
-                        checkedBorderColor = Palette.ink,
-                    ),
-                )
-            }
+            val d = photo.dither
+            OptionSwitch("AUTO LEVELS", d.levels) { onChoice(d.copy(levels = it)) }
+            OptionSwitch("HIGH CONTRAST", d.contrast) { onChoice(d.copy(contrast = it)) }
+            OptionSwitch("STANDARD MODE", d.standard) { onChoice(d.copy(standard = it)) }
         }
+    }
+}
+
+/** One of the preview's options: its name and a switch, the whole row a toggle. */
+@Composable
+private fun OptionSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = Palette.ink,
+                checkedThumbColor = Palette.paper,
+                checkedBorderColor = Palette.ink,
+            ),
+        )
     }
 }
 
