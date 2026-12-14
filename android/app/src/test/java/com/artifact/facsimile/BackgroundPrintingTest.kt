@@ -91,6 +91,21 @@ class BackgroundPrintingTest {
         assertNull(BackgroundPrinting.notificationBody(emptyList()))
     }
 
+    @Test fun theNotificationNamesOnlyUnprintedFaxes() {
+        assertEquals(listOf("b"), BackgroundPrinting.unprinted(listOf("a", "b"), setOf("b", "z"), hasPrinter = true))
+        assertEquals(emptyList<String>(), BackgroundPrinting.unprinted(listOf("a", "b"), emptySet(), hasPrinter = true))
+        // No printer on: nothing printed, all are named.
+        assertEquals(listOf("a", "b"), BackgroundPrinting.unprinted(listOf("a", "b"), emptySet(), hasPrinter = false))
+    }
+
+    @Test fun theNotificationGoesWhenEveryFaxItNamedPrinted() {
+        assertTrue(BackgroundPrinting.stillUnprinted(setOf("a", "b"), setOf("b"), hasPrinter = true))
+        assertFalse(BackgroundPrinting.stillUnprinted(setOf("a", "b"), setOf("z"), hasPrinter = true))
+        assertFalse(BackgroundPrinting.stillUnprinted(setOf("a"), emptySet(), hasPrinter = true))
+        assertTrue(BackgroundPrinting.stillUnprinted(setOf("a"), emptySet(), hasPrinter = false))
+        assertFalse(BackgroundPrinting.stillUnprinted(emptySet(), setOf("a"), hasPrinter = true))
+    }
+
     @Test fun thePrinterPageLabel() {
         assertEquals("ON", BackgroundPrinting.label(supported = true, associated = true))
         assertEquals("OFF", BackgroundPrinting.label(supported = true, associated = false))

@@ -171,7 +171,8 @@ describe("push on send", () => {
     const seen = stubFetch();
     const sent = await sendTo(from, to);
     expect(sent.status).toBe(201);
-    const faxId = ((await sent.json()) as { id: string }).id;
+    const { id: faxId, ref: faxRef } = (await sent.json()) as { id: string; ref: string };
+    expect(faxRef).toMatch(/^FX-\d{6}$/);
 
     expect(seen).toHaveLength(2);
     const alert = seen.find((r) => r.headers.get("apns-push-type") === "alert") as Req;
@@ -185,6 +186,7 @@ describe("push on send", () => {
     expect(alert.headers.get("apns-collapse-id")).toBe(faxId);
     expect(JSON.parse(alert.body)).toEqual({
       aps: { alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` }, sound: "default", "thread-id": "faxes" },
+      ref: faxRef,
     });
     expect(bg.headers.get("apns-priority")).toBe("5");
     expect(bg.headers.get("apns-collapse-id")).toBeNull();
@@ -398,7 +400,7 @@ describe("push on a claim that delivers held faxes", () => {
     const to = await claim("R");
     await register(to, { platform: "android", token: "fcm-once" });
     const seen = stubFetch();
-    await pushFax({ ...env, ...SECRETS }, [to.id, to.id], { fax: crypto.randomUUID(), from: null });
+    await pushFax({ ...env, ...SECRETS }, [to.id, to.id], { fax: crypto.randomUUID(), ref: "FX-000001", from: null });
     expect(seen.filter((r) => r.url.includes("messages:send"))).toHaveLength(1);
   });
 });

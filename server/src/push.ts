@@ -76,6 +76,9 @@ interface Target {
 export interface FaxPush {
   // The fax the push is for; the alert's collapse ID.
   fax: string;
+  // The fax's reference, `FX-000025`. It rides in the alert as a custom `ref`
+  // key so the app can remove the alert once the fax prints.
+  ref: string;
   // The sender's handle, as `FROM ~HANDLE` in the alert. Null reads `NEW FAX`.
   from: string | null;
 }
@@ -100,6 +103,7 @@ async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof f
         sound: "default",
         "thread-id": "faxes",
       },
+      ref: push.ref,
     }),
   });
   const background = doFetch(url, {

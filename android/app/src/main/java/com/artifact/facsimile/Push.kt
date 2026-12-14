@@ -121,8 +121,16 @@ object FaxNotifications {
     private const val CHANNEL = "faxes"
     private const val ASKED = "notifications_asked"
 
-    /** Posts the notification for [received], oldest first, unless the app is in the foreground or may not notify. */
+    private const val NAMED = "named"
+
+    /**
+     * Posts the notification for the faxes of [received] still unprinted, oldest first, unless the
+     * app is in the foreground or may not notify. Nothing is posted when they all printed.
+     */
     fun post(context: Context, received: List<SavedFax>) {
+        val printer = Printer.get(context)
+        val unprinted = BackgroundPrinting.unprinted(received.map { it.id }, printer.waitingIds(), printer.hasEnabled).toSet()
+        val received = received.filter { it.id in unprinted }
         val foreground = Machine.get(context).isPolling
         if (!BackgroundPrinting.shouldNotify(received.size, foreground)) return
         val body = BackgroundPrinting.notificationBody(received.map { it.from }) ?: return
@@ -133,8 +141,22 @@ object FaxNotifications {
             return
         }
         runCatching { context.getSystemService(NotificationManager::class.java).notify(ID, build(context, body)) }
+            .onSuccess { prefs(context).edit().putStringSet(NAMED, received.map { it.id }.toSet()).apply() }
             .onFailure { logError(Tag.PUSH, "Could not post the notification: ${it.message}") }
     }
+
+    /** Takes the notification down once every fax it named has printed (after a print, on any path). */
+    fun refresh(context: Context) {
+        val named = prefs(context).getStringSet(NAMED, null)?.toSet().orEmpty()
+        if (named.isEmpty()) return
+        val printer = Printer.get(context)
+        if (BackgroundPrinting.stillUnprinted(named, printer.waitingIds(), printer.hasEnabled)) return
+        prefs(context).edit().remove(NAMED).apply()
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(ID) }
+        logInfo(Tag.PUSH, "Removed the notification: ${named.size} faxes printed")
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
 
     private fun build(context: Context, body: String): Notification {
         val manager = context.getSystemService(NotificationManager::class.java)

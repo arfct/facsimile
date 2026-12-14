@@ -355,7 +355,8 @@ takes the token from any other machine that held it. `DELETE` removes it. Both
 need the machine's own bearer token. When a fax is queued for a machine
 (`POST /api/v1/faxes`, or held faxes delivered at a claim), the Worker pushes
 once per machine after the response, with `ctx.waitUntil`: iOS gets an alert
-(`INCOMING FAX`, `FROM ~HANDLE`) and a background push; Android gets one
+(`INCOMING FAX`, `FROM ~HANDLE`, with the fax's `ref` as a top-level custom
+key so the app can remove the alert once the fax prints) and a background push; Android gets one
 high-priority data message `{ kind: "fax" }`. A token APNs answers 410 or 400
 `BadDeviceToken` for, or FCM 404 `UNREGISTERED`, is deleted. A failed push
 never fails the send. Tokens are in `push_tokens` (`migrations/0008_push.sql`);

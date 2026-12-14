@@ -64,6 +64,17 @@ internal object BackgroundPrinting {
     fun shouldNotify(received: Int, foreground: Boolean): Boolean = received > 0 && !foreground
 
     /**
+     * Of the faxes a run received, those the notification should name: the ones not printed. With
+     * a printer on, a fax is printed once no printer has it waiting; with none, nothing printed.
+     */
+    fun unprinted(received: List<String>, waiting: Set<String>, hasPrinter: Boolean): List<String> =
+        if (hasPrinter) received.filter { it in waiting } else received
+
+    /** Whether a notification that names [named] still has a fax to wait for; when not, it goes. */
+    fun stillUnprinted(named: Set<String>, waiting: Set<String>, hasPrinter: Boolean): Boolean =
+        named.isNotEmpty() && (!hasPrinter || named.any { it in waiting })
+
+    /**
      * The notification's text for the faxes that came, oldest first: who sent the newest (its
      * handle, else its name or number), or how many came when several did.
      */

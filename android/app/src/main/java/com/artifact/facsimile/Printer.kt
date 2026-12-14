@@ -219,6 +219,9 @@ class Printer private constructor(private val app: Context) {
     /** Faxes waiting, summed over the printers that are on. */
     val waitingCount: Int get() = queues.count(_printers.value)
 
+    /** Every fax some printer that is on has yet to print. */
+    fun waitingIds(): Set<String> = _printers.value.filter { it.enabled }.flatMapTo(mutableSetOf()) { queues.of(it.address) }
+
     /** The faxes [address] has yet to print. */
     fun waitingFor(address: String): List<String> = queues.of(address)
 
@@ -331,6 +334,8 @@ class Printer private constructor(private val app: Context) {
         val list = _printers.value
         for (id in ids.toSet()) machine.store.setUnprinted(id, queues.waits(id, list))
         machine.reload()
+        // A print may have left the faxes an INCOMING FAX notification named all printed.
+        FaxNotifications.refresh(app)
     }
 
     // Scanning: Low Energy devices nearby, and Classic devices already paired.
