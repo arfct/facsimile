@@ -2,10 +2,29 @@ import BackgroundTasks
 import SwiftUI
 import WidgetKit
 
+/// Makes the machine, and with it the printer's Bluetooth central, at
+/// launch rather than when a view first asks: iOS relaunches the app in the
+/// background to hand back the printer's connection, and the central must
+/// exist with its restore identifier by the end of launch.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    lazy var machine = Machine()
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if let centrals = launchOptions?[.bluetoothCentrals] as? [String] {
+            Log.machine.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
+        }
+        _ = machine
+        return true
+    }
+}
+
 @main
 struct FacsimileApp: App {
-    @State private var machine = Machine()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
+
+    private var machine: Machine { appDelegate.machine }
 
     static let refreshTaskID = "com.artifact.facsimile.poll"
 
@@ -19,6 +38,7 @@ struct FacsimileApp: App {
             case .active:
                 machine.reload()
                 machine.startPolling()
+                machine.printer.checkNetworkPrinters()
             case .background:
                 machine.stopPolling()
                 Self.scheduleRefresh()
@@ -27,7 +47,11 @@ struct FacsimileApp: App {
             }
         }
         .backgroundTask(.appRefresh(Self.refreshTaskID)) {
-            // One poll, a short one, then ask for the next refresh.
+            // One poll, a short one, then ask for the next refresh. A fax
+            // that came prints if the printer is connected or connects in
+            // the refresh's time; otherwise it stays unprinted for the next
+            // connect.
+            let start = Date()
             await Self.scheduleRefresh()
             do {
                 let got = try await machine.pollOnce(wait: 5)
@@ -35,6 +59,7 @@ struct FacsimileApp: App {
             } catch {
                 Log.machine.error("Background refresh poll failed: \(error.localizedDescription, privacy: .public)")
             }
+            await machine.finishPrinting(by: start.addingTimeInterval(25))
         }
     }
 
@@ -73,7 +98,7 @@ struct RootView: View {
         )
             .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
                 #if DEBUG
-                SetupView(drive: DebugHooks.setupDrive(machine: machine), openPage: DebugHooks.opensPage)
+                SetupView(drive: DebugHooks.setupDrive(machine: machine), openPage: DebugHooks.opensPage(machine: machine))
                 #else
                 SetupView()
                 #endif

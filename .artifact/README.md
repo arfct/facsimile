@@ -6,6 +6,9 @@ layout is the one in the Artifact Primer (`products.md`, "The .artifact folder")
 
 Nothing here has been uploaded. It was prepared on 2026-12-12 for the first
 TestFlight build and the first Google Play testing build, version 0.1.
+Builds are numbered from git, not by hand: `scripts/release.sh` builds and
+checks each release (`ios/README.md` and `android/README.md`, "Version and
+build numbers" and "Release builds").
 
 | Path | What it is |
 |---|---|

@@ -3,8 +3,8 @@ import XCTest
 /// Fills in step 1 of the setup sheet (name and phone number, the screen where
 /// a person asks for the text) and holds it for SHOTS_HOLD seconds, for the
 /// opt-in picture Twilio's toll-free verification asks for. Works on a Release
-/// build, which has no debug hooks and no SERVER field: install it with no
-/// machine so setup opens by itself.
+/// build, which has no debug hooks: install it with no machine so setup opens
+/// by itself.
 final class SetupShot: XCTestCase {
     @MainActor
     func testSetup() throws {

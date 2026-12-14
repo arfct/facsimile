@@ -207,6 +207,39 @@ struct ClaimTests {
     }
 }
 
+struct RenameTests {
+    @Test func requestIsPatchToMachinesMeWithTokenAndName() throws {
+        let client = APIClient(server: URL(string: "https://facsimile.test/")!, token: "fx_abc")
+        let request = try client.renameRequest(name: "MARGOT'S DEN")
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.absoluteString == "https://facsimile.test/api/v1/machines/me")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fx_abc")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let body = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: String]
+        #expect(body == ["name": "MARGOT'S DEN"])
+    }
+
+    @Test func namesAreCheckedAsTheServerDoes() throws {
+        #expect(try RenameFailure.check("  Den\u{7} ") == "Den")
+        #expect(try RenameFailure.check(String(repeating: "X", count: 32)).count == 32)
+        for bad in ["", "   ", "\u{1}", String(repeating: "X", count: 33)] {
+            #expect(throws: RenameFailure.badName) { try RenameFailure.check(bad) }
+        }
+    }
+
+    @Test func serverAnswersBecomePlainMessages() {
+        #expect(RenameFailure.from(APIError(status: 400, message: "bad-name")) == .badName)
+        #expect(RenameFailure.from(APIError(status: 401, message: "unauthorized")) == .unknownMachine)
+        #expect(RenameFailure.from(APIError(status: 404, message: "not-found")) == .notYet)
+        #expect(RenameFailure.from(URLError(.notConnectedToInternet)) == .offline)
+        #expect(RenameFailure.from(APIError(status: 500, message: "internal")) == .other("500 internal"))
+        let all: [RenameFailure] = [.badName, .unknownMachine, .notYet, .offline, .other("500 internal")]
+        for text in all.compactMap(\.errorDescription) {
+            #expect(text == text.uppercased())
+        }
+    }
+}
+
 /// docs/fixtures/deep-links.json, which the Android tests read as well.
 struct DeepLinkTests {
     struct Fixture: Decodable, Sendable, CustomTestStringConvertible {
@@ -289,5 +322,13 @@ struct HandleHeaderTests {
         machine.learn(handle: "7K3M9QXA2F")
         #expect(machine.config?.handle == "7K3M9QXA2F")
         #expect(store.loadConfig()?.handle == "7K3M9QXA2F")
+    }
+}
+
+struct BuildInfoTests {
+    @Test func versionBuildAndCommit() {
+        let info: [String: Any] = ["CFBundleShortVersionString": "0.1", "CFBundleVersion": "22.3", "FacsimileCommit": "0aefdfc1234"]
+        #expect(BuildInfo.line(info) == "0.1 (22.3) · 0AEFDFC")
+        #expect(BuildInfo.line(["CFBundleShortVersionString": "0.1", "CFBundleVersion": "0", "FacsimileCommit": ""]) == "0.1 (0)")
     }
 }

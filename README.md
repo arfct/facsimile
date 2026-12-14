@@ -28,3 +28,12 @@ The fonts are the renderer's, at `/fonts`. To preview, run `npm run dev` in
 Not settled, and to settle before release: the privacy policy and the terms
 were drafted from the code and need a legal read; the terms name no governing
 law; neither page gives a postal address or a minimum age.
+
+## Releases
+
+Both apps show the same version, `MARKETING_VERSION` in `ios/project.yml`.
+The build number is the commit count from git (`scripts/build-number.sh`), so
+nothing is committed for a release, and each build records its commit; setup
+shows both. `scripts/release.sh ios|android` builds a release, refusing
+uncommitted changes and a number not above the store's newest. Details in
+`ios/README.md` and `android/README.md`.

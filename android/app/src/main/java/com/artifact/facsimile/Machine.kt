@@ -85,12 +85,27 @@ class Machine private constructor(private val app: Context) {
         return current.number == number && current.server == server
     }
 
-    /** Renames the machine set up already, keeping its claim. */
-    fun rename(name: String) {
+    /**
+     * Renames the machine set up already, keeping its claim: on the server first, as faxes it
+     * sends are headed with the server's name, then here. Throws [RenameFailure].
+     */
+    suspend fun rename(name: String) {
         val current = _config.value ?: return
-        val next = current.copy(name = name.trim())
+        val clean = RenameFailure.check(name)
+        if (clean == current.name) return
+        val stored = try {
+            ApiClient(current.server, current.token).rename(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = RenameFailure.from(e)
+            logError(Tag.MACHINE, "Rename failed: ${failure.message}")
+            throw failure
+        }
+        val next = (_config.value ?: current).copy(name = stored)
         prefs.save(next)
         _config.value = next
+        logInfo(Tag.MACHINE, "Renamed machine")
     }
 
     /** Step 2: claims [rawNumber] with the [code] sent to it. A claimed number takes another machine with a fresh code. */
@@ -167,15 +182,18 @@ class Machine private constructor(private val app: Context) {
         pollJob = null
     }
 
-    /** One poll. Returns true when a transmission came and was handled. */
-    suspend fun pollOnce(wait: Int): Boolean = pollLock.withLock {
+    /**
+     * One poll. Returns true when a transmission came and was handled. With
+     * [printNow] false a fax is marked to print and left for the caller.
+     */
+    suspend fun pollOnce(wait: Int, printNow: Boolean = true): Boolean = pollLock.withLock {
         val config = _config.value ?: return false
         val id = config.machineId ?: return false
         val client = ApiClient(config.server, config.token)
         val poll = client.poll(id, wait)
         learnHandle(poll.handle)
         val text = poll.text ?: return false
-        receive(text, client, config)
+        receive(text, client, config, printNow)
         true
     }
 
@@ -187,7 +205,7 @@ class Machine private constructor(private val app: Context) {
         logInfo(Tag.MACHINE, "Learned handle $handle")
     }
 
-    private suspend fun receive(text: String, client: ApiClient, config: MachineConfig) {
+    private suspend fun receive(text: String, client: ApiClient, config: MachineConfig, printNow: Boolean) {
         val t = Transmission.parse(text)
         if (t == null) {
             logError(Tag.MACHINE, "Poll returned JSON that is not a transmission")
@@ -213,7 +231,7 @@ class Machine private constructor(private val app: Context) {
             refreshWidgets()
             arrive(saved)
             // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
-            Printer.get(app).received(saved)
+            Printer.get(app).received(saved, now = printNow)
             // And on the e-reader's sleep screen, if one is set up. Never throws.
             Reader.get(app).received(t.raw, photos)
         } catch (e: CancellationException) {

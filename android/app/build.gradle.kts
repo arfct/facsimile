@@ -49,6 +49,26 @@ abstract class BundleFiles : DefaultTask() {
 
 val repo = rootProject.layout.projectDirectory.dir("..")
 
+// The version people see follows the iOS app's MARKETING_VERSION, so both
+// stores show the same version.
+val marketingVersion: String = repo.file("ios/project.yml").asFile.readText()
+    .let { Regex("""MARKETING_VERSION:\s*"?([0-9.]+)"?""").find(it)?.groupValues?.get(1) }
+    ?: error("MARKETING_VERSION not found in ios/project.yml")
+
+// The build number is the commit count at HEAD, with no offset (the Primer's
+// "Version and build numbers"; scripts/build-number.sh). Built from main, it
+// rises by one per merged PR and never repeats. A branch's count isn't
+// ordered against main's, and versionCode is one integer, so a branch build
+// isn't uploaded (scripts/release.sh refuses one). -PversionCode overrides it.
+fun git(vararg args: String): String = providers.exec {
+    commandLine("git", *args)
+    workingDir = rootDir
+}.standardOutput.asText.get().trim()
+
+val buildNumber: Int = providers.gradleProperty("versionCode").orNull?.toInt()
+    ?: git("rev-list", "--count", "HEAD").toInt()
+val buildCommit: String = git("rev-parse", "HEAD")
+
 val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
     source.set(repo.dir("server/public"))
     into.set("public")
@@ -88,8 +108,10 @@ android {
         applicationId = "com.artifact.facsimile"
         minSdk = 31
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.1.0"
+        versionCode = buildNumber
+        versionName = marketingVersion
+        // The commit the build was made from, so a build traces back to it.
+        buildConfigField("String", "COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "PUBLIC_SERVER", "\"https://facsimile.fyi\"")
     }
 

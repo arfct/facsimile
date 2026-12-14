@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
@@ -46,24 +48,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One sheet, two steps. First the machine's name and FAX NO. (and in debug
- * builds the server) and SEND CODE; then the code texted to the number and
- * CLAIM. Claiming a number is the whole account. As SetupView on iOS.
+ * FAX NUMBER: one sheet, two steps. First the machine's name and FAX NO., and
+ * VERIFY beside the number; then the code sent to it and CLAIM. The server is
+ * not shown: it is the default, or a debug extra's. Claiming a number is the whole account. Below, the MACHINES a fax
+ * comes out on ([MachinesSection]). As SetupView on iOS.
  */
 @Composable
-fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, onDone: () -> Unit) {
+fun SetupSheet(machine: Machine, onMachine: (String?) -> Unit, onAddMachine: () -> Unit, onReader: () -> Unit, onDone: () -> Unit) {
     val config by machine.config.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
     var number by remember(config) { mutableStateOf(config?.number?.let(PhoneNumber::display).orEmpty()) }
-    var server by remember(config) { mutableStateOf(config?.server ?: Servers.default) }
+    // Not shown: the saved machine's, or the default.
+    val server = remember(config) { config?.server ?: Servers.default }
     // Null on step 1; on step 2 the number (E.164) or address the code was sent to.
     var sentTo by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
@@ -72,7 +78,6 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val printer by Printer.get(androidx.compose.ui.platform.LocalContext.current).saved.collectAsState()
     val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
@@ -123,6 +128,21 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
         }
     }
 
+    fun save() {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                machine.rename(name)
+                onDone()
+            } catch (e: RenameFailure) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun back() {
         if (sentTo != null) {
             sentTo = null
@@ -136,15 +156,14 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
 
     val to = sentTo
     val rename = to == null && machine.isRename(number, server.trim())
-    val trailing: Pair<String, () -> Unit> = when {
-        busy -> (if (to == null && !rename) "SENDING" else "SAVING") to {}
-        to != null -> "CLAIM" to { claim(to) }
-        rename -> "SAVE" to {
-            machine.rename(name)
-            onDone()
-        }
-        else -> "SEND CODE" to ::sendCode
+    // Step 1 sends the code with VERIFY, beside the FAX NO. field; the bar
+    // only saves a new name or claims.
+    val trailing: Pair<String, () -> Unit>? = when {
+        to != null -> if (busy) "SAVING" to {} else "CLAIM" to { claim(to) }
+        rename -> if (busy) "SAVING" to {} else "SAVE" to ::save
+        else -> null
     }
+    val verifyEnabled = !busy && !rename && name.isNotBlank() && number.isNotBlank()
     val trailingEnabled = !busy && when {
         to != null -> CodeEntry.isComplete(code)
         else -> name.isNotBlank() && number.isNotBlank()
@@ -152,46 +171,50 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
-            title = "MACHINE",
+            title = "FAX NUMBER",
             leading = if (needsSetup) null else "CANCEL" to onDone,
             trailing = trailing,
             trailingEnabled = trailingEnabled,
         )
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+          Column(Modifier.padding(horizontal = 16.dp)) {
             if (to == null) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("NAME") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = if (rename) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { if (rename && trailingEnabled) save() }),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("setup-name"),
                 )
-                OutlinedTextField(
-                    value = number,
-                    onValueChange = { number = it },
-                    label = { Text("FAX NO.") },
-                    singleLine = true,
-                    keyboardOptions = FaxNumberKeyboard,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("setup-number"),
-                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = number,
+                        onValueChange = { number = it },
+                        label = { Text("FAX NO.") },
+                        singleLine = true,
+                        keyboardOptions = FaxNumberKeyboard,
+                        modifier = Modifier.weight(1f).testTag("setup-number"),
+                    )
+                    // The number already claimed needs no code: SAVE renames.
+                    TextButton(
+                        onClick = ::sendCode,
+                        enabled = verifyEnabled,
+                        modifier = Modifier.padding(start = 8.dp, top = 8.dp).testTag("setup-verify"),
+                    ) { Text(if (busy && !rename) "SENDING" else "VERIFY") }
+                }
                 Text(
                     // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-                    "FOR NOW, WRITE AN EMAIL ADDRESS AS THE FAX NO. A CODE GOES TO IT BY EMAIL. TEXT MESSAGES TO PHONES COME LATER.",
+                    "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (BuildConfig.DEBUG) {
-                    OutlinedTextField(
-                        value = server,
-                        onValueChange = { server = it },
-                        label = { Text("SERVER") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    )
-                }
             } else {
                 OutlinedTextField(
                     value = code,
@@ -224,31 +247,25 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
             error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp).testTag("setup-error")) }
             val c = config
             if (c != null && c.isRegistered) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("MACHINE", color = MaterialTheme.colorScheme.secondary)
-                    Text(PhoneNumber.display(c.number))
-                }
-            }
-            if (to == null) {
+                // The whole number or address, wrapped when long, never cut short.
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy, onClick = onPrinter)
-                        .padding(vertical = 20.dp)
-                        .testTag("setup-printer"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-machine-number"),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text("PRINTER", color = MaterialTheme.colorScheme.secondary)
-                    Text(printer?.name?.uppercase() ?: "NONE")
+                    Text("NUMBER", color = MaterialTheme.colorScheme.secondary)
+                    Text(PhoneNumber.display(c.number), textAlign = TextAlign.End, softWrap = true, modifier = Modifier.weight(1f))
                 }
             }
+          }
+            // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine)
             // The e-reader needs the machine's token, so only once it is claimed.
             if (to == null && !needsSetup) {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !busy, onClick = onReader)
-                        .padding(vertical = 20.dp)
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
                         .testTag("setup-reader"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -256,7 +273,27 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
                     Text(if (reader) "CROSSPOINT" else "NONE")
                 }
             }
+            // The build number is the commit count; the commit follows it.
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-version"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("VERSION", color = MaterialTheme.colorScheme.secondary)
+                Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
+            }
         }
+    }
+}
+
+/**
+ * Setup's VERSION row: versionName, the build number and the commit the
+ * build was made from, as "0.1 (22) · 0AEFDFC", the same line as iOS's
+ * BuildInfo. versionName and versionCode come from android/app/build.gradle.kts.
+ */
+object BuildLine {
+    fun of(version: String, build: Int, commit: String): String {
+        val short = commit.take(7).uppercase()
+        return if (short.isEmpty()) "$version ($build)" else "$version ($build) · $short"
     }
 }
 

@@ -76,10 +76,34 @@ enum CatProtocol {
         case ctp500
         /// The P1 (iPrint's `PrintModelUtils.p1`), advertising as `P1-…`.
         case p1
+        /// Phomemo's M02 family: ESC/POS raster with Phomemo's header and
+        /// footer, 384, 512 or 576 dots.
+        case m02, m02s, m02pro
+        /// The NETUM NT-861: generic ESC/POS, 576 dots, a cutter.
+        case nt861
+        /// Any other ESC/POS receipt printer found on the network: 80 mm,
+        /// 576 dots, GS v 0, a cutter.
+        case escpos80
 
-        /// By advertised name: `P1-` is the P1, anything else the CTP500.
+        /// By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other
+        /// `M02` and `T02` the Phomemos; `NT-861`, `NT-H861`, `NETUM` or
+        /// `TM-m30` (the NT-861's default name) the NT-861; anything else the
+        /// CTP500.
         init(name: String) {
-            self = name.uppercased().hasPrefix("P1-") ? .p1 : .ctp500
+            let n = name.uppercased()
+            if n.hasPrefix("P1-") {
+                self = .p1
+            } else if n.contains("M02S") {
+                self = .m02s
+            } else if n.contains("M02 PRO") || n.contains("M02PRO") || n.contains("M02_PRO") {
+                self = .m02pro
+            } else if n.contains("M02") || n.contains("T02") {
+                self = .m02
+            } else if ["NT-861", "NT-H861", "NT861", "NETUM", "TM-M30"].contains(where: n.contains) {
+                self = .nt861
+            } else {
+                self = .ctp500
+            }
         }
 
         /// The model, as shown on the Printer page.
@@ -87,6 +111,44 @@ enum CatProtocol {
             switch self {
             case .ctp500: "CTP500"
             case .p1: "P1"
+            case .m02: "M02"
+            case .m02s: "M02S"
+            case .m02pro: "M02 PRO"
+            case .nt861: "NT-861"
+            case .escpos80: "ESC/POS 80MM"
+            }
+        }
+
+        /// Prints the fax upside down by default, so its bottom comes out
+        /// first: the Phomemo M02 family. docs/plans/2026-12-13-fast-multi-printer.md.
+        var rotatesByDefault: Bool {
+            switch self {
+            case .m02, .m02s, .m02pro: true
+            case .ctp500, .p1, .nt861, .escpos80: false
+            }
+        }
+
+        /// Dots a row.
+        var dots: Int {
+            switch self {
+            case .ctp500, .p1, .m02: 384
+            case .m02s: 512
+            case .m02pro, .nt861, .escpos80: 576
+            }
+        }
+
+        /// Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861.
+        var storesBands: Bool { self == .nt861 }
+
+        /// Signals a full buffer with XOFF and XON, as a serial receipt
+        /// printer. Not the Phomemos: their replies are binary.
+        var xonXoff: Bool { self == .nt861 }
+
+        /// Speaks only ESC/POS: never asked in the cat dialect.
+        var escPosOnly: Bool {
+            switch self {
+            case .ctp500, .p1: false
+            case .m02, .m02s, .m02pro, .nt861, .escpos80: true
             }
         }
     }

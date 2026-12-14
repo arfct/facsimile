@@ -91,9 +91,6 @@ object ReaderPage {
         return "{\n  \"server\": ${q(server)},\n  \"token\": ${q(token)}\n}\n"
     }
 
-    /** The reader's host from what was typed: no scheme, no path, lower case. Null when blank. */
-    fun host(raw: String): String? {
-        val h = raw.trim().substringAfter("://").substringBefore('/').trim().lowercase()
-        return h.ifEmpty { null }
-    }
+    /** The reader's address from what was typed: no scheme, no path, lower case, `:port` kept. Null when not an address. */
+    fun host(raw: String): String? = ReaderNet.parse(raw)?.text
 }
