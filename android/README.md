@@ -206,6 +206,10 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `net_test=1` | With `net_printer`, print a test sheet on it. |
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
 
+| `form=RAW` | Open the compose sheet on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
+| `re=…` `message=…` | Fill the compose sheet's RE and MESSAGE. |
+| `to=NUMBER` `to_name=…` | Open the compose sheet to that recipient. |
+| `form_swipe=0.5` | Leave the compose sheet's FORM pager that far towards the next page, as if held mid-swipe. |
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no

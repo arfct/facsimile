@@ -118,7 +118,10 @@ scoped by `#sheet[data-form="<form>"]`. Attributes in a template:
 
 Slots: `{tti}`, `{to.name}`, `{to.number}`, `{from.name}`, `{from.number}`,
 `{date}` (`12 DEC 2026  09:14`), `{day}` (`12 DEC 2026`), `{pages}` and
-`{page}` (two digits), `{ref}`, `{link}` and `{link.text}`. Dates are drawn in the renderer's local time
+`{page}` (two digits), `{ref}`, `{link}` and `{link.text}`. Also `{time}`
+(`09:14`), `{start}` (`12-12 09:14`, 06's START row), `{pages.n}` and
+`{page.n}` (no leading zero), `{pages.word}` and `{page.word}` (`THREE`, 06's
+PAGE ONE OF THREE) and `{pages.unit}` (`PAGE` or `PAGES`). Dates are drawn in the renderer's local time
 zone. Numbers in `+1` E.164 form are grouped as `+1 510 555 0188`; others are
 printed as given. An email address (a hidden kind of machine) is printed
 upper case, and one over 24 characters keeps its first 9 and last 12 around
@@ -134,6 +137,28 @@ characters of Crockford base32, so `data-if="link"` drops the part.
 `window.facsimile.last.qr` reports the code's version, modules, dots per
 module and mode. `qrcodegen.js` is Project Nayuki's QR Code generator, MIT
 License, vendored as a classic script and excluded from Biome.
+
+### Forms
+
+Every sheet on the board is a form, keyed by the payload's `data-form`. Each
+template's comment says what the board shows that a payload does not carry,
+and what it was mapped to or dropped
+([cover-sheets.md](../../../docs/design/cover-sheets.md#in-the-renderer)).
+
+| `data-form` | Sheet                   | Check boxes                     |
+| ----------- | ----------------------- | ------------------------------- |
+| `standard`  | `01 Standard`           | urgent, reply, review, no-reply |
+| `banner`    | `02 Banner and grid`    | urgent, reply, review, comment  |
+| `urgent`    | `03 Urgent`             | reply                           |
+| `light`     | `04 Light`              |                                 |
+| `addressed` | `05 Addressed`          |                                 |
+| `count`     | `06 Page count`         |                                 |
+| `inverse`   | `07 Inverse block`      |                                 |
+| `attention` | `08 Attention slip`     |                                 |
+| `poster`    | `09 Three-line poster`  |                                 |
+| `stamp`     | `10 Stamp`              | keep, reply, pass-on, shred     |
+| `routing`   | `11 Routing slip`       |                                 |
+| `phone`     | `12 While you were out` | faxed, reply, again, urgent     |
 
 `_plain.html` is the sheet for a payload with no `data-form`: the TTI line and
 the payload, drawn with the base stylesheet.
