@@ -184,6 +184,10 @@ enum DebugHooks {
         if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
         }
+        if env["FACSIMILE_FIND_READER"] == "1" {
+            let found = await ReaderNet.discover()
+            Log.machine.info("Reader find: \(found.isEmpty ? "none" : found.map { "\($0.host) (\($0.name ?? "-"))" }.joined(separator: ", "), privacy: .public)")
+        }
         if let host = env["FACSIMILE_READER_HOST"] {
             do {
                 try await machine.installReader(host: host)

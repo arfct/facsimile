@@ -109,7 +109,8 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
 | `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
-| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this host, as its INSTALL button does (`localhost:<port>` for a stand-in file server) |
+| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this address (a private or link-local IP, `host:port`, or a `.local` name), as its INSTALL button does (`localhost:<port>` for a stand-in file server, debug builds only) |
+| `FACSIMILE_FIND_READER=1` | Run the e-reader search (UDP `hello` to port 8134 across the Wi-Fi /24) and log what answers: `Reader find: 10.0.5.219 (…)` |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |

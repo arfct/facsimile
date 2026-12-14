@@ -158,6 +158,7 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
     val associated by companion.associated.collectAsState()
     val scope = rememberCoroutineScope()
     val turnOnBackground = rememberBackgroundPrinting()
+    val access = rememberLocalNetworkAccess()
     BackHandler(onBack = onDone)
 
     val p = address?.let { a -> printers.firstOrNull { BackgroundPrinting.sameAddress(it.address, a) } }
@@ -220,9 +221,15 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 ) { Text("MAKE DEFAULT") }
             }
             Row(Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = { scope.launch { printer.connect(p.address) } }, enabled = !busy && (p.enabled || network)) { Text(if (network) "CHECK" else "CONNECT") }
-                TextButton(onClick = { scope.launch { printer.printTestSheet(p.address) } }, enabled = !busy) { Text("PRINT TEST SHEET") }
+                // A network printer needs local network access first (Android 17, LocalNetwork.kt).
+                fun go(block: suspend () -> Unit) = if (network) access.run { scope.launch { block() } } else { scope.launch { block() }; Unit }
+                TextButton(onClick = { go { printer.connect(p.address) } }, enabled = !busy && (p.enabled || network)) { Text(if (network) "CHECK" else "CONNECT") }
+                TextButton(onClick = { go { printer.printTestSheet(p.address) } }, enabled = !busy) { Text("PRINT TEST SHEET") }
                 TextButton(onClick = { printer.remove(p.address) }, enabled = !busy, modifier = Modifier.testTag("machine-remove")) { Text("REMOVE") }
+            }
+            if (network && (access.denied || !access.isGranted)) {
+                Note(LocalNetwork.DENIED)
+                TextButton(onClick = { if (access.denied) access.openSettings() else access.run {} }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(if (access.denied) "SETTINGS" else "ALLOW") }
             }
             if (network) Note("A NETWORK PRINTER PRINTS WHEN THE APP IS OPEN OR CHECKS FOR FAXES IN THE BACKGROUND.")
             if (companion.isSupported && !background && p.enabled && !network) {
@@ -356,12 +363,14 @@ private fun NetworkSection(onAdded: () -> Unit) {
     var address by remember { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // Android 17: the search and ADD reach the local network, which needs its permission.
+    val access = rememberLocalNetworkAccess()
     DisposableEffect(Unit) { onDispose { printer.stopNetworkSearch() } }
 
     SectionLabel("NETWORK")
     TextButton(
         onClick = {
-            if (searching) printer.stopNetworkSearch() else {
+            if (searching) printer.stopNetworkSearch() else access.run {
                 noWifi = !printer.searchNetwork()
                 searched = !noWifi
             }
@@ -369,6 +378,10 @@ private fun NetworkSection(onAdded: () -> Unit) {
         modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-net-search"),
     ) { Text(if (searching) "SEARCHING, TAP TO STOP" else "SEARCH NETWORK") }
     if (noWifi) Note("CONNECT TO WI-FI TO SEARCH.")
+    if (access.denied) {
+        Note(LocalNetwork.DENIED)
+        TextButton(onClick = { access.openSettings() }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("SETTINGS") }
+    }
     val fresh = found.filter { f -> printers.none { BackgroundPrinting.sameAddress(it.address, f.address) } }
     for (f in fresh) {
         Row(
@@ -409,6 +422,7 @@ private fun NetworkSection(onAdded: () -> Unit) {
                 problem = "ALREADY ADDED."
                 return@TextButton
             }
+            access.run {
             asking = true
             scope.launch {
                 val probe = printer.probe(address)
@@ -418,6 +432,7 @@ private fun NetworkSection(onAdded: () -> Unit) {
                     printer.addNetwork(probe.address, probe.profile)
                     onAdded()
                 }
+            }
             }
         },
         enabled = address.isNotBlank() && !asking,

@@ -35,6 +35,17 @@ A third transport beside Low Energy and Classic: **NETWORK**, an address
 - **Log**: the existing line with path `network`, e.g.
   `Job NT-861: 15858 bytes, 232 rows, stored-bands, network, 0.31 s, 51.2 KB/s`.
 
+## Android 17: local network permission
+
+An app that targets API 37 reaches nothing on the local network without the
+runtime permission `android.permission.ACCESS_LOCAL_NETWORK` (Nearby devices
+group); connects fail with EPERM. An update does not grant it from Bluetooth's
+grants. `LocalNetwork.kt` asks for it before SEARCH NETWORK, ADD, CHECK and
+PRINT TEST SHEET on a network printer; refused, those sheets say NO ACCESS TO
+THE LOCAL NETWORK. ALLOW NEARBY DEVICES FOR FACSIMILE IN SETTINGS. with
+SETTINGS. A job or check without it fails at once with that status, not a
+connect timeout. A loopback stand-in (`adb reverse`) needs no permission.
+
 ## Models
 
 - `GS I 66` (maker) contains `ZYWELL` or `GS I 67` (model) contains `P80`:

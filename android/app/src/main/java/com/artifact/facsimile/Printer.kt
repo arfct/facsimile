@@ -379,6 +379,7 @@ class Printer private constructor(private val app: Context) {
      */
     /** [only] (debug builds): just those hosts, on [port]. */
     fun searchNetwork(only: List<String>? = null, port: Int = NetPrinter.PORT): Boolean {
+        if (!LocalNetwork.isGranted(app)) logError(Tag.PRINTER, "Network search without local network access: nothing will answer")
         val hosts = only ?: NetPrinter.subnetHosts(localIpv4() ?: return false)
         if (hosts.isEmpty()) return false
         netSearch?.cancel()
@@ -504,6 +505,11 @@ class Printer private constructor(private val app: Context) {
      */
     private suspend fun check(address: String): Boolean {
         val (host, port) = NetPrinter.parseAddress(address) ?: return false
+        if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
+            setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
+            logError(Tag.PRINTER, "No local network access for $address")
+            return false
+        }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTING))
         val probe = NetPrinter.probe(host, port)
         val phase = when (probe?.status) {
@@ -682,6 +688,10 @@ class Printer private constructor(private val app: Context) {
      */
     private suspend fun sendNetwork(address: String, p: SavedPrinter, rows: ByteArray, height: Int) {
         val (host, port) = NetPrinter.parseAddress(address) ?: throw PrinterException("not an address: $address")
+        if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
+            setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
+            throw PrinterException(NO_LOCAL_NETWORK)
+        }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
         val encoding = RasterJobs.encodingFor(p.profile, p.storeBands)
         val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate) }
@@ -831,6 +841,8 @@ class Printer private constructor(private val app: Context) {
     companion object {
         private const val IDLE_CLOSE_MS = 30_000L
 
+        /** A network printer's status without Android 17's local network permission. */
+        const val NO_LOCAL_NETWORK = "no local network access (nearby devices)"
         val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         val SERVICE_UUIDS = (BleLink.SERVICES + BleLink.ESC_POS.map { it.first }).map { ParcelUuid(it) }.toSet()
 

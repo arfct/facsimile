@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The Wi-Fi address, for the network printer search. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17: network printers (TCP 9100) and the e-reader are on the local
+         network, which needs this runtime permission (Nearby devices). LocalNetwork.kt -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The receipt printer. Finding it says nothing about where the phone is. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"

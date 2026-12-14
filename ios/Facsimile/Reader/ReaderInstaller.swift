@@ -20,11 +20,20 @@ struct ReaderInstaller: Sendable {
         return URLSession(configuration: c)
     }()
 
-    /// The reader at `host`, a name such as crosspoint.local or an address.
+    /// The reader at `host`: an address such as 10.0.5.20 or 10.0.5.20:8080,
+    /// or a `.local` name, on this Wi-Fi network only. ATS's
+    /// NSAllowsLocalNetworking lets plain HTTP reach these.
     var base: URL? {
-        let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !h.isEmpty, !h.contains("/") else { return nil }
-        return URL(string: "http://\(h)")
+        guard let e = ReaderNet.parse(host), Self.isAllowed(e.host) else { return nil }
+        return e.url
+    }
+
+    /// Debug builds also take this Mac's loopback, for a stand-in file server in the Simulator.
+    static func isAllowed(_ host: String) -> Bool {
+        #if DEBUG
+        if host == "localhost" || host == "127.0.0.1" { return true }
+        #endif
+        return ReaderNet.isAllowedHost(host)
     }
 
     static func config(server: String, token: String) throws -> Data {
@@ -39,7 +48,10 @@ struct ReaderInstaller: Sendable {
     }
 
     func install(server: String, token: String) async throws {
-        guard let base else { throw Failure(message: "NOT A READER ADDRESS") }
+        guard let e = ReaderNet.parse(host) else { throw Failure(message: "WRITE THE READER'S ADDRESS.") }
+        guard Self.isAllowed(e.host), let base else {
+            throw Failure(message: "THE READER IS ON THIS WI-FI NETWORK: USE THE ADDRESS ON ITS SCREEN.")
+        }
         try await mkdir(base, name: "plugins", in: "/")
         try await mkdir(base, name: "facsimile", in: "/plugins")
         var files = try Self.bundledFiles()
@@ -86,7 +98,7 @@ struct ReaderInstaller: Sendable {
             let (_, response) = try await Self.session.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode ?? 0
         } catch {
-            throw Failure(message: "NO READER AT \(host.uppercased()). IS FILE TRANSFER OPEN ON THE SAME WI-FI?")
+            throw Failure(message: "NO READER AT \((ReaderNet.parse(host)?.text ?? host).uppercased()). IS FILE TRANSFER OPEN ON THE SAME WI-FI?")
         }
     }
 }

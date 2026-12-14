@@ -189,6 +189,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
 | `net_test=1` | With `net_printer`, print a test sheet on it. |
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
+
+Debug builds also take `adb shell am broadcast -n com.artifact.facsimile/.ReaderDebugReceiver -a com.artifact.facsimile.FIND_READER`: it runs the e-reader search (FIND READER) and logs `Facsimile.reader: Debug find: 10.0.5.219 (…)`, installing nothing. On Android 17 grant local network access first: `adb shell pm grant com.artifact.facsimile android.permission.ACCESS_LOCAL_NETWORK`.
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
