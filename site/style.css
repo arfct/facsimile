@@ -199,6 +199,10 @@ h3 {
   white-space: nowrap;
 }
 
+.soon {
+  opacity: 0.5;
+}
+
 /* The line a fax machine prints across the head of every page. */
 .tti {
   display: flex;
