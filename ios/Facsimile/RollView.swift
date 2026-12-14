@@ -20,6 +20,8 @@ struct RollView: View {
     @State private var feedTask: Task<Void, Never>?
     /// RECEIVED or SENT (docs/plans/2026-12-13-sent-faxes.md).
     @State private var mode: Mode = Self.initialMode
+    /// The top of each piece on the roll, in the scroll content's coordinates: the detents.
+    @State private var tops: [String: CGFloat] = [:]
     @Environment(\.scenePhase) private var scenePhase
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -52,7 +54,7 @@ struct RollView: View {
     /// Blank paper above a fax, left by the feed after the one before it.
     static let headDots: CGFloat = 16
     /// The gap between two torn pieces, and the lip of paper above the slot.
-    static let tear: CGFloat = 10
+    nonisolated static let tear: CGFloat = 28
     static let lip: CGFloat = 12
 
     var body: some View {
@@ -67,8 +69,12 @@ struct RollView: View {
                     }
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height - Self.slotHeight - Self.lip, alignment: .bottom)
+                        .coordinateSpace(.named(Self.rollSpace))
+                        .onPreferenceChange(PieceTops.self) { tops = $0 }
                 }
                 .scrollIndicators(.hidden)
+                // A scroll that comes to rest near the top of a fax settles on it.
+                .scrollTargetBehavior(Detents(tops: Array(tops.values)))
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .defaultScrollAnchor(.bottom, for: .alignment)
@@ -159,6 +165,7 @@ struct RollView: View {
                 .background(Palette.paper)
             }
         }
+        .modifier(PieceTop(id: "sent-\(fax.id)"))
         .padding(.bottom, Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
@@ -255,6 +262,7 @@ struct RollView: View {
                 Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
             }
         }
+        .modifier(PieceTop(id: "fax-\(fax.id)"))
         .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax, unprinted: unprinted))
@@ -342,6 +350,56 @@ struct RollView: View {
             Log.debug.info("Printed \(fax.id, privacy: .public)")
             try? await Task.sleep(for: .milliseconds(400))
             machine.finishedPrinting()
+        }
+    }
+}
+
+// MARK: Detents
+
+extension RollView {
+    static let rollSpace = "roll"
+
+    /// Where a scroll that would stop at `proposed` comes to rest. Each piece's
+    /// top is a detent, placed half a gap below the top of the view so the torn
+    /// edge shows; so is the bottom of the roll, at the slot. A rest within
+    /// `capture` of a detent moves to the nearest one; any other rest stays,
+    /// so a fax taller than the screen can still be read down its length.
+    nonisolated static func detent(proposed: CGFloat, tops: [CGFloat], bottom: CGFloat, capture: CGFloat) -> CGFloat {
+        let stops = tops.map { min(max($0 - tear / 2, 0), bottom) } + [bottom]
+        guard let nearest = stops.min(by: { abs($0 - proposed) < abs($1 - proposed) }),
+              abs(nearest - proposed) <= capture else { return proposed }
+        return nearest
+    }
+}
+
+/// The roll's detents as a scroll target behaviour (`RollView.detent`).
+struct Detents: ScrollTargetBehavior {
+    var tops: [CGFloat]
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let bottom = max(0, context.contentSize.height - context.containerSize.height)
+        // A quarter of the view either side of a detent catches.
+        let capture = context.containerSize.height / 4
+        target.rect.origin.y = RollView.detent(proposed: target.rect.minY, tops: tops, bottom: bottom, capture: capture)
+    }
+}
+
+/// Collects each piece's top, keyed by piece, in `RollView.rollSpace`.
+struct PieceTops: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private struct PieceTop: ViewModifier {
+    var id: String
+
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: PieceTops.self, value: [id: proxy.frame(in: .named(RollView.rollSpace)).minY])
+            }
         }
     }
 }

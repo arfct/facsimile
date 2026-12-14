@@ -3,10 +3,25 @@ package com.artifact.facsimile
 import android.graphics.Bitmap
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,6 +90,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -101,7 +117,7 @@ object Roll {
     const val HEAD_DOTS = 16f
 
     /** The gap between two torn pieces, and the lip of paper above the slot. */
-    val TEAR = 10.dp
+    val TEAR = 28.dp
     val LIP = 12.dp
 
     /** What the roll shows (docs/plans/2026-12-13-sent-faxes.md). */
@@ -109,6 +125,19 @@ object Roll {
 
     /** Set by the debug `roll` extra to open on SENT. */
     @Volatile var startMode: Mode = Mode.RECEIVED
+
+    /**
+     * Where a scroll that would stop at [proposed] comes to rest. Each piece's
+     * top is a detent, placed half a gap ([tearPx]) below the status bar
+     * ([insetPx]; the roll runs on under it) so the torn edge shows; so is the bottom of the roll, at the slot. A rest
+     * within [capture] of a detent moves to the nearest one; any other rest
+     * stays, so a fax taller than the screen can still be read down its length.
+     */
+    fun detent(proposed: Float, tops: Collection<Float>, bottom: Float, capture: Float, tearPx: Float, insetPx: Float = 0f): Float {
+        val stops = tops.map { (it - insetPx - tearPx / 2).coerceIn(0f, bottom) } + bottom
+        val nearest = stops.minByOrNull { abs(it - proposed) } ?: return proposed
+        return if (abs(nearest - proposed) <= capture) nearest else proposed
+    }
 
     fun label(fax: SentFax): String = buildList {
         add("FAX SENT")
@@ -198,13 +227,24 @@ fun RollScreen(
         val paperWidth = with(density) { paperWidthPx.toDp() }
         val viewport = maxHeight - Roll.slotHeight
         val scroll = rememberScrollState()
+        // The top of each piece, in the scroll content's pixels: the detents.
+        val tops = remember { mutableStateMapOf<String, Float>() }
+        val tearPx = with(density) { Roll.TEAR.toPx() }
+        val capturePx = with(density) { viewport.toPx() } / 4
+        val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val decay = rememberSplineBasedDecay<Float>()
+        val fling = remember(decay, scroll, tearPx, capturePx, statusBarPx) {
+            DetentFling(scroll, decay) { proposed ->
+                Roll.detent(proposed, tops.values, scroll.maxValue.toFloat(), capturePx, tearPx, statusBarPx)
+            }
+        }
         // Stay at the slot: the roll grows upward.
         LaunchedEffect(scroll.maxValue, mode) { scroll.scrollTo(scroll.maxValue) }
 
         val waiting = queue.map { it.id }.toSet()
         val shown = faxes.filter { it.id !in waiting }
 
-        Box(Modifier.fillMaxSize().padding(bottom = Roll.slotHeight).navigationBarsPadding().verticalScroll(scroll)) {
+        Box(Modifier.fillMaxSize().padding(bottom = Roll.slotHeight).navigationBarsPadding().verticalScroll(scroll, flingBehavior = fling)) {
             // The roll ends at the lip, but scrolls on behind it into the slot.
             Column(
                 Modifier.fillMaxWidth().heightIn(min = viewport).padding(bottom = Roll.LIP),
@@ -221,7 +261,7 @@ fun RollScreen(
                         )
                     }
                     for (fax in sent) {
-                        SentPiece(machine.image(fax), fax, ppd, paperWidth)
+                        SentPiece(machine.image(fax), fax, ppd, paperWidth, Modifier.pieceTop("sent-${fax.id}", tops))
                     }
                 }
                 if (mode == Roll.Mode.RECEIVED) for (fax in shown) {
@@ -238,10 +278,14 @@ fun RollScreen(
                         onPrint = if (printers.any { it.enabled }) ({ printer.printLater(fax) }) else null,
                         onReply = onReply,
                         onAddSender = onAddSender,
+                        modifier = Modifier.pieceTop("fax-${fax.id}", tops),
                     )
                 }
             }
         }
+        // Pieces no longer on the roll are no longer detents.
+        val onRoll = if (mode == Roll.Mode.SENT) sent.map { "sent-${it.id}" } else shown.map { "fax-${it.id}" }
+        LaunchedEffect(onRoll) { tops.keys.retainAll(onRoll.toSet()) }
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Lip(paperWidth, joined = mode == Roll.Mode.RECEIVED && printing != null)
             Slot(
@@ -252,6 +296,49 @@ fun RollScreen(
                 onMode = { mode = it },
             )
         }
+    }
+}
+
+/** Records this piece's top, in the roll column's pixels, under [id]. */
+private fun Modifier.pieceTop(id: String, tops: MutableMap<String, Float>): Modifier =
+    onPlaced { tops[id] = it.positionInParent().y }
+
+/**
+ * A fling on the roll: the usual decay, except that where it would come to
+ * rest near a detent ([Roll.detent]) it springs there instead. A drag let go
+ * with no speed is a fling of zero, so it settles the same way.
+ */
+private class DetentFling(
+    private val scroll: androidx.compose.foundation.ScrollState,
+    private val decay: DecayAnimationSpec<Float>,
+    private val settle: (Float) -> Float,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val start = scroll.value.toFloat()
+        val natural = (start + decay.calculateTargetValue(0f, initialVelocity)).coerceIn(0f, scroll.maxValue.toFloat())
+        val target = settle(natural)
+        var left = initialVelocity
+        if (target == natural) {
+            // No detent near: decay as usual.
+            if (abs(initialVelocity) < 1f) return initialVelocity
+            var last = 0f
+            AnimationState(0f, initialVelocity).animateDecay(decay) {
+                val delta = value - last
+                val consumed = scrollBy(delta)
+                last = value
+                left = velocity
+                if (abs(delta - consumed) > 0.5f) cancelAnimation()
+            }
+            return left
+        }
+        var last = start
+        AnimationState(start, initialVelocity).animateTo(target, spring(stiffness = Spring.StiffnessMediumLow)) {
+            val delta = value - last
+            val consumed = scrollBy(delta)
+            last = value
+            if (abs(delta - consumed) > 0.5f) cancelAnimation()
+        }
+        return 0f
     }
 }
 
@@ -299,6 +386,7 @@ private fun FaxPiece(
     onPrint: (() -> Unit)?,
     onReply: (Party) -> Unit,
     onAddSender: (Party) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -317,7 +405,7 @@ private fun FaxPiece(
         })
     }
     val description = Roll.label(fax) + if (unprinted) ", NOT PRINTED" else ""
-    Box(Modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = description }.then(press)) {
+    Box(modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = description }.then(press)) {
         Piece(TornPaperShape(top = true, bottom = !printing)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
@@ -376,12 +464,12 @@ private fun FaxPiece(
 
 /** A fax this phone sent: the sheet as drawn, then who it went to and how far it got. Not printed; no menu. */
 @Composable
-private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp) {
+private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     val description = Roll.label(fax)
-    Box(Modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
+    Box(modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
         Piece(TornPaperShape(top = true, bottom = true)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
