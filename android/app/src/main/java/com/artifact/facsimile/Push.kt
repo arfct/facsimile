@@ -1,0 +1,171 @@
+package com.artifact.facsimile
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Push from the server: this install's FCM token, registered for the claimed
+ * machine with `PUT /v1/machines/:id/push` and removed with `DELETE` when the
+ * machine goes. docs/plans/2026-12-14-push.md, decisions 2, 4 and 12.
+ *
+ * Push is off when there is no Firebase project in the build (no
+ * `app/google-services.json`, so no FirebaseApp): every Firebase call is
+ * behind [isOn].
+ */
+object Push {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun isOn(context: Context): Boolean =
+        runCatching { FirebaseApp.getApps(context.applicationContext).isNotEmpty() }.getOrDefault(false)
+
+    /** Gets this install's token and sends it for the claimed machine. Called at launch and after a claim. */
+    fun register(context: Context) {
+        val app = context.applicationContext
+        if (!isOn(app)) {
+            logInfo(Tag.PUSH, "Push is off: no Firebase project in this build")
+            return
+        }
+        if (Machine.get(app).needsSetup) return
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                val token = if (task.isSuccessful) task.result else null
+                if (token.isNullOrBlank()) logError(Tag.PUSH, "No push token: ${task.exception?.message}")
+                else send(app, token)
+            }
+        }.onFailure { logError(Tag.PUSH, "Could not ask for the push token: ${it.message}") }
+    }
+
+    /** Sends [token] for the claimed machine, if there is one. */
+    fun send(context: Context, token: String) {
+        val config = Machine.get(context).config.value?.takeIf { it.isRegistered } ?: return
+        val id = config.machineId ?: return
+        scope.launch {
+            try {
+                ApiClient(config.server, config.token).putPushToken(id, token)
+                logInfo(Tag.PUSH, "Registered the push token for $id")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.PUSH, "Could not register the push token: ${e.message}")
+            }
+        }
+    }
+
+    /** Removes [config]'s push token on the server, with its machine token. Never throws. */
+    suspend fun unregister(context: Context, config: MachineConfig) {
+        if (!isOn(context)) return
+        val id = config.machineId ?: return
+        try {
+            ApiClient(config.server, config.token).deletePushToken(id)
+            logInfo(Tag.PUSH, "Removed the push token for $id")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.PUSH, "Could not remove the push token: ${e.message}")
+        }
+    }
+
+    /** [unregister] for a caller that cannot wait: [config] holds the machine token, so it may be cleared after. */
+    fun unregisterLater(context: Context, config: MachineConfig) {
+        val app = context.applicationContext
+        scope.launch { unregister(app, config) }
+    }
+}
+
+/**
+ * The server's data message, `{ "kind": "fax" }` at high priority, wakes the
+ * app: [PrintService] fetches what came, prints it and posts the notification.
+ * A high-priority message lets the app start that foreground service from the
+ * background for a short while. When the service cannot start (no printer, or
+ * Bluetooth off) an expedited [PollWorker] fetches and notifies instead. The
+ * handler itself only hands the work on: FCM gives it about 10 seconds.
+ */
+class FaxMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        Push.send(this, token)
+    }
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        if (!BackgroundPrinting.isFaxPush(message.data)) return
+        val machine = Machine.get(this)
+        if (machine.needsSetup) return
+        if (machine.isPolling) {
+            logInfo(Tag.PUSH, "Push: the app is polling; nothing to do")
+            return
+        }
+        logInfo(Tag.PUSH, "Push: a fax, priority ${message.priority} (sent ${message.originalPriority})")
+        if (PrintService.start(this, push = true)) return
+        PollWorker.runNow(this)
+    }
+}
+
+/** The notification that faxes came while the app was closed: channel `faxes`, one at a time, replaced. */
+object FaxNotifications {
+    private const val ID = 4202
+    private const val CHANNEL = "faxes"
+    private const val ASKED = "notifications_asked"
+
+    /** Posts the notification for [received], oldest first, unless the app is in the foreground or may not notify. */
+    fun post(context: Context, received: List<SavedFax>) {
+        val foreground = Machine.get(context).isPolling
+        if (!BackgroundPrinting.shouldNotify(received.size, foreground)) return
+        val body = BackgroundPrinting.notificationBody(received.map { it.from }) ?: return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            logInfo(Tag.PUSH, "Notifications are not allowed; ${received.size} faxes came")
+            return
+        }
+        runCatching { context.getSystemService(NotificationManager::class.java).notify(ID, build(context, body)) }
+            .onFailure { logError(Tag.PUSH, "Could not post the notification: ${it.message}") }
+    }
+
+    private fun build(context: Context, body: String): Notification {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL) == null) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "FAXES", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val open = PendingIntent.getActivity(
+            context, 1,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("INCOMING FAX")
+            .setContentText(body)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .build()
+    }
+
+    /**
+     * On Android 13 and later, asks once, after the machine is claimed, to allow notifications
+     * (decision 10): [request] launches the permission request it is given.
+     */
+    fun askOnce(context: Context, request: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = context.getSharedPreferences("push", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(ASKED, false)) return
+        prefs.edit().putBoolean(ASKED, true).apply()
+        request(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
