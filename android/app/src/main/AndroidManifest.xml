@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- The INCOMING FAX notification after a push, asked for once after the
+         machine is claimed. docs/plans/2026-12-14-push.md -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
@@ -125,6 +128,16 @@
             android:name=".PrintService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Push: the server's data message about a fax. Without a Firebase
+             project in the build it is never called. -->
+        <service
+            android:name=".FaxMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <!-- PollWorker prints from a foreground job of the same type. -->
         <service

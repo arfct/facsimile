@@ -13,6 +13,9 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 17+)   # any JDK 17 or later
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+`app/google-services.json` (the Firebase project, for push) is optional: the
+`google-services` plugin is applied only when it exists.
+
 The build copies three things into the app's assets, so they are not
 committed twice: `server/public/` (the renderer page), the printer WAVs from
 `ios/Facsimile/Sounds/` (made by `tools/sounds.py`) and the fixture faxes from
@@ -99,7 +102,26 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   it is closed a WorkManager job polls every 15 minutes. Each transmission is
   rendered in an off-screen WebView loading the bundled renderer, captured at
   384 dots, thresholded to black and white, saved as a PNG, and confirmed with
-  `printed` (or `failed` with a reason). No push: there is no Firebase project.
+  `printed` (or `failed` with a reason).
+- **Push.** With a Firebase project in the build (`app/google-services.json`,
+  which applies the `google-services` plugin; without it the app builds and
+  runs with push off), the app registers its FCM token for the machine with
+  `PUT /v1/machines/{id}/push` at launch, after a claim and when the token
+  changes, and removes it with `DELETE` before a machine is replaced or reset.
+  The server sends a high-priority data message `{ "kind": "fax" }` for each
+  send. `FaxMessagingService` hands it to `PrintService` (a `connectedDevice`
+  foreground service, which a high-priority message may start from the
+  background), which polls, prints what came and posts INCOMING FAX
+  (`FROM ~HANDLE`, or a count) on the FAXES channel; with no printer to print
+  on, an expedited `PollWorker` run polls and notifies. Nothing is shown while
+  the app is open: the roll shows the fax. Notifications are asked for once
+  on Android 13 and later, after the machine is claimed.
+  `docs/plans/2026-12-14-push.md`.
+- **Printer connect polls first.** When a printer connects or appears with
+  the app closed (the companion device, the print service, the worker), the
+  app polls the server once without waiting, five transmissions at most,
+  before printing what waits, so a fax still on the server prints too. In the
+  foreground the long poll already runs, and this poll is skipped.
 - **The roll.** Each fax is its own torn piece of paper (teeth 5 dp wide, 3 dp
   deep, top and bottom), 10 dp apart, with a soft shadow, drawn at a whole
   number of pixels per dot with no smoothing. A new fax feeds out of the slot

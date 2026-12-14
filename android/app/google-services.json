@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "326886202849",
+    "project_id": "artifact-facsimile",
+    "storage_bucket": "artifact-facsimile.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:326886202849:android:dc5e07f11c1a6b6842c6a0",
+        "android_client_info": {
+          "package_name": "com.artifact.facsimile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAqz2YI-yiSdDBEue5wonfsQzsdZsAq2g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

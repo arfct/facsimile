@@ -53,6 +53,44 @@ class BackgroundPrintingTest {
         assertFalse(BackgroundPrinting.shouldPrintOnAppear(null, stone, waiting = 2))
     }
 
+    @Test fun theSavedPrinterAppearingWakesToPollFirstWithNothingWaiting() {
+        assertTrue(BackgroundPrinting.shouldPrintOnAppear(stone, stone, waiting = 0, pollFirst = true))
+        assertTrue(BackgroundPrinting.shouldPrintOnAppear(stone, stone, waiting = 2, pollFirst = true))
+        // Polling first does not wake the app for a printer that is not added.
+        assertFalse(BackgroundPrinting.shouldPrintOnAppear("aa:bb:cc:dd:ee:ff", stone, waiting = 0, pollFirst = true))
+        assertFalse(BackgroundPrinting.shouldPrintOnAppear(stone, null, waiting = 0, pollFirst = true))
+    }
+
+    @Test fun aPrinterConnectingPollsFirstOnlyOutsideTheLongPoll() {
+        assertTrue(BackgroundPrinting.shouldPollBeforePrint(claimed = true, longPolling = false))
+        // In the foreground the long poll brings each fax as it comes.
+        assertFalse(BackgroundPrinting.shouldPollBeforePrint(claimed = true, longPolling = true))
+        assertFalse(BackgroundPrinting.shouldPollBeforePrint(claimed = false, longPolling = false))
+        assertFalse(BackgroundPrinting.shouldPollBeforePrint(claimed = false, longPolling = true))
+    }
+
+    @Test fun onlyAFaxPushIsTaken() {
+        assertTrue(BackgroundPrinting.isFaxPush(mapOf("kind" to "fax")))
+        assertFalse(BackgroundPrinting.isFaxPush(mapOf("kind" to "other")))
+        assertFalse(BackgroundPrinting.isFaxPush(emptyMap()))
+    }
+
+    @Test fun theNotificationIsPostedOnlyForFaxesWithTheAppClosed() {
+        assertTrue(BackgroundPrinting.shouldNotify(received = 1, foreground = false))
+        assertFalse(BackgroundPrinting.shouldNotify(received = 1, foreground = true))
+        assertFalse(BackgroundPrinting.shouldNotify(received = 0, foreground = false))
+    }
+
+    @Test fun theNotificationNamesTheNewestSenderOrCounts() {
+        val margot = Party("Margot", "+15550100", "7K3M9QXA2F")
+        assertEquals("FROM ~7K3M9QXA2F", BackgroundPrinting.notificationBody(listOf(margot)))
+        assertEquals("FROM MARGOT", BackgroundPrinting.notificationBody(listOf(Party("Margot", "+15550100"))))
+        assertEquals("FROM +15550100", BackgroundPrinting.notificationBody(listOf(Party(null, "+15550100"))))
+        assertEquals("1 FAX", BackgroundPrinting.notificationBody(listOf(null)))
+        assertEquals("3 FAXES", BackgroundPrinting.notificationBody(listOf(null, margot, margot)))
+        assertNull(BackgroundPrinting.notificationBody(emptyList()))
+    }
+
     @Test fun thePrinterPageLabel() {
         assertEquals("ON", BackgroundPrinting.label(supported = true, associated = true))
         assertEquals("OFF", BackgroundPrinting.label(supported = true, associated = false))

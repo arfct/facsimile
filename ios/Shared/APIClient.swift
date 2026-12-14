@@ -173,6 +173,20 @@ struct APIClient: Sendable {
         _ = try await send("POST", "/v1/transmissions/\(id)/failed", json: ["reason": reason], auth: true, expect: [200, 204])
     }
 
+    // MARK: Push
+
+    /// Gives the server this install's APNs token for the machine, replacing
+    /// any earlier one (push plan, decision 2).
+    func putPush(machineID: String, token: String, environment: String) async throws {
+        let body = ["platform": "ios", "token": token, "environment": environment]
+        _ = try await send("PUT", "/v1/machines/\(machineID)/push", json: body, auth: true, expect: [204])
+    }
+
+    /// Takes the machine's push token off the server.
+    func deletePush(machineID: String) async throws {
+        _ = try await send("DELETE", "/v1/machines/\(machineID)/push", json: nil, auth: true, expect: [204])
+    }
+
     // MARK: The e-reader
 
     /// Approves the pairing a reader is showing `code` for, replacing any

@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,18 +44,26 @@ class MainActivity : ComponentActivity() {
         }
         val registering = BuildConfig.DEBUG && intent?.getStringExtra("number") != null
         if (machine.needsSetup && sheet == Sheet.NONE && !DebugHooks.skipSetup && !registering) sheet = Sheet.SETUP
-        if (!machine.needsSetup) PollWorker.schedule(this)
+        if (!machine.needsSetup) {
+            PollWorker.schedule(this)
+            Push.register(this)
+        }
         setContent {
             FacsimileTheme {
                 val config by machine.config.collectAsState()
                 val people by machine.people.collectAsState()
+                val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    logInfo(Tag.PUSH, "Notifications ${if (granted) "allowed" else "not allowed"}")
+                }
                 // A link kept from before setup opens once the machine is claimed and setup is closed.
+                // Then, once, Android 13 and later ask to allow notifications (push decision 10).
                 LaunchedEffect(config?.isRegistered, sheet) {
                     if (config?.isRegistered == true && sheet == Sheet.NONE) {
                         machine.pendingLink?.let {
                             machine.pendingLink = null
                             open(it)
                         }
+                        FaxNotifications.askOnce(this@MainActivity) { notifications.launch(it) }
                     }
                 }
                 RollScreen(

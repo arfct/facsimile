@@ -27,6 +27,14 @@ final class Machine {
     @ObservationIgnored private var catchingUp: Set<UUID> = []
 
     private var pollTask: Task<Void, Never>?
+    /// The short poll going now (`pollBriefly`), which others wait on.
+    @ObservationIgnored private var briefPoll: Task<Int, Error>?
+    /// The poll on a printer connect, and the printers that wait for it
+    /// before printing what is unprinted (push plan, decision 11).
+    @ObservationIgnored private var connectPoll: Task<Void, Never>?
+    @ObservationIgnored private var holding: Set<UUID> = []
+    /// This install's APNs token in hex, once iOS has given it.
+    @ObservationIgnored var deviceToken: String?
 
     init(store: FaxStore = .shared, printer: PrinterService = PrinterService()) {
         self.store = store
@@ -35,7 +43,7 @@ final class Machine {
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
         self.queues = Self.loadQueues(store: store, migrated: printer.migrated, faxes: faxes)
-        printer.onReady = { [weak self] id in self?.printUnprinted(on: id) }
+        printer.onReady = { [weak self] id in self?.printerReady(id) }
         printer.start()
     }
 
@@ -93,11 +101,15 @@ final class Machine {
         do {
             let reg = try await APIClient(server: url).register(name: name, number: number, code: code)
             let next = MachineConfig(server: server, name: name, number: number, machineID: reg.id, token: reg.token, handle: reg.handle)
+            // The machine claimed before stops getting pushes while its
+            // token is still here.
+            if let old = config, old.machineID != reg.id { await forgetPush(old) }
             try store.saveConfig(next)
             stopPolling()
             config = next
             Log.machine.info("Registered machine \(reg.id, privacy: .public)")
             startPolling()
+            pushAfterClaim()
         } catch {
             let failure = ClaimFailure.from(error)
             Log.machine.error("Register failed: \(String(describing: failure), privacy: .public)")
@@ -152,6 +164,59 @@ final class Machine {
         guard let data else { return false }
         await receive(data, client: client)
         return true
+    }
+
+    /// Polls with no long wait until nothing comes or `most` transmissions
+    /// have, the first poll waiting `wait` seconds. Returns how many came.
+    /// One short poll at a time: a second caller waits for the first's.
+    func pollBriefly(wait: Int, most: Int) async throws -> Int {
+        if let briefPoll { return try await briefPoll.value }
+        let task = Task { () throws -> Int in
+            var got = 0
+            while got < most, try await self.pollOnce(wait: got == 0 ? wait : 0) { got += 1 }
+            return got
+        }
+        briefPoll = task
+        defer { briefPoll = nil }
+        return try await task.value
+    }
+
+    /// The app is in front with its long poll going: that poll gets what
+    /// the server has, and no other poll is needed.
+    private var longPolling: Bool {
+        pollTask != nil && UIApplication.shared.applicationState == .active
+    }
+
+    /// Whether a printer connect, a silent push or a background refresh
+    /// polls the server: when a machine is claimed and the long poll of the
+    /// app in front is not going.
+    nonisolated static func pollsBriefly(claimed: Bool, longPolling: Bool) -> Bool {
+        claimed && !longPolling
+    }
+
+    /// A silent push or a background refresh (push plan, decision 9): a
+    /// short poll, then waiting until 25 s from the start for the printers
+    /// to print what came.
+    func fetchInBackground(_ why: String) async -> BackgroundFetch {
+        guard Self.pollsBriefly(claimed: !needsSetup, longPolling: longPolling) else {
+            Log.machine.info("\(why, privacy: .public): the long poll has it")
+            return .noData
+        }
+        let start = Date()
+        let work = BackgroundWork(why)
+        work.begin()
+        defer { work.end() }
+        var fetched = BackgroundFetch.noData
+        do {
+            let got = try await pollBriefly(wait: 5, most: Push.mostInBackground)
+            Log.machine.info("\(why, privacy: .public) polled; \(got) transmissions")
+            if got > 0 { fetched = .newData }
+        } catch {
+            Log.machine.error("\(why, privacy: .public) poll failed: \(error.localizedDescription, privacy: .public)")
+            fetched = .failed
+        }
+        await finishPrinting(by: start.addingTimeInterval(25))
+        return fetched
     }
 
     /// A machine claimed before handles existed learns its handle from the
@@ -350,7 +415,8 @@ final class Machine {
         let on = printer.receivers
         guard !on.isEmpty else { return }
         changeQueues { $0.add(fax.id, to: on) }
-        for p in on where sending[p.id]?.contains(fax.id) != true {
+        // A printer waiting on its connect poll prints it with the rest, oldest first.
+        for p in on where sending[p.id]?.contains(fax.id) != true && !holding.contains(p.id) {
             sending[p.id, default: []].insert(fax.id)
             Task { await printClaimed(fax, on: p.id) }
         }
@@ -382,6 +448,34 @@ final class Machine {
         } catch {
             Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
+        }
+    }
+
+    /// A printer has connected and answered. Out of the app's long poll,
+    /// the server is polled first, briefly, so a fax still there prints
+    /// with those already here; the printer waits for that poll, under
+    /// background time.
+    func printerReady(_ id: UUID) {
+        guard Self.pollsBriefly(claimed: !needsSetup, longPolling: longPolling) else {
+            printUnprinted(on: id)
+            return
+        }
+        holding.insert(id)
+        guard connectPoll == nil else { return }
+        let work = BackgroundWork("Poll on connect")
+        work.begin()
+        connectPoll = Task {
+            defer { work.end() }
+            do {
+                let got = try await pollBriefly(wait: 0, most: Push.mostOnConnect)
+                Log.machine.info("Polled on connect; \(got) transmissions")
+            } catch {
+                Log.machine.error("Poll on connect failed: \(error.localizedDescription, privacy: .public)")
+            }
+            let ready = holding
+            holding = []
+            connectPoll = nil
+            for p in ready { printUnprinted(on: p) }
         }
     }
 
@@ -423,7 +517,7 @@ final class Machine {
         printer.checkNetworkPrinters()
         while Date() < deadline, printer.enabled.contains(where: { p in
             Self.keepsWaiting(status: printer.status(of: p.id),
-                              busy: catchingUp.contains(p.id) || !(sending[p.id] ?? []).isEmpty,
+                              busy: catchingUp.contains(p.id) || holding.contains(p.id) || !(sending[p.id] ?? []).isEmpty,
                               unprinted: !queues.of(p.id).isEmpty)
         }) {
             try? await Task.sleep(for: .milliseconds(250))

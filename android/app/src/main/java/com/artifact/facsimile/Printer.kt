@@ -478,8 +478,12 @@ class Printer private constructor(private val app: Context) {
 
     fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
 
-    /** Connects to [address], then prints what waits for it, oldest first. */
-    suspend fun connect(address: String): Boolean {
+    /**
+     * Connects to [address], then prints what waits for it, oldest first. With [pollFirst] and
+     * the app's long poll not running, polls the server once before printing (decision 11 of
+     * docs/plans/2026-12-14-push.md), so a fax still there prints with the rest.
+     */
+    suspend fun connect(address: String, pollFirst: Boolean = true): Boolean {
         val saved = printer(address) ?: return false
         val u = unit(address)
         val ok = if (saved.transport == PrinterTransport.NETWORK) u.jobs.withLock { check(address) } else u.jobs.withLock {
@@ -495,8 +499,24 @@ class Printer private constructor(private val app: Context) {
                 false
             }
         }
-        if (ok) printQueue(address)
+        if (ok) {
+            if (pollFirst) pollBeforePrint()
+            printQueue(address)
+        }
         return ok
+    }
+
+    /** One poll of the server, without the long wait, when the app's long poll is not running. Never throws but for cancellation. */
+    private suspend fun pollBeforePrint() {
+        val machine = Machine.get(app)
+        if (!BackgroundPrinting.shouldPollBeforePrint(!machine.needsSetup, machine.isPolling)) return
+        try {
+            machine.catchUp()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.MACHINE, "Poll before printing failed: ${e.message}")
+        }
     }
 
     /**
@@ -535,15 +555,17 @@ class Printer private constructor(private val app: Context) {
     /**
      * Prints what waits, on every printer that is on and has something waiting, all at once,
      * from a service or a worker with no activity running. With [close] lets go of each printer
-     * after, so it advertises again. Returns true when nothing is left waiting.
+     * after, so it advertises again. With [pollFirst], polls the server once first, as [connect]
+     * does; a caller that has just polled passes false. Returns true when nothing is left waiting.
      */
-    suspend fun printWaiting(close: Boolean): Boolean {
+    suspend fun printWaiting(close: Boolean, pollFirst: Boolean = true): Boolean {
+        if (pollFirst) pollBeforePrint()
         val due = _printers.value.filter { it.enabled && reachable(it) && queues.of(it.address).isNotEmpty() }
         coroutineScope {
             due.map { p ->
                 async {
                     try {
-                        connect(p.address)
+                        connect(p.address, pollFirst = false)
                     } finally {
                         if (close) unit(p.address).let { u -> u.jobs.withLock { disconnect(p.address, u) } }
                     }
