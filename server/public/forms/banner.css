@@ -1,0 +1,35 @@
+/* 02 Banner and grid. The band is 11 above and below the title, 12 at the sides. */
+#sheet[data-form="banner"] .band {
+  padding: round(calc(11 * var(--d)), 1px) round(calc(12 * var(--d)), 1px);
+}
+
+/* Cell grid: a 2-dot box (its top is the band) divided by 1-dot lines. */
+#sheet[data-form="banner"] .grid {
+  border: round(calc(2 * var(--d)), 1px) solid #000;
+  border-top: 0;
+}
+#sheet[data-form="banner"] .grid-row {
+  display: flex;
+}
+#sheet[data-form="banner"] .cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: round(calc(2 * var(--d)), 1px);
+  padding: round(calc(6 * var(--d)), 1px) round(calc(6 * var(--d)), 1px) round(calc(7 * var(--d)), 1px)
+    round(calc(8 * var(--d)), 1px);
+  border-bottom: 1px solid #000;
+  overflow: hidden;
+}
+#sheet[data-form="banner"] .grid-row > .cell + .cell {
+  border-left: 1px solid #000;
+}
+#sheet[data-form="banner"] .comments {
+  border-bottom: 0;
+  min-height: round(calc(128 * var(--d)), 1px);
+  box-sizing: border-box;
+}
+#sheet[data-form="banner"] .notice.center {
+  text-align: center;
+}

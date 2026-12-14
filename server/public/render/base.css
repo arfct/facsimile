@@ -245,6 +245,56 @@ body {
   text-transform: uppercase;
 }
 
+/* Band: a black block with 12 padding holding white text or a white fitted
+   line (02, 07, 11). Forms set their own vertical padding. */
+.band {
+  padding: round(calc(12 * var(--d)), 1px);
+  background: #000;
+  color: #fff;
+}
+
+/* Cell label and cell value: a label stacked over a value (02, 08). Cell label
+   Roboto Flex Bold, tracking 10%; board 8, set at 10. Value Roboto Mono Medium 14. */
+.cell-label {
+  font-family: var(--flex);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.1em;
+  line-height: round(calc(11 * var(--d)), 1px);
+  text-transform: uppercase;
+  white-space: pre;
+}
+.cell-value {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: calc(14 * var(--d));
+  line-height: round(calc(18 * var(--d)), 1px);
+  text-transform: uppercase;
+  white-space: pre;
+  overflow: hidden;
+}
+
+/* Table row: a key on the left and a value on the right, Roboto Mono 11, the
+   value in Bold, 21 high (06, 09). */
+.trow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: round(calc(8 * var(--d)), 1px);
+  height: round(calc(21 * var(--d)), 1px);
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(11 * var(--d));
+  text-transform: uppercase;
+  white-space: pre;
+  overflow: hidden;
+}
+.trow > :last-child {
+  font-weight: 700;
+  overflow: hidden;
+}
+
 /* Resolution chart, drawn by render.js in device dots. */
 .chart {
   display: block;
