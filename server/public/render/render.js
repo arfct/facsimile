@@ -73,7 +73,9 @@
           el.setAttribute("data-photo", m[1]);
           const dither = node.getAttribute("data-dither");
           if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
-          if (node.hasAttribute("data-levels")) el.setAttribute("data-levels", "");
+          for (const flag of ["data-levels", "data-contrast", "data-standard"]) {
+            if (node.hasAttribute(flag)) el.setAttribute(flag, "");
+          }
         } else {
           el = document.createElement(tag);
         }
@@ -489,7 +491,11 @@
     const lum = new Float64Array(w * h);
     for (let i = 0; i < w * h; i++) lum[i] = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
     const method = el.getAttribute("data-dither") || window.facsimileDither.LEGACY;
-    const dots = window.facsimileDither.dither(lum, w, h, method, el.hasAttribute("data-levels"));
+    const dots = window.facsimileDither.dither(lum, w, h, method, {
+      levels: el.hasAttribute("data-levels"),
+      contrast: el.hasAttribute("data-contrast"),
+      standard: el.hasAttribute("data-standard"),
+    });
     for (let i = 0; i < w * h; i++) {
       d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = dots[i] ? 0 : 255;
       d[i * 4 + 3] = 255;

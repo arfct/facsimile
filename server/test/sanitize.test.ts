@@ -16,6 +16,11 @@ const cases: [string, string, number?][] = [
     1,
   ],
   ['<img src="photo:0" data-dither="javascript:x">', '<img src="photo:0">', 1],
+  [
+    '<img src="photo:0" data-standard data-contrast="1" data-fine>',
+    '<img src="photo:0" data-contrast="" data-standard="">',
+    1,
+  ],
   ['<p data-dither="dbs" data-levels>a</p>', "<p>a</p>"],
   ['<style>p{color:red}</style><p style="color:red">x</p>', "<p>x</p>"],
   ['<a href="javascript:alert(1)">click</a>', "click"],

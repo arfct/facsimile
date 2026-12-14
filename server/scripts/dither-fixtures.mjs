@@ -77,14 +77,24 @@ function pack(dots, w, h) {
   return Buffer.from(bytes).toString("hex");
 }
 
+// Each method with no options, each option alone, and all three.
+const OPTIONS = [
+  { levels: false, contrast: false, standard: false },
+  { levels: true, contrast: false, standard: false },
+  { levels: false, contrast: true, standard: false },
+  { levels: false, contrast: false, standard: true },
+  { levels: true, contrast: true, standard: true },
+];
+const name = (r) => [r.method, ...["levels", "contrast", "standard"].filter((k) => r[k])].join(" ");
+
 const cases = [];
 for (const input of inputs()) {
   const results = [];
   for (const method of D.METHODS) {
-    for (const levels of [false, true]) {
+    for (const options of OPTIONS) {
       const lum = Float64Array.from(input.lum);
-      const dots = D.dither(lum, input.width, input.height, method, levels);
-      results.push({ method, levels, dots: pack(dots, input.width, input.height) });
+      const dots = D.dither(lum, input.width, input.height, method, options);
+      results.push({ method, ...options, dots: pack(dots, input.width, input.height) });
     }
   }
   cases.push({ ...input, results });
@@ -93,13 +103,15 @@ const file = here("../../tools/dither-fixtures/dither.json");
 const text = `${JSON.stringify({ cases })}\n`;
 if (process.argv.includes("--write")) {
   writeFileSync(file, text);
-  console.log(`dither: wrote ${cases.length * D.METHODS.length * 2} fixtures`);
+  console.log(`dither: wrote ${cases.length * D.METHODS.length * OPTIONS.length} fixtures`);
 } else {
   const want = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(want.cases.length, cases.length, "case count");
   for (const [i, c] of want.cases.entries()) {
+    assert.equal(c.results.length, cases[i].results.length, `${c.name}: result count`);
     for (const [j, r] of c.results.entries()) {
-      assert.equal(cases[i].results[j].dots, r.dots, `${c.name} ${r.method}${r.levels ? " with levels" : ""}`);
+      assert.equal(cases[i].results[j].dots, r.dots, `${c.name}: ${name(r)}`);
     }
   }
-  console.log(`dither: ${cases.length * D.METHODS.length * 2} fixtures match`);
+  console.log(`dither: ${cases.length * D.METHODS.length * OPTIONS.length} fixtures match`);
 }
