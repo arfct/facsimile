@@ -179,8 +179,10 @@ Made by the agent, open to change:
 time permissions. On Android 14 and later a `connectedDevice` foreground
 service also needs a granted Bluetooth runtime permission; the app already
 asks for `BLUETOOTH_CONNECT` to print at all, and does not start the service
-without it. `POST_NOTIFICATIONS` is not asked for: without it the "PRINTING
-FAXES" notification is hidden but the service runs.
+without it. `POST_NOTIFICATIONS` was not asked for here; push
+([2026-12-14-push.md](2026-12-14-push.md), decision 10) now asks for it once
+after the machine is claimed. Without it the "PRINTING FAXES" notification is
+hidden but the service runs.
 
 ### Printer page
 
@@ -196,6 +198,8 @@ SWITCHED ON NEARBY. THE PHONE ASKS TO FIND THE PRINTER: SWITCH IT ON FIRST."
   printers still get the poll's print.
 - **Still a 15 minute poll.** A fax that comes while the app is closed is
   fetched by the next `PollWorker` run, not at once; there is no push.
+  Push ([2026-12-14-push.md](2026-12-14-push.md)) removes this limit once the
+  build has a Firebase project.
 - **Randomised addresses.** Presence is matched on the address saved when the
   printer was picked. The CTP500 advertises a fixed address; a printer that
   rotates its address would not be found.

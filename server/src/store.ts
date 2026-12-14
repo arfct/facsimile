@@ -21,6 +21,13 @@ declare global {
       SEND_FROM_EMAIL?: string;
       // The review account's email address (src/review.ts), a var in wrangler.jsonc.
       REVIEW_ADDRESS?: string;
+      // Workers secrets for push (src/push.ts); push to a platform is off
+      // without its secrets. APNS_KEY_P8 is the .p8 auth key's PEM; FCM_SERVICE_ACCOUNT
+      // is the Firebase service account's JSON.
+      APNS_KEY_P8?: string;
+      APNS_KEY_ID?: string;
+      APNS_TEAM_ID?: string;
+      FCM_SERVICE_ACCOUNT?: string;
     }
   }
 }

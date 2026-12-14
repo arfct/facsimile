@@ -13,6 +13,7 @@ import {
   wellKnown,
 } from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
+import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
 import { deleteFaxIfDone, type Env, HOLD_MS, htmlKey, log, photoKey } from "./store";
@@ -208,7 +209,7 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
 
 // POST /api/v1/machines. Proven by a code texted to the number, or, for a
 // machine that cannot read a text, by the token of a machine already on it.
-async function claim(req: Request, env: Env): Promise<Response> {
+async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const b = await body(req);
   const name = cleanName(b.name);
   const number = cleanNumber(b.number);
@@ -278,7 +279,7 @@ async function claim(req: Request, env: Env): Promise<Response> {
   // The review account starts every machine on the same sample faxes, and
   // nothing held from another reviewer's device.
   if (review) await deliverSamples(env, { id, number }, now);
-  else await deliverHeld(env, id, number, now);
+  else await deliverHeld(env, ctx, id, number, now);
   return json({ id, token, number, name, kind, width, handle }, 201);
 }
 
@@ -300,7 +301,13 @@ async function rename(req: Request, env: Env): Promise<Response> {
 // had claimed it (the table `pending`): its rows become transmissions to this
 // machine and are deleted, and a later machine on the number finds it by
 // those transmissions, as above.
-async function deliverHeld(env: Env, machineId: string, number: string, now: number): Promise<void> {
+async function deliverHeld(
+  env: Env,
+  ctx: ExecutionContext,
+  machineId: string,
+  number: string,
+  now: number,
+): Promise<void> {
   const since = now - HOLD_MS;
   const [held, waiting] = await env.DB.batch<{ id: string; seq: number; to_handle: string | null }>([
     env.DB.prepare(
@@ -332,6 +339,15 @@ async function deliverHeld(env: Env, machineId: string, number: string, now: num
   const machine = stub(env, machineId);
   for (const tid of tids) await machine.enqueue(tid);
   log("held-delivered", { machine: machineId, transmissions: tids.length, pending: fromPending });
+  // One push for the machine, about the newest of the faxes, whatever their
+  // number. It runs after the response.
+  const newest = list[list.length - 1] as (typeof list)[number];
+  const sender = await env.DB.prepare(
+    "SELECT h.handle FROM faxes f LEFT JOIN handles h ON h.number = f.sender_number WHERE f.id = ?",
+  )
+    .bind(newest.id)
+    .first<{ handle: string | null }>();
+  ctx.waitUntil(pushFax(env, [machineId], { fax: newest.id, from: sender?.handle ?? null }));
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
@@ -399,7 +415,7 @@ interface Recipient {
   error?: "unclaimed";
 }
 
-async function sendFax(req: Request, env: Env): Promise<Response> {
+async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const me = await requireSender(req, env);
   const b = await body(req);
   const id = b.id;
@@ -487,7 +503,7 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
 
   const now = Date.now();
   // The sender's handle goes out as from.handle, so it must exist.
-  await ensureHandle(env, me.number);
+  const fromHandle = await ensureHandle(env, me.number);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
     env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
@@ -522,6 +538,16 @@ async function sendFax(req: Request, env: Env): Promise<Response> {
     unclaimed: recipients.filter((r) => r.status === 404).length,
   });
   const result = await sendResult(env, id);
+  // One push per machine that received it, after the response.
+  if (targets.length > 0) {
+    ctx.waitUntil(
+      pushFax(
+        env,
+        targets.map((t) => t.machine),
+        { fax: id, from: fromHandle },
+      ),
+    );
+  }
   return json({ ...result, recipients }, 201);
 }
 
@@ -721,6 +747,49 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
       result: r.result,
     })),
   });
+}
+
+// ---------------------------------------------------------------- push
+
+// PUT /v1/machines/{id}/push {platform, token, environment}: the install's
+// push token (docs/plans/2026-12-14-push.md). It replaces the machine's
+// earlier one. A token is one install's, so if another machine held it, it
+// moves to this one. `environment` is for iOS only, "sandbox" or
+// "production" (the default).
+async function putPush(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  const b = await body(req);
+  if (b.platform !== "ios" && b.platform !== "android") throw new HttpError(400, "bad-platform");
+  const token = b.token;
+  if (typeof token !== "string" || token.length < 1 || token.length > 4096 || /\s/.test(token)) {
+    throw new HttpError(400, "bad-token");
+  }
+  let environment: string | null = null;
+  if (b.platform === "ios") {
+    environment = (b.environment ?? "production") as string;
+    if (environment !== "sandbox" && environment !== "production") throw new HttpError(400, "bad-environment");
+  } else if (b.environment !== undefined && b.environment !== null) {
+    throw new HttpError(400, "bad-environment");
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM push_tokens WHERE token = ? AND machine != ?").bind(token, machineId),
+    env.DB.prepare(
+      `INSERT INTO push_tokens (machine, platform, token, environment, updated) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (machine) DO UPDATE SET platform = excluded.platform, token = excluded.token,
+         environment = excluded.environment, updated = excluded.updated`,
+    ).bind(machineId, b.platform, token, environment, Date.now()),
+  ]);
+  log("push-registered", { machine: machineId, platform: b.platform });
+  return empty(204);
+}
+
+// DELETE /v1/machines/{id}/push: the machine is leaving, or no longer wants
+// push. 204 whether or not it had a token.
+async function deletePush(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  await env.DB.prepare("DELETE FROM push_tokens WHERE machine = ?").bind(machineId).run();
+  log("push-removed", { machine: machineId });
+  return empty(204);
 }
 
 // ---------------------------------------------------------------- e-readers
@@ -935,17 +1004,19 @@ async function getScreen(req: Request, env: Env): Promise<Response> {
 
 // ---------------------------------------------------------------- routing
 
-type Handler = (req: Request, env: Env, args: string[], url: URL) => Promise<Response>;
+type Handler = (req: Request, env: Env, args: string[], url: URL, ctx: ExecutionContext) => Promise<Response>;
 
 const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/verifications$/, (q, e) => requestCode(q, e)],
-  ["POST", /^\/api\/v1\/machines$/, (q, e) => claim(q, e)],
+  ["POST", /^\/api\/v1\/machines$/, (q, e, _a, _u, c) => claim(q, e, c)],
   ["PATCH", /^\/api\/v1\/machines\/me$/, (q, e) => rename(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
-  ["POST", /^\/api\/v1\/faxes$/, (q, e) => sendFax(q, e)],
+  ["POST", /^\/api\/v1\/faxes$/, (q, e, _a, _u, c) => sendFax(q, e, c)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
   ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
   ["GET", /^\/v1\/machines\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
+  ["PUT", /^\/v1\/machines\/([^/]+)\/push$/, (q, e, [id]) => putPush(q, e, id as string)],
+  ["DELETE", /^\/v1\/machines\/([^/]+)\/push$/, (q, e, [id]) => deletePush(q, e, id as string)],
   [
     "GET",
     /^\/v1\/transmissions\/([^/]+)\/photos\/([0-9]{1,2})$/,
@@ -978,7 +1049,7 @@ const WELL_KNOWN: Record<string, unknown> = {
   "/.well-known/assetlinks.json": ASSET_LINKS,
 };
 
-async function route(req: Request, env: Env): Promise<Response> {
+async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   // Only the bare domain serves the product's pages and links;
   // print.facsimile.fyi does not.
@@ -1004,15 +1075,15 @@ async function route(req: Request, env: Env): Promise<Response> {
     const m = re.exec(url.pathname);
     if (!m) continue;
     pathMatched = true;
-    if (req.method === method) return handler(req, env, m.slice(1), url);
+    if (req.method === method) return handler(req, env, m.slice(1), url, ctx);
   }
   throw new HttpError(pathMatched ? 405 : 404, pathMatched ? "method-not-allowed" : "not-found");
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
-      return await route(req, env);
+      return await route(req, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.code }, e.status);
       log("error", { name: e instanceof Error ? e.name : "unknown" });

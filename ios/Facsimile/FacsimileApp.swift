@@ -1,12 +1,15 @@
 import BackgroundTasks
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 /// Makes the machine, and with it the printer's Bluetooth central, at
 /// launch rather than when a view first asks: iOS relaunches the app in the
 /// background to hand back the printer's connection, and the central must
-/// exist with its restore identifier by the end of launch.
-final class AppDelegate: NSObject, UIApplicationDelegate {
+/// exist with its restore identifier by the end of launch. Also takes the
+/// push token and the silent push, which can launch the app in the
+/// background too (push plan).
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     lazy var machine = Machine()
 
     func application(_ application: UIApplication,
@@ -16,8 +19,35 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         FaxRenderer.windowProvider = { AppWindow.find() }
         _ = machine
+        UNUserNotificationCenter.current().delegate = self
+        // iOS gives the token on every launch; it is sent only when new.
+        if !machine.needsSetup { application.registerForRemoteNotifications() }
         return true
     }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        machine.pushTokenArrived(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Log.machine.error("No push token: \(error.localizedDescription, privacy: .public)")
+    }
+
+    /// The silent push: the same work as a background refresh.
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        await machine.fetchInBackground("Silent push").result
+    }
+
+    /// No banner while the app is in front: the roll shows the fax.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        []
+    }
+
+    /// A tap on the notification opens the app, on the roll.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {}
 }
 
 /// The window the renderer's web view sits in, under everything the app
@@ -62,6 +92,8 @@ struct FacsimileApp: App {
                 machine.reload()
                 machine.startPolling()
                 machine.printer.checkNetworkPrinters()
+                // A machine claimed before push is asked here, once.
+                machine.askForNotifications()
             case .background:
                 machine.stopPolling()
                 Self.scheduleRefresh()
@@ -70,19 +102,12 @@ struct FacsimileApp: App {
             }
         }
         .backgroundTask(.appRefresh(Self.refreshTaskID)) {
-            // One poll, a short one, then ask for the next refresh. A fax
-            // that came prints if the printer is connected or connects in
-            // the refresh's time; otherwise it stays unprinted for the next
-            // connect.
-            let start = Date()
+            // Ask for the next refresh, then a short poll. A fax that came
+            // prints if the printer is connected or connects in the
+            // refresh's time; otherwise it stays unprinted for the next
+            // connect. A silent push does the same.
             await Self.scheduleRefresh()
-            do {
-                let got = try await machine.pollOnce(wait: 5)
-                Log.machine.info("Background refresh polled; transmission \(got)")
-            } catch {
-                Log.machine.error("Background refresh poll failed: \(error.localizedDescription, privacy: .public)")
-            }
-            await machine.finishPrinting(by: start.addingTimeInterval(25))
+            _ = await machine.fetchInBackground("Background refresh")
         }
     }
 

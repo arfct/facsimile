@@ -16,3 +16,10 @@ ENABLE_PHONE=true
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_FROM=
+
+# Push (src/push.ts). Leave blank locally: without them no push is sent.
+# APNS_KEY_P8 is the .p8 PEM; FCM_SERVICE_ACCOUNT is the service account JSON.
+APNS_KEY_P8=
+APNS_KEY_ID=
+APNS_TEAM_ID=
+FCM_SERVICE_ACCOUNT=

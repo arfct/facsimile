@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Push (docs/plans/2026-12-14-push.md): the Firebase project's config is
+// applied only when it is there. Without app/google-services.json the app
+// builds as before and push is off at run time.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 // Play upload key. android/keystore/ is gitignored. Release builds stay
 // unsigned when it's absent (CI, fresh clones).
 val keystoreProperties = rootProject.file("keystore/keystore.properties")
@@ -178,6 +185,8 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     // The real org.json for unit tests; android.jar's copy is a stub.
