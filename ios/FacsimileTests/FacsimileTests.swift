@@ -16,8 +16,20 @@ struct PayloadTests {
         #expect(html.hasPrefix("<article>\n"))
         #expect(!html.contains("<h1>"))
         #expect(html.contains("<p>one</p>\n<p>two</p>"))
-        #expect(html.contains("<img src=\"photo:0\">\n<img src=\"photo:1\">"))
+        #expect(html.contains("<img src=\"photo:0\" data-dither=\"dbs\">\n<img src=\"photo:1\" data-dither=\"dbs\">"))
         #expect(html.hasSuffix("</article>"))
+    }
+
+    /// Each photo names its method, and data-levels when levels are on.
+    @Test func photosCarryTheirDithering() {
+        let html = Payload.html(form: .none, re: nil, message: nil, photos: [
+            PhotoStyle(method: .halftone, levels: true),
+            PhotoStyle(),
+            PhotoStyle(method: .floydSteinberg, levels: false),
+        ])
+        #expect(html.contains("<img src=\"photo:0\" data-dither=\"halftone\" data-levels>\n"
+            + "<img src=\"photo:1\" data-dither=\"dbs\">\n"
+            + "<img src=\"photo:2\" data-dither=\"floyd-steinberg\">"))
     }
 
     @Test func urlGoesInAsText() {

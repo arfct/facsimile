@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +50,9 @@ import org.json.JSONObject
  *     roll=sent            open the roll on SENT
  *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
+ *     compose_preview=n    and with photo n (from 1) open large, on its method's page
+ *     compose_dither=name  the sample photos' dither method (dbs, halftone, …; default dbs)
+ *     compose_levels=1     the sample photos' AUTO LEVELS on
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
@@ -60,6 +66,14 @@ object DebugHooks {
     var composePhotos: List<Bitmap> = emptyList()
         private set
 
+    /** The sample photos' dither method and levels (`compose_dither`, `compose_levels`). */
+    var composeDither: Dither.Choice = Dither.Choice()
+        private set
+
+    /** The photo the FAX sheet opens large, from 0 (`compose_preview`, from 1). */
+    var composePreview: Int? = null
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** The `code` extra, or 000000 on an emulator when it is unset (a local Worker's dev code). */
@@ -67,14 +81,24 @@ object DebugHooks {
 
     const val DEV_CODE = "000000"
 
-    /** Bars of black on white, as in the sent fixtures, each photo a different count. */
+    /**
+     * Greys to dither: a sky that darkens downwards, a shaded ball and bars
+     * from light to dark, each photo a different count of bars. Kept between
+     * light and dark grey, never black or white, so AUTO LEVELS shows.
+     */
     fun samplePhotos(n: Int): List<Bitmap> = (0 until n.coerceIn(0, SharedContent.MAX_PHOTOS)).map { k ->
         val bitmap = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        val paint = Paint().apply { color = Color.BLACK }
-        for (i in 0 until 3 + k * 2) {
-            canvas.drawRect(40f + i * 70, 60f + i * 30, 84f + i * 70, 540f, paint)
+        val sky = Paint().apply { shader = LinearGradient(0f, 0f, 0f, 600f, Color.rgb(215, 215, 215), Color.rgb(120, 120, 120), Shader.TileMode.CLAMP) }
+        canvas.drawRect(0f, 0f, 900f, 600f, sky)
+        val ball = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(560f, 200f, 260f, Color.rgb(210, 210, 210), Color.rgb(50, 50, 50), Shader.TileMode.CLAMP)
+        }
+        canvas.drawCircle(640f, 300f, 200f, ball)
+        val bars = 3 + k * 2
+        for (i in 0 until bars) {
+            val g = 190 - i * 140 / maxOf(1, bars - 1)
+            canvas.drawRect(40f + i * 50, 120f + i * 30, 76f + i * 50, 560f, Paint().apply { color = Color.rgb(g, g, g) })
         }
         bitmap
     }
@@ -92,6 +116,8 @@ object DebugHooks {
         }
         skipSetup = e("skip_setup") == "1"
         composePhotos = samplePhotos(e("compose_photos")?.toIntOrNull() ?: 0)
+        composeDither = Dither.Choice(Dither.Method.fromWire(e("compose_dither")) ?: Dither.Method.DEFAULT, e("compose_levels") == "1")
+        composePreview = e("compose_preview")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))

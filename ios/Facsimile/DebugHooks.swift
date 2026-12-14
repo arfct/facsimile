@@ -41,6 +41,11 @@ import WidgetKit
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 ///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
+///     FACSIMILE_COMPOSE_PHOTO_FILE=path  and with this image file first (a path on the Mac works
+///                                  in the simulator)
+///     FACSIMILE_COMPOSE_DITHER=method  each attached photo's method (dbs, halftone, …)
+///     FACSIMILE_COMPOSE_LEVELS=1       and AUTO LEVELS on
+///     FACSIMILE_COMPOSE_PREVIEW=1      the first photo's black and white preview opens
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -212,7 +217,19 @@ enum DebugHooks {
                 for i in 0..<(3 + k * 2) { ctx.fill(CGRect(x: 40 + i * 70, y: 60 + i * 30, width: 44, height: 480 - i * 30)) }
             }
         }
-        return SharedContent(images: images)
+        var content = SharedContent(images: images)
+        if let path = env["FACSIMILE_COMPOSE_PHOTO_FILE"] {
+            if let image = UIImage(contentsOfFile: path) {
+                content.photos.insert(.init(image: image), at: 0)
+                content.photos = Array(content.photos.prefix(SharedContent.maxPhotos))
+            } else {
+                Log.debug.error("FACSIMILE_COMPOSE_PHOTO_FILE: no image at \(path, privacy: .public)")
+            }
+        }
+        let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? .dbs
+        let levels = env["FACSIMILE_COMPOSE_LEVELS"] == "1"
+        for i in content.photos.indices { content.photos[i].style = PhotoStyle(method: method, levels: levels) }
+        return content
     }
 
     static func fixtureURLs() -> [URL] {

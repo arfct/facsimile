@@ -114,6 +114,10 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
 | `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
+| `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
+| `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`dbs`, `floyd-steinberg`, `atkinson`, `bayer`, `halftone`) |
+| `FACSIMILE_COMPOSE_LEVELS=1` | And AUTO LEVELS on |
+| `FACSIMILE_COMPOSE_PREVIEW=1` | Open the first photo's black and white preview, where the methods swipe |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code

@@ -18,8 +18,20 @@ import kotlin.math.roundToInt
 class Sender(private val config: MachineConfig?, private val keep: SentStore? = null) {
     class Failure(message: String) : Exception(message)
 
-    /** [names] are the names picked for [to], in order, for the SENT copy. */
-    suspend fun send(to: List<String>, form: FaxForm, re: String?, message: String?, images: List<Bitmap>, names: List<String?> = emptyList()): ApiClient.Sent {
+    /**
+     * [names] are the names picked for [to], in order, for the SENT copy.
+     * [dithers] are how each of [images] is dithered, in order; a photo
+     * without one gets the default (DBS, no levels).
+     */
+    suspend fun send(
+        to: List<String>,
+        form: FaxForm,
+        re: String?,
+        message: String?,
+        images: List<Bitmap>,
+        names: List<String?> = emptyList(),
+        dithers: List<Dither.Choice> = emptyList(),
+    ): ApiClient.Sent {
         if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
         if (numbers.isEmpty()) throw Failure("NO FAX NO.")
@@ -33,7 +45,7 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
             id
         }
-        val html = Payload.html(form, re, message, photoIds.size)
+        val html = Payload.html(form, re, message, photoIds.indices.map { dithers.getOrNull(it) ?: Dither.Choice() })
         val faxId = Machine.newId()
         val sent = client.sendFax(faxId, numbers, html, photoIds)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")

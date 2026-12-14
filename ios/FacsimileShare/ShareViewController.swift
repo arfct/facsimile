@@ -33,7 +33,7 @@ final class ShareViewController: UIViewController {
             if let s = item.attributedContentText?.string, !s.isEmpty { texts.append(s) }
             for provider in item.attachments ?? [] {
                 if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let image = await loadImage(provider) { content.images.append(image) }
+                    if let image = await loadImage(provider) { content.photos.append(.init(image: image)) }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     if let url = await loadURL(provider) {
                         if url.isFileURL, let text = try? String(contentsOf: url, encoding: .utf8) {

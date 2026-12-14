@@ -35,7 +35,10 @@ struct Sender: Sendable {
     }
 
     /// `names` are the names picked for `numbers`, in order, for the SENT copy.
-    func send(to numbers: [String], names: [String?] = [], form: FaxForm, re: String?, message: String?, images: [UIImage]) async throws -> APIClient.Sent {
+    /// `styles` are how each of `images` is dithered, in order; a photo
+    /// without one is DBS with levels off.
+    func send(to numbers: [String], names: [String?] = [], form: FaxForm, re: String?, message: String?,
+              images: [UIImage], styles: [PhotoStyle] = []) async throws -> APIClient.Sent {
         guard config.isRegistered else { throw Failure.notRegistered }
         let to = numbers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !to.isEmpty else { throw Failure.noRecipient }
@@ -51,7 +54,8 @@ struct Sender: Sendable {
             photoIDs.append(id)
             jpegs.append(jpeg)
         }
-        let html = Payload.html(form: form, re: re, message: message, photoCount: photoIDs.count)
+        let photoStyles = photoIDs.indices.map { styles.indices.contains($0) ? styles[$0] : PhotoStyle() }
+        let html = Payload.html(form: form, re: re, message: message, photos: photoStyles)
         let faxID = UUID().uuidString.lowercased()
         let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs)
         Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")

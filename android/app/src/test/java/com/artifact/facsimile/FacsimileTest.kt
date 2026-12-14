@@ -57,8 +57,21 @@ class PayloadTest {
         assertTrue(html.startsWith("<article>\n"))
         assertFalse(html.contains("<h1>"))
         assertTrue(html.contains("<p>one</p>\n<p>two</p>"))
-        assertTrue(html.contains("<img src=\"photo:0\">\n<img src=\"photo:1\">"))
+        assertTrue(html.contains("<img src=\"photo:0\" data-dither=\"dbs\">\n<img src=\"photo:1\" data-dither=\"dbs\">"))
         assertTrue(html.endsWith("</article>"))
+    }
+
+    @Test fun photosNameTheirDitherAndLevels() {
+        val html = Payload.html(
+            FaxForm.NONE, null, null,
+            listOf(Dither.Choice(), Dither.Choice(Dither.Method.FLOYD_STEINBERG, levels = true), Dither.Choice(Dither.Method.HALFTONE)),
+        )
+        assertEquals(
+            "<article>\n<img src=\"photo:0\" data-dither=\"dbs\">\n" +
+                "<img src=\"photo:1\" data-dither=\"floyd-steinberg\" data-levels>\n" +
+                "<img src=\"photo:2\" data-dither=\"halftone\">\n</article>",
+            html,
+        )
     }
 
     @Test fun urlGoesInAsText() {

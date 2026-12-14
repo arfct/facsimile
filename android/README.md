@@ -196,6 +196,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `skip_setup=1` | Do not open setup when there is no machine. |
 | `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
 | `compose_photos=N` | Open the FAX sheet with N sample photos attached (at most 4). |
+| `compose_preview=N` | With `compose_photos`, open photo N (from 1) large, on the page of its dither method. |
+| `compose_dither=NAME` | The sample photos' dither method: `dbs` (the default), `floyd-steinberg`, `atkinson`, `bayer` or `halftone`. |
+| `compose_levels=1` | The sample photos' AUTO LEVELS on. |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |

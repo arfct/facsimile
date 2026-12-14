@@ -202,6 +202,11 @@ targets:
       - path: ../tools/printer-fixtures
         type: folder
         buildPhase: resources
+      # Luminance in and dots out from server/public/render/dither.js
+      # (server/scripts/dither-fixtures.mjs), copied in as a folder.
+      - path: ../tools/dither-fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Facsimile
     settings:
