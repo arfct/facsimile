@@ -29,6 +29,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.Role
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +89,35 @@ data class SharedContent(val text: String? = null, val images: List<Bitmap> = em
         /** The most photos one fax carries, shared or picked, as on iOS. */
         const val MAX_PHOTOS = 4
     }
+}
+
+/** A photo on the FAX sheet and how it is dithered; removing the photo removes its choice. */
+data class AttachedPhoto(val image: Bitmap, val dither: Dither.Choice = Dither.Choice())
+
+/**
+ * The FAX sheet's dithered photos, drawn once per photo and dithered once per
+ * method and options, off the main thread. A failed dither fails only itself.
+ */
+class DitherCache {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val grays = ConcurrentHashMap<Bitmap, Deferred<Dither.Gray>>()
+    private val dots = ConcurrentHashMap<Pair<Bitmap, Dither.Choice>, Deferred<ImageBitmap>>()
+
+    suspend fun get(image: Bitmap, choice: Dither.Choice): ImageBitmap =
+        dots.computeIfAbsent(image to choice) {
+            scope.async {
+                val gray = grays.computeIfAbsent(image) { scope.async { Dither.gray(image) } }.await()
+                Dither.bitmap(gray, choice).asImageBitmap()
+            }
+        }.await()
+
+    /** Forgets every photo but [images] (Bitmap equality is identity). */
+    fun keep(images: List<Bitmap>) {
+        grays.keys.retainAll { it in images }
+        dots.keys.retainAll { it.first in images }
+    }
+
+    fun close() = scope.cancel()
 }
 
 /** The state of one compose sheet, as iOS's Composer. */
@@ -139,8 +183,10 @@ fun ComposeSheet(
     var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
-    var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS)) }
-    var previewing by remember { mutableStateOf<Int?>(null) }
+    var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, DebugHooks.composeDither) }) }
+    var previewing by remember { mutableStateOf(DebugHooks.composePreview?.takeIf { it in photos.indices }) }
+    val dithers = remember { DitherCache() }
+    DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
     // The system photo picker: no storage permission, and it returns only
     // what is chosen. The limit is fixed when the launcher is made, so what
@@ -151,7 +197,7 @@ fun ComposeSheet(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val left = SharedContent.MAX_PHOTOS - photos.size
-            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }
+            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }.map { AttachedPhoto(it) }
             photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
             logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
         }
@@ -188,7 +234,8 @@ fun ComposeSheet(
                     form = form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
-                    images = photos,
+                    images = photos.map { it.image },
+                    dithers = photos.map { it.dither },
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 machine.reloadSent()
@@ -244,7 +291,7 @@ fun ComposeSheet(
                 form = form,
                 onForm = { form = it },
                 input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
-                photos = photos,
+                photos = photos.map { it.image },
             )
             SectionLabel("MESSAGE")
             if (typesMessage) {
@@ -269,15 +316,25 @@ fun ComposeSheet(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    photos.forEachIndexed { index, image ->
-                        PhotoThumb(image, index, onOpen = { previewing = index }) {
+                    photos.forEachIndexed { index, photo ->
+                        PhotoThumb(photo, index, dithers, onOpen = { previewing = index }) {
                             photos = photos.filterIndexed { i, _ -> i != index }
+                            dithers.keep(photos.map { it.image })
                         }
                     }
                 }
             }
             previewing?.let { index ->
-                photos.getOrNull(index)?.let { PhotoPreview(it, index) { previewing = null } }
+                photos.getOrNull(index)?.let { photo ->
+                    PhotoPreview(
+                        photo,
+                        index,
+                        dithers,
+                        onChoice = { choice ->
+                            photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
+                        },
+                    ) { previewing = null }
+                }
             }
             val photosLeft = SharedContent.MAX_PHOTOS - photos.size
             val canPick = photosLeft > 0 && state != SendState.Sending
@@ -308,19 +365,22 @@ fun ComposeSheet(
     }
 }
 
-/** An attached photo in black and white, as it prints. A tap opens it large; a long press opens its menu, which removes it. */
+/**
+ * An attached photo in black and white, as it prints by its chosen method. A
+ * tap opens it large; a long press opens its menu, which removes it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PhotoThumb(image: Bitmap, index: Int, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun PhotoThumb(photo: AttachedPhoto, index: Int, cache: DitherCache, onOpen: () -> Unit, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val dithered by produceState<ImageBitmap?>(null, image) {
-        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+    val dithered by produceState<ImageBitmap?>(null, photo.image, photo.dither) {
+        value = cache.get(photo.image, photo.dither)
     }
     Box {
         Box(
             Modifier.size(72.dp).background(Color.White).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
-                .semantics { contentDescription = "PHOTO ${index + 1}" },
+                .semantics { contentDescription = "PHOTO ${index + 1}, ${photo.dither.method.label}" },
         ) {
             dithered?.let {
                 Image(it, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
@@ -335,11 +395,23 @@ private fun PhotoThumb(image: Bitmap, index: Int, onOpen: () -> Unit, onRemove: 
     }
 }
 
-/** One photo full width, dithered at the dots it prints at, each dot sharp. */
+/**
+ * One photo full width, dithered at the dots it prints at, each dot sharp.
+ * Swiping sideways goes through the methods; the page shown is the photo's
+ * method. AUTO LEVELS, HIGH CONTRAST and STANDARD MODE under it apply to
+ * this photo, on every page.
+ */
 @Composable
-private fun PhotoPreview(image: Bitmap, index: Int, onDone: () -> Unit) {
-    val dithered by produceState<ImageBitmap?>(null, image) {
-        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, onChoice: (Dither.Choice) -> Unit, onDone: () -> Unit) {
+    val methods = Dither.Method.entries
+    val pager = rememberPagerState(initialPage = photo.dither.method.ordinal) { methods.size }
+    val current by rememberUpdatedState(photo)
+    val choose by rememberUpdatedState(onChoice)
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page ->
+            val method = methods[page]
+            if (current.dither.method != method) choose(current.dither.copy(method = method))
+        }
     }
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
@@ -347,21 +419,60 @@ private fun PhotoPreview(image: Bitmap, index: Int, onDone: () -> Unit) {
                 Text("PHOTO ${index + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("DONE", fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onDone).padding(12.dp))
             }
-            Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
-                val bitmap = dithered
-                if (bitmap != null) {
-                    Image(
-                        bitmap,
-                        contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE",
-                        contentScale = ContentScale.FillWidth,
-                        filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
+            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, key = { methods[it].wire }) { page ->
+                val method = methods[page]
+                val choice = photo.dither.copy(method = method)
+                val dithered by produceState<ImageBitmap?>(null, photo.image, choice) {
+                    value = cache.get(photo.image, choice)
+                }
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(method.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${page + 1}/${methods.size}", color = MaterialTheme.colorScheme.secondary)
+                    }
+                    Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
+                        val bitmap = dithered
+                        if (bitmap != null) {
+                            Image(
+                                bitmap,
+                                contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE, ${method.label}",
+                                contentScale = ContentScale.FillWidth,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
+                        }
+                    }
                 }
             }
+            val d = photo.dither
+            OptionSwitch("AUTO LEVELS", d.levels) { onChoice(d.copy(levels = it)) }
+            OptionSwitch("HIGH CONTRAST", d.contrast) { onChoice(d.copy(contrast = it)) }
+            OptionSwitch("STANDARD MODE", d.standard) { onChoice(d.copy(standard = it)) }
         }
+    }
+}
+
+/** One of the preview's options: its name and a switch, the whole row a toggle. */
+@Composable
+private fun OptionSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = Palette.ink,
+                checkedThumbColor = Palette.paper,
+                checkedBorderColor = Palette.ink,
+            ),
+        )
     }
 }
 

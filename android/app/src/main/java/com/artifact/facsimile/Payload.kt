@@ -6,15 +6,22 @@ package com.artifact.facsimile
  *     <article data-form="stamp">
  *       <h1>Noodles</h1>
  *       <p>Thursday at 12:30?</p>
- *       <img src="photo:0">
+ *       <img src="photo:0" data-dither="dbs" data-levels data-contrast data-standard>
  *     </article>
  *
  * Text is escaped. Blank lines split paragraphs; a single line break is a
  * `<br>`. A link goes in as text, since a payload may hold no URL attribute.
+ * Each photo names its dither method, then `data-levels`, `data-contrast` and
+ * `data-standard` for the options that are on, in that order
+ * (docs/plans/2026-12-13-photo-dithering.md, "Options" and "The payload").
  * The same as ios/Shared/Payload.swift.
  */
 object Payload {
-    fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String {
+    /** [photoCount] photos, each with the default choice (DBS, no options). */
+    fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String =
+        html(form, re, message, List(maxOf(0, photoCount)) { Dither.Choice() })
+
+    fun html(form: FaxForm, re: String?, message: String?, photos: List<Dither.Choice>): String {
         val parts = mutableListOf<String>()
         val dataForm = form.dataForm
         parts += if (dataForm != null) "<article data-form=\"${escape(dataForm)}\">" else "<article>"
@@ -23,7 +30,14 @@ object Payload {
         for (paragraph in paragraphs(message.orEmpty())) {
             parts += "<p>" + paragraph.split("\n").joinToString("<br>") { escape(it) } + "</p>"
         }
-        for (n in 0 until maxOf(0, photoCount)) parts += "<img src=\"photo:$n\">"
+        photos.forEachIndexed { n, choice ->
+            val flags = buildString {
+                if (choice.levels) append(" data-levels")
+                if (choice.contrast) append(" data-contrast")
+                if (choice.standard) append(" data-standard")
+            }
+            parts += "<img src=\"photo:$n\" data-dither=\"${choice.method.wire}\"$flags>"
+        }
         parts += "</article>"
         return parts.joinToString("\n")
     }

@@ -5,13 +5,21 @@ import Foundation
 ///     <article data-form="stamp">
 ///       <h1>Noodles</h1>
 ///       <p>Thursday at 12:30?</p>
-///       <img src="photo:0">
+///       <img src="photo:0" data-dither="dbs" data-levels>
 ///     </article>
 ///
+/// Each photo names its dithering method, and `data-levels` when its levels
+/// are stretched (photo-dithering plan, "The payload").
 /// Text is escaped. Blank lines split paragraphs; a single line break is a
 /// `<br>`. A link goes in as text, since a payload may hold no URL attribute.
 enum Payload {
+    /// `photoCount` photos, each in the default style (DBS, levels off).
     static func html(form: FaxForm, re: String?, message: String?, photoCount: Int) -> String {
+        html(form: form, re: re, message: message, photos: Array(repeating: PhotoStyle(), count: max(0, photoCount)))
+    }
+
+    /// One `img` per entry of `photos`, `photo:0` first.
+    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle]) -> String {
         var parts: [String] = []
         if let dataForm = form.dataForm {
             parts.append("<article data-form=\"\(escape(dataForm))\">")
@@ -26,8 +34,8 @@ enum Payload {
             let lines = paragraph.components(separatedBy: "\n").map(escape)
             parts.append("<p>\(lines.joined(separator: "<br>"))</p>")
         }
-        for n in 0..<max(0, photoCount) {
-            parts.append("<img src=\"photo:\(n)\">")
+        for (n, style) in photos.enumerated() {
+            parts.append("<img src=\"photo:\(n)\"\(style.attributes)>")
         }
         parts.append("</article>")
         return parts.joined(separator: "\n")

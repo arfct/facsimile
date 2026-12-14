@@ -3,7 +3,9 @@
 // Everything not listed is removed: elements in `dropWithContent` with their
 // content, other unknown elements keeping their text, every attribute except
 // data-form and data-checks on the first article, class names from the
-// published list, and img src of the form photo:N with N below the photo count.
+// published list, img src of the form photo:N with N below the photo count,
+// and on an img, data-dither naming a method in the list and the empty flags
+// data-levels, data-contrast and data-standard.
 // Comments, doctypes and processing instructions are removed.
 //
 // The renderer filters again with DOMParser and rebuilds the nodes it keeps,
@@ -16,6 +18,9 @@ const DROP = new Set(allow.dropWithContent);
 const CLASSES = new Set(allow.classes);
 const NAME = new RegExp(allow.namePattern);
 const PHOTO = new RegExp(allow.photoPattern);
+const DITHER = new Set(allow.dither);
+// A photo's dithering options, each present or absent.
+const FLAGS = ["data-levels", "data-contrast", "data-standard"];
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 export const MAX_BYTES = allow.maxBytes;
@@ -46,6 +51,8 @@ export async function sanitize(html: string, photoCount: number): Promise<string
         const form = get("data-form");
         const checks = get("data-checks");
         const src = get("src");
+        const dither = get("data-dither");
+        const flags = FLAGS.filter((f) => el.hasAttribute(f));
         const classes = get("class")
           .split(/\s+/)
           .filter((c) => CLASSES.has(c));
@@ -58,6 +65,8 @@ export async function sanitize(html: string, photoCount: number): Promise<string
             return;
           }
           el.setAttribute("src", `photo:${Number(m[1])}`);
+          if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
+          for (const f of flags) el.setAttribute(f, "");
           return;
         }
         if (tag === "article") {

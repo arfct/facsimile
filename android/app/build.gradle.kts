@@ -147,9 +147,11 @@ android {
     }
 }
 
-// The printer encoder tests read the expected bytes from tools/printer-fixtures.
+// The printer encoder tests read the expected bytes from tools/printer-fixtures,
+// the dither tests the expected dots from tools/dither-fixtures.
 tasks.withType<Test>().configureEach {
     inputs.dir(repo.dir("tools/printer-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(repo.dir("tools/dither-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 androidComponents {
