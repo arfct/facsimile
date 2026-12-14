@@ -58,6 +58,27 @@ var `SEND_FROM_EMAIL` (`hello@facsimile.fyi`), which needs facsimile.fyi
 onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
 (and no Twilio secrets) no mail is sent and the dev code is accepted.
 
+## Push secrets
+
+Push (see [the plan](../docs/plans/2026-12-14-push.md)) is off for a platform
+until its secrets are set. A fax is sent the same without them: the push is
+skipped with a log line.
+
+| Secret                | What                                                                            |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `APNS_KEY_P8`         | The APNs auth key (`.p8`), the whole PEM                                        |
+| `APNS_KEY_ID`         | That key's ID                                                                   |
+| `APNS_TEAM_ID`        | The Apple developer team ID                                                     |
+| `FCM_SERVICE_ACCOUNT` | A Firebase service account's JSON (`client_email`, `private_key`, `project_id`) |
+
+iOS needs the first three together. The Worker signs an ES256 token with the
+key, reuses it for 50 minutes, and posts to `api.push.apple.com` (or
+`api.sandbox.push.apple.com` for a sandbox token) with topic
+`com.artifact.facsimile`. Android needs `FCM_SERVICE_ACCOUNT`: the Worker signs
+an RS256 JWT for the `firebase.messaging` scope, exchanges it at
+`oauth2.googleapis.com/token`, keeps the access token until it nearly expires,
+and posts to FCM HTTP v1. Tests generate throwaway keys; no key is committed.
+
 ## Layout
 
 | Path                        | What                                                                        |
@@ -304,13 +325,15 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 
 ### Receiving
 
-| Request                                                     | Response                                                             |
-| ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| `GET /v1/machines/{id}/poll?wait=25`                        | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
-| `GET /v1/transmissions/{id}/photos/{n}`                     | the image; `404` once the fax is deleted                             |
-| `POST /v1/transmissions/{id}/printed`                       | `204`                                                                |
-| `POST /v1/transmissions/{id}/failed`, optional `{ reason }` | `204`                                                                |
-| `GET /v1/machines/{id}/journal`                             | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
+| Request                                                         | Response                                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `GET /v1/machines/{id}/poll?wait=25`                            | `200` transmission, or `204` after up to `wait` seconds (25 at most) |
+| `GET /v1/transmissions/{id}/photos/{n}`                         | the image; `404` once the fax is deleted                             |
+| `POST /v1/transmissions/{id}/printed`                           | `204`                                                                |
+| `POST /v1/transmissions/{id}/failed`, optional `{ reason }`     | `204`                                                                |
+| `GET /v1/machines/{id}/journal`                                 | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
+| `PUT /v1/machines/{id}/push` `{ platform, token, environment }` | `204`; `400` `bad-platform`, `bad-token` or `bad-environment`        |
+| `DELETE /v1/machines/{id}/push`                                 | `204`                                                                |
 
 A transmission is as in the plan, with handles:
 `{ id, ref, from: { name, number, handle }, to: { name, number, handle }, date, html, photos }`.
@@ -319,6 +342,20 @@ the sender's handle, for replying (`~` and it in `to`) and for the link on a
 cover sheet; `to.handle` is the receiving machine's own. The journal's `from`
 has `handle` too. Every poll response carries the machine's handle in the
 `Facsimile-Handle` header.
+
+**Push.** `PUT /v1/machines/{id}/push` registers the install's push token:
+`platform` is `"ios"` or `"android"`, `token` the APNs device token (hex) or
+FCM registration token, and `environment` (iOS only) `"sandbox"` or
+`"production"`, the default. It replaces the machine's earlier token, and
+takes the token from any other machine that held it. `DELETE` removes it. Both
+need the machine's own bearer token. When a fax is queued for a machine
+(`POST /api/v1/faxes`, or held faxes delivered at a claim), the Worker pushes
+once per machine after the response, with `ctx.waitUntil`: iOS gets an alert
+(`INCOMING FAX`, `FROM ~HANDLE`) and a background push; Android gets one
+high-priority data message `{ kind: "fax" }`. A token APNs answers 410 or 400
+`BadDeviceToken` for, or FCM 404 `UNREGISTERED`, is deleted. A failed push
+never fails the send. Tokens are in `push_tokens` (`migrations/0008_push.sql`);
+no machine row is ever deleted, so a token goes only by `DELETE` or as dead.
 
 Each poll that hands out a transmission is an attempt. A `failed` report, or
 a poll while a transmission is still out unconfirmed, puts it back at the end

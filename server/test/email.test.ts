@@ -1,6 +1,6 @@
 // Email addresses as machines (hidden). The real path runs with a fake EMAIL
 // binding that keeps what it was asked to send; no mail leaves the test.
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CODE_TTL_MS, cleanEmail, codeMail, MAX_WRONG, maskEmail, newCode } from "../src/email";
 import worker, { mask } from "../src/index";
@@ -57,6 +57,7 @@ async function real(
       EMAIL: mail,
       ...opts.extra,
     } as typeof env,
+    createExecutionContext(),
   );
 }
 
@@ -110,7 +111,9 @@ describe("email addresses", () => {
       headers: { "content-type": "application/json", "cf-connecting-ip": address() },
       body: JSON.stringify({ number: addr.toUpperCase() }),
     });
-    expect((await worker.fetch(ask as Parameters<typeof worker.fetch>[0], devEnv)).status).toBe(202);
+    expect(
+      (await worker.fetch(ask as Parameters<typeof worker.fetch>[0], devEnv, createExecutionContext())).status,
+    ).toBe(202);
     expect(mail.sent).toHaveLength(0);
     const r = await call("/api/v1/machines", { method: "POST", body: claimBody(addr.toUpperCase(), DEV_CODE) });
     expect(r.status).toBe(201);
