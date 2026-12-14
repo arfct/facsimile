@@ -251,7 +251,7 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if machine.printer.chosen != nil, !isPrinting {
+            if machine.printer.hasEnabled, !isPrinting {
                 Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
             }
         }
@@ -300,7 +300,7 @@ struct RollView: View {
                 Button(action: onSetup) {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("MACHINE")
+                .accessibilityLabel("FAX NUMBER")
             }
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(Color(white: 0.45))

@@ -136,7 +136,7 @@ fun RollScreen(
     val queue by machine.queue.collectAsState()
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
-    val attached by printer.saved.collectAsState()
+    val printers by printer.printers.collectAsState()
     val view = LocalView.current
     val density = LocalDensity.current
     val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
@@ -235,7 +235,7 @@ fun RollScreen(
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
                         unprinted = fax.unprinted && !isPrinting,
-                        onPrint = if (attached != null) ({ printer.printLater(fax) }) else null,
+                        onPrint = if (printers.any { it.enabled }) ({ printer.printLater(fax) }) else null,
                         onReply = onReply,
                         onAddSender = onAddSender,
                     )
@@ -507,7 +507,7 @@ private fun Slot(
             }
             ModeSwitch(mode, onMode)
             IconButton(onClick = onSetup) {
-                Icon(Icons.Filled.Settings, contentDescription = "MACHINE", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Settings, contentDescription = "FAX NUMBER", tint = Color(0xFF737373), modifier = Modifier.size(20.dp))
             }
         }
     }

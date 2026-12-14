@@ -78,11 +78,14 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - fetch
+          # Keeps the standing connect to the printer while suspended, and
+          # relaunches the app to print when it connects (background-printing plan).
+          - bluetooth-central
         BGTaskSchedulerPermittedIdentifiers:
           - com.artifact.facsimile.poll
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
         NSBluetoothAlwaysUsageDescription: Facsimile uses Bluetooth to print faxes on a receipt printer.
-        NSLocalNetworkUsageDescription: Facsimile installs its plugin on an e-reader on your Wi-Fi network.
+        NSLocalNetworkUsageDescription: Facsimile prints on receipt printers and installs its plugin on e-readers on your Wi-Fi network.
         # Plain HTTP to local hosts: the e-reader's file-transfer server
         # serves HTTP only (docs/plans/2026-12-13-crosspoint.md, decision 6).
         NSAppTransportSecurity:

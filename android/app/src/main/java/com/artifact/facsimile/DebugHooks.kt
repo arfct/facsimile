@@ -37,10 +37,16 @@ import org.json.JSONObject
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
  *     unprinted=1          mark the newest fax on the roll as not printed
+ *     fake_printers=1      add three made-up printers (none reachable), the first the default, for screens
+ *     net_printer=host:port  add a network NT-861 at that address, first and the default
+ *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
+ *     net_test=1           then print a test sheet on it
+ *     net_found=host:port  ADD MACHINE's network search, of that host only
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
- *     show=setup|compose|widgets|widgets_short|printer|reader  open that screen
+ *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
+ *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.
@@ -70,8 +76,38 @@ object DebugHooks {
         skipSetup = e("skip_setup") == "1"
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
-            machine.adopt(MachineConfig(Servers.default, "MARGOT", "+151****0142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
+            machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
             logInfo(Tag.DEBUG, "Took a made-up machine")
+        }
+        if (e("fake_printers") == "1") {
+            Printer.get(context).debugReplace(listOf(
+                SavedPrinter("DC:0D:30:AA:01:04", "M02 Pro", PrinterTransport.LE, PrinterDialect.ESCPOS),
+                SavedPrinter("DC:0D:30:AA:01:02", "TM-m30III", PrinterTransport.LE, PrinterDialect.ESCPOS),
+                SavedPrinter("DC:0D:30:AA:01:03", "Stone Printer", PrinterTransport.CLASSIC, PrinterDialect.CAT, enabled = false),
+            ), default = "DC:0D:30:AA:01:04")
+            logInfo(Tag.DEBUG, "Took three made-up printers")
+        }
+        e("net_printer")?.let { text ->
+            val parsed = NetPrinter.parseAddress(text)
+            if (parsed == null) {
+                logError(Tag.DEBUG, "net_printer: not an address")
+            } else {
+                val address = NetPrinter.formatAddress(parsed.first, parsed.second)
+                val p = Printer.get(context)
+                val rest = p.printers.value.filterNot { BackgroundPrinting.sameAddress(it.address, address) }
+                p.debugReplace(listOf(SavedPrinter(address, "NT-861", PrinterTransport.NETWORK, PrinterDialect.ESCPOS, profile = PrinterProfile.NT861)) + rest, default = address)
+                p.checkLater(address)
+                logInfo(Tag.DEBUG, "Took a network printer at $address")
+                if (e("net_test") == "1") {
+                    CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                        val ok = p.printTestSheet(address)
+                        logInfo(Tag.DEBUG, "Net test sheet ${if (ok) "printed" else "failed"}")
+                    }
+                }
+            }
+        }
+        e("net_found")?.let { text ->
+            NetPrinter.parseAddress(text)?.let { (host, port) -> Printer.get(context).searchNetwork(listOf(host), port) }
         }
         val name = e("name")
         val number = e("number")

@@ -71,8 +71,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 ## How it works
 
 - **Claiming a number.** Setup has two steps on one sheet, as on iOS. Step 1:
-  NAME and FAX NO. (and SERVER in debug builds), then SEND CODE, which asks
-  `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
+  NAME and FAX NO., then VERIFY beside the number (the server is not shown),
+  which asks `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
   `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send
@@ -183,7 +183,10 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
 | `unprinted=1` | Mark the newest fax not printed. |
-| `show=setup\|compose\|widgets\|widgets_short\|printer\|reader` | Open setup, the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the printer, or the e-reader. |
+| `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
+| `net_test=1` | With `net_printer`, print a test sheet on it. |
+| `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
+| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

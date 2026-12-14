@@ -14,7 +14,7 @@ import WidgetKit
 ///                                  it is 000000 when unset, the
 ///                                  VERIFY_DEV_CODE of server/.dev.vars.example
 ///     FACSIMILE_SETUP_NAME=…       with _NUMBER: fill in the setup sheet,
-///     FACSIMILE_SETUP_NUMBER=…     press SEND CODE, type FACSIMILE_CODE and
+///     FACSIMILE_SETUP_NUMBER=…     press VERIFY, type FACSIMILE_CODE and
 ///                                  press CLAIM, through the sheet itself
 ///     FACSIMILE_SETUP_PAUSE=s      seconds between those steps (default 3)
 ///     FACSIMILE_SKIP_SETUP=1       do not open setup when there is no machine
@@ -31,7 +31,14 @@ import WidgetKit
 ///                                  them, with each status (no server)
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
 ///     FACSIMILE_READER_HOST=host   install the e-reader plugin at this host
-///     FACSIMILE_SHOW=setup|printer|reader|compose|picker|widgets|widgets-short   open that screen (picker: the FAX sheet on TO;
+///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
+///                                  default and first (127.0.0.1:port is the Mac)
+///     FACSIMILE_NET_TEST=1         then print a test sheet on it
+///     FACSIMILE_NET_ADD=host:port  add what answers there as ADDRESS's ADD does
+///                                  (then FACSIMILE_NET_TEST=1 prints on it)
+///     FACSIMILE_NET_FOUND=host:port  ADD MACHINE's network search, of that host only
+///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
+///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
 @MainActor
 enum DebugHooks {
@@ -57,10 +64,13 @@ enum DebugHooks {
         return SetupView.Drive(name: name, number: number, server: server, code: code, pause: pause)
     }
 
-    /// FACSIMILE_SHOW=printer or reader: setup opens on that page.
-    static var opensPage: SetupView.Page? {
+    /// FACSIMILE_SHOW=machine (or printer): FAX NUMBER opens on the first
+    /// printer's page (ON SCREEN's with none); add-machine: on ADD MACHINE;
+    /// reader: on the e-reader's page.
+    static func opensPage(machine: Machine) -> SetupView.Page? {
         switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
-        case "printer": .printer
+        case "machine", "printer": .machine(machine.printer.printers.first?.id)
+        case "add-machine": .addMachine
         case "reader": .reader
         default: nil
         }
@@ -77,6 +87,7 @@ enum DebugHooks {
             try? FileManager.default.removeItem(at: store.recentsURL)
             try? FileManager.default.removeItem(at: store.peopleURL)
             store.saveUnprinted([])
+            store.saveQueues(PrintQueues())
             machine.config = nil
             machine.reload()
             WidgetCenter.shared.reloadAllTimelines()
@@ -103,6 +114,56 @@ enum DebugHooks {
         }
         if env["FACSIMILE_FIXTURES"] == "1" {
             loadFixtures(into: machine)
+        }
+        if env["FACSIMILE_FAKE_PRINTERS"] == "1" {
+            let m02 = UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000003")!
+            machine.printer.debugReplace([
+                PrinterChoice(id: m02, name: "M02 Pro", dialect: .escpos),
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000001")!, name: "TM-m30III", dialect: .escpos),
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat, enabled: false),
+            ], default: m02)
+            Log.debug.info("Added three made-up printers")
+        }
+        if let text = env["FACSIMILE_NET_PRINTER"] {
+            if let a = NetPrinter.parseAddress(text) {
+                let address = NetPrinter.formatAddress(host: a.host, port: a.port)
+                let id = UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000009100")!
+                let rest = machine.printer.printers.filter { $0.id != id && $0.address != address }
+                machine.printer.debugReplace([PrinterChoice(id: id, name: "NT-861", profile: .nt861, dialect: .escpos,
+                                                            transport: .network, address: address)] + rest, default: id)
+                machine.printer.checkNetwork(id)
+                Log.debug.info("Took a network printer at \(address, privacy: .public)")
+                if env["FACSIMILE_NET_TEST"] == "1" {
+                    Task {
+                        do {
+                            guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
+                            try await machine.printer.print(rows, on: id)
+                            Log.debug.info("Net test sheet printed")
+                        } catch {
+                            Log.debug.error("Net test sheet failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                }
+            } else {
+                Log.debug.error("FACSIMILE_NET_PRINTER: not an address")
+            }
+        }
+        if let text = env["FACSIMILE_NET_ADD"] {
+            do {
+                let probe = try await machine.printer.probe(text)
+                let id = machine.printer.addNetwork(probe)
+                machine.printer.setDefault(id)
+                Log.debug.info("Added \(probe.maker ?? "-", privacy: .public) \(probe.model ?? "-", privacy: .public) at \(probe.address, privacy: .public)")
+                if env["FACSIMILE_NET_TEST"] == "1", let rows = TestSheet.rows(machine: machine.config) {
+                    try await machine.printer.print(rows, on: id)
+                    Log.debug.info("Net test sheet printed")
+                }
+            } catch {
+                Log.debug.error("FACSIMILE_NET_ADD failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if let text = env["FACSIMILE_NET_FOUND"], let a = NetPrinter.parseAddress(text) {
+            machine.printer.searchNetwork(only: [a.host], port: a.port)
         }
         if env["FACSIMILE_SENT_FIXTURES"] == "1" {
             loadSentFixtures(into: machine)
@@ -136,7 +197,7 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer", "reader": showPrinter()
+        case "printer", "machine", "add-machine", "reader": showPrinter()
         case "compose", "picker": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)

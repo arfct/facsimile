@@ -56,7 +56,7 @@ final class ShareViewController: UIViewController {
     private static func loadImage(_ provider: NSItemProvider) async -> UIImage? {
         await withCheckedContinuation { c in
             provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                c.resume(returning: data.flatMap(UIImage.init(data:)))
+                c.resume(returning: data.flatMap { ImageScaler.thumbnail($0) })
             }
         }
     }

@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import ImageIO
 
 /// Sends a fax: scales and uploads the photos, then posts the HTML. The share
 /// extension and the app's FACSIMILE_SEND_TEST hook both use this.
@@ -95,6 +96,30 @@ enum ImageScaler {
             ctx.fill(CGRect(origin: .zero, size: target))
             image.draw(in: CGRect(origin: .zero, size: target))
         }
+    }
+
+    /// Decodes an image from its file data at no more than `maxWidth` pixels
+    /// wide, upright. ImageIO decodes straight to the small size. Decoding a
+    /// 48 MP HEIC photo with `UIImage(data:)` and redrawing it peaked at
+    /// 394 MB in the Simulator against 3.6 MB this way, and iOS ends a share
+    /// extension that runs out of memory without an error on screen.
+    static func thumbnail(_ data: Data, maxWidth: CGFloat = maxWidth) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        var w = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        var h = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        if let o = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue, o >= 5 { swap(&w, &h) }
+        guard w > 0, h > 0 else { return nil }
+        let width = min(Double(maxWidth), w)
+        let longest = max(width, (h * width / w).rounded(.up))
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: longest,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     static func jpeg(_ image: UIImage) -> Data? {
