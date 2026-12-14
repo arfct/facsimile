@@ -79,6 +79,8 @@ class ReaderPageTest {
         assertEquals("crosspoint.local", ReaderPage.host(" http://CrossPoint.local/ "))
         assertEquals("crosspoint.local", ReaderPage.host("crosspoint.local"))
         assertEquals(null, ReaderPage.host("  "))
+        assertEquals("10.0.5.219", ReaderPage.host("http://10.0.5.219/"))
+        assertEquals("10.0.5.219:8080", ReaderPage.host("10.0.5.219:8080"))
     }
 
     @Test

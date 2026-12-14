@@ -66,14 +66,19 @@ struct RollView: View {
                         if mode == .sent { sentPaper(pt: pt) } else { paper(pt: pt) }
                     }
                         .frame(maxWidth: .infinity)
-                        .frame(minHeight: geo.size.height - Self.slotHeight, alignment: .bottom)
+                        .frame(minHeight: geo.size.height - Self.slotHeight - Self.lip, alignment: .bottom)
                 }
                 .scrollIndicators(.hidden)
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .defaultScrollAnchor(.bottom, for: .alignment)
+                // The roll ends at the lip, but scrolls on behind it into the slot.
+                .contentMargins(.bottom, Self.lip, for: .scrollContent)
                 .padding(.bottom, Self.slotHeight)
-                slot(paperWidth: CGFloat(Self.paperDots) * pt)
+                VStack(spacing: 0) {
+                    lip(width: CGFloat(Self.paperDots) * pt)
+                    slot(paperWidth: CGFloat(Self.paperDots) * pt)
+                }
             }
         }
         .onChange(of: machine.printing?.id, initial: true) { _, id in
@@ -107,9 +112,6 @@ struct RollView: View {
             }
             ForEach(machine.sent) { fax in
                 sentRow(fax, pt: pt, width: width)
-            }
-            piece(TornPaper(top: true, bottom: false), width: width) {
-                Palette.paper.frame(width: width, height: Self.lip)
             }
         }
     }
@@ -178,15 +180,21 @@ struct RollView: View {
             ForEach(shown) { fax in
                 faxRow(fax, pt: pt, width: width)
             }
-            // The paper still inside the printer, a lip above the slot, torn
-            // where the last fax came off. While a fax prints it is part of
-            // that fax's piece.
-            if machine.printing == nil {
-                piece(TornPaper(top: true, bottom: false), width: width) {
-                    Palette.paper.frame(width: width, height: Self.lip)
-                }
-            }
         }
+    }
+
+    /// The paper still inside the printer: a lip above the slot that stays
+    /// put while the roll scrolls. Torn where the last fax came off; while a
+    /// fax prints, the fax's piece runs into it with no edge between them.
+    private func lip(width: CGFloat) -> some View {
+        let printing = mode == .received && machine.printing != nil
+        let shape = TornPaper(top: !printing, bottom: false)
+        return piece(shape, width: width) {
+            Palette.paper.frame(width: width, height: Self.lip)
+        }
+        // The lip's shadow stops at its top edge, so it never falls on the paper above.
+        .mask(Rectangle().padding(.horizontal, -8).padding(.bottom, -8))
+        .accessibilityHidden(true)
     }
 
     /// One piece of paper, with its shadow.
@@ -197,9 +205,9 @@ struct RollView: View {
     }
 
     /// Each fax is its own piece, torn from the one after it. The one
-    /// printing is still on the roll: its piece runs down into the slot, as
-    /// tall as the torn piece, the gap and the lip will be, so nothing moves
-    /// when it is cut.
+    /// printing is still on the roll: its piece runs down into the lip, as
+    /// tall as the torn piece and the gap will be, so nothing moves when it
+    /// is cut.
     @ViewBuilder
     private func faxRow(_ fax: SavedFax, pt: CGFloat, width: CGFloat) -> some View {
         let isPrinting = machine.printing?.id == fax.id
@@ -233,7 +241,7 @@ struct RollView: View {
                         }
                     }
                     .clipped()
-                Palette.paper.frame(width: width, height: tail * pt + (isPrinting ? Self.tear + Self.lip : 0))
+                Palette.paper.frame(width: width, height: tail * pt + (isPrinting ? Self.tear : 0))
             }
         }
         .contentShape(.contextMenuPreview, shape)
@@ -243,7 +251,7 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if machine.printer.chosen != nil, !isPrinting {
+            if machine.printer.hasEnabled, !isPrinting {
                 Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
             }
         }
@@ -264,9 +272,11 @@ struct RollView: View {
 
     private func slot(paperWidth: CGFloat) -> some View {
         ZStack(alignment: .top) {
+            // Edge to edge, under any side safe area (the strip down the side
+            // of a foldable's outer display); the controls stay inside it.
             Palette.housing
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14))
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
             // The tear bar: a serrated edge across the paper's path.
             TearBar()
                 .fill(Color(white: 0.55))
@@ -290,7 +300,7 @@ struct RollView: View {
                 Button(action: onSetup) {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("MACHINE")
+                .accessibilityLabel("FAX NUMBER")
             }
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(Color(white: 0.45))

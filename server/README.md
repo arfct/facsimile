@@ -185,6 +185,17 @@ Without a code:
   machine's.
 - `403` `forbidden` with the token of a machine on another number.
 
+**Rename:** `PATCH /api/v1/machines/me` with `{ name }` and the machine's
+token. Renames the calling machine only, not others on its number.
+
+- `name` is checked as in a claim: control characters dropped, trimmed, 1 to
+  32 characters.
+- `200` `{ id, name }`, the name as stored.
+- `400` `bad-name`; `401` `unauthorized` with no token, or a token that is no
+  machine's. Unverified machines and the review account may rename.
+- The header of a fax is the sender's name when it is polled, so faxes still
+  held for printing, and journals, show the new name.
+
 **Verified numbers.** A machine made with a code is verified; one added with
 a token is verified if the machine whose token it used is. Machines claimed
 before verification existed are not. Only a machine on a verified number can

@@ -16,12 +16,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.ParcelUuid
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,15 +36,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.net.Inet4Address
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class PrinterTransport(val label: String) { LE("LOW ENERGY"), CLASSIC("CLASSIC") }
+enum class PrinterTransport(val label: String) {
+    LE("LOW ENERGY"), CLASSIC("CLASSIC"),
+    /** Raw ESC/POS on TCP (9100): the address is `host:port`. docs/plans/2026-12-13-network-printers.md. */
+    NETWORK("NETWORK");
+
+    val isBluetooth: Boolean get() = this != NETWORK
+}
 
 enum class PrinterDialect(val label: String) { CAT("CAT"), ESCPOS("ESC/POS") }
 
-/** The one printer attached to this phone. */
+/** A printer added on this phone. */
 data class SavedPrinter(
     val address: String,
     val name: String,
@@ -46,8 +59,14 @@ data class SavedPrinter(
     val dialect: PrinterDialect? = null,
     /** ESC/POS taken from silence: asked again on the next connection. */
     val guessed: Boolean = false,
-    /** The model, by its name: `P1-…` is the P1, anything else the CTP500. */
+    /** The model, by its name: see [PrinterProfile.forName]. */
     val profile: PrinterProfile = PrinterProfile.forName(name),
+    /** Prints received faxes. Off: kept, but nothing is queued for it. */
+    val enabled: Boolean = true,
+    /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
+    val storeBands: Boolean = profile.storesBands,
+    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family. */
+    val rotate: Boolean = profile.rotatesByDefault,
 )
 
 /**
@@ -58,14 +77,14 @@ internal fun looksLikePrinter(name: String?): Boolean {
     if (name.isNullOrBlank()) return false
     val n = name.lowercase()
     return listOf("printer", "ctp", "coreprint", "core print", "yhk").any { it in n } ||
-        PrinterProfile.forName(name) == PrinterProfile.P1
+        PrinterProfile.forName(name) != PrinterProfile.CTP500
 }
 
 /** A device the scan found. [likely] when it advertises the printer service or a printer's name. */
 data class FoundDevice(val address: String, val name: String, val transport: PrinterTransport, val likely: Boolean)
 
 data class PrinterStatus(val phase: Phase = Phase.IDLE, val message: String? = null) {
-    enum class Phase { IDLE, CONNECTING, CONNECTED, PRINTING, FAILED }
+    enum class Phase { IDLE, CONNECTING, CONNECTED, PRINTING, FAILED, ONLINE, OFFLINE, NO_STATUS }
 
     val label: String get() = when (phase) {
         Phase.IDLE -> "NOT CONNECTED"
@@ -73,29 +92,59 @@ data class PrinterStatus(val phase: Phase = Phase.IDLE, val message: String? = n
         Phase.CONNECTED -> "CONNECTED"
         Phase.PRINTING -> "PRINTING"
         Phase.FAILED -> "NOT PRINTING: ${message.orEmpty().uppercase()}"
+        Phase.ONLINE -> "ONLINE"
+        Phase.OFFLINE -> "OFFLINE"
+        Phase.NO_STATUS -> "NO STATUS"
     }
 }
 
 /**
- * Prints received faxes on a CTP500 receipt printer: the cat dialect over
+ * Prints received faxes on the receipt printers added on this phone: the cat dialect over
  * Bluetooth Low Energy, or either dialect over Classic RFCOMM, as
- * docs/plans/2026-12-12-receipt-printers.md lays out. One printer per phone.
- * A fax that does not print is marked unprinted and printed, oldest first,
- * the next time the printer connects.
+ * docs/plans/2026-12-12-receipt-printers.md lays out. Each printer that is on gets each fax
+ * received, in its own queue, over its own link and under its own lock, so one that fails or is
+ * out of range leaves the others printing (docs/plans/2026-12-13-fast-multi-printer.md). A fax a
+ * printer has not printed waits in its queue and prints, oldest first, when it next connects.
  */
 @SuppressLint("MissingPermission")
 class Printer private constructor(private val app: Context) {
-    private val prefs = app.getSharedPreferences("printer", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences("printers", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val jobs = Mutex()
-    private var link: PrinterLink? = null
-    private var idleClose: Job? = null
 
-    private val _saved = MutableStateFlow(load())
-    val saved: StateFlow<SavedPrinter?> = _saved.asStateFlow()
+    /** One printer's connection: its lock, link and idle timer. */
+    private class Conn {
+        val jobs = Mutex()
+        var link: PrinterLink? = null
+        var idleClose: Job? = null
+    }
 
-    private val _status = MutableStateFlow(PrinterStatus())
-    val status: StateFlow<PrinterStatus> = _status.asStateFlow()
+    private val units = mutableMapOf<String, Conn>()
+    private fun unit(address: String): Conn = synchronized(units) { units.getOrPut(address.uppercase()) { Conn() } }
+
+    private val _printers = MutableStateFlow<List<SavedPrinter>>(emptyList())
+    /** Every printer added, in the order added. */
+    val printers: StateFlow<List<SavedPrinter>> = _printers.asStateFlow()
+
+    private val _default = MutableStateFlow<String?>(null)
+    /**
+     * The default machine: null for ON SCREEN, or a printer's address. It gets every fax; a
+     * printer that is the default is always on. docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+     */
+    val defaultMachine: StateFlow<String?> = _default.asStateFlow()
+
+    fun isDefault(address: String): Boolean = _default.value?.let { BackgroundPrinting.sameAddress(it, address) } == true
+
+    private val queueLock = Any()
+    @Volatile private var queues = PrintQueues()
+
+    private val _statuses = MutableStateFlow<Map<String, PrinterStatus>>(emptyMap())
+    /** Each printer's status, by upper-case address. */
+    val statuses: StateFlow<Map<String, PrinterStatus>> = _statuses.asStateFlow()
+
+    fun status(address: String): PrinterStatus = _statuses.value[address.uppercase()] ?: PrinterStatus()
+    private fun setStatus(address: String, s: PrinterStatus) {
+        _statuses.value = _statuses.value + (address.uppercase() to s)
+    }
 
     private val _found = MutableStateFlow<List<FoundDevice>>(emptyList())
     val found: StateFlow<List<FoundDevice>> = _found.asStateFlow()
@@ -103,7 +152,25 @@ class Printer private constructor(private val app: Context) {
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
-    val isAttached: Boolean get() = _saved.value != null
+    private val _netFound = MutableStateFlow<List<NetPrinter.Probe>>(emptyList())
+    /** Printers the network search found, by address. */
+    val netFound: StateFlow<List<NetPrinter.Probe>> = _netFound.asStateFlow()
+
+    private val _netSearching = MutableStateFlow(false)
+    val netSearching: StateFlow<Boolean> = _netSearching.asStateFlow()
+    private var netSearch: Job? = null
+
+    /** Some printer is added. */
+    val isAttached: Boolean get() = _printers.value.isNotEmpty()
+
+    /** Some printer is added and on. */
+    val hasEnabled: Boolean get() = _printers.value.any { it.enabled }
+
+    /** Faxes waiting, summed over the printers that are on. */
+    val waitingCount: Int get() = queues.count(_printers.value)
+
+    /** The faxes [address] has yet to print. */
+    fun waitingFor(address: String): List<String> = queues.of(address)
 
     private val adapter: BluetoothAdapter?
         get() = (app.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -113,33 +180,107 @@ class Printer private constructor(private val app: Context) {
 
     fun hasPermission(): Boolean = PERMISSIONS.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
+    /** Bluetooth printers can be reached now: allowed and on. Network printers need neither. */
+    private val bluetoothReady: Boolean get() = hasPermission() && isBluetoothOn
+
+    /** [p] can be reached now, as far as the phone knows. */
+    private fun reachable(p: SavedPrinter): Boolean = !p.transport.isBluetooth || bluetoothReady
+
+    /** Some printer that is on can be reached from the background: a network printer, or Bluetooth allowed and on. */
+    val canPrintNow: Boolean get() = _printers.value.any { it.enabled && reachable(it) }
+
+    init {
+        load()
+    }
+
     // Saving
 
-    private fun load(): SavedPrinter? {
-        val address = prefs.getString("address", null) ?: return null
-        return SavedPrinter(
-            address = address,
-            name = prefs.getString("name", null) ?: address,
-            transport = runCatching { PrinterTransport.valueOf(prefs.getString("transport", "") ?: "") }.getOrDefault(PrinterTransport.LE),
-            dialect = prefs.getString("dialect", null)?.let { runCatching { PrinterDialect.valueOf(it) }.getOrNull() },
-            guessed = prefs.getBoolean("guessed", false),
-        ).let { p ->
-            prefs.getString("profile", null)?.let { runCatching { PrinterProfile.valueOf(it) }.getOrNull() }?.let { p.copy(profile = it) } ?: p
+    private fun load() {
+        if (prefs.contains("list")) {
+            _printers.value = PrinterBook.decode(prefs.getString("list", null))
+            queues = PrintQueues.decode(prefs.getString("queues", null))
+            loadDefault()
+            return
+        }
+        // From one printer per phone: the saved printer is the list; faxes marked unprinted wait for it.
+        val old = app.getSharedPreferences("printer", Context.MODE_PRIVATE)
+        val legacy = old.getString("address", null)?.let { address ->
+            val name = old.getString("name", null) ?: address
+            val profile = old.getString("profile", null)?.let { runCatching { PrinterProfile.valueOf(it) }.getOrNull() } ?: PrinterProfile.forName(name)
+            SavedPrinter(
+                address = address,
+                name = name,
+                transport = runCatching { PrinterTransport.valueOf(old.getString("transport", "") ?: "") }.getOrDefault(PrinterTransport.LE),
+                dialect = old.getString("dialect", null)?.let { runCatching { PrinterDialect.valueOf(it) }.getOrNull() },
+                guessed = old.getBoolean("guessed", false),
+                profile = profile,
+            )
+        }
+        val unprinted = if (legacy == null) emptyList() else runCatching {
+            FaxStore(java.io.File(app.filesDir, "facsimile")).listFaxes().filter { it.unprinted }.sortedBy { it.receivedAt }.map { it.id }
+        }.getOrDefault(emptyList())
+        val (list, q) = PrinterBook.migrate(legacy, unprinted)
+        _printers.value = list
+        queues = q
+        persist()
+        loadDefault()
+        old.edit().clear().apply()
+        if (legacy != null) logInfo(Tag.PRINTER, "Moved ${legacy.name} into the printer list, ${unprinted.size} waiting")
+    }
+
+    /** The default as stored; the first time, the first printer that is on, or ON SCREEN. */
+    private fun loadDefault() {
+        val stored = prefs.getString("default", null)
+        val d = PrinterBook.defaultOf(stored, _printers.value)
+        _default.value = d
+        if (stored == null || PrinterBook.encodeDefault(d) != stored) {
+            prefs.edit().putString("default", PrinterBook.encodeDefault(d)).apply()
+            if (stored == null) logInfo(Tag.PRINTER, "Default machine: ${d?.let { printer(it)?.name } ?: "ON SCREEN"}")
+        }
+        // A printer that is the default is on.
+        if (d != null && printer(d)?.enabled == false) savePrinters(PrinterBook.makeDefault(_printers.value, d))
+    }
+
+    /** Makes [address] the default machine, or ON SCREEN with null. A printer made the default turns on. */
+    fun setDefault(address: String?) {
+        val p = address?.let(::printer)
+        if (address != null && p == null) return
+        val d = p?.address
+        if (d != null && !p.enabled) setEnabled(d, true)
+        _default.value = d
+        prefs.edit().putString("default", PrinterBook.encodeDefault(d)).apply()
+        logInfo(Tag.PRINTER, "Default machine: ${p?.name ?: "ON SCREEN"}")
+    }
+
+    private fun persist() {
+        prefs.edit().putString("list", PrinterBook.encode(_printers.value)).putString("queues", queues.encode()).apply()
+    }
+
+    private fun savePrinters(list: List<SavedPrinter>) {
+        _printers.value = list
+        persist()
+    }
+
+    private fun update(address: String, change: (SavedPrinter) -> SavedPrinter) {
+        savePrinters(_printers.value.map { if (BackgroundPrinting.sameAddress(it.address, address)) change(it) else it })
+    }
+
+    fun printer(address: String): SavedPrinter? = _printers.value.firstOrNull { BackgroundPrinting.sameAddress(it.address, address) }
+
+    private fun changeQueues(change: (PrintQueues) -> PrintQueues) {
+        synchronized(queueLock) {
+            queues = change(queues)
+            persist()
         }
     }
 
-    private fun save(p: SavedPrinter?) {
-        prefs.edit().clear().apply {
-            if (p != null) {
-                putString("address", p.address)
-                putString("name", p.name)
-                putString("transport", p.transport.name)
-                p.dialect?.let { putString("dialect", it.name) }
-                putBoolean("guessed", p.guessed)
-                putString("profile", p.profile.name)
-            }
-        }.apply()
-        _saved.value = p
+    /** Marks each of [ids] unprinted while some printer that is on still has to print it, so the roll shows it. */
+    private fun syncUnprinted(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val machine = Machine.get(app)
+        val list = _printers.value
+        for (id in ids.toSet()) machine.store.setUnprinted(id, queues.waits(id, list))
+        machine.reload()
     }
 
     // Scanning: Low Energy devices nearby, and Classic devices already paired.
@@ -203,97 +344,279 @@ class Printer private constructor(private val app: Context) {
         _scanning.value = false
     }
 
-    // Choosing, connecting, forgetting
+    // Adding, connecting, removing
 
-    /** Attaches [device], connects, and finds out which dialect it speaks. */
-    fun choose(device: FoundDevice) {
+    /**
+     * Adds [device] to the printers, and unless [connect] is false (the Printer page associates
+     * it as a companion device first, while it still advertises), connects and finds out which
+     * dialect it speaks. Returns the printer as saved.
+     */
+    fun add(device: FoundDevice, connect: Boolean = true): SavedPrinter {
         stopScan()
-        scope.launch {
-            jobs.withLock { disconnect() }
-            save(SavedPrinter(device.address, device.name, device.transport))
-            connect()
-        }
+        val p = SavedPrinter(device.address, device.name, device.transport)
+        savePrinters(PrinterBook.add(_printers.value, p))
+        logInfo(Tag.PRINTER, "Added ${p.name} (${p.profile.label}); ${_printers.value.size} printers")
+        if (connect) scope.launch { connect(p.address) }
+        return printer(p.address) ?: p
     }
 
-    fun forget() {
-        stopScan()
-        scope.launch {
-            jobs.withLock { disconnect() }
-            save(null)
-            _status.value = PrinterStatus()
-            // Nothing to print on any more: no fax is waiting for it.
-            val machine = Machine.get(app)
-            machine.faxes.value.filter { it.unprinted }.forEach { machine.store.setUnprinted(it.id, false) }
-            machine.reload()
+    /** This phone's IPv4 address on Wi-Fi (or Ethernet), for the network search; null when it has none. */
+    fun localIpv4(): String? {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+        val networks = listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()
+        for (n in networks.distinct()) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
+            val v4 = cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+            if (v4 != null) return v4.hostAddress
         }
+        return null
     }
 
-    /** Connects, then prints what is waiting, oldest first. */
-    suspend fun connect(): Boolean {
-        if (_saved.value == null) return false
-        val ok = jobs.withLock {
+    /**
+     * Tries TCP 9100 on every other address of this phone's /24, [NetPrinter.SEARCH_PARALLEL] at a
+     * time, and asks each that answers what it is. False when the phone is on no Wi-Fi.
+     */
+    /** [only] (debug builds): just those hosts, on [port]. */
+    fun searchNetwork(only: List<String>? = null, port: Int = NetPrinter.PORT): Boolean {
+        if (!LocalNetwork.isGranted(app)) logError(Tag.PRINTER, "Network search without local network access: nothing will answer")
+        val hosts = only ?: NetPrinter.subnetHosts(localIpv4() ?: return false)
+        if (hosts.isEmpty()) return false
+        netSearch?.cancel()
+        _netFound.value = emptyList()
+        _netSearching.value = true
+        logInfo(Tag.PRINTER, "Searching ${hosts.size} addresses for printers on $port")
+        netSearch = scope.launch {
             try {
-                ensureLink()
-                _status.value = PrinterStatus(PrinterStatus.Phase.CONNECTED)
+                val found = NetPrinter.search(hosts, port) { p ->
+                    _netFound.value = (_netFound.value.filterNot { it.address == p.address } + p).sortedBy { NetPrinter.sortKey(it.host) }
+                }
+                logInfo(Tag.PRINTER, "Network search: ${found.size} found")
+            } finally {
+                _netSearching.value = false
+            }
+        }
+        return true
+    }
+
+    fun stopNetworkSearch() {
+        netSearch?.cancel()
+        _netSearching.value = false
+    }
+
+    /** Asks the printer at [text] (`host` or `host:port`) what it is; null when nothing answers. */
+    suspend fun probe(text: String): NetPrinter.Probe? {
+        val (host, port) = NetPrinter.parseAddress(text) ?: return null
+        return NetPrinter.probe(host, port)
+    }
+
+    /**
+     * Adds a network printer at [address] (`host:port`) as [profile], ESC/POS, then checks it and
+     * prints what waits. Returns the printer as saved.
+     */
+    fun addNetwork(address: String, profile: PrinterProfile, name: String = NetPrinter.nameFor(profile)): SavedPrinter {
+        stopScan()
+        val p = SavedPrinter(address, name, PrinterTransport.NETWORK, PrinterDialect.ESCPOS, profile = profile)
+        savePrinters(PrinterBook.add(_printers.value, p))
+        logInfo(Tag.PRINTER, "Added ${p.name} (${p.profile.label}) at $address; ${_printers.value.size} printers")
+        scope.launch { connect(p.address) }
+        return printer(p.address) ?: p
+    }
+
+    /**
+     * Moves the network printer at [old] to [text] (`host` or `host:port`): its queue, the
+     * default and its switches follow. Returns the new address, or null when [text] is not one
+     * or another printer has it.
+     */
+    fun setAddress(old: String, text: String): String? {
+        val p = printer(old) ?: return null
+        if (p.transport != PrinterTransport.NETWORK) return null
+        val (host, port) = NetPrinter.parseAddress(text) ?: return null
+        val new = NetPrinter.formatAddress(host, port)
+        if (BackgroundPrinting.sameAddress(new, old)) return old
+        if (printer(new) != null) return null
+        val wasDefault = isDefault(old)
+        savePrinters(PrinterBook.readdress(_printers.value, old, new))
+        changeQueues { it.readdress(old, new) }
+        if (wasDefault) setDefault(new)
+        _statuses.value = _statuses.value - old.uppercase()
+        logInfo(Tag.PRINTER, "Moved ${p.name} from $old to $new")
+        scope.launch { connect(new) }
+        return new
+    }
+
+    /** Removes the printer at [address]: its link, its queue and its background printing go. */
+    fun remove(address: String) {
+        stopScan()
+        scope.launch {
+            val u = unit(address)
+            u.jobs.withLock { disconnect(address, u) }
+            val waiting = queues.of(address)
+            if (isDefault(address)) setDefault(null)
+            savePrinters(PrinterBook.remove(_printers.value, address))
+            changeQueues { it.drop(address) }
+            _statuses.value = _statuses.value - address.uppercase()
+            PrinterCompanion.get(app).forget(address)
+            syncUnprinted(waiting)
+            logInfo(Tag.PRINTER, "Removed $address; ${_printers.value.size} printers")
+        }
+    }
+
+    /** Turns the printer at [address] on or off. Off drops what waits for it and lets go of it. */
+    fun setEnabled(address: String, on: Boolean) {
+        // The default prints every fax: make another machine the default first.
+        if (!on && isDefault(address)) return
+        update(address) { it.copy(enabled = on) }
+        if (on) return
+        val waiting = queues.of(address)
+        changeQueues { it.drop(address) }
+        syncUnprinted(waiting)
+        release(address)
+    }
+
+    fun setStoreBands(address: String, on: Boolean) = update(address) { it.copy(storeBands = on) }
+
+    fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
+
+    /** Connects to [address], then prints what waits for it, oldest first. */
+    suspend fun connect(address: String): Boolean {
+        val saved = printer(address) ?: return false
+        val u = unit(address)
+        val ok = if (saved.transport == PrinterTransport.NETWORK) u.jobs.withLock { check(address) } else u.jobs.withLock {
+            try {
+                ensureLink(address, u)
+                setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTED))
+                scheduleClose(address, u)
                 true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fail(e)
+                fail(address, u, e)
                 false
             }
         }
-        if (ok) printUnprinted()
+        if (ok) printQueue(address)
         return ok
     }
 
-    /** On opening the app: connects only when a fax is waiting to be printed. */
+    /**
+     * Asks the network printer at [address] its status on a connection of its own, closed after.
+     * True when it is there and not offline. Call holding its unit's lock.
+     */
+    private suspend fun check(address: String): Boolean {
+        val (host, port) = NetPrinter.parseAddress(address) ?: return false
+        if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
+            setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
+            logError(Tag.PRINTER, "No local network access for $address")
+            return false
+        }
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTING))
+        val probe = NetPrinter.probe(host, port)
+        val phase = when (probe?.status) {
+            null -> {
+                setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, "no printer at $address"))
+                logError(Tag.PRINTER, "No printer at $address")
+                return false
+            }
+            NetPrinter.Status.ONLINE -> PrinterStatus.Phase.ONLINE
+            NetPrinter.Status.OFFLINE -> PrinterStatus.Phase.OFFLINE
+            NetPrinter.Status.NONE -> PrinterStatus.Phase.NO_STATUS
+        }
+        setStatus(address, PrinterStatus(phase))
+        logInfo(Tag.PRINTER, "Network printer $address: ${phase.name}, ${probe.maker ?: "-"} ${probe.model ?: "-"}")
+        return phase != PrinterStatus.Phase.OFFLINE
+    }
+
+    /** Asks the network printer at [address] its status, outside any screen's lifetime. */
+    fun checkLater(address: String) {
+        scope.launch { unit(address).let { u -> u.jobs.withLock { check(address) } } }
+    }
+
+    /**
+     * Prints what waits, on every printer that is on and has something waiting, all at once,
+     * from a service or a worker with no activity running. With [close] lets go of each printer
+     * after, so it advertises again. Returns true when nothing is left waiting.
+     */
+    suspend fun printWaiting(close: Boolean): Boolean {
+        val due = _printers.value.filter { it.enabled && reachable(it) && queues.of(it.address).isNotEmpty() }
+        coroutineScope {
+            due.map { p ->
+                async {
+                    try {
+                        connect(p.address)
+                    } finally {
+                        if (close) unit(p.address).let { u -> u.jobs.withLock { disconnect(p.address, u) } }
+                    }
+                }
+            }.awaitAll()
+        }
+        return waitingCount == 0
+    }
+
+    /** Lets go of every printer, once any print running is done. */
+    fun release() {
+        for (p in _printers.value) release(p.address)
+    }
+
+    fun release(address: String) {
+        scope.launch { unit(address).let { u -> u.jobs.withLock { disconnect(address, u) } } }
+    }
+
+    /** Connects to [address], outside any screen's lifetime. */
+    fun connectLater(address: String) {
+        scope.launch { connect(address) }
+    }
+
+    /** On opening the app: connects to each printer that is on and has a fax waiting. */
     fun connectIfWaiting() {
-        if (_saved.value == null || !hasPermission() || !isBluetoothOn) return
-        if (Machine.get(app).faxes.value.none { it.unprinted }) return
-        scope.launch { connect() }
+        for (p in _printers.value) {
+            if (p.enabled && reachable(p) && queues.of(p.address).isNotEmpty()) scope.launch { connect(p.address) }
+        }
     }
 
-    private fun disconnect() {
-        idleClose?.cancel()
-        link?.close()
-        link = null
-        if (_status.value.phase != PrinterStatus.Phase.FAILED) _status.value = PrinterStatus()
+    private fun disconnect(address: String, u: Conn) {
+        u.idleClose?.cancel()
+        u.link?.close()
+        u.link = null
+        if (status(address).phase != PrinterStatus.Phase.FAILED) setStatus(address, PrinterStatus())
     }
 
-    private fun fail(e: Exception) {
+    private fun fail(address: String, u: Conn, e: Exception) {
         val message = (e as? PrinterException)?.message ?: e.message ?: e.javaClass.simpleName
-        logError(Tag.PRINTER, "Failed: $message")
-        link?.close()
-        link = null
-        _status.value = PrinterStatus(PrinterStatus.Phase.FAILED, message)
+        logError(Tag.PRINTER, "Failed on ${printer(address)?.name ?: address}: $message")
+        u.link?.close()
+        u.link = null
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, message))
     }
 
-    /** The open link, opening it (and detecting the dialect) if need be. Call holding [jobs]. */
-    private suspend fun ensureLink(): Pair<PrinterLink, PrinterDialect> {
-        val p = _saved.value ?: throw PrinterException("no printer")
-        val current = link
+    /** The open link, opening it (and detecting the dialect) if need be. Call holding the unit's lock. */
+    private suspend fun ensureLink(address: String, u: Conn): Pair<PrinterLink, PrinterDialect> {
+        val p = printer(address) ?: throw PrinterException("no printer")
+        val current = u.link
         if (current != null && p.dialect != null) return current to p.dialect
+        if (p.transport == PrinterTransport.NETWORK) throw PrinterException("a network printer has no standing link")
         val a = adapter ?: throw PrinterException("this phone has no Bluetooth")
         if (!hasPermission()) throw PrinterException("Bluetooth is not allowed")
         if (!isBluetoothOn) throw PrinterException("Bluetooth is off")
-        _status.value = PrinterStatus(PrinterStatus.Phase.CONNECTING)
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTING))
         val device = a.getRemoteDevice(p.address)
         val l = when (p.transport) {
             PrinterTransport.LE -> BleLink(app, device)
             PrinterTransport.CLASSIC -> RfcommLink(a, device)
+            PrinterTransport.NETWORK -> throw PrinterException("not Bluetooth")
         }
         l.profile = p.profile
         l.open()
-        link = l
+        u.link = l
         val dialect = when {
+            // Phomemos and the NT-861 speak only ESC/POS: never asked in the cat dialect.
+            p.profile.escPosOnly || (l is BleLink && l.isEscPos) -> PrinterDialect.ESCPOS
             p.transport == PrinterTransport.LE && !(l is BleLink && l.isUart) -> PrinterDialect.CAT
             p.dialect == PrinterDialect.CAT && !p.guessed -> PrinterDialect.CAT
             else -> detect(l)
         }
-        if (dialect != p.dialect || (p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS) != p.guessed) {
-            save(p.copy(dialect = dialect, guessed = p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS))
-        }
+        val guessed = p.transport == PrinterTransport.CLASSIC && dialect == PrinterDialect.ESCPOS && !p.profile.escPosOnly
+        if (dialect != p.dialect || guessed != p.guessed) update(address) { it.copy(dialect = dialect, guessed = guessed) }
         logInfo(Tag.PRINTER, "Connected to ${p.name} over ${p.transport.label}, ${dialect.label}, ${p.profile.label}")
         return l to dialect
     }
@@ -306,29 +629,39 @@ class Printer private constructor(private val app: Context) {
         return PrinterDialect.ESCPOS
     }
 
-    private fun scheduleClose() {
-        idleClose?.cancel()
-        idleClose = scope.launch {
+    private fun scheduleClose(address: String, u: Conn) {
+        u.idleClose?.cancel()
+        u.idleClose = scope.launch {
             delay(IDLE_CLOSE_MS)
-            jobs.withLock { disconnect() }
+            u.jobs.withLock { disconnect(address, u) }
         }
     }
 
     // Printing
 
-    /** Prints packed rows. Throws on failure. Call holding [jobs]. */
-    private suspend fun send(rows: ByteArray, height: Int) {
-        idleClose?.cancel()
-        val (l, dialect) = ensureLink()
-        _status.value = PrinterStatus(PrinterStatus.Phase.PRINTING)
+    /** Prints packed rows on [address]. Throws on failure. Call holding its unit's lock. */
+    private suspend fun send(address: String, u: Conn, rows: ByteArray, height: Int) {
+        u.idleClose?.cancel()
+        printer(address)?.takeIf { it.transport == PrinterTransport.NETWORK }?.let { return sendNetwork(address, it, rows, height) }
+        val (l, dialect) = ensureLink(address, u)
+        val p = printer(address) ?: throw PrinterException("no printer")
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
+        val profile = p.profile
+        val started: Long
+        val job: ByteArray
+        val encoding: RasterJobs.Encoding
         when (dialect) {
             PrinterDialect.CAT -> {
                 // Out of paper or an open lid would swallow the job without a word.
                 val flags = CatProtocol.stateFlags(l.request(CatProtocol.stateRequest(), 1_500))
                 if (flags != null && flags and 0x01 != 0) throw PrinterException("out of paper or the lid is open")
-                val profile = _saved.value?.profile ?: PrinterProfile.CTP500
-                val job = withContext(Dispatchers.Default) { CatProtocol.buildJob(rows, height, profile) }
+                job = withContext(Dispatchers.Default) {
+                    val image = if (p.rotate) RasterJobs.rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows
+                    CatProtocol.buildJob(image, height, profile)
+                }
+                encoding = RasterJobs.Encoding.LEGACY
                 val mark = l.stateMark()
+                started = SystemClock.elapsedRealtime()
                 l.write(job, flow = true)
                 if (profile == PrinterProfile.P1) {
                     // The job ends A1, A8, A3: the A3 is answered when the printer gets there.
@@ -338,51 +671,96 @@ class Printer private constructor(private val app: Context) {
                 }
             }
             PrinterDialect.ESCPOS -> {
-                val job = withContext(Dispatchers.Default) { EscPos.buildJob(rows, height) }
-                l.write(job, flow = false)
+                encoding = RasterJobs.encodingFor(profile, p.storeBands)
+                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate) }
+                started = SystemClock.elapsedRealtime()
+                l.write(job, flow = false, xon = profile.xonXoff)
             }
         }
-        _status.value = PrinterStatus(PrinterStatus.Phase.CONNECTED)
-        scheduleClose()
+        logInfo(Tag.PRINTER, jobLine(p.name, job.size, height, encoding.label, l.pacing.mode.label, SystemClock.elapsedRealtime() - started))
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTED))
+        scheduleClose(address, u)
     }
 
-    /** Prints a saved fax. Marks it unprinted when it fails, and printed when it works. */
-    suspend fun print(fax: SavedFax): Boolean {
-        if (_saved.value == null) return false
+    /**
+     * A network printer: one connection for the job, status asked first, the profile's ESC/POS
+     * job as over Bluetooth, closed after. docs/plans/2026-12-13-network-printers.md.
+     */
+    private suspend fun sendNetwork(address: String, p: SavedPrinter, rows: ByteArray, height: Int) {
+        val (host, port) = NetPrinter.parseAddress(address) ?: throw PrinterException("not an address: $address")
+        if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
+            setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
+            throw PrinterException(NO_LOCAL_NETWORK)
+        }
+        setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
+        val encoding = RasterJobs.encodingFor(p.profile, p.storeBands)
+        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate) }
+        val started = SystemClock.elapsedRealtime()
+        val status = try {
+            NetPrinter.sendJob(host, port, job, xon = p.profile.xonXoff)
+        } catch (e: PrinterException) {
+            if (e.message?.contains("offline") == true) setStatus(address, PrinterStatus(PrinterStatus.Phase.OFFLINE))
+            throw e
+        }
+        logInfo(Tag.PRINTER, jobLine(p.name, job.size, height, encoding.label, WritePacing.Mode.NETWORK.label, SystemClock.elapsedRealtime() - started))
+        setStatus(address, PrinterStatus(if (status == NetPrinter.Status.NONE) PrinterStatus.Phase.NO_STATUS else PrinterStatus.Phase.ONLINE))
+    }
+
+    /** Prints [fax] on [address]. Takes it off that printer's queue when it works. */
+    private suspend fun printOn(address: String, fax: SavedFax): Boolean {
         val machine = Machine.get(app)
-        val ok = jobs.withLock {
+        val u = unit(address)
+        val ok = u.jobs.withLock {
             try {
                 val (rows, height) = withContext(Dispatchers.Default) { rowsOf(machine.store.imageFile(fax).path) }
-                send(rows, height)
-                logInfo(Tag.PRINTER, "Printed ${fax.id}, $height rows")
+                send(address, u, rows, height)
+                logInfo(Tag.PRINTER, "Printed ${fax.id} on ${printer(address)?.name ?: address}, $height rows")
                 true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fail(e)
+                fail(address, u, e)
                 false
             }
         }
-        machine.store.setUnprinted(fax.id, !ok)
-        machine.reload()
+        if (ok) changeQueues { it.done(fax.id, address) }
+        syncUnprinted(listOf(fax.id))
         return ok
     }
 
-    /** Prints every fax waiting for the printer, oldest first, stopping at the first that fails. */
-    suspend fun printUnprinted() {
+    /** Prints what waits for [address], oldest first, stopping at the first that fails. */
+    private suspend fun printQueue(address: String): Boolean {
+        val p = printer(address) ?: return false
+        if (!p.enabled) return true
         val machine = Machine.get(app)
         machine.reload()
-        for (fax in machine.faxes.value.filter { it.unprinted }.sortedBy { it.receivedAt }) {
-            if (!print(fax)) return
+        val byId = machine.faxes.value.associateBy { it.id }
+        val waiting = queues.of(address)
+        // A fax deleted from the roll has nothing to print.
+        val gone = waiting.filter { it !in byId }
+        if (gone.isNotEmpty()) changeQueues { q -> gone.fold(q) { acc, id -> acc.done(id, address) } }
+        for (fax in waiting.mapNotNull { byId[it] }.sortedBy { it.receivedAt }) {
+            if (!printOn(address, fax)) return false
         }
+        return true
     }
 
-    /** Called with a fax just received and saved. */
-    suspend fun received(fax: SavedFax) {
-        if (_saved.value == null) return
+    /** Prints every queue that has something, all at once; each printer on its own. */
+    private suspend fun printQueues(addresses: List<String>) = coroutineScope {
+        addresses.map { a -> async { printQueue(a) } }.awaitAll()
+    }
+
+    /**
+     * Called with a fax just received and saved: queued for every printer that is on. With [now]
+     * false (a poll in the background) it is only queued; the caller prints it.
+     */
+    suspend fun received(fax: SavedFax, now: Boolean = true) {
+        val on = PrinterBook.receivers(_printers.value, _default.value)
+        if (on.isEmpty()) return
         try {
-            Machine.get(app).store.setUnprinted(fax.id, true)
-            print(fax)
+            changeQueues { it.add(fax.id, on) }
+            syncUnprinted(listOf(fax.id))
+            if (now) printQueues(on.map { it.address })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -390,27 +768,41 @@ class Printer private constructor(private val app: Context) {
         }
     }
 
+    /** Prints [fax] again, on every printer that is on. */
     fun printLater(fax: SavedFax) {
-        scope.launch { print(fax) }
+        val on = PrinterBook.receivers(_printers.value, _default.value)
+        if (on.isEmpty()) return
+        changeQueues { it.add(fax.id, on) }
+        syncUnprinted(listOf(fax.id))
+        scope.launch { printQueues(on.map { it.address }) }
     }
 
-    suspend fun printTestSheet(): Boolean = jobs.withLock {
-        try {
-            val p = _saved.value ?: return@withLock false
-            val (rows, height) = withContext(Dispatchers.Default) {
-                val sheet = testSheet(Machine.get(app).config.value?.name, p)
-                val pixels = IntArray(sheet.width * sheet.height)
-                sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
-                PrinterRaster.pack(pixels, sheet.width, sheet.height) to sheet.height
+    suspend fun printTestSheet(address: String): Boolean {
+        val u = unit(address)
+        return u.jobs.withLock {
+            try {
+                val p = printer(address) ?: return@withLock false
+                val (rows, height) = withContext(Dispatchers.Default) {
+                    val sheet = testSheet(Machine.get(app).config.value?.name, p)
+                    val pixels = IntArray(sheet.width * sheet.height)
+                    sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
+                    PrinterRaster.pack(pixels, sheet.width, sheet.height) to sheet.height
+                }
+                send(address, u, rows, height)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(address, u, e)
+                false
             }
-            send(rows, height)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            fail(e)
-            false
         }
+    }
+
+    /** Debug builds: printers made up for screenshots, none of them reachable. */
+    internal fun debugReplace(list: List<SavedPrinter>, default: String? = null) {
+        savePrinters(list)
+        setDefault(default)
     }
 
     private fun rowsOf(path: String): Pair<ByteArray, Int> {
@@ -449,8 +841,10 @@ class Printer private constructor(private val app: Context) {
     companion object {
         private const val IDLE_CLOSE_MS = 30_000L
 
+        /** A network printer's status without Android 17's local network permission. */
+        const val NO_LOCAL_NETWORK = "no local network access (nearby devices)"
         val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        val SERVICE_UUIDS = BleLink.SERVICES.map { ParcelUuid(it) }.toSet()
+        val SERVICE_UUIDS = (BleLink.SERVICES + BleLink.ESC_POS.map { it.first }).map { ParcelUuid(it) }.toSet()
 
         @Volatile private var instance: Printer? = null
 

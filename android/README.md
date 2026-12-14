@@ -29,6 +29,27 @@ on 2026-12-12; its certificate's SHA-256 is
 Play App Signing holds the app signing key, so a lost upload key is reset
 through Play Console, not lost with the app.
 
+`versionName` is `MARKETING_VERSION` from `ios/project.yml`, so both stores
+show the same version. `versionCode` is the commit count at HEAD
+(`git rev-list --count HEAD`, no offset; Primer, "Version and build numbers"),
+so a build from `main` rises by one per merged PR and nothing is committed for
+a release. `-PversionCode=N` overrides it. `BuildConfig.COMMIT` is the commit
+built from. Setup shows both as VERSION, e.g. `0.1 (23) · 0AEFDFC`. A branch's
+count isn't ordered against `main`'s, so only `main` is uploaded.
+
+To release, from a clean checkout of `main`:
+
+```sh
+scripts/release.sh android --play-latest <N>
+```
+
+It refuses uncommitted changes and a commit that isn't on `origin/main`, stops
+unless the count is above `<N>`, and writes `dist/facsimile-<version>-<code>.aab`.
+There are no Play API credentials on Magritte, so the check against Play is
+by hand: `<N>` is the highest version code in Play Console (Test and release >
+App bundle explorer), and the upload is in Play Console. `--dry-run` builds
+the bundle on a branch or without `--play-latest`, with a warning.
+
 ## Server
 
 The default server is `https://facsimile.fyi`. A debug build running on an
@@ -50,12 +71,15 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
 ## How it works
 
 - **Claiming a number.** Setup has two steps on one sheet, as on iOS. Step 1:
-  NAME and FAX NO. (and SERVER in debug builds), then SEND CODE, which asks
-  `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
+  NAME and FAX NO., then VERIFY beside the number (the server is not shown),
+  which asks `POST /api/v1/verifications` to text a six-digit code. Step 2: CODE (digits
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
   `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send
-  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. The server's
+  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. Once set up,
+  changing only NAME is SAVE (or Done on the keyboard), with no code: it calls
+  `PATCH /api/v1/machines/me` and keeps the name the server stored, so faxes
+  sent afterwards are headed with it; failures are `RenameFailure`, as on iOS. The server's
   answers map to the iOS sheet's messages (`ClaimFailure` in `Claim.kt`):
   `403 code-rejected` and `400 bad-code` are a wrong or expired code, `429`
   too many codes, `503` codes cannot be sent, `400 bad-number` not a fax no.,
@@ -162,7 +186,12 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `send_test=NUMBER` | Send a test fax with a photo to NUMBER through the send path. |
 | `pin_widget=1` | Ask the launcher to add the widget (shows the system dialog). |
 | `unprinted=1` | Mark the newest fax not printed. |
-| `show=setup\|compose\|widgets\|widgets_short\|printer\|reader` | Open setup, the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the printer, or the e-reader. |
+| `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
+| `net_test=1` | With `net_printer`, print a test sheet on it. |
+| `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
+
+Debug builds also take `adb shell am broadcast -n com.artifact.facsimile/.ReaderDebugReceiver -a com.artifact.facsimile.FIND_READER`: it runs the e-reader search (FIND READER) and logs `Facsimile.reader: Debug find: 10.0.5.219 (…)`, installing nothing. On Android 17 grant local network access first: `adb shell pm grant com.artifact.facsimile android.permission.ACCESS_LOCAL_NETWORK`.
+| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader` | Open FAX NUMBER (setup and the MACHINES list), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, or the e-reader. |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

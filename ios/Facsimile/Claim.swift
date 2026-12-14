@@ -51,6 +51,55 @@ enum ClaimFailure: LocalizedError, Equatable {
     }
 }
 
+/// What can go wrong renaming a machine set up already. The messages are the
+/// setup sheet's.
+enum RenameFailure: LocalizedError, Equatable {
+    case badName
+    case unknownMachine
+    case notYet
+    case offline
+    case other(String)
+
+    static let maxLength = 32
+
+    var errorDescription: String? {
+        switch self {
+        case .badName: "A NAME IS 1 TO \(Self.maxLength) CHARACTERS."
+        case .unknownMachine: "THIS MACHINE IS NOT ON THE SERVER. SET IT UP AGAIN."
+        case .notYet: "THE SERVER CANNOT RENAME MACHINES YET. TRY AGAIN LATER."
+        case .offline: ClaimFailure.offline.errorDescription
+        case .other(let s): "NOT RENAMED. \(s.uppercased())"
+        }
+    }
+
+    /// The name as the server will keep it (no control characters, trimmed),
+    /// or `.badName` when it is empty or too long.
+    static func check(_ name: String) throws -> String {
+        let clean = String(String.UnicodeScalarView(name.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7f }))
+            .trimmingCharacters(in: .whitespaces)
+        // The server counts UTF-16 units, as JavaScript does.
+        guard !clean.isEmpty, clean.utf16.count <= maxLength else { throw RenameFailure.badName }
+        return clean
+    }
+
+    /// The server's answers to `PATCH /api/v1/machines/me` and the network's
+    /// failures, as the sheet shows them.
+    static func from(_ error: Error) -> RenameFailure {
+        if let failure = error as? RenameFailure { return failure }
+        if let api = error as? APIError {
+            switch (api.status, api.message) {
+            case (400, "bad-name"): return .badName
+            case (401, _): return .unknownMachine
+            // A server from before renaming.
+            case (404, _), (405, _): return .notYet
+            default: return .other(api.errorDescription ?? "\(api.status)")
+            }
+        }
+        if ClaimFailure.from(error) == .offline { return .offline }
+        return .other(error.localizedDescription)
+    }
+}
+
 /// The CODE field: the six digits texted to the number.
 enum CodeEntry {
     static let length = 6

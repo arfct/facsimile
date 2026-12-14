@@ -43,6 +43,40 @@ sealed class ClaimFailure(message: String) : Exception(message) {
     }
 }
 
+/** What can go wrong renaming a machine set up already. As RenameFailure in ios/Facsimile/Claim.swift. */
+sealed class RenameFailure(message: String) : Exception(message) {
+    object BadName : RenameFailure("A NAME IS 1 TO $MAX_LENGTH CHARACTERS.")
+    object UnknownMachine : RenameFailure("THIS MACHINE IS NOT ON THE SERVER. SET IT UP AGAIN.")
+    object NotYet : RenameFailure("THE SERVER CANNOT RENAME MACHINES YET. TRY AGAIN LATER.")
+    object Offline : RenameFailure(ClaimFailure.Offline.message ?: "")
+    class Other(detail: String) : RenameFailure("NOT RENAMED. ${detail.uppercase()}")
+
+    companion object {
+        const val MAX_LENGTH = 32
+
+        /** The name as the server will keep it (no control characters, trimmed), or [BadName] when empty or too long. */
+        fun check(name: String): String {
+            val clean = name.filter { it.code >= 0x20 && it.code != 0x7f }.trim()
+            // Kotlin's length counts UTF-16 units, as the server's JavaScript does.
+            if (clean.isEmpty() || clean.length > MAX_LENGTH) throw BadName
+            return clean
+        }
+
+        /** The server's answers to `PATCH /api/v1/machines/me` and the network's failures, as the sheet shows them. */
+        fun from(e: Throwable): RenameFailure = when (e) {
+            is RenameFailure -> e
+            is ApiError -> when {
+                e.status == 400 && e.body == "bad-name" -> BadName
+                e.status == 401 -> UnknownMachine
+                // A server from before renaming.
+                e.status == 404 || e.status == 405 -> NotYet
+                else -> Other("${e.status} ${e.body}".trim())
+            }
+            else -> if (ClaimFailure.from(e) === ClaimFailure.Offline) Offline else Other(e.message ?: e.javaClass.simpleName)
+        }
+    }
+}
+
 /** The CODE field: the six digits texted to the number. */
 object CodeEntry {
     const val LENGTH = 6

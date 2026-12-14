@@ -42,6 +42,39 @@ A device build needs the App ID, the app group and profiles registered for team
 
 Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator,id=<udid>'`.
 
+## Version and build numbers
+
+`MARKETING_VERSION` in `project.yml` is the version, for both apps (Android
+reads it too). The build number is not in the project: each build gets it from
+git (`../scripts/build-number.sh`; Primer, "Version and build numbers"). A
+commit on `main` is `main`'s commit count, with no offset; any other commit is
+the count where it left `main`, a period and its own commits since (`22.3`).
+`scripts/stamp-build.sh`, a build phase of the app, the widget and the share
+extension, writes that number into each built `Info.plist` as
+`CFBundleVersion`, and the commit as `FacsimileCommit`, so every target
+carries the same number (App Store Connect refuses an extension whose number
+differs) and Debug and Xcode builds are numbered too. `CURRENT_PROJECT_VERSION`
+is `0`, seen only where git can't be read, and a Release build without git
+fails. Setup shows VERSION, e.g. `0.1 (23) · 0AEFDFC`.
+
+To upload to TestFlight, from a clean checkout:
+
+```sh
+scripts/release.sh ios            # from the repository's root
+scripts/release.sh ios --dry-run  # everything but the upload
+```
+
+It refuses uncommitted changes, stops unless the number is above App Store
+Connect's highest build of any version (`scripts/asc-latest-build.py`, with
+the API key in `~/.appstoreconnect`), archives Release with
+`CURRENT_PROJECT_VERSION` and `FACSIMILE_COMMIT` on the command line, checks
+that the app and each extension carry that number and commit, then exports
+and uploads. A branch build (`22.3`) goes to testers only. `--build N`
+overrides the number. The first three TestFlight builds (1 to 3) went out as
+version 1.0, because XcodeGen writes 1.0 into `CFBundleShortVersionString`
+unless told; it is now `$(MARKETING_VERSION)`, 0.1. Builds since are numbered
+by the commit count, above them.
+
 ## Generated files
 
 - `Facsimile/AppIcon.icon` is the Icon Composer bundle for the FAX mark,
@@ -67,16 +100,21 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SERVER=url` | Server to register with (default `http://localhost:8791` on the simulator, `https://facsimile.fyi` on a phone) |
 | `FACSIMILE_MACHINE_NAME`, `FACSIMILE_MACHINE_NUMBER` | Ask for a code, claim this number with `FACSIMILE_CODE` and skip setup |
 | `FACSIMILE_CODE=digits` | The code to claim with. Unset, it is `000000` on the simulator (the `VERIFY_DEV_CODE` of `server/.dev.vars.example`) and nothing on a phone, where the hooks cannot claim |
-| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press SEND CODE, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
+| `FACSIMILE_SETUP_NAME`, `FACSIMILE_SETUP_NUMBER` | Fill in the setup sheet, press VERIFY, type `FACSIMILE_CODE` into step 2 and press CLAIM, through the sheet itself. With a wrong code the sheet stays on step 2 showing the rejection |
 | `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
 | `FACSIMILE_LINK=url` | Open this link from inside the app after launch |
-| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this host, as its INSTALL button does (`localhost:<port>` for a stand-in file server) |
+| `FACSIMILE_NET_PRINTER=host:port` | Add a network NT-861 at that address, first and the default (`127.0.0.1:<port>` is the Mac, for a stand-in printer) |
+| `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
+| `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
+| `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
+| `FACSIMILE_READER_HOST=host` | Set up the e-reader at this address (a private or link-local IP, `host:port`, or a `.local` name), as its INSTALL button does (`localhost:<port>` for a stand-in file server, debug builds only) |
+| `FACSIMILE_FIND_READER=1` | Run the e-reader search (UDP `hello` to port 8134 across the Wi-Fi /24) and log what answers: `Reader find: 10.0.5.219 (…)` |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|printer\|reader\|compose\|picker\|widgets\|widgets-short` | Open setup (`printer`, `reader`: on that page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code
@@ -133,13 +171,19 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 
 ## Claiming a number
 
-Setup is one sheet in two steps. Step 1: NAME, FAX NO. (and SERVER in debug
-builds), then SEND CODE, which calls `POST /api/v1/verifications`. Step 2:
+Setup is one sheet in two steps. Step 1: NAME and FAX NO., then VERIFY beside
+the number, which calls `POST /api/v1/verifications`. The server is not shown:
+it is the saved machine's or the default (`FACSIMILE_SERVER` in debug). Step 2:
 CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
 offers the code), then CLAIM, which calls `POST /api/v1/machines` with the
 code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to
-step 1. Changing only the name of the machine already set up is SAVE, with no
-code. The sheet's messages (`Facsimile/Claim.swift`):
+step 1. Once set up, NAME is a row of its own: changing only it is SAVE (or
+return), with no code, which calls `PATCH /api/v1/machines/me` and then keeps
+the name the server stored. Faxes sent afterwards are headed with it. Its
+messages are `RenameFailure`: `400 bad-name` is A NAME IS 1 TO 32 CHARACTERS.,
+`401` THIS MACHINE IS NOT ON THE SERVER. SET IT UP AGAIN., `404`/`405` (a
+server from before renaming) THE SERVER CANNOT RENAME MACHINES YET. TRY AGAIN
+LATER. The claim's messages (`Facsimile/Claim.swift`):
 
 | Answer | Message |
 |---|---|
@@ -191,7 +235,7 @@ values 0 and 255.
 - The machine's token is kept in a plain file in the app group container, not
   the keychain.
 - The `NSAppTransportSecurity` localhost exception is removed from Release
-  builds by a build phase; no Release build has been checked.
+  builds by a build phase; no Release build's Info.plist has been checked for it.
 - Nobody has listened to the sounds.
 - The share extension was built but not driven from another app's share
   sheet. Its compose view and send code were exercised from the app.

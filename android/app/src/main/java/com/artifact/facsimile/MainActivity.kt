@@ -13,14 +13,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The roll, and the sheets over it: MACHINE, PRINTER, FAX, ADD and (debug) WIDGETS.
+ * The roll, and the sheets over it: FAX NUMBER, a machine's page, ADD MACHINE, FAX, ADD and (debug) WIDGETS.
  * Opens links to a person (`https://facsimile.fyi/to/…`, `facsimile://to/…`):
  * the add sheet, or after setup when there is no machine yet.
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, PRINTER, READER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
+    /** The machine whose page is open: a printer's address, or null for ON SCREEN. */
+    private var machineShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
     private var composeTo by mutableStateOf<Recipient?>(null)
     private lateinit var machine: Machine
@@ -64,7 +66,12 @@ class MainActivity : ComponentActivity() {
                 )
                 when (sheet) {
                     Sheet.NONE -> Unit
-                    Sheet.SETUP -> SetupSheet(machine, onPrinter = { sheet = Sheet.PRINTER }, onReader = { sheet = Sheet.READER }) { sheet = Sheet.NONE }
+                    Sheet.SETUP -> SetupSheet(
+                        machine,
+                        onMachine = { machineShown = it; sheet = Sheet.MACHINE },
+                        onAddMachine = { sheet = Sheet.ADD_MACHINE },
+                        onReader = { sheet = Sheet.READER },
+                    ) { sheet = Sheet.NONE }
                     Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
@@ -86,7 +93,8 @@ class MainActivity : ComponentActivity() {
                     }
                     Sheet.WIDGETS -> WidgetPreviews(machine) { sheet = Sheet.NONE }
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
-                    Sheet.PRINTER -> PrinterSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
+                    Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
                     Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
                 }
             }
@@ -127,7 +135,12 @@ class MainActivity : ComponentActivity() {
                 "compose" -> Sheet.COMPOSE
                 "widgets" -> Sheet.WIDGETS
                 "widgets_short" -> Sheet.WIDGETS_SHORT
-                "printer" -> Sheet.PRINTER
+                "machine", "printer" -> {
+                    // The first printer's page, or ON SCREEN's with none.
+                    machineShown = Printer.get(this).printers.value.firstOrNull()?.address
+                    Sheet.MACHINE
+                }
+                "add_machine" -> Sheet.ADD_MACHINE
                 "reader" -> Sheet.READER
                 else -> sheet
             }
@@ -139,7 +152,10 @@ class MainActivity : ComponentActivity() {
         machine.reload()
         machine.startPolling()
         // A fax that did not print is printed now if the printer is there.
-        Printer.get(this).connectIfWaiting()
+        val printer = Printer.get(this)
+        printer.connectIfWaiting()
+        // Background printing: read the association again, and keep the printer's presence observed.
+        PrinterCompanion.get(this).refresh(printer.printers.value)
     }
 
     override fun onPause() {
