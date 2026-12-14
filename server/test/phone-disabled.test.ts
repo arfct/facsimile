@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { address, claim, DEV_CODE, number } from "./helpers";
@@ -16,7 +16,7 @@ async function direct(overrides: Record<string, string>, path: string, body: unk
   const headers: Record<string, string> = { "cf-connecting-ip": address(), "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   const req = new Request(`https://facsimile.test${path}`, { method: "POST", headers, body: JSON.stringify(body) });
-  return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides });
+  return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides }, createExecutionContext());
 }
 
 afterEach(() => vi.restoreAllMocks());

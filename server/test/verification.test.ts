@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { CODES_PER_ADDRESS, CODES_PER_NUMBER } from "../src/verify";
@@ -22,7 +22,7 @@ async function direct(
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
-  return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides });
+  return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides }, createExecutionContext());
 }
 
 const TWILIO = {

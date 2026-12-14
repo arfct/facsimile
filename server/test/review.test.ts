@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { REVIEW_CLAIMS_PER_ADDRESS } from "../src/review";
@@ -40,7 +40,11 @@ async function direct(overrides: Record<string, unknown>, path: string, body: un
     headers: { "content-type": "application/json", "cf-connecting-ip": address() },
     body: JSON.stringify(body),
   });
-  return worker.fetch(req as Parameters<typeof worker.fetch>[0], { ...env, ...overrides } as typeof env);
+  return worker.fetch(
+    req as Parameters<typeof worker.fetch>[0],
+    { ...env, ...overrides } as typeof env,
+    createExecutionContext(),
+  );
 }
 
 async function printAll(s: Machine) {
