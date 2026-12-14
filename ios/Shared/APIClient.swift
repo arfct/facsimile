@@ -48,7 +48,8 @@ struct APIClient: Sendable {
         var recipients: [RecipientResult] = []
     }
 
-    /// One recipient's outcome in the send response: `status` 201, or 404 with `error: "unclaimed"`.
+    /// One recipient's outcome in the send response: `status` 201 (delivered),
+/// 202 (held until someone claims the address), or 404 with `error: "unclaimed"`.
     struct RecipientResult: Sendable, Equatable {
         var to: String
         var status: Int

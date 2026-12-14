@@ -67,6 +67,9 @@ class SentFaxesTest {
         assertNull(r[1].name)
         // A repeated send has no recipients: all waiting.
         assertEquals(listOf(DeliveryStatus.WAITING), SentStatus.initial(listOf("+14155550188"), emptyList(), emptyList()).map { it.status })
+        // 202: nobody has claimed the address yet; the server holds the fax for it.
+        val held = ApiClient.parseSent("""{"ref":"FX-2","transmissions":[],"recipients":[{"to":"+14155550199","status":202}]}""").recipients
+        assertEquals(listOf(DeliveryStatus.WAITING), SentStatus.initial(listOf("+14155550199"), emptyList(), held).map { it.status })
     }
 
     @Test fun aggregatesTransmissions() {
