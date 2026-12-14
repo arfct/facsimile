@@ -108,6 +108,22 @@ struct ThresholdTests {
         let png = try #require(Threshold.png(bitmap))
         #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
     }
+
+    @Test func dotIsBlackWhenInkCoversHalfItsBlock() throws {
+        // A 3x capture of a 4x1 sheet. Dot 0: a stroke one capture pixel wide
+        // (a third of the dot): white. Dot 1: two of three columns: black.
+        // Dot 2: solid: black. Dot 3: blank: white.
+        let w = 12, h = 3
+        var grey = [UInt8](repeating: 255, count: w * h)
+        for y in 0..<h {
+            grey[y * w + 1] = 0
+            grey[y * w + 3] = 0; grey[y * w + 4] = 0
+            for x in 6..<9 { grey[y * w + x] = 0 }
+        }
+        let image = try #require(Threshold.cgImage(.init(width: w, height: h, pixels: grey)))
+        let bitmap = try #require(Threshold.bitmap(from: image, width: 4, height: 1))
+        #expect(bitmap.pixels == [255, 0, 0, 255])
+    }
 }
 
 struct StoreTests {

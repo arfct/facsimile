@@ -96,13 +96,13 @@ final class FaxRenderer: NSObject {
         webView.layoutIfNeeded()
         try? await Task.sleep(for: .milliseconds(80))
 
-        let screenScale = webView.window?.screen.scale ?? 3
+        // Capture at the screen's scale (no snapshotWidth): WebKit's own
+        // downscale to one pixel per CSS pixel greys out strokes thinner than
+        // a pixel, which the cut at 128 then drops ("RLAD AND KLEP").
+        // Threshold.bitmap averages each block of pixels into a dot instead.
         let config = WKSnapshotConfiguration()
         config.rect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
         config.afterScreenUpdates = true
-        // snapshotWidth is in points; the image comes back at the screen's
-        // scale, so this asks for `width` pixels.
-        config.snapshotWidth = NSNumber(value: Double(width) / Double(screenScale))
         let shot: UIImage
         do {
             shot = try await webView.takeSnapshot(configuration: config)
@@ -145,6 +145,16 @@ final class FaxRenderer: NSObject {
         view.backgroundColor = .white
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.isScrollEnabled = false
+        // iOS 26 fades and blurs a scroll view's content under its top and
+        // bottom edges, and the snapshot includes it: the sheet's first lines
+        // (the timestamp line, the stamp's "FAX FOR") came out grey and were
+        // cut to nothing.
+        if #available(iOS 26.0, *) {
+            view.scrollView.topEdgeEffect.isHidden = true
+            view.scrollView.bottomEdgeEffect.isHidden = true
+            view.scrollView.leftEdgeEffect.isHidden = true
+            view.scrollView.rightEdgeEffect.isHidden = true
+        }
         view.navigationDelegate = self
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
