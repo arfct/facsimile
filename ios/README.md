@@ -72,8 +72,9 @@ that the app and each extension carry that number and commit, then exports
 and uploads. A branch build (`22.3`) goes to testers only. `--build N`
 overrides the number. The first three TestFlight builds (1 to 3) went out as
 version 1.0, because XcodeGen writes 1.0 into `CFBundleShortVersionString`
-unless told; it is now `$(MARKETING_VERSION)`, 0.1. Builds since are numbered
-by the commit count, above them.
+unless told. It is now `$(MARKETING_VERSION)`, set to 1.0 to stay on the
+version that passed Beta App Review. Builds since are numbered by the commit
+count, above them.
 
 ## Generated files
 

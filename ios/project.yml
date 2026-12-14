@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     # The version people see, on both stores: Android's versionName reads it
     # from here (android/app/build.gradle.kts).
-    MARKETING_VERSION: "0.1"
+    MARKETING_VERSION: "1.0"
     # Not the build number. Each build's number and commit come from git
     # (scripts/build-number.sh): ios/scripts/stamp-build.sh writes them into
     # the built Info.plist of every shipped target, and scripts/release.sh
