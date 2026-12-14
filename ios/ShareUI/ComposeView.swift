@@ -114,6 +114,7 @@ struct ComposeView: View {
 
     @State private var picking = Self.opensPicker
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var previewing: PhotoPreview.Item?
 
     /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
     private static var opensPicker: Bool {
@@ -163,17 +164,11 @@ struct ComposeView: View {
                         ScrollView(.horizontal) {
                             HStack {
                                 ForEach(Array(composer.content.images.enumerated()), id: \.offset) { index, image in
-                                    Image(uiImage: image)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 72, height: 72)
-                                        .clipped()
-                                        .contextMenu {
-                                            Button("REMOVE", systemImage: "trash", role: .destructive) {
-                                                composer.removePhoto(at: index)
-                                            }
-                                        }
-                                        .accessibilityLabel("PHOTO \(index + 1)")
+                                    PhotoThumb(image: image, index: index) {
+                                        previewing = PhotoPreview.Item(index: index, image: image)
+                                    } onRemove: {
+                                        composer.removePhoto(at: index)
+                                    }
                                 }
                             }
                         }
@@ -235,6 +230,7 @@ struct ComposeView: View {
                     picking = false
                 }
             }
+            .sheet(item: $previewing) { PhotoPreview(item: $0) }
         }
     }
 
@@ -248,6 +244,81 @@ struct ComposeView: View {
             Section { Text(ref.isEmpty ? "SENT" : "SENT. REF \(ref)") }
         case .failed(let message):
             Section { Text(message) }
+        }
+    }
+}
+
+/// An attached photo in black and white, as it prints. A tap opens it large;
+/// a long press removes it.
+private struct PhotoThumb: View {
+    let image: UIImage
+    let index: Int
+    let onOpen: () -> Void
+    let onRemove: () -> Void
+    @State private var dithered: UIImage?
+
+    var body: some View {
+        Button(action: onOpen) {
+            Group {
+                if let dithered {
+                    Image(uiImage: dithered).resizable().interpolation(.none).scaledToFill()
+                } else {
+                    Color.white
+                }
+            }
+            .frame(width: 72, height: 72)
+            .clipped()
+            .border(Color.secondary.opacity(0.4), width: 0.5)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
+        }
+        .accessibilityLabel("PHOTO \(index + 1)")
+        .task(id: ObjectIdentifier(image)) {
+            let source = image
+            dithered = await Task.detached(priority: .userInitiated) { Dither.atkinson(source) }.value
+        }
+    }
+}
+
+/// One photo full width, dithered at the dots it prints at, each dot sharp.
+struct PhotoPreview: View {
+    struct Item: Identifiable {
+        let index: Int
+        let image: UIImage
+        var id: Int { index }
+    }
+
+    let item: Item
+    @Environment(\.dismiss) private var dismiss
+    @State private var dithered: UIImage?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let dithered {
+                    Image(uiImage: dithered)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("PHOTO \(item.index + 1) IN BLACK AND WHITE")
+                } else {
+                    ProgressView().padding()
+                }
+            }
+            .background(Color.white)
+            .navigationTitle("PHOTO \(item.index + 1)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("DONE") { dismiss() } }
+            }
+            .font(.body.monospaced())
+        }
+        .task {
+            let source = item.image
+            dithered = await Task.detached(priority: .userInitiated) { Dither.atkinson(source) }.value
         }
     }
 }

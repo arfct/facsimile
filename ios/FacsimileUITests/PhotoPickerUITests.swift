@@ -1,7 +1,8 @@
 import XCTest
 
 /// Attaches a photo from the library on the FAX sheet: ADD PHOTOS, the first
-/// photo in the system picker, Add, and the thumbnail is on the sheet. Runs
+/// photo in the system picker, Add, the thumbnail is on the sheet, and a tap
+/// on it opens the black and white preview. Runs
 /// only with `TEST_RUNNER_FACSIMILE_PICK_PHOTO=1`, because it needs a photo in
 /// the simulator's library (a new simulator has the system's samples). The
 /// picker's labels are the system's and change between iOS releases, so a
@@ -38,11 +39,21 @@ final class PhotoPickerUITests: XCTestCase {
         XCTAssertTrue(done.exists, "no Add button in the picker")
         done.tap()
 
-        XCTAssertTrue(app.images["PHOTO 1"].waitForExistence(timeout: 10), "the picked photo is not on the sheet")
+        XCTAssertTrue(app.buttons["PHOTO 1"].waitForExistence(timeout: 10), "the picked photo is not on the sheet")
         XCTAssertTrue(app.buttons["ADD MORE PHOTOS"].exists, "ADD PHOTOS did not become ADD MORE PHOTOS")
         let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         after.name = "attached"
         after.lifetime = .keepAlways
         add(after)
+
+        // A tap opens the photo in black and white, as it prints.
+        app.buttons["PHOTO 1"].tap()
+        XCTAssertTrue(app.images["PHOTO 1 IN BLACK AND WHITE"].waitForExistence(timeout: 10), "no black and white preview")
+        let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        preview.name = "preview"
+        preview.lifetime = .keepAlways
+        add(preview)
+        app.buttons["DONE"].tap()
+        XCTAssertTrue(app.buttons["ADD MORE PHOTOS"].waitForExistence(timeout: 5), "DONE did not return to the FAX sheet")
     }
 }

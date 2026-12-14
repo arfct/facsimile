@@ -48,6 +48,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -126,6 +135,7 @@ fun ComposeSheet(
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS)) }
+    var previewing by remember { mutableStateOf<Int?>(null) }
     val context = LocalContext.current
     // The system photo picker: no storage permission, and it returns only
     // what is chosen. The limit is fixed when the launcher is made, so what
@@ -263,9 +273,14 @@ fun ComposeSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     photos.forEachIndexed { index, image ->
-                        PhotoThumb(image, index) { photos = photos.filterIndexed { i, _ -> i != index } }
+                        PhotoThumb(image, index, onOpen = { previewing = index }) {
+                            photos = photos.filterIndexed { i, _ -> i != index }
+                        }
                     }
                 }
+            }
+            previewing?.let { index ->
+                photos.getOrNull(index)?.let { PhotoPreview(it, index) { previewing = null } }
             }
             val photosLeft = SharedContent.MAX_PHOTOS - photos.size
             val canPick = photosLeft > 0 && state != SendState.Sending
@@ -296,24 +311,59 @@ fun ComposeSheet(
     }
 }
 
-/** One attached photo; a long press opens its menu, which removes it. */
+/** An attached photo in black and white, as it prints. A tap opens it large; a long press opens its menu, which removes it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PhotoThumb(image: Bitmap, index: Int, onRemove: () -> Unit) {
+private fun PhotoThumb(image: Bitmap, index: Int, onOpen: () -> Unit, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val bitmap = remember(image) { image.asImageBitmap() }
+    val dithered by produceState<ImageBitmap?>(null, image) {
+        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+    }
     Box {
-        Image(
-            bitmap,
-            contentDescription = "PHOTO ${index + 1}",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(72.dp).combinedClickable(onClick = {}, onLongClick = { menu = true }),
-        )
+        Box(
+            Modifier.size(72.dp).background(Color.White).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .semantics { contentDescription = "PHOTO ${index + 1}" },
+        ) {
+            dithered?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+            }
+        }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
                 menu = false
                 onRemove()
             })
+        }
+    }
+}
+
+/** One photo full width, dithered at the dots it prints at, each dot sharp. */
+@Composable
+private fun PhotoPreview(image: Bitmap, index: Int, onDone: () -> Unit) {
+    val dithered by produceState<ImageBitmap?>(null, image) {
+        value = withContext(Dispatchers.Default) { Dither.atkinson(image).asImageBitmap() }
+    }
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("PHOTO ${index + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("DONE", fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onDone).padding(12.dp))
+            }
+            Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
+                val bitmap = dithered
+                if (bitmap != null) {
+                    Image(
+                        bitmap,
+                        contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE",
+                        contentScale = ContentScale.FillWidth,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
+                }
+            }
         }
     }
 }
