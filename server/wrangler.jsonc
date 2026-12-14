@@ -22,8 +22,13 @@
   // `deploy`. The four pages go through the Worker so that only facsimile.fyi
   // answers them; site/_headers sets the response headers. Links to a person
   // (/to/*, in every case, since the patterns are case-sensitive and the links
-  // are not) and the two .well-known files are made by the Worker.
-  "build": { "command": "node scripts/assemble-site.mjs", "watch_dir": ["src", "public", "../site"] },
+  // are not), an e-reader's pairing code (/r/*, either case), the CrossPoint
+  // plugin's page (/crosspoint/; its files, from ../crosspoint/plugin, are
+  // static) and the two .well-known files are made by the Worker.
+  "build": {
+    "command": "node scripts/assemble-site.mjs",
+    "watch_dir": ["src", "public", "../site", "../crosspoint/plugin"]
+  },
   "assets": {
     "directory": "./.assets",
     "binding": "ASSETS",
@@ -40,6 +45,10 @@
       "/TO/*",
       "/To/*",
       "/tO/*",
+      "/r/*",
+      "/R/*",
+      "/crosspoint",
+      "/crosspoint/",
       "/.well-known/apple-app-site-association",
       "/.well-known/assetlinks.json"
     ]

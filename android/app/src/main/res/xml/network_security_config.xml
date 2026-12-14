@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Release: HTTPS only. The debug source set also allows the local Worker.
-     The CrossPoint e-reader's file-transfer server is HTTP only; the app
-     reaches it on plain sockets (ReaderNet.kt), which this policy doesn't
-     cover, and only at private, link-local or .local addresses
-     (docs/plans/2026-12-13-crosspoint.md, decision 6). -->
+     The e-reader talks only to the server; the phone never connects to it
+     (docs/plans/2026-12-13-reader-pairing.md). Network printers are raw TCP
+     on port 9100, which this policy doesn't cover. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

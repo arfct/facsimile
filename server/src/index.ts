@@ -3,7 +3,15 @@
 // from public/ by the assets binding before the Worker runs.
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
-import { APPLE_APP_SITE_ASSOCIATION, ASSET_LINKS, linkName, personPage, wellKnown } from "./links";
+import {
+  APPLE_APP_SITE_ASSOCIATION,
+  ASSET_LINKS,
+  linkName,
+  personPage,
+  pluginPage,
+  readerPairPage,
+  wellKnown,
+} from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
@@ -680,24 +688,143 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
 // (docs/plans/2026-12-13-crosspoint.md). The phone renders the page and
 // uploads it; the reader's plugin downloads it each time it goes to sleep.
 // The server keeps only the newest page, and only while a reader is set up.
+//
+// The reader pairs itself with CrossPoint's device-code sign-in
+// (docs/plans/2026-12-13-reader-pairing.md): it starts a pairing, shows the
+// user code as a QR of /r/<code>, and polls until the machine's phone
+// approves the code. Then the poll answers its rd_ token, once.
 
 // CrossPoint's download cap for a plugin event (src/util/PluginEvents.cpp).
 const MAX_SCREEN_BYTES = 1024 * 1024;
 export const screenKey = (machineId: string) => `screens/${machineId}.bmp`;
 
-// POST /v1/machines/{id}/reader: a token for the machine's reader. Replaces
-// the one before it, so the reader set up last is the one that works.
-async function addReader(req: Request, env: Env, machineId: string): Promise<Response> {
-  await ownMachine(req, env, machineId);
+const PAIRING_MS = 10 * 60 * 1000;
+const PAIRING_INTERVAL = 5;
+// No 0, O, 1 or I: 32 characters, so a random byte's low five bits pick one
+// evenly.
+const USER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SITE_ORIGIN = "https://facsimile.fyi";
+
+// A user code as typed or scanned: case, spaces and hyphens ignored. Null
+// unless it is 8 characters of the alphabet.
+function readUserCode(v: string): string | null {
+  const s = v.replace(/[\s-]/g, "").toUpperCase();
+  if (s.length !== 8) return null;
+  for (const c of s) if (!USER_CODE_ALPHABET.includes(c)) return null;
+  return s;
+}
+
+function pairCode(segment: string | undefined): string | null {
+  try {
+    return readUserCode(decodeURIComponent(segment ?? ""));
+  } catch {
+    return null;
+  }
+}
+
+const showUserCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+function newUserCode(): string {
+  return [...crypto.getRandomValues(new Uint8Array(8))].map((b) => USER_CODE_ALPHABET[b & 31]).join("");
+}
+
+// The placeholder a reader row holds between approval and the reader's poll.
+// No token hashes to it, so it reads nothing.
+const pendingHash = (deviceCodeHash: string) => `pairing:${deviceCodeHash}`;
+
+// POST /v1/reader/pair: a reader starts pairing. No token: the reader has
+// none yet. Each start deletes the pairings that have expired.
+async function startPairing(env: Env): Promise<Response> {
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM reader_pairings WHERE expires <= ?").bind(now).run();
+  const deviceCode = newToken("dc").slice(3);
+  const deviceCodeHash = await sha256(deviceCode);
+  for (let attempt = 0; ; attempt++) {
+    const userCode = newUserCode();
+    const r = await env.DB.prepare(
+      `INSERT INTO reader_pairings (device_code_hash, user_code, created, expires) VALUES (?, ?, ?, ?)
+       ON CONFLICT DO NOTHING`,
+    )
+      .bind(deviceCodeHash, userCode, now, now + PAIRING_MS)
+      .run();
+    if (r.meta.changes === 1) {
+      log("reader-pairing-started", {});
+      const shown = showUserCode(userCode);
+      return json({
+        device_code: deviceCode,
+        user_code: shown,
+        verification_uri: `${SITE_ORIGIN}/r/${shown}`,
+        interval: PAIRING_INTERVAL,
+        expires_in: PAIRING_MS / 1000,
+      });
+    }
+    // A user code already in use: 32^8 makes a second clash unlikely.
+    if (attempt >= 4) throw new HttpError(503, "busy");
+  }
+}
+
+// POST /v1/reader/pair/poll {device_code}: OAuth's device-flow answers. The
+// firmware ignores the status and reads `access_token` or `error`.
+async function pollPairing(req: Request, env: Env): Promise<Response> {
+  const b = await body(req);
+  const expired = () => json({ error: "expired_token" }, 400);
+  if (typeof b.device_code !== "string" || b.device_code.length === 0 || b.device_code.length > 128) return expired();
+  const deviceCodeHash = await sha256(b.device_code);
+  const p = await env.DB.prepare("SELECT machine, expires FROM reader_pairings WHERE device_code_hash = ?")
+    .bind(deviceCodeHash)
+    .first<{ machine: string | null; expires: number }>();
+  if (!p) return expired();
+  if (p.machine === null) {
+    if (p.expires <= Date.now()) {
+      await env.DB.prepare("DELETE FROM reader_pairings WHERE device_code_hash = ?").bind(deviceCodeHash).run();
+      return expired();
+    }
+    return json({ error: "authorization_pending" }, 400);
+  }
+  // Approved: the token is made now and only its hash kept. The reader row
+  // still holds this pairing's placeholder unless the reader was removed or
+  // another pairing was approved since; then there is no token to give.
   const token = newToken("rd");
-  await env.DB.prepare(
-    `INSERT INTO readers (machine, token_hash, created) VALUES (?, ?, ?)
-     ON CONFLICT (machine) DO UPDATE SET token_hash = excluded.token_hash, created = excluded.created`,
-  )
-    .bind(machineId, await hashToken(token), Date.now())
-    .run();
-  log("reader-added", { machine: machineId });
-  return json({ token }, 201);
+  const [swap] = await env.DB.batch([
+    env.DB.prepare("UPDATE readers SET token_hash = ?, created = ? WHERE machine = ? AND token_hash = ?").bind(
+      await hashToken(token),
+      Date.now(),
+      p.machine,
+      pendingHash(deviceCodeHash),
+    ),
+    env.DB.prepare("DELETE FROM reader_pairings WHERE device_code_hash = ?").bind(deviceCodeHash),
+  ]);
+  if (swap?.meta.changes !== 1) return expired();
+  log("reader-added", { machine: p.machine });
+  return json({ access_token: token });
+}
+
+// POST /v1/machines/{id}/reader/pair {code}: the machine's phone approves a
+// reader's code. Replaces any earlier reader at once; the page stays.
+async function approvePairing(req: Request, env: Env, machineId: string): Promise<Response> {
+  await ownMachine(req, env, machineId);
+  const b = await body(req);
+  if (typeof b.code !== "string") throw new HttpError(400, "bad-code");
+  const code = readUserCode(b.code);
+  if (code === null) throw new HttpError(404, "unknown-code");
+  const p = await env.DB.prepare("SELECT device_code_hash, machine, expires FROM reader_pairings WHERE user_code = ?")
+    .bind(code)
+    .first<{ device_code_hash: string; machine: string | null; expires: number }>();
+  // A code another machine approved is not this one's to take.
+  if (!p || (p.machine !== null && p.machine !== machineId)) throw new HttpError(404, "unknown-code");
+  if (p.expires <= Date.now()) throw new HttpError(410, "expired-code");
+  await env.DB.batch([
+    env.DB.prepare("UPDATE reader_pairings SET machine = ? WHERE device_code_hash = ?").bind(
+      machineId,
+      p.device_code_hash,
+    ),
+    env.DB.prepare(
+      `INSERT INTO readers (machine, token_hash, created) VALUES (?, ?, ?)
+       ON CONFLICT (machine) DO UPDATE SET token_hash = excluded.token_hash, created = excluded.created`,
+    ).bind(machineId, pendingHash(p.device_code_hash), Date.now()),
+  ]);
+  log("reader-pairing-approved", { machine: machineId });
+  return empty(204);
 }
 
 // DELETE /v1/machines/{id}/reader: forgets the reader and its page.
@@ -725,16 +852,36 @@ async function putScreen(req: Request, env: Env, machineId: string): Promise<Res
   return empty(204);
 }
 
-// GET /v1/reader/screen.bmp, with the reader's token: the newest page. 404
-// before the first one, which leaves the reader's sleep image as it was.
-async function getScreen(req: Request, env: Env): Promise<Response> {
+// The machine whose reader holds the request's token. 401 for anything else,
+// which sends the plugin's catalog back to its sign-in screen.
+async function requireReader(req: Request, env: Env): Promise<string> {
   const m = /^Bearer (rd_\S+)$/.exec(req.headers.get("authorization") ?? "");
   if (!m?.[1]) throw new HttpError(401, "unauthorized");
   const reader = await env.DB.prepare("SELECT machine FROM readers WHERE token_hash = ?")
     .bind(await hashToken(m[1]))
     .first<{ machine: string }>();
   if (!reader) throw new HttpError(401, "unauthorized");
-  const obj = await env.CONTENT.get(screenKey(reader.machine));
+  return reader.machine;
+}
+
+// GET /v1/reader/catalog: the plugin's catalog, one row for the newest page,
+// none before the first. It exists so that the plugin has a sign-in screen;
+// choosing the row downloads the page to /sleep.bmp.
+async function readerCatalog(req: Request, env: Env): Promise<Response> {
+  const machineId = await requireReader(req, env);
+  const [machine, screen] = await Promise.all([
+    env.DB.prepare("SELECT name FROM machines WHERE id = ?").bind(machineId).first<{ name: string }>(),
+    env.CONTENT.head(screenKey(machineId)),
+  ]);
+  const items = screen ? [{ id: "newest", title: "NEWEST FAX", author: machine?.name ?? "" }] : [];
+  return json({ items });
+}
+
+// GET /v1/reader/screen.bmp, with the reader's token: the newest page. 404
+// before the first one, which leaves the reader's sleep image as it was.
+async function getScreen(req: Request, env: Env): Promise<Response> {
+  const machineId = await requireReader(req, env);
+  const obj = await env.CONTENT.get(screenKey(machineId));
   if (!obj) throw new HttpError(404, "no-screen");
   return new Response(obj.body, {
     headers: {
@@ -765,9 +912,12 @@ const ROUTES: [string, RegExp, Handler][] = [
   ],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/printed$/, (q, e, [id]) => confirm(q, e, id as string, "printed")],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
-  ["POST", /^\/v1\/machines\/([^/]+)\/reader$/, (q, e, [id]) => addReader(q, e, id as string)],
+  ["POST", /^\/v1\/reader\/pair$/, (_q, e) => startPairing(e)],
+  ["POST", /^\/v1\/reader\/pair\/poll$/, (q, e) => pollPairing(q, e)],
+  ["POST", /^\/v1\/machines\/([^/]+)\/reader\/pair$/, (q, e, [id]) => approvePairing(q, e, id as string)],
   ["DELETE", /^\/v1\/machines\/([^/]+)\/reader$/, (q, e, [id]) => removeReader(q, e, id as string)],
   ["PUT", /^\/v1\/machines\/([^/]+)\/reader\/screen$/, (q, e, [id]) => putScreen(q, e, id as string)],
+  ["GET", /^\/v1\/reader\/catalog$/, (q, e) => readerCatalog(q, e)],
   ["GET", /^\/v1\/reader\/screen\.bmp$/, (q, e) => getScreen(q, e)],
 ];
 
@@ -777,6 +927,11 @@ const PAGES = new Set(["/", "/privacy", "/terms", "/support"]);
 // A link to a person, /to/<handle>/<name> in any case. The handle is not read:
 // the page is the same for every handle, known or not.
 const PERSON = /^\/to\/[^/]+(?:\/([^/]*))?\/?$/i;
+// An e-reader's pairing code, /r/<code> in any case, from the QR the reader
+// shows. Not looked up either.
+const PAIR = /^\/r\/([^/]*)\/?$/i;
+// The CrossPoint plugin's page; its files beside it are static.
+const PLUGIN = /^\/crosspoint\/?$/;
 const WELL_KNOWN: Record<string, unknown> = {
   "/.well-known/apple-app-site-association": APPLE_APP_SITE_ASSOCIATION,
   "/.well-known/assetlinks.json": ASSET_LINKS,
@@ -793,10 +948,15 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
   const known = WELL_KNOWN[url.pathname];
   const person = PERSON.exec(url.pathname);
-  if (known !== undefined || person) {
+  const pair = PAIR.exec(url.pathname);
+  const plugin = PLUGIN.test(url.pathname);
+  if (known !== undefined || person || pair || plugin) {
     if (!site) throw new HttpError(404, "not-found");
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method-not-allowed");
-    return known !== undefined ? wellKnown(known) : personPage(linkName(person?.[1]));
+    if (known !== undefined) return wellKnown(known);
+    if (person) return personPage(linkName(person[1]));
+    if (pair) return readerPairPage(pairCode(pair[1]));
+    return pluginPage();
   }
   let pathMatched = false;
   for (const [method, re, handler] of ROUTES) {

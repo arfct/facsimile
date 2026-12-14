@@ -71,17 +71,4 @@ struct ReaderPageTests {
         #expect(page.pixels[479 * 480] == 0)
         #expect(page.pixels[481 * 480] == 255)
     }
-
-    @Test func configHoldsTheServerAndToken() throws {
-        let data = try ReaderInstaller.config(server: "https://facsimile.fyi", token: "rd_x")
-        #expect(String(decoding: data, as: UTF8.self) == #"{"server":"https://facsimile.fyi","token":"rd_x"}"#)
-    }
-
-    @Test func pluginFilesAreBundled() throws {
-        let files = try ReaderInstaller.bundledFiles()
-        #expect(files.map(\.0) == ["device.json", "README.md"])
-        let manifest = try JSONSerialization.jsonObject(with: files[0].1) as? [String: Any]
-        let events = manifest?["events"] as? [String: Any]
-        #expect(events?["sleep.enter"] != nil)
-    }
 }

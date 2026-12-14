@@ -65,23 +65,6 @@ class ReaderPageTest {
         assertEquals(0, pixel(b, 479, 799))
     }
 
-    @Test
-    fun configJsonKeepsSlashes() {
-        val text = ReaderPage.configJson("https://facsimile.fyi", "rd_abc")
-        assertEquals("{\n  \"server\": \"https://facsimile.fyi\",\n  \"token\": \"rd_abc\"\n}\n", text)
-        val o = org.json.JSONObject(text)
-        assertEquals("https://facsimile.fyi", o.getString("server"))
-        assertEquals("rd_abc", o.getString("token"))
-    }
-
-    @Test
-    fun hostFromTyping() {
-        assertEquals("crosspoint.local", ReaderPage.host(" http://CrossPoint.local/ "))
-        assertEquals("crosspoint.local", ReaderPage.host("crosspoint.local"))
-        assertEquals(null, ReaderPage.host("  "))
-        assertEquals("10.0.5.219", ReaderPage.host("http://10.0.5.219/"))
-        assertEquals("10.0.5.219:8080", ReaderPage.host("10.0.5.219:8080"))
-    }
 
     @Test
     fun narrowFaxSitsLeftOnWhite() {
