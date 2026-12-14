@@ -34,7 +34,8 @@ extension Dither {
 
     /// Dithered luminance as an image, one pixel a dot.
     static func image(_ l: Luminance, style: PhotoStyle) -> UIImage? {
-        let dots = dither(l.lum, width: l.width, height: l.height, method: style.method, levels: style.levels)
+        let dots = dither(l.lum, width: l.width, height: l.height, method: style.method,
+                          levels: style.levels, contrast: style.contrast, standard: style.standard)
         return image(dots: dots, width: l.width, height: l.height)
     }
 
@@ -94,13 +95,54 @@ extension Dither {
     // MARK: dither.js
 
     /// `lum`: luminance 0...255 per pixel, row by row. One byte per pixel, 1
-    /// for a black dot. `dither.js`'s `dither`; levels, when asked, apply to
-    /// a copy.
+    /// for a black dot. `dither.js`'s `dither`. The options, all off by
+    /// default, apply in this order: levels, contrast, standard; levels and
+    /// contrast change a copy of `lum`.
     @_optimize(speed)
-    static func dither(_ lum: [Double], width w: Int, height h: Int, method: Method, levels autoLevels: Bool) -> [UInt8] {
+    static func dither(_ lum: [Double], width w: Int, height h: Int, method: Method,
+                       levels autoLevels: Bool = false, contrast: Bool = false, standard: Bool = false) -> [UInt8] {
         precondition(lum.count == w * h, "luminance is not width × height")
         var lum = lum
         if autoLevels { levels(&lum) }
+        if contrast { crush(&lum) }
+        if !standard { return method1(lum, w, h, method) }
+        let hh = (h + 1) / 2
+        let half = method1(halveRows(lum, w, h), w, hh, method)
+        var out = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h {
+            let from = (y >> 1) * w
+            out.replaceSubrange(y * w..<(y + 1) * w, with: half[from..<from + w])
+        }
+        return out
+    }
+
+    /// High contrast: the cheap scanner of a 1990s fax. An S-curve sends
+    /// everything below 64 to black and above 192 to white; only the
+    /// midtones between are left to dither. In place.
+    @_optimize(speed)
+    static func crush(_ lum: inout [Double]) {
+        for i in 0..<lum.count {
+            let t = min(1, max(0, (lum[i] - 64) / 128))
+            lum[i] = 255 * t * t * (3 - 2 * t)
+        }
+    }
+
+    /// Standard mode: Group 3's 98 lines per inch, half the 196 of fine mode
+    /// and of a 203 dpi head. Each pair of rows is averaged, to be dithered
+    /// as one and printed twice. An odd last row stands alone.
+    @_optimize(speed)
+    static func halveRows(_ lum: [Double], _ w: Int, _ h: Int) -> [Double] {
+        let hh = (h + 1) / 2
+        var out = [Double](repeating: 0, count: w * hh)
+        for y in 0..<hh {
+            let a = 2 * y * w
+            let b = 2 * y + 1 < h ? a + w : a
+            for x in 0..<w { out[y * w + x] = (lum[a + x] + lum[b + x]) / 2 }
+        }
+        return out
+    }
+
+    private static func method1(_ lum: [Double], _ w: Int, _ h: Int, _ method: Method) -> [UInt8] {
         switch method {
         case .dbs: return dbs(lum, w, h)
         case .floydSteinberg: return diffuse(lum, w, h, floyd, 16)

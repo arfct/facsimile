@@ -29,15 +29,28 @@ enum Dither {
     }
 }
 
-/// How one attached photo turns into dots: its method, and whether its levels
-/// are stretched first. A new photo is DBS with levels off.
+/// How one attached photo turns into dots: its method and three options
+/// (photo-dithering plan, "Options"). A new photo is DBS with every option off.
 struct PhotoStyle: Hashable, Sendable {
     var method: Dither.Method = .dbs
+    /// AUTO LEVELS: stretch the darkest 1% to black and the lightest to white.
     var levels = false
+    /// HIGH CONTRAST: an S-curve sends below 64 to black and above 192 to white.
+    var contrast = false
+    /// STANDARD MODE: pairs of rows dithered as one and printed twice.
+    var standard = false
 
-    /// The `img` attributes after `src`: ` data-dither="dbs"`, and
-    /// ` data-levels` when levels are on.
+    /// The `img` attributes after `src`: ` data-dither="dbs"`, then
+    /// ` data-levels`, ` data-contrast` and ` data-standard` for each option on.
     var attributes: String {
-        " data-dither=\"\(method.rawValue)\"" + (levels ? " data-levels" : "")
+        " data-dither=\"\(method.rawValue)\""
+            + (levels ? " data-levels" : "")
+            + (contrast ? " data-contrast" : "")
+            + (standard ? " data-standard" : "")
+    }
+
+    /// The options on, for a label: "LEVELS", "CONTRAST", "STANDARD".
+    var optionNames: [String] {
+        [levels ? "LEVELS" : nil, contrast ? "CONTRAST" : nil, standard ? "STANDARD" : nil].compactMap { $0 }
     }
 }

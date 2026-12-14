@@ -1,8 +1,8 @@
 import XCTest
 
 /// The photo preview's method picker: it opens on DBS, swipes through the
-/// methods in order, AUTO LEVELS turns on, and DONE leaves the page shown as
-/// the photo's method, which the thumbnail then names. Uses the debug hooks'
+/// methods in order, the three option switches turn on, and DONE leaves the
+/// page shown and the switches as the photo's style, which the thumbnail names. Uses the debug hooks'
 /// sample photo, so it needs nothing in the library.
 final class PhotoDitherUITests: XCTestCase {
     @MainActor
@@ -29,14 +29,16 @@ final class PhotoDitherUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
 
-        let levels = app.switches["AUTO LEVELS"]
-        XCTAssertTrue(levels.exists, "no AUTO LEVELS")
-        levels.switches.firstMatch.tap()
-        XCTAssertEqual(levels.value as? String, "1", "AUTO LEVELS did not turn on")
+        for name in ["AUTO LEVELS", "HIGH CONTRAST", "STANDARD MODE"] {
+            let toggle = app.switches[name]
+            XCTAssertTrue(toggle.exists, "no \(name)")
+            toggle.switches.firstMatch.tap()
+            XCTAssertEqual(toggle.value as? String, "1", "\(name) did not turn on")
+        }
 
         app.buttons["DONE"].tap()
         let thumb = app.buttons["PHOTO 1"]
         XCTAssertTrue(thumb.waitForExistence(timeout: 5), "DONE did not return to the FAX sheet")
-        XCTAssertEqual(thumb.value as? String, "HALFTONE, AUTO LEVELS")
+        XCTAssertEqual(thumb.value as? String, "HALFTONE, AUTO LEVELS, HIGH CONTRAST, STANDARD MODE")
     }
 }

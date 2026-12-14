@@ -20,16 +20,26 @@ struct PayloadTests {
         #expect(html.hasSuffix("</article>"))
     }
 
-    /// Each photo names its method, and data-levels when levels are on.
+    /// Each photo names its method, then data-levels, data-contrast and
+    /// data-standard, in that order, for each option on.
     @Test func photosCarryTheirDithering() {
         let html = Payload.html(form: .none, re: nil, message: nil, photos: [
             PhotoStyle(method: .halftone, levels: true),
             PhotoStyle(),
             PhotoStyle(method: .floydSteinberg, levels: false),
+            PhotoStyle(method: .dbs, levels: true, contrast: true, standard: true),
+            PhotoStyle(method: .bayer, standard: true),
+            PhotoStyle(method: .atkinson, contrast: true),
         ])
-        #expect(html.contains("<img src=\"photo:0\" data-dither=\"halftone\" data-levels>\n"
-            + "<img src=\"photo:1\" data-dither=\"dbs\">\n"
-            + "<img src=\"photo:2\" data-dither=\"floyd-steinberg\">"))
+        let images = """
+            <img src="photo:0" data-dither="halftone" data-levels>
+            <img src="photo:1" data-dither="dbs">
+            <img src="photo:2" data-dither="floyd-steinberg">
+            <img src="photo:3" data-dither="dbs" data-levels data-contrast data-standard>
+            <img src="photo:4" data-dither="bayer" data-standard>
+            <img src="photo:5" data-dither="atkinson" data-contrast>
+            """
+        #expect(html.contains(images))
     }
 
     @Test func urlGoesInAsText() {

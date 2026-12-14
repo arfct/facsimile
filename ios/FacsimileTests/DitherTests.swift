@@ -11,6 +11,8 @@ struct DitherTests {
         struct Result: Decodable {
             let method: String
             let levels: Bool
+            let contrast: Bool
+            let standard: Bool
             let dots: String
         }
         let name: String
@@ -58,13 +60,38 @@ struct DitherTests {
             for result in fixture.results {
                 let method = try #require(Dither.Method(rawValue: result.method), "unknown method \(result.method)")
                 let dots = Dither.dither(fixture.lum, width: fixture.width, height: fixture.height,
-                                         method: method, levels: result.levels)
+                                         method: method, levels: result.levels,
+                                         contrast: result.contrast, standard: result.standard)
                 let packed = Self.pack(dots, width: fixture.width, height: fixture.height)
-                #expect(packed == result.dots, "\(fixture.name) \(result.method) levels \(result.levels)")
+                #expect(packed == result.dots, """
+                    \(fixture.name): \(result.method) levels \(result.levels) \
+                    contrast \(result.contrast) standard \(result.standard)
+                    """)
                 cases += 1
             }
         }
-        #expect(cases == 30)
+        #expect(cases == 75)
+    }
+
+    /// High contrast: black below 64, white above 192, smoothstep between.
+    @Test func contrastCrushesTheEnds() {
+        var lum: [Double] = [0, 63, 64, 128, 192, 193, 255]
+        Dither.crush(&lum)
+        #expect(lum == [0, 0, 0, 127.5, 255, 255, 255])
+    }
+
+    /// Standard mode prints each dithered row twice, an odd last row once.
+    @Test(arguments: Dither.Method.allCases)
+    func standardPrintsRowsTwice(method: Dither.Method) {
+        let w = 32, h = 33
+        let lum = (0..<w * h).map { i in Double((i % w) * 8 % 256) }
+        let out = Dither.dither(lum, width: w, height: h, method: method, standard: true)
+        for y in stride(from: 0, to: h - 1, by: 2) {
+            #expect(out[y * w..<(y + 1) * w] == out[(y + 1) * w..<(y + 2) * w], "row \(y)")
+        }
+        let halved = Dither.halveRows(lum, w, h)
+        #expect(halved.count == w * 17)
+        #expect(Array(halved[16 * w..<17 * w]) == Array(lum[32 * w..<33 * w]))
     }
 
     @Test func whiteStaysWhiteAndBlackStaysBlack() {

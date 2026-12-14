@@ -117,6 +117,8 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
 | `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`dbs`, `floyd-steinberg`, `atkinson`, `bayer`, `halftone`) |
 | `FACSIMILE_COMPOSE_LEVELS=1` | And AUTO LEVELS on |
+| `FACSIMILE_COMPOSE_CONTRAST=1` | And HIGH CONTRAST on |
+| `FACSIMILE_COMPOSE_STANDARD=1` | And STANDARD MODE on |
 | `FACSIMILE_COMPOSE_PREVIEW=1` | Open the first photo's black and white preview, where the methods swipe |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`

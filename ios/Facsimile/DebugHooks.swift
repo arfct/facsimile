@@ -45,6 +45,8 @@ import WidgetKit
 ///                                  in the simulator)
 ///     FACSIMILE_COMPOSE_DITHER=method  each attached photo's method (dbs, halftone, …)
 ///     FACSIMILE_COMPOSE_LEVELS=1       and AUTO LEVELS on
+///     FACSIMILE_COMPOSE_CONTRAST=1     and HIGH CONTRAST on
+///     FACSIMILE_COMPOSE_STANDARD=1     and STANDARD MODE on
 ///     FACSIMILE_COMPOSE_PREVIEW=1      the first photo's black and white preview opens
 @MainActor
 enum DebugHooks {
@@ -227,8 +229,10 @@ enum DebugHooks {
             }
         }
         let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? .dbs
-        let levels = env["FACSIMILE_COMPOSE_LEVELS"] == "1"
-        for i in content.photos.indices { content.photos[i].style = PhotoStyle(method: method, levels: levels) }
+        let style = PhotoStyle(method: method, levels: env["FACSIMILE_COMPOSE_LEVELS"] == "1",
+                               contrast: env["FACSIMILE_COMPOSE_CONTRAST"] == "1",
+                               standard: env["FACSIMILE_COMPOSE_STANDARD"] == "1")
+        for i in content.photos.indices { content.photos[i].style = style }
         return content
     }
 

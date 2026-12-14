@@ -302,6 +302,19 @@ private struct PhotoThumb: View {
         let style: PhotoStyle
     }
 
+    /// The method and an initial for each option on: "DBS +L+C+S".
+    static func caption(_ style: PhotoStyle) -> String {
+        let options = style.optionNames.map { "+" + $0.prefix(1) }.joined()
+        return style.method.displayName + (options.isEmpty ? "" : " " + options)
+    }
+
+    /// The method and the options on, as the preview's switches name them.
+    static func spoken(_ style: PhotoStyle) -> String {
+        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil,
+                       style.standard ? "STANDARD MODE" : nil].compactMap { $0 }
+        return ([style.method.displayName] + options).joined(separator: ", ")
+    }
+
     var body: some View {
         Button(action: onOpen) {
             VStack(spacing: 4) {
@@ -315,7 +328,7 @@ private struct PhotoThumb: View {
                 .frame(width: 72, height: 72)
                 .clipped()
                 .border(Color.secondary.opacity(0.4), width: 0.5)
-                Text(photo.style.method.displayName + (photo.style.levels ? " +L" : ""))
+                Text(Self.caption(photo.style))
                     .font(.system(size: 8, design: .monospaced))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -328,7 +341,7 @@ private struct PhotoThumb: View {
             Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
         }
         .accessibilityLabel("PHOTO \(index + 1)")
-        .accessibilityValue(photo.style.method.displayName + (photo.style.levels ? ", AUTO LEVELS" : ""))
+        .accessibilityValue(Self.spoken(photo.style))
         .task(id: Key(image: ObjectIdentifier(photo.image), style: photo.style)) {
             let source = photo.image, style = photo.style
             dithered = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style) }.value
@@ -338,7 +351,7 @@ private struct PhotoThumb: View {
 
 /// One photo full width, dithered at the dots it prints at, each dot sharp.
 /// It swipes between the methods, in `Dither.Method`'s order; the page shown
-/// is the photo's method, and AUTO LEVELS under it stretches its levels.
+/// is the photo's method, and the switches under it are its options.
 struct PhotoPreview: View {
     struct Item: Identifiable {
         let index: Int
@@ -352,8 +365,10 @@ struct PhotoPreview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var method: Dither.Method
     @State private var levels: Bool
+    @State private var contrast: Bool
+    @State private var standard: Bool
     @State private var luminance: Dither.Luminance?
-    /// Each method and levels, dithered once.
+    /// Each method and set of options, dithered once.
     @State private var cache: [PhotoStyle: UIImage] = [:]
 
     init(item: Item, onChange: @escaping (PhotoStyle) -> Void) {
@@ -361,9 +376,16 @@ struct PhotoPreview: View {
         self.onChange = onChange
         _method = State(initialValue: item.photo.style.method)
         _levels = State(initialValue: item.photo.style.levels)
+        _contrast = State(initialValue: item.photo.style.contrast)
+        _standard = State(initialValue: item.photo.style.standard)
     }
 
-    private var style: PhotoStyle { PhotoStyle(method: method, levels: levels) }
+    private var style: PhotoStyle { options(method) }
+
+    /// `m` with the switches as they are.
+    private func options(_ m: Dither.Method) -> PhotoStyle {
+        PhotoStyle(method: m, levels: levels, contrast: contrast, standard: standard)
+    }
 
     var body: some View {
         NavigationStack {
@@ -381,6 +403,8 @@ struct PhotoPreview: View {
                         .font(.headline.monospaced())
                         .accessibilityLabel("METHOD \(method.displayName)")
                     Toggle("AUTO LEVELS", isOn: $levels)
+                    Toggle("HIGH CONTRAST", isOn: $contrast)
+                    Toggle("STANDARD MODE", isOn: $standard)
                 }
                 .padding()
             }
@@ -404,7 +428,7 @@ struct PhotoPreview: View {
     }
 
     @ViewBuilder private func page(_ m: Dither.Method) -> some View {
-        let key = PhotoStyle(method: m, levels: levels)
+        let key = options(m)
         Group {
             if let image = cache[key] {
                 Image(uiImage: image)
