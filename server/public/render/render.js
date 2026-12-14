@@ -16,6 +16,7 @@
   const CLASSES = new Set(ALLOW.classes);
   const NAME = new RegExp(ALLOW.namePattern);
   const PHOTO = new RegExp(ALLOW.photoPattern);
+  const DITHER = new Set(ALLOW.dither);
 
   const BOARD = 384; // the design board's dots; figures in templates are in these
   const CAP = 0.712; // fitted-line height: round(size * CAP) + 2
@@ -70,6 +71,9 @@
           if (!m || Number(m[1]) >= photoCount) continue;
           el = document.createElement("img");
           el.setAttribute("data-photo", m[1]);
+          const dither = node.getAttribute("data-dither");
+          if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
+          if (node.hasAttribute("data-levels")) el.setAttribute("data-levels", "");
         } else {
           el = document.createElement(tag);
         }
@@ -467,7 +471,8 @@
     });
   }
 
-  // Atkinson dithering to 1-bit at the machine's own dots.
+  // A photo in 1-bit at the machine's own dots, dithered by the method the
+  // sender chose (dither.js), Atkinson when none is named.
   async function drawPhoto(el, url, width) {
     const img = await loadImage(url);
     const w = Math.max(1, Math.round(width));
@@ -481,34 +486,15 @@
     ctx.drawImage(img, 0, 0, w, h);
     const px = ctx.getImageData(0, 0, w, h);
     const d = px.data;
-    const lum = new Float32Array(w * h);
+    const lum = new Float64Array(w * h);
     for (let i = 0; i < w * h; i++) lum[i] = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
-    const spread = [
-      [1, 0],
-      [2, 0],
-      [-1, 1],
-      [0, 1],
-      [1, 1],
-      [0, 2],
-    ];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const old = lum[i];
-        const v = old < 128 ? 0 : 255;
-        const err = (old - v) / 8;
-        lum[i] = v;
-        for (const [dx, dy] of spread) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx >= 0 && nx < w && ny < h) lum[ny * w + nx] += err;
-        }
-      }
-    }
+    const method = el.getAttribute("data-dither") || window.facsimileDither.LEGACY;
+    const dots = window.facsimileDither.dither(lum, w, h, method, el.hasAttribute("data-levels"));
     for (let i = 0; i < w * h; i++) {
-      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = lum[i];
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = dots[i] ? 0 : 255;
       d[i * 4 + 3] = 255;
     }
+    c.setAttribute("data-dither", method);
     ctx.putImageData(px, 0, 0);
     c.className = "photo";
     c.style.width = `${w}px`;

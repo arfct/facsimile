@@ -74,6 +74,13 @@ window.facsimileBundle = {
   ],
   "namePattern": "^[a-z0-9][a-z0-9-]{0,31}$",
   "photoPattern": "^photo:([0-9]{1,2})$",
+  "dither": [
+   "dbs",
+   "floyd-steinberg",
+   "atkinson",
+   "bayer",
+   "halftone"
+  ],
   "maxChecks": 16
  },
  "forms": {
