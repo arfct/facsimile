@@ -115,6 +115,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
 | `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code
@@ -239,6 +240,10 @@ values 0 and 255.
 - Nobody has listened to the sounds.
 - The share extension was built but not driven from another app's share
   sheet. Its compose view and send code were exercised from the app.
+- ADD PHOTOS on the FAX sheet is driven by
+  `TEST_RUNNER_FACSIMILE_PICK_PHOTO=1 xcodebuild … test -only-testing:FacsimileUITests/PhotoPickerUITests`,
+  which picks the first photo in the simulator's library and opens its black
+  and white preview. No fax with a picked photo has been sent from it.
 - The small widget was not seen on a Home Screen; the medium and the large
   were. To place one on the simulator's Home Screen, where alone the glass
   tile is drawn:
