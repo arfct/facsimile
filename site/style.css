@@ -199,10 +199,6 @@ h3 {
   white-space: nowrap;
 }
 
-.soon {
-  opacity: 0.5;
-}
-
 /* The line a fax machine prints across the head of every page. */
 .tti {
   display: flex;
@@ -439,6 +435,55 @@ main > section:nth-of-type(4n + 1)::after {
   flex-wrap: wrap;
   gap: 8px 26px;
   margin: 0;
+}
+
+/* The beta buttons: a solid block of ink to press, and a dashed outline for
+   the one that is not open yet. */
+.beta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  margin: 28px 0 0;
+}
+
+.button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 13em;
+  padding: 13px 22px 12px;
+  border: 3px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.button .kind {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+}
+
+a.button:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.button.off {
+  border-style: dashed;
+  border-width: 2px;
+  padding: 14px 23px 13px;
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  cursor: not-allowed;
 }
 
 /* Figures: a capture taped to the page, with a dot screen for its shadow. */
