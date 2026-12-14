@@ -1,0 +1,29 @@
+/* 06 Page count. Report head: a black bar 21 high, white text 6 in. */
+#sheet[data-form="count"] .report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: round(calc(21 * var(--d)), 1px);
+  padding: 0 round(calc(6 * var(--d)), 1px);
+  background: #000;
+  color: #fff;
+  white-space: pre;
+}
+#sheet[data-form="count"] .report-head > :first-child {
+  font-family: var(--flex);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.08em;
+}
+#sheet[data-form="count"] .report-head > :last-child {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: calc(10 * var(--d));
+}
+#sheet[data-form="count"] .g2 {
+  height: round(calc(2 * var(--d)), 1px);
+}
+#sheet[data-form="count"] .re {
+  display: block;
+}

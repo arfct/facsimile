@@ -35,9 +35,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,8 +108,10 @@ fun unclaimed(recipient: Recipient): String =
     if (recipient.handle != null) "NO MACHINE HAS THE HANDLE ${recipient.handle}." else "NO MACHINE HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
 
 /**
- * The FAX sheet: TO, FORM, RE and the message. The in-app FAX button and the
- * share target both open it. It renders nothing; the receiving machine does.
+ * The FAX sheet: TO, RE, FORM and the message. The in-app FAX button and the
+ * share target both open it. FORM is a pager of cover previews drawn with the
+ * bundled renderer ([CoverPager]); the fax itself is rendered by the
+ * receiving machine.
  */
 @Composable
 fun ComposeSheet(
@@ -128,14 +127,16 @@ fun ComposeSheet(
     val recents = remember { machine.store.recentRecipients() }
     var recipient by remember {
         mutableStateOf(
-            initial ?: initialTo?.let { to ->
+            initial ?: (if (BuildConfig.DEBUG) DebugHooks.Compose.to else null) ?: initialTo?.let { to ->
                 recents.firstOrNull { it.number == to } ?: machine.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
             } ?: recents.firstOrNull(),
         )
     }
-    var form by remember { mutableStateOf(FaxForm.NONE) }
-    var re by remember { mutableStateOf("") }
-    var typed by remember { mutableStateOf("") }
+    // A debug build opens on the form, RE and message of the launch extras (DebugHooks.Compose).
+    val debug = if (BuildConfig.DEBUG) DebugHooks.Compose else null
+    var form by remember { mutableStateOf(debug?.form ?: FaxForm.NONE) }
+    var re by remember { mutableStateOf(debug?.re.orEmpty()) }
+    var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS)) }
@@ -230,21 +231,6 @@ fun ComposeSheet(
                 }
             }
             HorizontalDivider()
-            SectionLabel("FORM")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                FaxForm.entries.forEachIndexed { i, f ->
-                    SegmentedButton(
-                        selected = form == f,
-                        onClick = { form = f },
-                        shape = SegmentedButtonDefaults.itemShape(i, FaxForm.entries.size),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = Palette.ink,
-                            activeContentColor = Palette.paper,
-                        ),
-                        icon = {},
-                    ) { Text(f.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                }
-            }
             OutlinedTextField(
                 value = re,
                 onValueChange = { re = it },
@@ -252,6 +238,13 @@ fun ComposeSheet(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            SectionLabel("FORM")
+            CoverPager(
+                form = form,
+                onForm = { form = it },
+                input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
+                photos = photos,
             )
             SectionLabel("MESSAGE")
             if (typesMessage) {

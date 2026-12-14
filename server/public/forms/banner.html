@@ -1,0 +1,38 @@
+<!-- 02 Banner and grid: ruled form, the title white on a band, a cell grid.
+     Board frame "02 Banner and grid". Mapped: TO/FAX to to.name/to.number,
+     FROM/FAX to from.name/from.number (printed as the renderer formats them,
+     with the country code), DATE/TIME to {day}/{time}, PAGES/REF to
+     {pages}/{ref}, RE to the h1, COMMENTS to the message. Check boxes: urgent,
+     reply, review, comment. The notice's page count is {pages}. Cell labels
+     are 10, not the board's 8 (smallest-size rule).
+     The reply check box prints the sender's link, as on 01 and 10. -->
+<template>
+<div class="fit" data-fit="{tti}" data-wght="560" data-size="17" data-opsz="30"></div>
+<div class="g8"></div>
+<div class="band"><div class="fit" data-fit="FACSIMILE TRANSMISSION" data-wght="800" data-size="32" data-opsz="144"></div></div>
+<div class="grid">
+<div class="grid-row"><div class="cell"><div class="cell-label">TO</div><div class="cell-value" data-text="{to.name}"></div></div><div class="cell"><div class="cell-label">FAX</div><div class="cell-value" data-text="{to.number}"></div></div></div>
+<div class="grid-row"><div class="cell"><div class="cell-label">FROM</div><div class="cell-value" data-text="{from.name}"></div></div><div class="cell"><div class="cell-label">FAX</div><div class="cell-value" data-text="{from.number}"></div></div></div>
+<div class="grid-row"><div class="cell"><div class="cell-label">DATE</div><div class="cell-value" data-text="{day}"></div></div><div class="cell"><div class="cell-label">TIME</div><div class="cell-value" data-text="{time}"></div></div></div>
+<div class="grid-row"><div class="cell"><div class="cell-label">PAGES</div><div class="cell-value" data-text="{pages}"></div></div><div class="cell"><div class="cell-label">REF</div><div class="cell-value" data-text="{ref}"></div></div></div>
+<div class="cell" data-if="re"><div class="cell-label">RE</div><div class="cell-value" data-slot="re"></div></div>
+<div class="cell comments"><div class="cell-label">COMMENTS</div><div class="message" data-slot="message"></div></div>
+</div>
+<div class="g12"></div>
+<div class="checks">
+<div class="check" data-check="urgent"><span>URGENT</span></div>
+<div class="check" data-check="reply"><span>PLEASE REPLY</span></div>
+<div class="check" data-check="review"><span>FOR REVIEW</span></div>
+<div class="check" data-check="comment"><span>PLEASE COMMENT</span></div>
+</div>
+<div class="g12"></div>
+<div class="r1"></div>
+<div class="g6"></div>
+<div class="notice center" data-text="IF YOU DID NOT RECEIVE ALL {pages} PAGES, FAX BACK."></div>
+<div class="g10"></div>
+<div class="link" data-if="link"><canvas class="qr"></canvas><div class="link-text" data-text="{link.text}"></div></div>
+<div class="g16" data-if="link"></div>
+<div><canvas class="chart"></canvas></div>
+<div class="g5"></div>
+<div class="caption" data-text="END OF COVER  /  PAGE {page} OF {pages}"></div>
+</template>

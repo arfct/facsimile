@@ -1,0 +1,7 @@
+/* 09 Three-line poster. Dashed rule: 2 dots high, 6 on and 4 off, 366 long so
+   it ends on a dash. */
+#sheet[data-form="poster"] .dashed {
+  width: calc(366 * var(--d));
+  height: round(calc(2 * var(--d)), 1px);
+  background: repeating-linear-gradient(90deg, #000 0 calc(6 * var(--d)), #fff calc(6 * var(--d)) calc(10 * var(--d)));
+}
