@@ -35,7 +35,7 @@ survived a power cycle.
 |---|---|---|---|---|
 | `cutterAlarm` | `E0` | Cutter with Alarm | Yes, 4,2,3 | Off, shown as `No` |
 | `idleAlarm` | `E2` | Cutter idle Alarm | Yes, 10,3,25 | Off, shown as `No` |
-| `intelligentAlarm` | `BC 13 14` | none | not known | Beep off, LED on; accepted, not shown anywhere |
+| `intelligentAlarm` | `BC 13 14` | none | not known | Beep off, LED off (`00`, sent over port 9100; restarted and back in 5.7 s); not shown anywhere |
 | `dipSwitches` | `BF` | Beeper enable and four others | `0A` | `08` sent (beeper off); Nicholas: "I think master beeper worked" |
 | `density` | `13 14` | Density Level | 5 | Not sent |
 
