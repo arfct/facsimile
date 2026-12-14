@@ -48,8 +48,8 @@ export async function markSent(env: Env, tid: string, attempts: number): Promise
 }
 
 // Ends a transmission as OK or FAIL. When no transmission of the fax is still
-// queued or sent, the fax is deleted: its HTML and photos from R2, and every
-// row about it from D1.
+// queued or sent, and it is held for no unclaimed address, the fax is
+// deleted: its HTML and photos from R2, and every row about it from D1.
 export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reason: string | null): Promise<void> {
   const now = Date.now();
   const row = await env.DB.prepare(
@@ -65,7 +65,10 @@ export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reaso
 // Keeps only the fax's ID and reference number, in fax_ids, until HOLD_MS
 // after it was sent: no sender, recipient, machine or outcome.
 export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
-  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM transmissions WHERE fax_id = ? AND state != 'done'")
+  const open = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM transmissions WHERE fax_id = ?1 AND state != 'done')
+          + (SELECT COUNT(*) FROM pending WHERE fax_id = ?1) AS n`,
+  )
     .bind(faxId)
     .first<{ n: number }>();
   if (open && open.n > 0) return;
@@ -79,6 +82,7 @@ export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
       "INSERT OR IGNORE INTO fax_ids (id, seq, created) SELECT id, seq, created FROM faxes WHERE id = ?",
     ).bind(faxId),
     env.DB.prepare("DELETE FROM transmissions WHERE fax_id = ?").bind(faxId),
+    env.DB.prepare("DELETE FROM pending WHERE fax_id = ?").bind(faxId),
     env.DB.prepare("DELETE FROM photos WHERE id IN (SELECT photo_id FROM fax_photos WHERE fax_id = ?)").bind(faxId),
     env.DB.prepare("DELETE FROM fax_photos WHERE fax_id = ?").bind(faxId),
     env.DB.prepare("DELETE FROM faxes WHERE id = ?").bind(faxId),

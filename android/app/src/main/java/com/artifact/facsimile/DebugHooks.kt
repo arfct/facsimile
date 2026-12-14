@@ -47,8 +47,10 @@ import org.json.JSONObject
  *     roll=sent            open the roll on SENT
  *     form=stamp           open the FAX sheet on that form (a FaxForm raw value)
  *     re=… message=…       fill the FAX sheet's RE and MESSAGE
+ *     to=NUMBER to_name=…  open the FAX sheet to that recipient
  *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
  *                          the next page, as if held mid-swipe
+ *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
  *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
@@ -62,9 +64,14 @@ object DebugHooks {
         var re: String? = null
         var message: String? = null
         var swipe: Float? = null
+        var to: Recipient? = null
     }
 
     var skipSetup = false
+        private set
+
+    /** The sample photos the FAX sheet opens with (`compose_photos`); none outside debug runs. */
+    var composePhotos: List<Bitmap> = emptyList()
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -73,6 +80,18 @@ object DebugHooks {
     fun code(extra: String?, emulator: Boolean = isEmulator()): String? = extra ?: if (emulator) DEV_CODE else null
 
     const val DEV_CODE = "000000"
+
+    /** Bars of black on white, as in the sent fixtures, each photo a different count. */
+    fun samplePhotos(n: Int): List<Bitmap> = (0 until n.coerceIn(0, SharedContent.MAX_PHOTOS)).map { k ->
+        val bitmap = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint().apply { color = Color.BLACK }
+        for (i in 0 until 3 + k * 2) {
+            canvas.drawRect(40f + i * 70, 60f + i * 30, 84f + i * 70, 540f, paint)
+        }
+        bitmap
+    }
 
     fun isEmulator(): Boolean =
         Build.HARDWARE in setOf("ranchu", "goldfish") ||
@@ -90,6 +109,8 @@ object DebugHooks {
         Compose.re = e("re")
         Compose.message = e("message")
         Compose.swipe = e("form_swipe")?.toFloatOrNull()
+        Compose.to = e("to")?.let { Recipient(e("to_name"), it) }
+        composePhotos = samplePhotos(e("compose_photos")?.toIntOrNull() ?: 0)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))

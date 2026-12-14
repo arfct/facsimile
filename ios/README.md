@@ -111,11 +111,13 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
 | `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
+| `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
 | `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's FORM pager that far towards the next page, as if held mid-swipe |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
 | `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|compose\|picker\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page), the FAX sheet, the FAX sheet's TO picker, or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code
@@ -261,6 +263,10 @@ values 0 and 255.
 - Nobody has listened to the sounds.
 - The share extension was built but not driven from another app's share
   sheet. Its compose view and send code were exercised from the app.
+- ADD PHOTOS on the FAX sheet is driven by
+  `TEST_RUNNER_FACSIMILE_PICK_PHOTO=1 xcodebuild … test -only-testing:FacsimileUITests/PhotoPickerUITests`,
+  which picks the first photo in the simulator's library and opens its black
+  and white preview. No fax with a picked photo has been sent from it.
 - The small widget was not seen on a Home Screen; the medium and the large
   were. To place one on the simulator's Home Screen, where alone the glass
   tile is drawn:

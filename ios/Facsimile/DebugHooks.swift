@@ -25,6 +25,7 @@ import WidgetKit
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
 ///     FACSIMILE_FORM=stamp         open the FAX sheet on that form (ShareUI/ComposeView.swift)
 ///     FACSIMILE_RE, FACSIMILE_MESSAGE   fill the FAX sheet's RE and MESSAGE
+///     FACSIMILE_TO, FACSIMILE_TO_NAME   open the FAX sheet to that number and name
 ///     FACSIMILE_FORM_SWIPE=0.5     hold the FORM pager mid-swipe (ShareUI/CoverPreview.swift)
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
 ///                                  as if they had arrived, no server needed
@@ -43,6 +44,7 @@ import WidgetKit
 ///     FACSIMILE_SHOW=setup|machine|add-machine|reader|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
+///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -201,6 +203,20 @@ enum DebugHooks {
         case "widgets-short": showWidgets(short: true)
         default: break
         }
+    }
+
+    /// The FAX sheet's content: `FACSIMILE_COMPOSE_PHOTOS` sample photos,
+    /// bars of black as in the sent fixtures, each a different count.
+    static func composeContent() -> SharedContent {
+        let n = min(SharedContent.maxPhotos, Int(env["FACSIMILE_COMPOSE_PHOTOS"] ?? "") ?? 0)
+        let images = (0..<max(0, n)).map { k in
+            UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { ctx in
+                UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+                UIColor.black.setFill()
+                for i in 0..<(3 + k * 2) { ctx.fill(CGRect(x: 40 + i * 70, y: 60 + i * 30, width: 44, height: 480 - i * 30)) }
+            }
+        }
+        return SharedContent(images: images)
     }
 
     static func fixtureURLs() -> [URL] {

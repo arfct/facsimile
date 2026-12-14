@@ -68,6 +68,8 @@ data class CoverInput(
     val re: String,
     val message: String,
     val photoCount: Int,
+    /** The photos attached, by identity, so a photo swapped for another redraws. */
+    val photoIds: List<Int> = emptyList(),
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
     fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
@@ -87,7 +89,7 @@ data class CoverInput(
     }
 
     companion object {
-        fun of(recipient: Recipient?, config: MachineConfig?, re: String, message: String, photoCount: Int) = CoverInput(
+        fun of(recipient: Recipient?, config: MachineConfig?, re: String, message: String, photos: List<Bitmap>) = CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
@@ -95,7 +97,8 @@ data class CoverInput(
             fromHandle = config?.handle,
             re = re,
             message = message,
-            photoCount = photoCount,
+            photoCount = photos.size,
+            photoIds = photos.map { System.identityHashCode(it) },
         )
     }
 }
@@ -105,7 +108,7 @@ data class CoverInput(
  * shown and its neighbours) are drawn, one at a time, the page shown first,
  * with [FaxRenderer] and the bundled renderer page; the rest are dropped.
  */
-class CoverPreviews(private val context: Context, private val scope: CoroutineScope, private val images: List<Bitmap>) {
+class CoverPreviews(private val context: Context, private val scope: CoroutineScope) {
     /** The sheet for each drawn form, 1-bit, one pixel per dot. */
     val sheets = mutableStateMapOf<FaxForm, ImageBitmap>()
     val failed = mutableStateMapOf<FaxForm, Boolean>()
@@ -114,11 +117,14 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
     private var input: CoverInput? = null
     private var wanted: List<FaxForm> = emptyList()
     private var running = false
-    private var photos: List<String>? = null
+    /** The attached photos as the renderer takes them (JPEG data URLs, scaled as sent), kept with the bitmap. */
+    private var encoded: List<Pair<Bitmap, String?>> = emptyList()
+    private var attached: List<Bitmap> = emptyList()
     private val date = Instant.now()
 
-    /** Asks for [current] and its neighbours to be drawn from [input]. */
-    fun show(current: FaxForm, input: CoverInput) {
+    /** Asks for [current] and its neighbours to be drawn from [input], with the [photos] attached. */
+    fun show(current: FaxForm, input: CoverInput, photos: List<Bitmap>) {
+        attached = photos
         val all = FaxForm.entries
         val i = current.ordinal
         val order = mutableListOf(current)
@@ -156,9 +162,14 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     private suspend fun draw(form: FaxForm, input: CoverInput) {
         try {
-            val photos = photos ?: withContext(Dispatchers.Default) {
-                images.mapNotNull { ImageScaler.jpeg(it) }.map { FaxRenderer.dataUrl(it, "image/jpeg") }
-            }.also { photos = it }
+            val done = encoded
+            encoded = withContext(Dispatchers.Default) {
+                attached.map { image ->
+                    done.firstOrNull { it.first === image }
+                        ?: (image to ImageScaler.jpeg(image)?.let { FaxRenderer.dataUrl(it, "image/jpeg") })
+                }
+            }
+            val photos = encoded.mapNotNull { it.second }
             val result = FaxRenderer.render(context, input.transmission(form, date), photos, DOTS)
             drawnFrom[form] = input
             failed.remove(form)
@@ -191,12 +202,13 @@ private val SHEET_HEIGHT = 420.dp
  * tall sheet, with the form's name under it. As iOS's `CoverPager`.
  */
 @Composable
-fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, images: List<Bitmap>) {
+fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, photos: List<Bitmap>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val previews = remember { CoverPreviews(context.applicationContext, scope, images) }
+    val previews = remember { CoverPreviews(context.applicationContext, scope) }
     val pager = rememberPagerState(initialPage = form.ordinal) { FaxForm.entries.size }
     val latestInput by rememberUpdatedState(input)
+    val latestPhotos by rememberUpdatedState(photos)
     var started by remember { mutableStateOf(false) }
 
     // The page shown is the form; a page change draws it (and its neighbours) at once.
@@ -204,14 +216,14 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, imag
         snapshotFlow { pager.currentPage }.collect { page ->
             val f = FaxForm.entries[page]
             onForm(f)
-            previews.show(f, latestInput)
+            previews.show(f, latestInput, latestPhotos)
             started = true
         }
     }
     // Typing redraws after a pause.
     LaunchedEffect(input) {
         if (started) delay(400)
-        previews.show(FaxForm.entries[pager.currentPage], input)
+        previews.show(FaxForm.entries[pager.currentPage], input, latestPhotos)
     }
     // A tap on a dot.
     LaunchedEffect(form) {

@@ -12,6 +12,8 @@ struct CoverInput: Equatable, Sendable {
     var re: String
     var message: String
     var photoCount: Int
+    /// The photos attached, by identity, so a photo swapped for another redraws.
+    var photoIDs: [ObjectIdentifier]
 
     @MainActor
     init(composer: Composer) {
@@ -27,6 +29,7 @@ struct CoverInput: Equatable, Sendable {
         re = composer.re
         message = composer.message
         photoCount = composer.content.images.count
+        photoIDs = composer.content.images.map(ObjectIdentifier.init)
     }
 
     /// The transmission `render()` takes, for `form`. The ref is empty: the
@@ -66,7 +69,10 @@ final class CoverPreviews {
     @ObservationIgnored private var input: CoverInput?
     @ObservationIgnored private var wanted: [FaxForm] = []
     @ObservationIgnored private var running = false
-    @ObservationIgnored private let photos: [String]
+    /// The attached photos as the renderer takes them, JPEG data URLs as the
+    /// sender scales them, kept with the image so an identity is not reused.
+    @ObservationIgnored private var encoded: [(image: UIImage, url: String)] = []
+    @ObservationIgnored private var attached: [UIImage] = []
     @ObservationIgnored private let date = Date()
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
@@ -75,12 +81,12 @@ final class CoverPreviews {
     /// How many pages either side of the one shown are drawn ahead.
     static let reach = 1
 
-    init(images: [UIImage]) {
-        photos = images.compactMap { ImageScaler.jpeg($0) }.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
-    }
+    init() {}
 
-    /// Asks for `current` and its neighbours to be drawn from `input`.
-    func show(_ current: FaxForm, input: CoverInput) {
+    /// Asks for `current` and its neighbours to be drawn from `input`, with
+    /// the photos attached (the transmission draws them after the cover).
+    func show(_ current: FaxForm, input: CoverInput, photos: [UIImage]) {
+        attached = photos
         let all = FaxForm.allCases
         let i = all.firstIndex(of: current) ?? 0
         var order = [current]
@@ -112,6 +118,15 @@ final class CoverPreviews {
         }
     }
 
+    private func photoURLs() -> [String] {
+        encoded = attached.map { image in
+            if let done = encoded.first(where: { $0.image === image }) { return done }
+            let url = ImageScaler.jpeg(image).map { "data:image/jpeg;base64,\($0.base64EncodedString())" } ?? ""
+            return (image, url)
+        }
+        return encoded.map(\.url).filter { !$0.isEmpty }
+    }
+
     private func draw(_ form: FaxForm, input: CoverInput) async {
         // The extension has no app window to lend; wait for the sheet's own.
         var tries = 0
@@ -121,7 +136,7 @@ final class CoverPreviews {
         }
         do {
             let result = try await FaxRenderer.shared.render(
-                transmission: input.transmission(form: form, date: date), photos: photos, dots: Self.dots,
+                transmission: input.transmission(form: form, date: date), photos: photoURLs(), dots: Self.dots,
                 in: window)
             drawnFrom[form] = input
             failed.remove(form)
@@ -188,15 +203,15 @@ struct CoverPager: View {
         .task(id: input) {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            previews.show(composer.form, input: input)
+            previews.show(composer.form, input: input, photos: composer.content.images)
         }
         .onChange(of: composer.form) { _, form in
-            previews.show(form, input: input)
+            previews.show(form, input: input, photos: composer.content.images)
             if position.viewID(type: FaxForm.self) != form {
                 withAnimation { position.scrollTo(id: form) }
             }
         }
-        .onAppear { previews.show(composer.form, input: input) }
+        .onAppear { previews.show(composer.form, input: input, photos: composer.content.images) }
         #if DEBUG
         .task { await debugSwipe() }
         #endif
