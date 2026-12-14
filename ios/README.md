@@ -109,6 +109,10 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
 | `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
+| `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
+| `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
+| `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
+| `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's FORM pager that far towards the next page, as if held mid-swipe |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |

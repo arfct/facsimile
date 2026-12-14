@@ -97,6 +97,22 @@
 
   const pad2 = (n) => String(n).padStart(2, "0");
 
+  // A count from 1 to 99 in words, for the one slogan that spells it out
+  // (PAGE ONE OF THREE on 06, docs/design/wording.md, "Mechanics").
+  const ONES = ["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN"].concat([
+    "ELEVEN",
+    "TWELVE",
+    "THIRTEEN",
+    "FOURTEEN",
+    "FIFTEEN",
+    "SIXTEEN",
+    "SEVENTEEN",
+    "EIGHTEEN",
+    "NINETEEN",
+  ]);
+  const TENS = ["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY"];
+  const words = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? `-${ONES[n % 10]}` : ""}`);
+
   // An email address prints where the number would, upper-cased. One longer
   // than ADDRESS_MAX keeps its start and its end around an ellipsis, so it
   // stays inside the FAX NO. field and the TTI line at every width.
@@ -122,8 +138,10 @@
     const ok = !Number.isNaN(date.getTime());
     const day = ok ? `${pad2(date.getDate())} ${MONTHS[date.getMonth()]} ${date.getFullYear()}` : "";
     const time = ok ? `${pad2(date.getHours())}:${pad2(date.getMinutes())}` : "";
-    const pages = pad2(Math.max(1, Math.min(99, Number(t.pages) || 1)));
-    const page = pad2(Math.max(1, Math.min(99, Number(t.page) || 1)));
+    const pagesN = Math.max(1, Math.min(99, Number(t.pages) || 1));
+    const pageN = Math.max(1, Math.min(99, Number(t.page) || 1));
+    const pages = pad2(pagesN);
+    const page = pad2(pageN);
     const from = t.from || {};
     const to = t.to || {};
     const up = (s) => String(s || "").toUpperCase();
@@ -135,8 +153,15 @@
       "to.number": formatNumber(to.number),
       day,
       date: `${day}  ${time}`,
+      time,
+      start: ok ? `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${time}` : "",
       pages,
       page,
+      "pages.n": String(pagesN),
+      "page.n": String(pageN),
+      "pages.word": words(pagesN),
+      "page.word": words(pageN),
+      "pages.unit": pagesN === 1 ? "PAGE" : "PAGES",
     };
     v.link = formatLink(from.handle, from.name);
     v.tti = `${day} ${time}   FROM: ${v["from.name"]}  ${v["from.number"]}   P.${page}/${pages}`;

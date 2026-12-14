@@ -48,19 +48,33 @@ import org.json.JSONObject
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
- *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
+ *     form=stamp           open the FAX sheet on that form (a FaxForm raw value)
+ *     re=… message=…       fill the FAX sheet's RE and MESSAGE
+ *     to=NUMBER to_name=…  open the FAX sheet to that recipient
+ *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
+ *                          the next page, as if held mid-swipe
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
  *     compose_preview=n    and with photo n (from 1) open large, on its method's page
  *     compose_dither=name  the sample photos' dither method (dbs, halftone, …; default dbs)
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
  *     compose_standard=1   the sample photos' STANDARD MODE on
+ *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
  * See android/README.md.
  */
 object DebugHooks {
+    /** What the next FAX sheet opens with (the form, re, message and form_swipe extras). */
+    object Compose {
+        var form: FaxForm? = null
+        var re: String? = null
+        var message: String? = null
+        var swipe: Float? = null
+        var to: Recipient? = null
+    }
+
     var skipSetup = false
         private set
 
@@ -117,6 +131,11 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the machine and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        Compose.form = FaxForm.of(e("form"))
+        Compose.re = e("re")
+        Compose.message = e("message")
+        Compose.swipe = e("form_swipe")?.toFloatOrNull()
+        Compose.to = e("to")?.let { Recipient(e("to_name"), it) }
         composePhotos = samplePhotos(e("compose_photos")?.toIntOrNull() ?: 0)
         composeDither = Dither.Choice(
             Dither.Method.fromWire(e("compose_dither")) ?: Dither.Method.DEFAULT,

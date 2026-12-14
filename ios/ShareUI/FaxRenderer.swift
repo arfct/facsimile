@@ -3,9 +3,15 @@ import UIKit
 import WebKit
 
 /// Draws a transmission with the renderer page bundled from `server/public/`
-/// (plan, "The renderer"), in a web view kept in the app's window under
-/// everything else, and returns the sheet as a thresholded 1-bit bitmap,
-/// one pixel per CSS pixel.
+/// (plan, "The renderer"), in a web view kept in a window under everything
+/// else, and returns the sheet as a thresholded 1-bit bitmap, one pixel per
+/// CSS pixel.
+///
+/// It lives in ShareUI so the share extension draws its cover previews with
+/// the same code (and the same bundled page) as the app draws faxes. It does
+/// not reach for `UIApplication.shared`, which an extension may not use: the
+/// app sets `windowProvider` at launch, and a caller with a view of its own
+/// (the compose sheet's preview) passes that view's window.
 @MainActor
 final class FaxRenderer: NSObject {
     static let shared = FaxRenderer()
@@ -46,17 +52,23 @@ final class FaxRenderer: NSObject {
         publicFolder?.appendingPathComponent("render/index.html")
     }
 
+    /// The window to draw in when a caller passes none. The app sets it at
+    /// launch; the share extension leaves it nil and passes its own window.
+    static var windowProvider: (@MainActor () -> UIWindow?)?
+
     private var webView: WKWebView?
     private var loadContinuation: CheckedContinuation<Void, Error>?
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     /// Renders one transmission. Calls are served one at a time.
-    func render(transmission: [String: Any], photos: [String], dots: Int = 384, timeout: Duration = .seconds(20)) async throws -> Result {
+    /// `window`, when given, holds the web view instead of `windowProvider`'s.
+    func render(transmission: [String: Any], photos: [String], dots: Int = 384, timeout: Duration = .seconds(20),
+                in window: UIWindow? = nil) async throws -> Result {
         await acquire()
         defer { release() }
         let started = Date()
-        let webView = try makeWebView(width: dots)
+        let webView = try makeWebView(width: dots, in: window)
         try await load(webView)
 
         let options: [String: Any] = ["dots": dots, "photos": photos]
@@ -84,13 +96,13 @@ final class FaxRenderer: NSObject {
         webView.layoutIfNeeded()
         try? await Task.sleep(for: .milliseconds(80))
 
-        let screenScale = webView.window?.screen.scale ?? 3
+        // Capture at the screen's scale (no snapshotWidth): WebKit's own
+        // downscale to one pixel per CSS pixel greys out strokes thinner than
+        // a pixel, which the cut at 128 then drops ("RLAD AND KLEP").
+        // Threshold.bitmap averages each block of pixels into a dot instead.
         let config = WKSnapshotConfiguration()
         config.rect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
         config.afterScreenUpdates = true
-        // snapshotWidth is in points; the image comes back at the screen's
-        // scale, so this asks for `width` pixels.
-        config.snapshotWidth = NSNumber(value: Double(width) / Double(screenScale))
         let shot: UIImage
         do {
             shot = try await webView.takeSnapshot(configuration: config)
@@ -122,8 +134,8 @@ final class FaxRenderer: NSObject {
 
     // MARK: Web view
 
-    private func makeWebView(width: Int) throws -> WKWebView {
-        guard let holder = Self.window() else { throw Failure.noWindow }
+    private func makeWebView(width: Int, in window: UIWindow? = nil) throws -> WKWebView {
+        guard let holder = window ?? Self.windowProvider?() else { throw Failure.noWindow }
         webView?.removeFromSuperview()
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "facsimile")
@@ -133,6 +145,16 @@ final class FaxRenderer: NSObject {
         view.backgroundColor = .white
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.isScrollEnabled = false
+        // iOS 26 fades and blurs a scroll view's content under its top and
+        // bottom edges, and the snapshot includes it: the sheet's first lines
+        // (the timestamp line, the stamp's "FAX FOR") came out grey and were
+        // cut to nothing.
+        if #available(iOS 26.0, *) {
+            view.scrollView.topEdgeEffect.isHidden = true
+            view.scrollView.bottomEdgeEffect.isHidden = true
+            view.scrollView.leftEdgeEffect.isHidden = true
+            view.scrollView.rightEdgeEffect.isHidden = true
+        }
         view.navigationDelegate = self
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
@@ -155,23 +177,6 @@ final class FaxRenderer: NSObject {
             webView.loadFileURL(page, allowingReadAccessTo: folder)
         }
     }
-
-    private static func window() -> UIWindow? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        if let key = scenes.flatMap(\.windows).first(where: \.isKeyWindow) { return key }
-        if let any = scenes.flatMap(\.windows).first { return any }
-        // Launched in the background with no window: make one on the scene.
-        if let scene = scenes.first {
-            let own = UIWindow(windowScene: scene)
-            own.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
-            own.isHidden = false
-            Self.ownWindow = own
-            return own
-        }
-        return nil
-    }
-
-    private static var ownWindow: UIWindow?
 
     private static func describe(_ error: Error) -> String {
         let ns = error as NSError

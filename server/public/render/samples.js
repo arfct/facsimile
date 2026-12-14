@@ -50,6 +50,42 @@
         `<article data-form="stamp" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
       ),
     },
+    banner: {
+      transmission: t(
+        "Nicholas",
+        `<article data-form="banner" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
+    },
+    urgent: {
+      transmission: t(
+        "Nicholas",
+        `<article data-form="urgent" data-checks="reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
+    },
+    light: {
+      transmission: t("Nicholas", `<article data-form="light"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    count: {
+      transmission: t("Nicholas", `<article data-form="count"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    inverse: {
+      transmission: t("Ines", `<article data-form="inverse"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    attention: {
+      transmission: t("Bartholomew", `<article data-form="attention"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    poster: {
+      transmission: t("Alastair", `<article data-form="poster"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    routing: {
+      transmission: t("Jonathan", `<article data-form="routing"><h1>Dinner at ours</h1>${message}</article>`),
+    },
+    phone: {
+      transmission: t(
+        "Josh",
+        `<article data-form="phone" data-checks="faxed reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
+    },
     "stamp-long-link": {
       transmission: t(
         "Mike",

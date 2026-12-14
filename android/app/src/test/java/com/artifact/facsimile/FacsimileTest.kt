@@ -44,6 +44,28 @@ class ContactsFilterTest {
 
 /** The same cases as ios/FacsimileTests. Numbers are 555 numbers. */
 class PayloadTest {
+    @Test fun formsInBoardOrder() {
+        assertEquals(
+            listOf("none", "standard", "banner", "urgent", "light", "addressed", "count",
+                "inverse", "attention", "poster", "stamp", "routing", "phone"),
+            FaxForm.entries.map { it.raw },
+        )
+        assertEquals(
+            listOf("NONE", "STANDARD", "BANNER", "URGENT", "LIGHT", "ADDRESSED", "PAGE COUNT",
+                "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT"),
+            FaxForm.entries.map { it.label },
+        )
+        assertEquals(null, FaxForm.NONE.dataForm)
+        assertEquals(FaxForm.PHONE, FaxForm.of("phone"))
+    }
+
+    @Test fun everyFormNamesItsSheet() {
+        for (form in FaxForm.entries.filter { it != FaxForm.NONE }) {
+            val html = Payload.html(form, "Re", "Hi", 0)
+            assertTrue(form.raw, html.startsWith("<article data-form=\"${form.raw}\">"))
+        }
+    }
+
     @Test fun escapesText() {
         val html = Payload.html(FaxForm.STAMP, "Fish & <chips>", "\"Hi\" it's\n<b>me</b>", 0)
         assertTrue(html.contains("<article data-form=\"stamp\">"))

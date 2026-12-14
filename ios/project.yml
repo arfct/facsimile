@@ -150,6 +150,11 @@ targets:
           - "Info.plist"
       - path: Shared
       - path: ShareUI
+      # The renderer page again, for the compose sheet's cover previews
+      # (ShareUI/CoverPreview.swift draws them with ShareUI/FaxRenderer.swift).
+      - path: ../server/public
+        type: folder
+        buildPhase: resources
     entitlements:
       path: FacsimileShare/FacsimileShare.entitlements
       properties:

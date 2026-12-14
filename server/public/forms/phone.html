@@ -1,0 +1,45 @@
+<!-- 12 While you were out: phone message pad. Board frame "12 While you were out
+     / JOSH". Mapped: JOSH to {to.name}; MARGOT SENT A FAX to from.name; DATE
+     {day} and TIME {time}. Check boxes: faxed (FAXED), reply (PLEASE FAX
+     BACK), again (WILL FAX AGAIN), urgent (URGENT).
+     The reply check box prints the sender's link, as on 01 and 10. -->
+<template>
+<div class="fit" data-fit="{tti}" data-wght="560" data-size="17" data-opsz="30"></div>
+<div class="g8"></div>
+<div class="r3"></div>
+<div class="g10"></div>
+<div class="fit" data-fit="WHILE YOU WERE OUT" data-wght="800" data-size="30" data-opsz="144"></div>
+<div class="g10"></div>
+<div class="r1"></div>
+<div class="g8"></div>
+<div class="label">TO</div>
+<div class="g8"></div>
+<div class="fit" data-fit="{to.name}" data-wght="200" data-size="96" data-grow="130" data-opsz="144"></div>
+<div class="g16"></div>
+<div class="fit" data-fit="{from.name} SENT A FAX" data-wght="600" data-size="30" data-opsz="144"></div>
+<div class="g10"></div>
+<div class="split"><span data-text="DATE {day}"></span><span data-text="TIME {time}"></span></div>
+<div class="g8"></div>
+<div class="r1"></div>
+<div class="g10"></div>
+<div class="checks">
+<div class="check" data-check="faxed"><span>FAXED</span></div>
+<div class="check" data-check="reply"><span>PLEASE FAX BACK</span></div>
+<div class="check" data-check="again"><span>WILL FAX AGAIN</span></div>
+<div class="check" data-check="urgent"><span>URGENT</span></div>
+</div>
+<div class="g10"></div>
+<div class="r1"></div>
+<div class="g8"></div>
+<div class="label">MESSAGE</div>
+<div class="g6"></div>
+<div class="message" data-slot="message"></div>
+<div class="g14"></div>
+<div class="r3"></div>
+<div class="g12"></div>
+<div class="link" data-if="link"><canvas class="qr"></canvas><div class="link-text" data-text="{link.text}"></div></div>
+<div class="g16" data-if="link"></div>
+<div><canvas class="chart"></canvas></div>
+<div class="g5"></div>
+<div class="caption" data-text="END OF COVER  /  PAGE {page} OF {pages}"></div>
+</template>
