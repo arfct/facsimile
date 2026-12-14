@@ -9,8 +9,8 @@ links:
   testflight: https://testflight.apple.com/join/mpBa86KZ
 media:
   - src: fired.png
-    caption: A fax on CUSCO letterhead from the Office of the Supervisor, effective immediately
-    alt: A white sheet with a dark red CUSCO logo and the address 11249 Business Center Road, Hill Valley, CA 95420-4345 above a double red rule. Below it, YOU'RE FIRED!!! in huge black condensed capitals, and at the foot OFFICE OF THE SUPERVISOR · EFFECTIVE IMMEDIATELY
+    caption: A fax on CUSCO letterhead, for an employee in Hill Valley
+    alt: A white sheet with a red square logo holding a white circular mark, and CUSCO in heavy red capitals beside it. Under the logo, the address 11249 Business Center Road, Hill Valley, CA 95420-4345 in thin slanted digital capitals on two lines. Below, YOU'RE FIRED!!! fills the sheet in tall, thin black capitals whose curves and diagonals step like pixels
   - src: roll.png
     caption: An urgent fax and a fax for Ines on the roll, a fax to Margot being written, and a photo fax of a laid table
     alt: Three iPhone screens side by side on pale grey. Left, two strips of white receipt paper in black type, one headed URGENT between hazard stripes and one with INES in white on a black block. Middle, a sheet titled FAX with TO MARGOT, FORM STAMP and the message "Thursday at 12:30? The place with the long tables." above a keyboard. Right, the INES strip above a strip headed THE TABLE IS SET with a black-and-white dotted photo of a laid table
