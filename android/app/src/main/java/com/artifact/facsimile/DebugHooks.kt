@@ -46,6 +46,7 @@ import org.json.JSONObject
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
  *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
+ *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
  *
@@ -55,12 +56,28 @@ object DebugHooks {
     var skipSetup = false
         private set
 
+    /** The sample photos the FAX sheet opens with (`compose_photos`); none outside debug runs. */
+    var composePhotos: List<Bitmap> = emptyList()
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** The `code` extra, or 000000 on an emulator when it is unset (a local Worker's dev code). */
     fun code(extra: String?, emulator: Boolean = isEmulator()): String? = extra ?: if (emulator) DEV_CODE else null
 
     const val DEV_CODE = "000000"
+
+    /** Bars of black on white, as in the sent fixtures, each photo a different count. */
+    fun samplePhotos(n: Int): List<Bitmap> = (0 until n.coerceIn(0, SharedContent.MAX_PHOTOS)).map { k ->
+        val bitmap = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint().apply { color = Color.BLACK }
+        for (i in 0 until 3 + k * 2) {
+            canvas.drawRect(40f + i * 70, 60f + i * 30, 84f + i * 70, 540f, paint)
+        }
+        bitmap
+    }
 
     fun isEmulator(): Boolean =
         Build.HARDWARE in setOf("ranchu", "goldfish") ||
@@ -74,6 +91,7 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the machine and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        composePhotos = samplePhotos(e("compose_photos")?.toIntOrNull() ?: 0)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))

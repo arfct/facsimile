@@ -54,14 +54,11 @@ class ShareActivity : ComponentActivity() {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> emptyList()
         }
-        val images = uris.take(MAX_PHOTOS).mapNotNull { ImageScaler.load(this, it) }
+        val images = uris.take(SharedContent.MAX_PHOTOS).mapNotNull { ImageScaler.load(this, it) }
         return SharedContent(text, images)
     }
 
     companion object {
         const val EXTRA_TO = "com.artifact.facsimile.extra.TO"
-
-        /** The renderer stacks photos down the sheet; a few is plenty. */
-        const val MAX_PHOTOS = 4
     }
 }

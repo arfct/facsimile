@@ -195,6 +195,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
 | `skip_setup=1` | Do not open setup when there is no machine. |
 | `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
+| `compose_photos=N` | Open the FAX sheet with N sample photos attached (at most 4). |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |
