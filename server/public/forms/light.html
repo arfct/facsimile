@@ -1,0 +1,31 @@
+<!-- 04 Light: letterhead. The sender is the masthead (docs/design/cover-sheets.md,
+     "Forms"), so this is the one form whose fitted name is {from.name}. Board
+     frame "04 Light". Mapped: TO, DATE ({day}), PAGES ({pages}, two digits by
+     the wording rules where the board prints 3) and RE as rows. No chart: the
+     board omits it on this sheet only. -->
+<template>
+<div class="fit" data-fit="{tti}" data-wght="560" data-size="17" data-opsz="30"></div>
+<div class="g28"></div>
+<div class="fit" data-fit="FACSIMILE" data-wght="200" data-size="67" data-opsz="144"></div>
+<div class="g12"></div>
+<div class="r1"></div>
+<div class="g8"></div>
+<div class="kicker-light">TRANSMISSION FROM</div>
+<div class="g10"></div>
+<div class="fit" data-fit="{from.name}" data-wght="300" data-size="84" data-opsz="144"></div>
+<div class="g14"></div>
+<div class="r1"></div>
+<div class="g4"></div>
+<div class="row"><span>TO</span><span data-text="{to.name}"></span></div>
+<div class="row"><span>DATE</span><span data-text="{day}"></span></div>
+<div class="row"><span>PAGES</span><span data-text="{pages}"></span></div>
+<div class="row" data-if="re"><span>RE</span><span data-slot="re"></span></div>
+<div class="g4"></div>
+<div class="r1"></div>
+<div class="g28"></div>
+<div class="message" data-slot="message"></div>
+<div class="g32"></div>
+<div class="r1"></div>
+<div class="g6"></div>
+<div class="caption">END OF COVER</div>
+</template>

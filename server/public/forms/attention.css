@@ -1,0 +1,41 @@
+/* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends. */
+#sheet[data-form="attention"] .attn-row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--flex);
+  font-weight: 900;
+  font-size: calc(11 * var(--d));
+  font-variation-settings: "opsz" 11;
+  letter-spacing: 0.2em;
+  line-height: round(calc(13 * var(--d)), 1px);
+  white-space: pre;
+}
+#sheet[data-form="attention"] .attn-row > :last-child {
+  margin-right: -0.2em;
+}
+#sheet[data-form="attention"] .details {
+  display: flex;
+  align-items: flex-start;
+  gap: round(calc(12 * var(--d)), 1px);
+}
+#sheet[data-form="attention"] .pairs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: round(calc(8 * var(--d)), 1px);
+}
+#sheet[data-form="attention"] .pair {
+  display: flex;
+  flex-direction: column;
+  gap: round(calc(1 * var(--d)), 1px);
+  overflow: hidden;
+}
+/* Pages box: 144 wide, a 2-dot stroke, the fitted count 120 wide. */
+#sheet[data-form="attention"] .pages-box {
+  box-sizing: border-box;
+  flex: none;
+  width: calc(144 * var(--d));
+  border: round(calc(2 * var(--d)), 1px) solid #000;
+  padding: round(calc(8 * var(--d)), 1px) round(calc(10 * var(--d)), 1px) round(calc(10 * var(--d)), 1px);
+}

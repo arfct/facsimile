@@ -1,0 +1,59 @@
+/* 11 Routing slip. The band is 9 above and below the title. */
+#sheet[data-form="routing"] .band {
+  padding: round(calc(9 * var(--d)), 1px) round(calc(12 * var(--d)), 1px);
+}
+/* Route row: 29 high, a 13-dot check box, the name in Roboto Mono 13 8 to its
+   right, INITIAL ______ on the right. */
+#sheet[data-form="routing"] .route {
+  display: flex;
+  align-items: center;
+  gap: round(calc(8 * var(--d)), 1px);
+  height: round(calc(29 * var(--d)), 1px);
+  white-space: pre;
+  overflow: hidden;
+}
+#sheet[data-form="routing"] .route::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  width: round(calc(13 * var(--d)), 1px);
+  height: round(calc(13 * var(--d)), 1px);
+  border: round(calc(2 * var(--d)), 1px) solid #000;
+  background: #fff;
+}
+#sheet[data-form="routing"] .route.here::before {
+  background: #000;
+}
+#sheet[data-form="routing"] .name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(13 * var(--d));
+  line-height: round(calc(17 * var(--d)), 1px);
+  overflow: hidden;
+}
+#sheet[data-form="routing"] .here .name {
+  font-weight: 700;
+}
+/* A line to write a name on, on the name's baseline. */
+#sheet[data-form="routing"] .name.blank {
+  flex: none;
+  width: calc(160 * var(--d));
+  height: round(calc(13 * var(--d)), 1px);
+  border-bottom: 1px solid #000;
+}
+#sheet[data-form="routing"] .initial {
+  font-family: var(--mono);
+  font-size: calc(10 * var(--d));
+  line-height: round(calc(12 * var(--d)), 1px);
+}
+#sheet[data-form="routing"] .here .initial {
+  font-family: var(--flex);
+  font-weight: 900;
+  font-variation-settings: "opsz" 10;
+  letter-spacing: 0.04em;
+}
+#sheet[data-form="routing"] .route .name.blank + .initial {
+  margin-left: auto;
+}

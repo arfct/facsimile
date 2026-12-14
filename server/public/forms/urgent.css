@@ -1,0 +1,22 @@
+/* 03 Urgent. Hazard stripes: 350 by 20, bars 10 wide on a 20 pitch, leaning
+   right, as the board's 368-wide part draws them. */
+#sheet[data-form="urgent"] .stripes {
+  width: calc(350 * var(--d));
+  height: round(calc(20 * var(--d)), 1px);
+  background: repeating-linear-gradient(
+    135deg,
+    #fff 0 calc(7.071 * var(--d)),
+    #000 calc(7.071 * var(--d)) calc(14.142 * var(--d))
+  );
+}
+
+/* The reply row: Roboto Flex Black 11, tracking 6%, 20 high. */
+#sheet[data-form="urgent"] .reply-by {
+  height: round(calc(20 * var(--d)), 1px);
+}
+#sheet[data-form="urgent"] .reply-by > span {
+  font-weight: 900;
+  font-size: calc(11 * var(--d));
+  font-variation-settings: "opsz" 11;
+  letter-spacing: 0.06em;
+}

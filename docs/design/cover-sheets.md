@@ -264,10 +264,33 @@ One sheet is one form. The number is its place on the board.
 | `11 Routing slip` | Circulation | `ROUTING SLIP` on a band, `JONATHAN` at 400 | A route row for each of six names |
 | `12 While you were out` | Phone message | `WHILE YOU WERE OUT`, `JOSH` at 200, `MARGOT SENT A FAX` | Message-pad check boxes |
 
+### In the renderer
+
+The renderer (`server/public/forms/`, [README](../../server/public/render/README.md#forms))
+has all twelve sheets, keyed by the payload's `data-form`: `standard`,
+`banner`, `urgent`, `light`, `addressed`, `count`, `inverse`, `attention`,
+`poster`, `stamp`, `routing`, `phone`. A payload carries the recipient, the
+sender, the date, the page count, `RE` (its `h1`), the message and check box
+names, so where a sheet shows more, the form maps it to those or drops it:
+
+| Form | Mapped | Dropped or changed |
+|---|---|---|
+| `banner` | Cells TO/FAX, FROM/FAX, DATE/TIME, PAGES/REF, RE, COMMENTS. Check boxes `urgent`, `reply`, `review`, `comment` | Cell labels at 10, not 8 |
+| `urgent` | TO, FROM, PAGES, RE. The reply row is check box `reply`, REPLY REQUESTED | The deadline (`BY 18:00 TODAY`): a payload has none |
+| `light` | The sender is the fitted name. TO, DATE, PAGES, RE | PAGES prints two digits (`03`), not `3`. Kicker at 10, not 9 |
+| `count` | `{page}/{pages}`, PAGE ONE OF THREE in words, the report head's number is `{ref}`. Rows REMOTE MACHINE (recipient), FAX NO., SENDER, START, PAGES | DURATION, MODE and RESULT. REMOTE STATION reads REMOTE MACHINE (wording.md) |
+| `inverse` | The recipient in the band; FROM and the page count on the band's last line; DATE, RE | |
+| `attention` | The recipient between the 6-dot rules; FROM, DATE, RE pairs; the pages box is `{page}/{pages}` without zeros | Cell labels at 10, not 8 |
+| `poster` | The recipient as the middle line; `3 PAGES FOLLOW` from the page count (`1 PAGE FOLLOW` for one); FROM, DATE, RE rows | |
+| `routing` | The recipient as the fitted name and as the first route row (on, YOU ARE HERE); FROM and the page count in the notice | The other five names: their rows print a line to write a name on, and INITIAL ______. The addressee's row is first, not fourth |
+| `phone` | The recipient after TO; `<SENDER> SENT A FAX`; DATE and TIME. Check boxes `faxed`, `reply` (PLEASE FAX BACK), `again`, `urgent` | |
+
+
 ### The sender's link
 
 A sheet whose sender ticks the reply check box (`reply`: `PLEASE REPLY` on
-`01`, `READ AND REPLY` on `10`) prints the sender's link, so the recipient can
+`01` and `02`, `REPLY REQUESTED` on `03`, `READ AND REPLY` on `10`,
+`PLEASE FAX BACK` on `12`) prints the sender's link, so the recipient can
 fax back from a phone. The link and its rules are in
 [the deep-links plan](../plans/2026-12-12-deep-links.md#the-format):
 
