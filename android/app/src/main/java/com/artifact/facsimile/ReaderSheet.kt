@@ -44,7 +44,7 @@ fun ReaderSheet(onDone: () -> Unit) {
     val setUp by reader.isSetUp.collectAsState()
     val scope = rememberCoroutineScope()
     val access = rememberLocalNetworkAccess()
-    var host by remember { mutableStateOf(reader.host) }
+    var host by remember { mutableStateOf(if (reader.isSetUp.value) reader.host else "") }
     var edited by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
