@@ -110,7 +110,9 @@ if [ "$platform" = ios ]; then
 </dict>
 </plist>
 PLIST
-  upload="xcodebuild -exportArchive -archivePath $archive -exportOptionsPlist $out/export.plist -exportPath $out/upload -allowProvisioningUpdates $auth"
+  # The export signs with Xcode's signed-in account, not the API key: the
+  # key has no access to the cloud-managed distribution certificate.
+  upload="xcodebuild -exportArchive -archivePath $archive -exportOptionsPlist $out/export.plist -exportPath $out/upload -allowProvisioningUpdates"
   if [ -n "$dry" ]; then
     echo "dry run: archived $archive; not uploaded. The upload would be:"
     echo "  $upload"
