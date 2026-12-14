@@ -12,6 +12,7 @@ build numbers" and "Release builds").
 
 | Path | What it is |
 |---|---|
+| `facsimile.md` | The catalogue entry for artifact.com/catalog/facsimile, imported by arfct/catalogue-artifact. Its images sit beside it: `roll.png`, `photo-fax.png`, `widget.png` (from the App Store captures) and `fax-effect.png` (from `site/img/network.png`). |
 | `icon.png` | The app icon, 1024 x 1024, unmasked. A copy of `ios/Facsimile/Assets.xcassets/AppIcon.appiconset/AppIcon.png`. |
 | `app-store/listing.md` | Every App Store Connect and TestFlight field and answer, with character counts. Starts with what Nicholas has to decide. |
 | `app-store/review-notes.md` | The notes for App Review and Beta App Review, and the risks to settle before submitting. |
@@ -27,7 +28,7 @@ build numbers" and "Release builds").
 
 Not here yet: Play screenshots (`play/phone-*.png`, `tablet7-*.png`,
 `tablet10-*.png`), iPhone Duo screenshots, the App Store header and search
-images, and the catalogue entry (`artifact.json`, `preview.png`, `social/`).
+images, and the social cards (`social/`).
 The lists of what is missing are in the two `listing.md` files.
 
 ## To regenerate
