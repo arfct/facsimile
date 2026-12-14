@@ -532,7 +532,7 @@ async function deliverHeld(
     )
       .bind(newest.id)
       .first<{ handle: string | null }>();
-    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, from: sender?.handle ?? null }));
+    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.handle ?? null }));
   }
 }
 
@@ -741,7 +741,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       pushFax(
         env,
         targets.map((t) => t.machine),
-        { fax: id, from: fromHandle },
+        { fax: id, ref: result.ref, from: fromHandle },
       ),
     );
   }

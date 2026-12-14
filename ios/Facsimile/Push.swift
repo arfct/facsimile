@@ -50,6 +50,13 @@ enum Push {
         next != last
     }
 
+    /// The delivered notifications to remove once a fax prints: those whose
+    /// `ref` key (the server puts the fax's reference there) is `ref`.
+    /// Notifications without a `ref`, or another fax's, stay.
+    static func identifiersToRemove(delivered: [(identifier: String, userInfo: [AnyHashable: Any])], ref: String) -> [String] {
+        delivered.filter { $0.userInfo["ref"] as? String == ref }.map(\.identifier)
+    }
+
     private static let sentKey = "push.sent"
 
     /// What was last sent, kept in the app's own defaults.
@@ -93,6 +100,19 @@ extension Machine {
         } catch {
             Log.machine.error("Push token not sent: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Removes the INCOMING FAX alert of a fax that printed, from the lock
+    /// screen and Notification Center. Works from the background: it only
+    /// needs the notification center, and runs after the print.
+    func dismissNotifications(for fax: SavedFax) async {
+        guard let ref = fax.ref else { return }
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications().map { ($0.request.identifier, $0.request.content.userInfo) }
+        let ids = Push.identifiersToRemove(delivered: delivered, ref: ref)
+        guard !ids.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+        Log.machine.info("Removed the notification of \(ref, privacy: .public)")
     }
 
     /// Takes a machine's push token off the server, with that machine's

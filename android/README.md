@@ -126,7 +126,10 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   foreground service, which a high-priority message may start from the
   background), which polls, prints what came and posts INCOMING FAX
   (`FROM ~HANDLE`, or a count) on the FAXES channel; with no printer to print
-  on, an expedited `PollWorker` run polls and notifies. Nothing is shown while
+  on, an expedited `PollWorker` run polls and notifies. Only faxes still unprinted
+  after the run are named; none, no notification. A later print that leaves every
+  fax the notification named printed removes it (`FaxNotifications.refresh`).
+  Nothing is shown while
   the app is open: the roll shows the fax. Notifications are asked for once
   on Android 13 and later, after the machine is claimed.
   `docs/plans/2026-12-14-push.md`.

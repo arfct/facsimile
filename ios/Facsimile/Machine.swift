@@ -504,6 +504,7 @@ final class Machine {
             try await printer.print(rows, on: id)
             Log.machine.info("Printed \(fax.id, privacy: .public) on \(name, privacy: .public)")
             changeQueues { $0.done(fax.id, on: id) }
+            await dismissNotifications(for: fax)
             return true
         } catch {
             Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")

@@ -54,4 +54,17 @@ struct PushTests {
         next.environment = "production"
         #expect(Push.needsSending(next, last: sent))
     }
+
+    @Test func removesOnlyTheNotificationsOfThatFax() {
+        let delivered: [(identifier: String, userInfo: [AnyHashable: Any])] = [
+            ("a", ["ref": "FX-000025", "aps": ["thread-id": "faxes"]]),
+            ("b", ["ref": "FX-000026"]),
+            ("c", [:]),
+            ("d", ["ref": 25]),
+            ("e", ["ref": "FX-000025"]),
+        ]
+        #expect(Push.identifiersToRemove(delivered: delivered, ref: "FX-000025") == ["a", "e"])
+        #expect(Push.identifiersToRemove(delivered: delivered, ref: "FX-000099").isEmpty)
+        #expect(Push.identifiersToRemove(delivered: [], ref: "FX-000025").isEmpty)
+    }
 }

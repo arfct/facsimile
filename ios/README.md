@@ -191,7 +191,10 @@ With a machine claimed, launch and the claim call
 when the machine, token or environment differ from what was last sent
 (`Facsimile/Push.swift`). Claiming another machine and `FACSIMILE_RESET`
 send `DELETE /v1/machines/{id}/push` first. Notifications are asked for once,
-after the claim; in the foreground none is shown. The silent push runs
+after the claim; in the foreground none is shown. When a fax prints (also
+from the silent push), `Machine.dismissNotifications` removes the delivered
+INCOMING FAX whose `ref` key is that fax's `ref`; if the print wins the race
+with the alert's delivery, the alert still arrives. The silent push runs
 `Machine.fetchInBackground`, as the background refresh does. A printer that
 connects with the app out of the foreground polls the server first (no wait,
 at most 3 transmissions) and then prints what is unprinted.
