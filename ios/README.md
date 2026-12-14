@@ -178,6 +178,26 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `ADD SENDER`) long-presses the roll; launch with `FACSIMILE_FIXTURES=1` first;
 `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>` holds the menu open first.
 
+## Push
+
+`docs/plans/2026-12-14-push.md`. `aps-environment` (`development`) is in
+`Facsimile.entitlements` and `remote-notification` in `UIBackgroundModes`.
+With a machine claimed, launch and the claim call
+`registerForRemoteNotifications`; the token goes to
+`PUT /v1/machines/{id}/push` as lowercase hex with `environment` read from
+`embedded.mobileprovision` (`sandbox` unless it says `production`), and only
+when the machine, token or environment differ from what was last sent
+(`Facsimile/Push.swift`). Claiming another machine and `FACSIMILE_RESET`
+send `DELETE /v1/machines/{id}/push` first. Notifications are asked for once,
+after the claim; in the foreground none is shown. The silent push runs
+`Machine.fetchInBackground`, as the background refresh does. A printer that
+connects with the app out of the foreground polls the server first (no wait,
+at most 3 transmissions) and then prints what is unprinted.
+
+`xcrun simctl push <udid> com.artifact.facsimile payload.apns` shows the alert
+(after ALLOW); the simulator refuses a background-only payload, so the silent
+push needs a phone.
+
 ## Pairing an e-reader
 
 `docs/plans/2026-12-13-reader-pairing.md`. The app never connects to the
@@ -281,4 +301,4 @@ values 0 and 255.
   stand-in for the glass.
 - The widget in a tinted Home Screen was not looked at.
 - Background refresh (`BGAppRefreshTask`) is registered and scheduled; it has
-  not been seen to run.
+  not been seen to run. Nor has the silent push (see Push).

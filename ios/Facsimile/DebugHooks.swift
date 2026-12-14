@@ -93,6 +93,8 @@ enum DebugHooks {
         let env = env
         let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
+            // As a release would: the push token goes before the machine's token.
+            if let old = machine.config { await machine.forgetPush(old) }
             try? store.removeAllFaxes()
             try? store.removeAllSent()
             try? FileManager.default.removeItem(at: store.configURL)

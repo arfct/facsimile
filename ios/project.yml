@@ -51,6 +51,8 @@ targets:
         # and /r/* (reader-pairing plan).
         com.apple.developer.associated-domains:
           - applinks:facsimile.fyi
+        # Push (push plan). The App Store export writes production.
+        aps-environment: development
     info:
       path: Facsimile/Info.plist
       properties:
@@ -78,6 +80,8 @@ targets:
           # Keeps the standing connect to the printer while suspended, and
           # relaunches the app to print when it connects (background-printing plan).
           - bluetooth-central
+          # The silent push that fetches a fax and prints it (push plan).
+          - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - com.artifact.facsimile.poll
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
