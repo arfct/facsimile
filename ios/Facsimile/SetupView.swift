@@ -71,6 +71,11 @@ struct SetupView: View {
                     }
                     .accessibilityIdentifier("setup-reader")
                 }
+                Section {
+                    // The build number is the commit count; the commit follows it.
+                    LabeledContent("VERSION", value: BuildInfo.current)
+                        .accessibilityIdentifier("setup-version")
+                }
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {

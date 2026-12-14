@@ -256,7 +256,27 @@ fun SetupSheet(machine: Machine, onPrinter: () -> Unit, onReader: () -> Unit, on
                     Text(if (reader) "CROSSPOINT" else "NONE")
                 }
             }
+            // The build number is the commit count; the commit follows it.
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-version"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("VERSION", color = MaterialTheme.colorScheme.secondary)
+                Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
+            }
         }
+    }
+}
+
+/**
+ * Setup's VERSION row: versionName, the build number and the commit the
+ * build was made from, as "0.1 (22) · 0AEFDFC", the same line as iOS's
+ * BuildInfo. versionName and versionCode come from android/app/build.gradle.kts.
+ */
+object BuildLine {
+    fun of(version: String, build: Int, commit: String): String {
+        val short = commit.take(7).uppercase()
+        return if (short.isEmpty()) "$version ($build)" else "$version ($build) · $short"
     }
 }
 
