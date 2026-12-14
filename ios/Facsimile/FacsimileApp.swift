@@ -104,7 +104,7 @@ struct RootView: View {
                 #endif
             }
             .sheet(item: $composing) { request in
-                ComposeView(composer: Composer(content: SharedContent(), recipient: request.recipient)) { composing = nil }
+                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient)) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
                 if let r = afterAdd {
@@ -147,6 +147,16 @@ struct RootView: View {
                 if machine.needsSetup, !skip, composing == nil, adding == nil { showSetup = true }
                 machine.startPolling()
             }
+    }
+
+    /// What the FAX sheet opens with: nothing, or in a debug build the
+    /// sample photos of `FACSIMILE_COMPOSE_PHOTOS`.
+    private static var composeContent: SharedContent {
+        #if DEBUG
+        DebugHooks.composeContent()
+        #else
+        SharedContent()
+        #endif
     }
 
     private func compose(to recipient: Recipient?) {

@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
                         onAddMachine = { sheet = Sheet.ADD_MACHINE },
                         onReader = { sheet = Sheet.READER },
                     ) { sheet = Sheet.NONE }
-                    Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
+                    Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
                             link = link,

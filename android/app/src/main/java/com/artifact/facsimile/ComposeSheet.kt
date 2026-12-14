@@ -3,9 +3,13 @@ package com.artifact.facsimile
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +28,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +63,11 @@ import kotlinx.coroutines.withContext
 /** What another app shared: text, a link, photos. */
 data class SharedContent(val text: String? = null, val images: List<Bitmap> = emptyList()) {
     val message: String get() = Payload.message(text, null)
+
+    companion object {
+        /** The most photos one fax carries, shared or picked, as on iOS. */
+        const val MAX_PHOTOS = 4
+    }
 }
 
 /** The state of one compose sheet, as iOS's Composer. */
@@ -113,7 +125,24 @@ fun ComposeSheet(
     var typed by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
-    val typesMessage = content.message.isEmpty() && content.images.isEmpty()
+    var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS)) }
+    val context = LocalContext.current
+    // The system photo picker: no storage permission, and it returns only
+    // what is chosen. The limit is fixed when the launcher is made, so what
+    // comes back is cut to the photos left.
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(SharedContent.MAX_PHOTOS),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val left = SharedContent.MAX_PHOTOS - photos.size
+            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }
+            photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
+            logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
+        }
+    }
+    // A message is typed unless another app shared text or a link.
+    val typesMessage = content.message.isEmpty()
     val registered = config?.isRegistered == true
     val canSend = recipient != null && registered && state != SendState.Sending
 
@@ -144,7 +173,7 @@ fun ComposeSheet(
                     form = form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
-                    images = content.images,
+                    images = photos,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 machine.reloadSent()
@@ -228,17 +257,28 @@ fun ComposeSheet(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            if (content.images.isNotEmpty()) {
+            if (photos.isNotEmpty()) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (image in content.images) {
-                        val bitmap = remember(image) { image.asImageBitmap() }
-                        Image(bitmap, contentDescription = "PHOTO", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp))
+                    photos.forEachIndexed { index, image ->
+                        PhotoThumb(image, index) { photos = photos.filterIndexed { i, _ -> i != index } }
                     }
                 }
             }
+            val photosLeft = SharedContent.MAX_PHOTOS - photos.size
+            val canPick = photosLeft > 0 && state != SendState.Sending
+            Text(
+                if (photos.isEmpty()) "ADD PHOTOS" else "ADD MORE PHOTOS",
+                fontWeight = FontWeight.SemiBold,
+                color = if (canPick) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(enabled = canPick) {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
             if (!registered) {
                 Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
             }
@@ -252,6 +292,28 @@ fun ComposeSheet(
                 is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
                 is SendState.Failed -> Notice(s.message)
             }
+        }
+    }
+}
+
+/** One attached photo; a long press opens its menu, which removes it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PhotoThumb(image: Bitmap, index: Int, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val bitmap = remember(image) { image.asImageBitmap() }
+    Box {
+        Image(
+            bitmap,
+            contentDescription = "PHOTO ${index + 1}",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(72.dp).combinedClickable(onClick = {}, onLongClick = { menu = true }),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
+                menu = false
+                onRemove()
+            })
         }
     }
 }

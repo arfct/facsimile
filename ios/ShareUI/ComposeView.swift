@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -6,6 +7,10 @@ struct SharedContent: Sendable {
     var text: String?
     var url: URL?
     var images: [UIImage] = []
+
+    /// The most photos one fax carries: the share sheet's limit
+    /// (`NSExtensionActivationSupportsImageWithMaxCount`), and the picker's.
+    static let maxPhotos = 4
 
     var message: String { Payload.message(text: text, url: url) }
 }
@@ -44,7 +49,33 @@ final class Composer {
         PhoneNumber.region(ofE164: config?.number) ?? PhoneNumber.localeRegion
     }
 
-    var typesMessage: Bool { content.message.isEmpty && content.images.isEmpty }
+    /// A message is typed unless another app shared text or a link.
+    var typesMessage: Bool { content.message.isEmpty }
+
+    /// How many more photos the picker may add.
+    var photosLeft: Int { max(0, SharedContent.maxPhotos - content.images.count) }
+
+    /// Adds photos chosen from the library, scaled as the share sheet scales them.
+    func add(_ items: [PhotosPickerItem]) async {
+        for item in items.prefix(photosLeft) {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let image = ImageScaler.thumbnail(data) else {
+                    Log.share.error("Picked photo unreadable")
+                    continue
+                }
+                content.images.append(image)
+            } catch {
+                Log.share.error("Picked photo not loaded: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        Log.share.info("Photos attached: \(self.content.images.count)")
+    }
+
+    func removePhoto(at index: Int) {
+        guard content.images.indices.contains(index) else { return }
+        content.images.remove(at: index)
+    }
 
     var message: String { typesMessage ? typed : content.message }
 
@@ -82,6 +113,7 @@ struct ComposeView: View {
     var onDone: () -> Void
 
     @State private var picking = Self.opensPicker
+    @State private var pickedPhotos: [PhotosPickerItem] = []
 
     /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
     private static var opensPicker: Bool {
@@ -130,14 +162,38 @@ struct ComposeView: View {
                     if !composer.content.images.isEmpty {
                         ScrollView(.horizontal) {
                             HStack {
-                                ForEach(Array(composer.content.images.enumerated()), id: \.offset) { _, image in
+                                ForEach(Array(composer.content.images.enumerated()), id: \.offset) { index, image in
                                     Image(uiImage: image)
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 72, height: 72)
                                         .clipped()
+                                        .contextMenu {
+                                            Button("REMOVE", systemImage: "trash", role: .destructive) {
+                                                composer.removePhoto(at: index)
+                                            }
+                                        }
+                                        .accessibilityLabel("PHOTO \(index + 1)")
                                 }
                             }
+                        }
+                    }
+                    // The system picker runs outside the app, so it needs no
+                    // photo library permission and sees only what is chosen.
+                    PhotosPicker(
+                        selection: $pickedPhotos,
+                        maxSelectionCount: max(1, composer.photosLeft),
+                        selectionBehavior: .ordered,
+                        matching: .images
+                    ) {
+                        Text(composer.content.images.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
+                    }
+                    .disabled(composer.photosLeft == 0 || composer.state == .sending)
+                    .onChange(of: pickedPhotos) { _, items in
+                        guard !items.isEmpty else { return }
+                        Task {
+                            await composer.add(items)
+                            pickedPhotos = []
                         }
                     }
                 }
