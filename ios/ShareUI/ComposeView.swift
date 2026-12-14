@@ -11,7 +11,8 @@ struct SharedContent: Sendable {
 }
 
 /// The share extension's sheet. It asks for a recipient, a form and an RE
-/// line, then sends through `Sender`. It renders nothing.
+/// line, then sends through `Sender`. It renders the cover previews only;
+/// the receiving machine renders the fax.
 @MainActor
 @Observable
 final class Composer {
@@ -32,12 +33,22 @@ final class Composer {
 
     let store: FaxStore
     let config: MachineConfig?
+    let previews: CoverPreviews
 
     init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared) {
         self.content = content
         self.store = store
         self.config = store.loadConfig()
         self.recipient = recipient ?? store.recentRecipients().first
+        self.previews = CoverPreviews(images: content.images)
+        #if DEBUG
+        // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
+        // and FACSIMILE_MESSAGE fill those fields, for screenshots.
+        let env = ProcessInfo.processInfo.environment
+        if let form = env["FACSIMILE_FORM"].flatMap(FaxForm.init(rawValue:)) { self.form = form }
+        if let re = env["FACSIMILE_RE"] { self.re = re }
+        if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }
+        #endif
     }
 
     var region: String? {
@@ -111,11 +122,12 @@ struct ComposeView: View {
                         }
                     }
                     .foregroundStyle(.primary)
-                    Picker("FORM", selection: $composer.form) {
-                        ForEach(FaxForm.allCases) { Text($0.label).tag($0) }
-                    }
                     TextField("RE", text: $composer.re)
                         .textInputAutocapitalization(.characters)
+                }
+                Section("FORM") {
+                    CoverPager(composer: composer, previews: composer.previews)
+                        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
                 }
                 Section("MESSAGE") {
                     if composer.typesMessage {

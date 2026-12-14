@@ -14,8 +14,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if let centrals = launchOptions?[.bluetoothCentrals] as? [String] {
             Log.machine.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
         }
+        FaxRenderer.windowProvider = { AppWindow.find() }
         _ = machine
         return true
+    }
+}
+
+/// The window the renderer's web view sits in, under everything the app
+/// draws: the key window, any window, or one made on the scene when the app
+/// was launched in the background with none.
+@MainActor
+enum AppWindow {
+    private static var own: UIWindow?
+
+    static func find() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let key = scenes.flatMap(\.windows).first(where: \.isKeyWindow) { return key }
+        if let any = scenes.flatMap(\.windows).first { return any }
+        if let scene = scenes.first {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+            window.isHidden = false
+            own = window
+            return window
+        }
+        return nil
     }
 }
 

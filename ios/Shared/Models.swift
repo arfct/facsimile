@@ -79,12 +79,23 @@ struct SavedFax: Codable, Sendable, Identifiable, Equatable {
     var file: String
 }
 
-/// The forms the share extension offers. The raw value is `data-form`.
+/// The cover sheets the compose sheet offers, in the board's order
+/// (docs/design/cover-sheets.md). The raw value is `data-form`; a form the
+/// renderer does not know yet falls back to the plain sheet.
 enum FaxForm: String, CaseIterable, Sendable, Identifiable {
     case none
     case standard
+    case banner
+    case urgent
+    case light
     case addressed
+    case count
+    case inverse
+    case attention
+    case poster
     case stamp
+    case routing
+    case phone
 
     var id: String { rawValue }
 
@@ -95,8 +106,17 @@ enum FaxForm: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .none: "NONE"
         case .standard: "STANDARD"
+        case .banner: "BANNER"
+        case .urgent: "URGENT"
+        case .light: "LIGHT"
         case .addressed: "ADDRESSED"
+        case .count: "PAGE COUNT"
+        case .inverse: "INVERSE"
+        case .attention: "ATTENTION"
+        case .poster: "POSTER"
         case .stamp: "STAMP"
+        case .routing: "ROUTING SLIP"
+        case .phone: "WHILE YOU WERE OUT"
         }
     }
 }

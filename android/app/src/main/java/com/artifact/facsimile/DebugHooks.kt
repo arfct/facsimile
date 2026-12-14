@@ -45,6 +45,10 @@ import org.json.JSONObject
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
+ *     form=stamp           open the FAX sheet on that form (a FaxForm raw value)
+ *     re=… message=…       fill the FAX sheet's RE and MESSAGE
+ *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
+ *                          the next page, as if held mid-swipe
  *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader   open that screen
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine)
  *                          (widgets_short: the top 160 rows of the latest fax)
@@ -52,6 +56,14 @@ import org.json.JSONObject
  * See android/README.md.
  */
 object DebugHooks {
+    /** What the next FAX sheet opens with (the form, re, message and form_swipe extras). */
+    object Compose {
+        var form: FaxForm? = null
+        var re: String? = null
+        var message: String? = null
+        var swipe: Float? = null
+    }
+
     var skipSetup = false
         private set
 
@@ -74,6 +86,10 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the machine and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        Compose.form = FaxForm.of(e("form"))
+        Compose.re = e("re")
+        Compose.message = e("message")
+        Compose.swipe = e("form_swipe")?.toFloatOrNull()
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))

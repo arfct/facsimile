@@ -23,6 +23,9 @@ import WidgetKit
 ///     FACSIMILE_LINK=url           open this link as if tapped (a person's
 ///                                  /to/ link or a reader's /r/<code>)
 ///     FACSIMILE_FIXTURES=1         put the bundled fixture faxes on the roll
+///     FACSIMILE_FORM=stamp         open the FAX sheet on that form (ShareUI/ComposeView.swift)
+///     FACSIMILE_RE, FACSIMILE_MESSAGE   fill the FAX sheet's RE and MESSAGE
+///     FACSIMILE_FORM_SWIPE=0.5     hold the FORM pager mid-swipe (ShareUI/CoverPreview.swift)
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
 ///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch

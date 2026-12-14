@@ -128,12 +128,34 @@ data class SavedFax(
     }
 }
 
-/** The forms the compose sheet offers. [dataForm] is the `data-form` value. */
+/**
+ * The cover sheets the compose sheet offers, in the board's order
+ * (docs/design/cover-sheets.md), as ios/Shared/Models.swift. [dataForm] is the
+ * `data-form` value; a form the renderer does not know yet falls back to the
+ * plain sheet.
+ */
 enum class FaxForm(val dataForm: String?, val label: String) {
     NONE(null, "NONE"),
     STANDARD("standard", "STANDARD"),
+    BANNER("banner", "BANNER"),
+    URGENT("urgent", "URGENT"),
+    LIGHT("light", "LIGHT"),
     ADDRESSED("addressed", "ADDRESSED"),
+    COUNT("count", "PAGE COUNT"),
+    INVERSE("inverse", "INVERSE"),
+    ATTENTION("attention", "ATTENTION"),
+    POSTER("poster", "POSTER"),
     STAMP("stamp", "STAMP"),
+    ROUTING("routing", "ROUTING SLIP"),
+    PHONE("phone", "WHILE YOU WERE OUT"),
+    ;
+
+    /** The raw value, as iOS's `FaxForm.rawValue`. */
+    val raw: String get() = dataForm ?: "none"
+
+    companion object {
+        fun of(raw: String?): FaxForm? = entries.firstOrNull { it.raw == raw }
+    }
 }
 
 /**
