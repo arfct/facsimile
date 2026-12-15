@@ -18,21 +18,31 @@ enum BufferTest: Int, CaseIterable, Identifiable {
     case kb96 = 96
     case kb128 = 128
     case kb162 = 162
+    /// The 64 KB band again, with text-dense rows: blocks of 5 × 7 dots on,
+    /// as in a line of type, about 40% black. Against `kb64` (mostly white)
+    /// it shows whether dark rows, not the buffer, slow the paper.
+    case kb64Dark = 640
 
     var id: Int { rawValue }
 
-    var bands: Int { rawValue >= 64 ? 1 : 2 }
+    /// The band size in KB.
+    var kb: Int { self == .kb64Dark ? 64 : rawValue }
+
+    var bands: Int { kb >= 64 ? 1 : 2 }
 
     static let rowBytes = 72
 
     /// Rows a band: the most multiple of 8 rows whose data fits the size.
     var bandRows: Int {
-        self == .kb162 ? 2_250 : RasterJobs.bandRows(rowBytes: Self.rowBytes, bufferBytes: rawValue * 1024)
+        self == .kb162 ? 2_250 : RasterJobs.bandRows(rowBytes: Self.rowBytes, bufferBytes: kb * 1024)
     }
     var rows: Int { bands * bandRows }
     var bandBytes: Int { bandRows * Self.rowBytes }
 
-    var label: String { bands == 2 ? "PAIR OF \(rawValue) KB BANDS" : "ONE \(rawValue) KB BAND" }
+    var label: String {
+        if self == .kb64Dark { return "ONE 64 KB BAND, DARK" }
+        return bands == 2 ? "PAIR OF \(kb) KB BANDS" : "ONE \(kb) KB BAND"
+    }
 
     /// The image, `rowBytes` × 2 bands, 1 = black.
     var pattern: [UInt8] {
@@ -43,6 +53,14 @@ enum BufferTest: Int, CaseIterable, Identifiable {
             if y % bandRows < 8 || y >= rows - 8 {
                 for i in 0..<Self.rowBytes { out[base + i] = 0xFF }
                 continue
+            }
+            if self == .kb64Dark {
+                // Lines of type: 7 rows of glyphs 5 dots wide every 6, then 5 rows of gap.
+                if (y % 12) < 7 {
+                    for x in 4..<(dots - 4) where x % 6 < 5 && (x / 6 + y / 12) % 7 != 0 {
+                        out[base + x / 8] |= 0x80 >> UInt8(x % 8)
+                    }
+                }
             }
             out[base] |= 0xF0
             out[base + Self.rowBytes - 1] |= 0x0F
@@ -76,7 +94,7 @@ enum BufferTest: Int, CaseIterable, Identifiable {
         RasterJobs.receiptHeader
             + Self.text("\(label): \(bandRows) ROWS, \(bandBytes) BYTES EACH")
             + body
-            + Self.text("END \(rawValue) KB")
+            + Self.text("END \(label)")
             + RasterJobs.receiptFooter
     }
 }

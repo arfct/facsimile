@@ -24,7 +24,7 @@ struct MachinesSection: View {
             .accessibilityIdentifier("machine-onscreen")
             ForEach(Array(printer.printers.enumerated()), id: \.element.id) { i, p in
                 NavigationLink(value: SetupView.Page.machine(p.id)) {
-                    MachineRow(name: p.name.uppercased(),
+                    MachineRow(name: p.displayName.uppercased(),
                                brief: MachineView.brief(p, status: printer.status(of: p.id), isDefault: printer.isDefault(p.id),
                                                         waiting: machine.queues.of(p.id).count),
                                isDefault: printer.isDefault(p.id))
@@ -101,7 +101,7 @@ struct MachineView: View {
             }
         }
         .font(.body.monospaced())
-        .navigationTitle(id.flatMap { printer.printer($0)?.name.uppercased() } ?? ThisDevice.name)
+        .navigationTitle(id.flatMap { printer.printer($0)?.displayName.uppercased() } ?? ThisDevice.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard let id, let p = printer.printer(id) else { return }
@@ -225,9 +225,9 @@ struct MachineView: View {
         defer { testing = false }
         do {
             let seconds = try await machine.printer.sendRaw(test.job, on: id)
-            message = "\("\(test.rawValue) KB"): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
+            message = "\(test.label): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
         } catch {
-            message = "\("\(test.rawValue) KB"): \(error.localizedDescription)"
+            message = "\(test.label): \(error.localizedDescription)"
         }
     }
     #endif
@@ -379,9 +379,11 @@ struct AddMachineView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(found.name)
+                    let model = CatProtocol.Profile.modelName(advertised: found.name)
+                    Text(model ?? found.name)
                         .foregroundStyle(found.likely ? Color.primary : Color.secondary)
-                    if let caption = found.match.caption {
+                    // With a model name, the caption is the advertised name.
+                    if let caption = model.map({ _ in found.name.uppercased() }) ?? found.match.caption {
                         Text(caption)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)

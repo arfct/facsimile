@@ -89,6 +89,10 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         self.beep = beep
     }
 
+    /// The name shown: maker and model when the advertised name gives them
+    /// (`TM-m30III` shows as NETUM NT-861), else the advertised name.
+    var displayName: String { CatProtocol.Profile.modelName(advertised: name) ?? name }
+
     /// A printer remembered before profiles takes its profile from its name;
     /// one from before the list is on. One saved before CUT (no `cut` key)
     /// takes its model's ROTATE: the NT-861's default changed to on with it.

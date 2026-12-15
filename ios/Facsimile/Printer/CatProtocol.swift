@@ -106,6 +106,22 @@ enum CatProtocol {
             }
         }
 
+        /// A printer's name in the app, from the name it advertises: maker and
+        /// model, matched as `init(name:)` matches. Nil for a name that says
+        /// neither (a CTP500 or P1 advertises no maker), which shows as it is.
+        /// Bluetooth names from docs/plans/2026-12-13-phomemo-netum.md; NETUM's
+        /// from devices/netum-nt-861/profile.json.
+        static func modelName(advertised name: String) -> String? {
+            let n = name.uppercased()
+            if n.contains("M02S") { return "PHOMEMO M02S" }
+            if n.contains("M02 PRO") || n.contains("M02PRO") || n.contains("M02_PRO") { return "PHOMEMO M02 PRO" }
+            if n.contains("M02X") { return "PHOMEMO M02X" }
+            if n.contains("M02") { return "PHOMEMO M02" }
+            if n.contains("T02") { return "PHOMEMO T02" }
+            if ["NT-861", "NT-H861", "NT861", "NETUM", "TM-M30"].contains(where: n.contains) { return "NETUM NT-861" }
+            return nil
+        }
+
         /// The model, as shown on the Printer page.
         var label: String {
             switch self {

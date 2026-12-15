@@ -64,7 +64,7 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
         val status = statuses[p.address.uppercase()] ?: PrinterStatus()
         val isDefault = PrinterBook.isDefault(p, default)
         MachineRow(
-            p.name.uppercase(),
+            p.displayName.uppercase(),
             Machines.brief(p, status, isDefault, printer.waitingFor(p.address).size),
             isDefault,
             enabled,
@@ -171,7 +171,7 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
-        SheetBar(title = p?.name?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
+        SheetBar(title = p?.displayName?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
                 Note("THE ROLL ON ${thisDevice(context)}'S SCREEN. IT SHOWS EVERY FAX.")
@@ -366,8 +366,10 @@ private fun FoundRow(d: FoundDevice, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(d.name.uppercase(), color = if (d.likely) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary)
-            d.match.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+            val model = PrinterProfile.modelName(d.name)
+            Text((model ?: d.name).uppercase(), color = if (d.likely) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary)
+            // With a model name, the caption is the advertised name.
+            (if (model != null) d.name.uppercase() else d.match.caption)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
         }
         Text(d.transport.label, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
     }

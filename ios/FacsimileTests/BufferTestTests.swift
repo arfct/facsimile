@@ -37,6 +37,18 @@ struct BufferTestTests {
         #expect(job.firstRange(of: [0x1D, 0x28, 0x4C, 0x0A]) == nil)
     }
 
+    /// The dark band is the same size as the 64 KB one, about 40% black,
+    /// against under 5% for the plain one.
+    @Test func theDarkBandIsDarkAndTheSameSize() {
+        #expect(BufferTest.kb64Dark.bandRows == BufferTest.kb64.bandRows)
+        #expect(BufferTest.kb64Dark.job.count - BufferTest.kb64.job.count == "ONE 64 KB BAND, DARK".count * 2 - "ONE 64 KB BAND".count * 2)
+        func black(_ t: BufferTest) -> Double {
+            Double(t.pattern.reduce(0) { $0 + $1.nonzeroBitCount }) / Double(t.pattern.count * 8)
+        }
+        #expect(black(.kb64Dark) > 0.3 && black(.kb64Dark) < 0.5)
+        #expect(black(.kb64) < 0.05)
+    }
+
     @Test func barsMarkEachBandAndTheEnd() {
         let t = BufferTest.kb16
         let image = t.pattern

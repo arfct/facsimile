@@ -177,3 +177,15 @@ On each phone, for each printer:
 5. Send a fax to the machine and check it prints on receipt.
 6. If nothing prints, send the printer's name, which phone, and the
    MODEL and KIND shown.
+
+## Names shown
+
+A printer shows as its maker and model when its advertised name matches one,
+by the same rules as the profile (2026-12-14, Nicholas): `TM-m30III`,
+`NT-861`, `NT-H861` or `NETUM` show as NETUM NT-861; `M02`, `M02S`,
+`M02 Pro`, `M02X` and `T02` as PHOMEMO and the model. Other names (`P1-…`,
+`Stone Printer`, ESC/POS PRINTER) show as they are. The advertised name is
+still what is saved, because the profile is matched from it. In the list of
+printers found, a matched printer shows the model name with the advertised
+name under it (`CatProtocol.Profile.modelName(advertised:)` on iOS,
+`PrinterProfile.modelName` on Android).

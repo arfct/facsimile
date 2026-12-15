@@ -71,7 +71,10 @@ data class SavedPrinter(
     val cut: Boolean = true,
     /** A receipt printer beeps after each fax. */
     val beep: Boolean = false,
-)
+) {
+    /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861). */
+    val displayName: String get() = PrinterProfile.modelName(name) ?: name
+}
 
 /**
  * Names cat printers advertise: "printer" covers the CTP500's "Stone Printer", "Mini Printer"

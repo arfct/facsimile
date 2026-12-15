@@ -283,5 +283,23 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
                 else -> CTP500
             }
         }
+
+        /**
+         * A printer's name in the app, from the name it advertises: maker and model, matched as
+         * [forName] matches. Null for a name that says neither (a CTP500 or P1 advertises no maker),
+         * which shows as it is. Same as iOS's `CatProtocol.Profile.modelName(advertised:)`.
+         */
+        fun modelName(advertised: String?): String? {
+            val n = advertised?.uppercase() ?: return null
+            return when {
+                "M02S" in n -> "PHOMEMO M02S"
+                "M02 PRO" in n || "M02PRO" in n || "M02_PRO" in n -> "PHOMEMO M02 PRO"
+                "M02X" in n -> "PHOMEMO M02X"
+                "M02" in n -> "PHOMEMO M02"
+                "T02" in n -> "PHOMEMO T02"
+                listOf("NT-861", "NT-H861", "NT861", "NETUM", "TM-M30").any { it in n } -> "NETUM NT-861"
+                else -> null
+            }
+        }
     }
 }
