@@ -58,8 +58,12 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     /// off falls back to GS v 0.
     var storeBands: Bool
     /// Prints the fax rotated 180°, so its bottom comes out first. On for
-    /// the M02 family.
+    /// the M02 family and the NT-861.
     var rotate: Bool
+    /// A receipt printer cuts the paper after each fax. On by default.
+    var cut: Bool
+    /// A receipt printer beeps after each fax. Off by default.
+    var beep: Bool
     /// Bluetooth (`ble`) or the network. Missing (a printer saved before
     /// network printers): Bluetooth.
     var transport: PrinterTransport
@@ -70,6 +74,7 @@ struct PrinterChoice: Codable, Equatable, Sendable {
 
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
          enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil,
+         cut: Bool = true, beep: Bool = false,
          transport: PrinterTransport = .ble, address: String? = nil) {
         self.id = id
         self.transport = transport
@@ -80,19 +85,26 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.storeBands = storeBands ?? self.profile.storesBands
         self.rotate = rotate ?? self.profile.rotatesByDefault
+        self.cut = cut
+        self.beep = beep
     }
 
     /// A printer remembered before profiles takes its profile from its name;
-    /// one from before the list is on.
+    /// one from before the list is on. One saved before CUT (no `cut` key)
+    /// takes its model's ROTATE: the NT-861's default changed to on with it.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let name = try c.decode(String.self, forKey: .name)
+        let cut = try c.decodeIfPresent(Bool.self, forKey: .cut)
+        let rotate = try c.decodeIfPresent(Bool.self, forKey: .rotate)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
                   profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
                   dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
                   enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
                   storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands),
-                  rotate: try c.decodeIfPresent(Bool.self, forKey: .rotate),
+                  rotate: cut == nil ? nil : rotate,
+                  cut: cut ?? true,
+                  beep: try c.decodeIfPresent(Bool.self, forKey: .beep) ?? false,
                   transport: try c.decodeIfPresent(PrinterTransport.self, forKey: .transport) ?? .ble,
                   address: try c.decodeIfPresent(String.self, forKey: .address))
     }
@@ -365,6 +377,10 @@ final class PrinterService: NSObject {
 
     func setRotate(_ id: UUID, _ on: Bool) { update(id) { $0.rotate = on } }
 
+    func setCut(_ id: UUID, _ on: Bool) { update(id) { $0.cut = on } }
+
+    func setBeep(_ id: UUID, _ on: Bool) { update(id) { $0.beep = on } }
+
     /// Removes a printer: its link goes; the caller drops its queue.
     func remove(_ id: UUID) {
         if isDefault(id) { setDefault(nil) }
@@ -572,7 +588,11 @@ final class PrinterService: NSObject {
         let profile = choice.profile
         let storeBands = choice.storeBands
         let rotate = choice.rotate
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
+        let cut = choice.cut
+        let beep = choice.beep
+        let job = await Task.detached(priority: .userInitiated) {
+            rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate, cut: cut, beep: beep)
+        }.value
         statuses[id] = .printing
         let start = Date()
         do {
@@ -1128,7 +1148,11 @@ final class PrinterLink: NSObject {
         let profile = choice.profile
         let storeBands = choice.storeBands
         let rotate = choice.rotate
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
+        let cut = choice.cut
+        let beep = choice.beep
+        let job = await Task.detached(priority: .userInitiated) {
+            rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate, cut: cut, beep: beep)
+        }.value
         let pacing = PrinterPacing.choose(profile: profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
                                           withResponse: w.properties.contains(.write), escPosLink: true)
         let start = Date()

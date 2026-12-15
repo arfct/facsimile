@@ -65,8 +65,12 @@ data class SavedPrinter(
     val enabled: Boolean = true,
     /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
     val storeBands: Boolean = profile.storesBands,
-    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family. */
+    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family and the NT-861. */
     val rotate: Boolean = profile.rotatesByDefault,
+    /** A receipt printer cuts the paper after each fax. */
+    val cut: Boolean = true,
+    /** A receipt printer beeps after each fax. */
+    val beep: Boolean = false,
 )
 
 /**
@@ -542,6 +546,10 @@ class Printer private constructor(private val app: Context) {
 
     fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
 
+    fun setCut(address: String, on: Boolean) = update(address) { it.copy(cut = on) }
+
+    fun setBeep(address: String, on: Boolean) = update(address) { it.copy(beep = on) }
+
     /**
      * Connects to [address], then prints what waits for it, oldest first. With [pollFirst] and
      * the app's long poll not running, polls the server once before printing (decision 11 of
@@ -758,7 +766,7 @@ class Printer private constructor(private val app: Context) {
             }
             PrinterDialect.ESCPOS -> {
                 encoding = RasterJobs.encodingFor(profile, p.storeBands)
-                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate) }
+                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate, p.cut, p.beep) }
                 started = SystemClock.elapsedRealtime()
                 l.write(job, flow = false, xon = profile.xonXoff)
             }
@@ -780,7 +788,7 @@ class Printer private constructor(private val app: Context) {
         }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
         val encoding = RasterJobs.encodingFor(p.profile, p.storeBands)
-        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate) }
+        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate, p.cut, p.beep) }
         val started = SystemClock.elapsedRealtime()
         val status = try {
             NetPrinter.sendJob(host, port, job, xon = p.profile.xonXoff)

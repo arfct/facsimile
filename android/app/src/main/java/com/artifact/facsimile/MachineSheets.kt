@@ -211,10 +211,18 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
             )
             if (!network) Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
             Toggle("ROTATE", p.rotate, Modifier.testTag("machine-rotate")) { printer.setRotate(p.address, it) }
-            if (p.profile.storesBands) {
-                Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
-            }
             Note("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
+            if (p.profile.isReceipt || p.profile.storesBands) {
+                SectionLabel("MORE SETTINGS", Modifier.testTag("machine-more"))
+                if (p.profile.isReceipt) {
+                    Toggle("CUT", p.cut, Modifier.testTag("machine-cut")) { printer.setCut(p.address, it) }
+                    Toggle("BEEP", p.beep, Modifier.testTag("machine-beep")) { printer.setBeep(p.address, it) }
+                }
+                if (p.profile.storesBands) {
+                    Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
+                }
+                Note(moreSettingsNote(p.profile))
+            }
             if (!isDefault) {
                 TextButton(
                     onClick = { printer.setDefault(p.address) },
@@ -512,6 +520,12 @@ private fun Field(label: String, value: String, modifier: Modifier = Modifier) {
         Text(value, modifier = Modifier.padding(start = 16.dp))
     }
 }
+
+/** Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do. Same text as iOS's MachineView.moreSettingsNote. */
+internal fun moreSettingsNote(profile: PrinterProfile): String = listOfNotNull(
+    "CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.".takeIf { profile.isReceipt },
+    "STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.".takeIf { profile.storesBands },
+).joinToString(" ")
 
 @Composable
 private fun Note(text: String) {

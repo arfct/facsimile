@@ -120,13 +120,17 @@ enum CatProtocol {
         }
 
         /// Prints the fax upside down by default, so its bottom comes out
-        /// first: the Phomemo M02 family. docs/plans/2026-12-13-fast-multi-printer.md.
+        /// first: the Phomemo M02 family and the NT-861.
+        /// docs/plans/2026-12-13-fast-multi-printer.md.
         var rotatesByDefault: Bool {
             switch self {
-            case .m02, .m02s, .m02pro: true
-            case .ctp500, .p1, .nt861, .escpos80: false
+            case .m02, .m02s, .m02pro, .nt861: true
+            case .ctp500, .p1, .escpos80: false
             }
         }
+
+        /// A receipt printer with a cutter: MORE SETTINGS offers CUT and BEEP.
+        var isReceipt: Bool { self == .nt861 || self == .escpos80 }
 
         /// Dots a row.
         var dots: Int {

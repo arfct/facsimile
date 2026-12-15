@@ -17,6 +17,10 @@ object RasterJobs {
     /** Generic ESC/POS with a cutter (the NT-861): reset; after, feed 3 lines, feed to the cutter, half cut. */
     val RECEIPT_HEADER = bytes(0x1B, 0x40)
     val RECEIPT_FOOTER = bytes(0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00)
+    /** With CUT off: feed 7 lines, past the tear bar, and no cut. */
+    val RECEIPT_FOOTER_NO_CUT = bytes(0x1B, 0x64, 0x07)
+    /** ESC B n t: two beeps of 200 ms. Not Epson's: the buzzer command of Chinese ESC/POS firmware such as the NT-861's ZYWELL. */
+    val BEEP = bytes(0x1B, 0x42, 0x02, 0x02)
 
     private val RASTER_PREFIX = bytes(0x1D, 0x76, 0x30, 0x00)
 
@@ -89,11 +93,12 @@ object RasterJobs {
     }
 
     /**
-     * The most data stored in the printer before each print command: 16 KB. Epson's TM-m30III
-     * takes far more, but the NT-861 is a clone with an undocumented buffer; see
-     * docs/plans/2026-12-13-fast-multi-printer.md. At 576 dots that is 224 rows, 28 mm.
+     * The most data stored in the printer before each print command: the most one GS ( L carries
+     * (p ≤ 65,535, 10 of it parameters), so a fax prints in as few runs as the command allows. 16 KB
+     * lurched over Bluetooth on the NT-861. docs/plans/2026-12-13-fast-multi-printer.md. At 576
+     * dots that is 904 rows, 113 mm.
      */
-    const val STORED_BAND_BYTES = 16_384
+    const val STORED_BAND_BYTES = 65_520
 
     /** Rows in a stored band [rowBytes] wide: the most whole groups of 8 rows within [STORED_BAND_BYTES]. */
     fun bandRows(rowBytes: Int, bufferBytes: Int = STORED_BAND_BYTES): Int =
@@ -138,24 +143,29 @@ object RasterJobs {
      * The ESC/POS job for [profile] from 384-dot fax rows: Phomemo's for the M02 family, generic
      * with a cut for the NT-861, scaled to the printer's width; the CTP500's for the CTP500 and P1.
      * With [storeBands] the NT-861's rows go as stored bands. With [rotate] the image is turned
-     * 180° after scaling and before encoding (the whole image, then the bands).
+     * 180° after scaling and before encoding (the whole image, then the bands). [cut] and [beep]
+     * end a receipt printer's job; other models ignore them.
      */
-    fun buildJob(rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false, rotate: Boolean = false): ByteArray {
+    fun buildJob(
+        rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false, rotate: Boolean = false,
+        cut: Boolean = true, beep: Boolean = false,
+    ): ByteArray {
         if (!profile.escPosOnly) {
             return EscPos.buildJob(if (rotate) rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows, height)
         }
         val (scaled, h) = scale(rows, height, profile.dots)
-        return encode(if (rotate) rotate180(scaled, profile.rowBytes, h, profile.dots) else scaled, h, profile, storeBands)
+        return encode(if (rotate) rotate180(scaled, profile.rowBytes, h, profile.dots) else scaled, h, profile, storeBands, cut, beep)
     }
 
     /** An image already [PrinterProfile.dots] wide (scaled, turned if asked) as the whole job. */
-    fun encode(image: ByteArray, h: Int, profile: PrinterProfile, storeBands: Boolean = false): ByteArray {
+    fun encode(image: ByteArray, h: Int, profile: PrinterProfile, storeBands: Boolean = false, cut: Boolean = true, beep: Boolean = false): ByteArray {
         val body = when (encodingFor(profile, storeBands)) {
             Encoding.STORED_BANDS -> storedBands(image, profile.rowBytes, h)
             Encoding.LEGACY -> raster(image, profile.rowBytes, h)
         }
         return when (profile) {
-            PrinterProfile.NT861, PrinterProfile.ESCPOS80 -> RECEIPT_HEADER + body + RECEIPT_FOOTER
+            PrinterProfile.NT861, PrinterProfile.ESCPOS80 ->
+                RECEIPT_HEADER + body + (if (cut) RECEIPT_FOOTER else RECEIPT_FOOTER_NO_CUT) + (if (beep) BEEP else ByteArray(0))
             else -> PHOMEMO_HEADER + body + PHOMEMO_FOOTER
         }
     }

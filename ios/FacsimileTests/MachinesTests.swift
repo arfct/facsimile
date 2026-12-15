@@ -73,11 +73,12 @@ struct MachinesTests {
 
     // ROTATE.
 
-    @Test func rotateIsOnForTheM02FamilyOnly() {
+    @Test func rotateIsOnForTheM02FamilyAndTheNt861() {
         #expect(PrinterChoice(id: UUID(), name: "M02 Pro").rotate)
         #expect(PrinterChoice(id: UUID(), name: "M02S").rotate)
         #expect(PrinterChoice(id: UUID(), name: "M02").rotate)
-        #expect(!PrinterChoice(id: UUID(), name: "NT-861").rotate)
+        #expect(PrinterChoice(id: UUID(), name: "NT-861").rotate)
+        #expect(PrinterChoice(id: UUID(), name: "TM-m30III").rotate)
         #expect(!PrinterChoice(id: UUID(), name: "Stone Printer").rotate)
         #expect(!PrinterChoice(id: UUID(), name: "P1").rotate)
     }
@@ -91,7 +92,35 @@ struct MachinesTests {
         #expect(try JSONDecoder().decode([PrinterChoice].self, from: JSONEncoder().encode(list)) == list)
         let old = #"[{"id":"\#(UUID().uuidString)","name":"M02 Pro"},{"id":"\#(UUID().uuidString)","name":"NT-861"}]"#
         let decoded = try JSONDecoder().decode([PrinterChoice].self, from: Data(old.utf8))
-        #expect(decoded.map(\.rotate) == [true, false])
+        #expect(decoded.map(\.rotate) == [true, true])
+    }
+
+    /// An NT-861 saved before CUT with ROTATE off turns it on; one saved
+    /// since keeps what was chosen.
+    @Test func anNt861SavedBeforeCutTakesTheNewRotate() throws {
+        let before = #"[{"id":"\#(UUID().uuidString)","name":"TM-m30III","profile":"nt861","rotate":false}]"#
+        let old = try JSONDecoder().decode([PrinterChoice].self, from: Data(before.utf8))
+        #expect(old.first?.rotate == true)
+        #expect(old.first?.cut == true)
+        #expect(old.first?.beep == false)
+        let since = #"[{"id":"\#(UUID().uuidString)","name":"TM-m30III","profile":"nt861","rotate":false,"cut":false,"beep":true}]"#
+        let kept = try JSONDecoder().decode([PrinterChoice].self, from: Data(since.utf8))
+        #expect(kept.first?.rotate == false)
+        #expect(kept.first?.cut == false)
+        #expect(kept.first?.beep == true)
+    }
+
+    @Test func cutAndBeepRoundTripAndSurviveAddingAgain() throws {
+        var a = netum
+        a.cut = false
+        a.beep = true
+        #expect(try JSONDecoder().decode([PrinterChoice].self, from: JSONEncoder().encode([a])) == [a])
+        let again = PrinterBook.add([a], PrinterChoice(id: a.id, name: a.name))
+        #expect(again.first?.cut == false)
+        #expect(again.first?.beep == true)
+        #expect(MachineView.moreSettingsNote(.nt861).contains("CUT"))
+        #expect(MachineView.moreSettingsNote(.nt861).contains("STORE THEN PRINT"))
+        #expect(!MachineView.moreSettingsNote(.escpos80).contains("STORE THEN PRINT"))
     }
 
     @Test func rotatingWholeBytesIsByteExact() {

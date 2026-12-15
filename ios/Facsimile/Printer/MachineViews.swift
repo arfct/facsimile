@@ -71,8 +71,8 @@ private struct MachineRow: View {
 
 /// One machine's page. ON SCREEN (`id` nil): what it is and MAKE DEFAULT. A
 /// printer: DEFAULT, ALSO PRINTS FAXES, model, connection, kind, status,
-/// ROTATE, STORE THEN PRINT where the model takes it, MAKE DEFAULT, PRINT
-/// TEST SHEET and REMOVE.
+/// ROTATE; MORE SETTINGS for a receipt printer (CUT, BEEP) and where the
+/// model takes it STORE THEN PRINT; MAKE DEFAULT, PRINT TEST SHEET and REMOVE.
 struct MachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -155,12 +155,26 @@ struct MachineView: View {
         Section {
             Toggle("ROTATE", isOn: Binding(get: { p.rotate }, set: { printer.setRotate(p.id, $0) }))
                 .accessibilityIdentifier("machine-rotate")
-            if p.profile.storesBands {
-                Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
-                    .accessibilityIdentifier("machine-bands")
-            }
         } footer: {
             Text("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
+        }
+        if p.profile.isReceipt || p.profile.storesBands {
+            Section {
+                if p.profile.isReceipt {
+                    Toggle("CUT", isOn: Binding(get: { p.cut }, set: { printer.setCut(p.id, $0) }))
+                        .accessibilityIdentifier("machine-cut")
+                    Toggle("BEEP", isOn: Binding(get: { p.beep }, set: { printer.setBeep(p.id, $0) }))
+                        .accessibilityIdentifier("machine-beep")
+                }
+                if p.profile.storesBands {
+                    Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
+                        .accessibilityIdentifier("machine-bands")
+                }
+            } header: {
+                Text("MORE SETTINGS")
+            } footer: {
+                Text(Self.moreSettingsNote(p.profile))
+            }
         }
         Section {
             if !isDefault {
@@ -204,6 +218,14 @@ struct MachineView: View {
     /// A printer's row under its name in MACHINES: its model, then OFF or how it is.
     static func brief(_ p: PrinterChoice, status: PrinterService.Status, isDefault: Bool, waiting: Int) -> String {
         "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))"
+    }
+
+    /// Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do.
+    static func moreSettingsNote(_ profile: CatProtocol.Profile) -> String {
+        var lines: [String] = []
+        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
+        if profile.storesBands { lines.append("STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.") }
+        return lines.joined(separator: " ")
     }
 
     static let localNetworkNote = "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS, PRIVACY, LOCAL NETWORK."
