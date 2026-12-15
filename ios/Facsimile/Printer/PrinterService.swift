@@ -58,8 +58,12 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     /// off falls back to GS v 0.
     var storeBands: Bool
     /// Prints the fax rotated 180°, so its bottom comes out first. On for
-    /// the M02 family.
+    /// the M02 family and the NT-861.
     var rotate: Bool
+    /// A receipt printer cuts the paper after each fax. On by default.
+    var cut: Bool
+    /// A receipt printer beeps after each fax. Off by default.
+    var beep: Bool
     /// Bluetooth (`ble`) or the network. Missing (a printer saved before
     /// network printers): Bluetooth.
     var transport: PrinterTransport
@@ -70,6 +74,7 @@ struct PrinterChoice: Codable, Equatable, Sendable {
 
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
          enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil,
+         cut: Bool = true, beep: Bool = false,
          transport: PrinterTransport = .ble, address: String? = nil) {
         self.id = id
         self.transport = transport
@@ -80,19 +85,30 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.storeBands = storeBands ?? self.profile.storesBands
         self.rotate = rotate ?? self.profile.rotatesByDefault
+        self.cut = cut
+        self.beep = beep
     }
 
+    /// The name shown: maker and model when the advertised name gives them
+    /// (`TM-m30III` shows as NETUM NT-861), else the advertised name.
+    var displayName: String { CatProtocol.Profile.modelName(advertised: name) ?? name }
+
     /// A printer remembered before profiles takes its profile from its name;
-    /// one from before the list is on.
+    /// one from before the list is on. One saved before CUT (no `cut` key)
+    /// takes its model's ROTATE: the NT-861's default changed to on with it.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let name = try c.decode(String.self, forKey: .name)
+        let cut = try c.decodeIfPresent(Bool.self, forKey: .cut)
+        let rotate = try c.decodeIfPresent(Bool.self, forKey: .rotate)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
                   profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
                   dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
                   enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
                   storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands),
-                  rotate: try c.decodeIfPresent(Bool.self, forKey: .rotate),
+                  rotate: cut == nil ? nil : rotate,
+                  cut: cut ?? true,
+                  beep: try c.decodeIfPresent(Bool.self, forKey: .beep) ?? false,
                   transport: try c.decodeIfPresent(PrinterTransport.self, forKey: .transport) ?? .ble,
                   address: try c.decodeIfPresent(String.self, forKey: .address))
     }
@@ -237,6 +253,9 @@ final class PrinterService: NSObject {
     /// for Settings.
     private(set) var localNetworkDenied = false
     @ObservationIgnored private var netSearch: Task<Void, Never>?
+    /// Printers whose last ESC/POS job was cut short: their next job starts
+    /// with `RasterJobs.finishCutShort`.
+    @ObservationIgnored var cutShort: Set<UUID> = []
     /// Each network printer's jobs, one after another.
     @ObservationIgnored private var netQueues: [UUID: Task<Void, Never>] = [:]
 
@@ -365,6 +384,10 @@ final class PrinterService: NSObject {
 
     func setRotate(_ id: UUID, _ on: Bool) { update(id) { $0.rotate = on } }
 
+    func setCut(_ id: UUID, _ on: Bool) { update(id) { $0.cut = on } }
+
+    func setBeep(_ id: UUID, _ on: Bool) { update(id) { $0.beep = on } }
+
     /// Removes a printer: its link goes; the caller drops its queue.
     func remove(_ id: UUID) {
         if isDefault(id) { setDefault(nil) }
@@ -478,6 +501,23 @@ final class PrinterService: NSObject {
         try await link.print(rows)
     }
 
+    #if DEBUG
+    /// Sends `job` as it is to a printer: the buffer test. Returns the
+    /// seconds the bytes took to send.
+    func sendRaw(_ job: [UInt8], on id: UUID) async throws -> Double {
+        guard let choice = printer(id) else { throw PrinterError.notChosen }
+        if choice.isNetwork {
+            guard let a = choice.address.flatMap(NetPrinter.parseAddress) else { throw PrinterError.notAnAddress }
+            let start = Date()
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: job, xon: choice.profile.xonXoff)
+            return Date().timeIntervalSince(start)
+        }
+        guard radio == .on else { throw PrinterError.noBluetooth }
+        guard let link = links[id] else { throw PrinterError.notConnected }
+        return try await link.sendRaw(job)
+    }
+    #endif
+
     // MARK: Connection
 
     /// Connects to each printer that is on whenever it is in range.
@@ -572,11 +612,18 @@ final class PrinterService: NSObject {
         let profile = choice.profile
         let storeBands = choice.storeBands
         let rotate = choice.rotate
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
+        let cut = choice.cut
+        let beep = choice.beep
+        let job = await Task.detached(priority: .userInitiated) {
+            rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate, cut: cut, beep: beep)
+        }.value
         statuses[id] = .printing
         let start = Date()
+        let finish = cutShort.contains(id)
         do {
-            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: job, xon: profile.xonXoff)
+            cutShort.insert(id)
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: (finish ? RasterJobs.finishCutShort : []) + job, xon: profile.xonXoff)
+            cutShort.remove(id)
         } catch {
             let e = (error as? PrinterError) ?? .disconnected
             if e == .localNetworkDenied { localNetworkDenied = true }
@@ -1128,18 +1175,59 @@ final class PrinterLink: NSObject {
         let profile = choice.profile
         let storeBands = choice.storeBands
         let rotate = choice.rotate
-        let job = await Task.detached(priority: .userInitiated) { rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate) }.value
+        let cut = choice.cut
+        let beep = choice.beep
+        let job = await Task.detached(priority: .userInitiated) {
+            rows.escPosJob(for: profile, storeBands: storeBands, rotate: rotate, cut: cut, beep: beep)
+        }.value
         let pacing = PrinterPacing.choose(profile: profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
                                           withResponse: w.properties.contains(.write), escPosLink: true)
         let start = Date()
+        let finish = service?.cutShort.contains(id) == true
+        if finish { log.info("Finishing a job cut short on \(choice.name, privacy: .public)") }
+        let bytes = (finish ? RasterJobs.finishCutShort : []) + job
+        service?.cutShort.insert(id)
         switch pacing {
-        case .fast: try await sendFast(job, to: p, via: w, xon: profile.xonXoff)
-        case .acknowledged: try await sendAcknowledged(job, to: p, via: w)
-        case .paced: try await sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
+        case .fast: try await sendFast(bytes, to: p, via: w, xon: profile.xonXoff)
+        case .acknowledged: try await sendAcknowledged(bytes, to: p, via: w)
+        case .paced: try await sendPaced(bytes, to: p, via: w, profile: .ctp500, flow: false)
         }
+        service?.cutShort.remove(id)
         let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
         log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: pacing.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
     }
+
+    #if DEBUG
+    /// Sends `job` as it is, after any job before it on this printer, the
+    /// way an ESC/POS fax is sent. Returns the seconds the bytes took.
+    /// Debug builds: the buffer test.
+    func sendRaw(_ job: [UInt8]) async throws -> Double {
+        let previous = queue
+        let task = Task { @MainActor () throws -> Double in
+            await previous?.value
+            guard self.status == .ready, self.dialect == .escpos, let w = self.writer, self.peripheral.state == .connected else {
+                throw PrinterError.notConnected
+            }
+            let p = self.peripheral
+            let current = self.service?.printer(self.id) ?? self.choice
+            self.setStatus(.printing)
+            defer { if self.status == .printing { self.setStatus(.ready) } }
+            let pacing = PrinterPacing.choose(profile: current.profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
+                                              withResponse: w.properties.contains(.write), escPosLink: true)
+            let start = Date()
+            switch pacing {
+            case .fast: try await self.sendFast(job, to: p, via: w, xon: current.profile.xonXoff)
+            case .acknowledged: try await self.sendAcknowledged(job, to: p, via: w)
+            case .paced: try await self.sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
+            }
+            let seconds = Date().timeIntervalSince(start)
+            self.log.info("Buffer test on \(current.name, privacy: .public): \(job.count) bytes, \(pacing.label, privacy: .public), \(seconds, format: .fixed(precision: 2)) s")
+            return seconds
+        }
+        queue = Task { _ = try? await task.value }
+        return try await task.value
+    }
+    #endif
 
     /// Write without response as fast as iOS takes it, in
     /// `maximumWriteValueLength(for: .withoutResponse)` pieces: while

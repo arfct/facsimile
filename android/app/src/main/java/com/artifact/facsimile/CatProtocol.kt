@@ -258,9 +258,13 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
 
     /**
      * Prints the fax upside down by default, so its bottom comes out first: the Phomemo M02 family,
-     * whose paper leaves the head facing away from the reader. docs/plans/2026-12-13-fast-multi-printer.md.
+     * whose paper leaves the head facing away from the reader, and the NT-861.
+     * docs/plans/2026-12-13-fast-multi-printer.md.
      */
-    val rotatesByDefault: Boolean get() = this == M02 || this == M02S || this == M02_PRO
+    val rotatesByDefault: Boolean get() = this == M02 || this == M02S || this == M02_PRO || this == NT861
+
+    /** A receipt printer with a cutter: MORE SETTINGS offers CUT and BEEP. */
+    val isReceipt: Boolean get() = this == NT861 || this == ESCPOS80
 
     companion object {
         /**
@@ -277,6 +281,24 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
                 "M02" in n || "T02" in n -> M02
                 listOf("NT-861", "NT-H861", "NT861", "NETUM", "TM-M30").any { it in n } -> NT861
                 else -> CTP500
+            }
+        }
+
+        /**
+         * A printer's name in the app, from the name it advertises: maker and model, matched as
+         * [forName] matches. Null for a name that says neither (a CTP500 or P1 advertises no maker),
+         * which shows as it is. Same as iOS's `CatProtocol.Profile.modelName(advertised:)`.
+         */
+        fun modelName(advertised: String?): String? {
+            val n = advertised?.uppercase() ?: return null
+            return when {
+                "M02S" in n -> "PHOMEMO M02S"
+                "M02 PRO" in n || "M02PRO" in n || "M02_PRO" in n -> "PHOMEMO M02 PRO"
+                "M02X" in n -> "PHOMEMO M02X"
+                "M02" in n -> "PHOMEMO M02"
+                "T02" in n -> "PHOMEMO T02"
+                listOf("NT-861", "NT-H861", "NT861", "NETUM", "TM-M30").any { it in n } -> "NETUM NT-861"
+                else -> null
             }
         }
     }

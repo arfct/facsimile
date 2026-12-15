@@ -65,9 +65,16 @@ data class SavedPrinter(
     val enabled: Boolean = true,
     /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
     val storeBands: Boolean = profile.storesBands,
-    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family. */
+    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family and the NT-861. */
     val rotate: Boolean = profile.rotatesByDefault,
-)
+    /** A receipt printer cuts the paper after each fax. */
+    val cut: Boolean = true,
+    /** A receipt printer beeps after each fax. */
+    val beep: Boolean = false,
+) {
+    /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861). */
+    val displayName: String get() = PrinterProfile.modelName(name) ?: name
+}
 
 /**
  * Names cat printers advertise: "printer" covers the CTP500's "Stone Printer", "Mini Printer"
@@ -166,6 +173,8 @@ class Printer private constructor(private val app: Context) {
         val jobs = Mutex()
         var link: PrinterLink? = null
         var idleClose: Job? = null
+        /** The last ESC/POS job was cut short: the next starts with [RasterJobs.FINISH_CUT_SHORT]. */
+        var cutShort = false
     }
 
     private val units = mutableMapOf<String, Conn>()
@@ -542,6 +551,10 @@ class Printer private constructor(private val app: Context) {
 
     fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
 
+    fun setCut(address: String, on: Boolean) = update(address) { it.copy(cut = on) }
+
+    fun setBeep(address: String, on: Boolean) = update(address) { it.copy(beep = on) }
+
     /**
      * Connects to [address], then prints what waits for it, oldest first. With [pollFirst] and
      * the app's long poll not running, polls the server once before printing (decision 11 of
@@ -728,7 +741,7 @@ class Printer private constructor(private val app: Context) {
     /** Prints packed rows on [address]. Throws on failure. Call holding its unit's lock. */
     private suspend fun send(address: String, u: Conn, rows: ByteArray, height: Int) {
         u.idleClose?.cancel()
-        printer(address)?.takeIf { it.transport == PrinterTransport.NETWORK }?.let { return sendNetwork(address, it, rows, height) }
+        printer(address)?.takeIf { it.transport == PrinterTransport.NETWORK }?.let { return sendNetwork(address, u, it, rows, height) }
         val (l, dialect) = ensureLink(address, u)
         val p = printer(address) ?: throw PrinterException("no printer")
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
@@ -758,9 +771,13 @@ class Printer private constructor(private val app: Context) {
             }
             PrinterDialect.ESCPOS -> {
                 encoding = RasterJobs.encodingFor(profile, p.storeBands)
-                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate) }
+                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate, p.cut, p.beep) }
                 started = SystemClock.elapsedRealtime()
-                l.write(job, flow = false, xon = profile.xonXoff)
+                if (u.cutShort) logInfo(Tag.PRINTER, "Finishing a job cut short on ${p.name}")
+                val bytes = if (u.cutShort) RasterJobs.FINISH_CUT_SHORT + job else job
+                u.cutShort = true
+                l.write(bytes, flow = false, xon = profile.xonXoff)
+                u.cutShort = false
             }
         }
         logInfo(Tag.PRINTER, jobLine(p.name, job.size, height, encoding.label, l.pacing.mode.label, SystemClock.elapsedRealtime() - started))
@@ -772,7 +789,7 @@ class Printer private constructor(private val app: Context) {
      * A network printer: one connection for the job, status asked first, the profile's ESC/POS
      * job as over Bluetooth, closed after. docs/plans/2026-12-13-network-printers.md.
      */
-    private suspend fun sendNetwork(address: String, p: SavedPrinter, rows: ByteArray, height: Int) {
+    private suspend fun sendNetwork(address: String, u: Conn, p: SavedPrinter, rows: ByteArray, height: Int) {
         val (host, port) = NetPrinter.parseAddress(address) ?: throw PrinterException("not an address: $address")
         if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
             setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
@@ -780,10 +797,12 @@ class Printer private constructor(private val app: Context) {
         }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
         val encoding = RasterJobs.encodingFor(p.profile, p.storeBands)
-        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate) }
+        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate, p.cut, p.beep) }
         val started = SystemClock.elapsedRealtime()
         val status = try {
-            NetPrinter.sendJob(host, port, job, xon = p.profile.xonXoff)
+            val bytes = if (u.cutShort) RasterJobs.FINISH_CUT_SHORT + job else job
+            u.cutShort = true
+            NetPrinter.sendJob(host, port, bytes, xon = p.profile.xonXoff).also { u.cutShort = false }
         } catch (e: PrinterException) {
             if (e.message?.contains("offline") == true) setStatus(address, PrinterStatus(PrinterStatus.Phase.OFFLINE))
             throw e
@@ -792,22 +811,46 @@ class Printer private constructor(private val app: Context) {
         setStatus(address, PrinterStatus(if (status == NetPrinter.Status.NONE) PrinterStatus.Phase.NO_STATUS else PrinterStatus.Phase.ONLINE))
     }
 
-    /** Prints [fax] on [address]. Takes it off that printer's queue when it works. */
+    /**
+     * Prints [fax] on [address]. Takes it off that printer's queue when it works. One that fails is
+     * tried again after each of [PRINT_RETRY_MS] while it is still queued and the printer on; after
+     * that it waits for the printer's next connect, as before.
+     */
     private suspend fun printOn(address: String, fax: SavedFax): Boolean {
         val machine = Machine.get(app)
         val u = unit(address)
-        val ok = u.jobs.withLock {
-            try {
-                val (rows, height) = withContext(Dispatchers.Default) { rowsOf(machine.store.imageFile(fax).path) }
-                send(address, u, rows, height)
-                logInfo(Tag.PRINTER, "Printed ${fax.id} on ${printer(address)?.name ?: address}, $height rows")
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fail(address, u, e)
-                false
+        val image = try {
+            withContext(Dispatchers.Default) { rowsOf(machine.store.imageFile(fax).path) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.PRINTER, "${fax.id} has no image to print: ${e.message}")
+            return false
+        }
+        val (rows, height) = image
+        var ok = false
+        for ((attempt, wait) in (listOf(0L) + PRINT_RETRY_MS).withIndex()) {
+            if (attempt > 0) {
+                delay(wait)
+                // Taken off the queue, turned off or removed meanwhile.
+                if (fax.id !in queues.of(address) || printer(address)?.enabled != true) break
             }
+            ok = u.jobs.withLock {
+                // Printed by another pass over the queue while this one waited for the lock.
+                if (fax.id !in queues.of(address)) return@withLock true
+                try {
+                    send(address, u, rows, height)
+                    logInfo(Tag.PRINTER, "Printed ${fax.id} on ${printer(address)?.name ?: address}, $height rows")
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(address, u, e)
+                    false
+                }
+            }
+            if (ok || printer(address) == null) break
+            logInfo(Tag.PRINTER, "${fax.id} did not print on ${printer(address)?.name ?: address}, try ${attempt + 1}")
         }
         if (ok) changeQueues { it.done(fax.id, address) }
         syncUnprinted(listOf(fax.id))
@@ -926,6 +969,8 @@ class Printer private constructor(private val app: Context) {
 
     companion object {
         private const val IDLE_CLOSE_MS = 30_000L
+        /** A fax that did not print is tried again 5 s and then 15 s later. Same as iOS. */
+        private val PRINT_RETRY_MS = listOf(5_000L, 15_000L)
 
         /** A network printer's status without Android 17's local network permission. */
         const val NO_LOCAL_NETWORK = "no local network access (nearby devices)"

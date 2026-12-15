@@ -90,11 +90,18 @@ enum RasterJobs {
     /// reset, the rows, feed 3 lines, then feed to the cutter and half cut.
     static let receiptHeader: [UInt8] = [0x1B, 0x40]
     static let receiptFooter: [UInt8] = [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00]
+    /// With CUT off: feed 7 lines, past the tear bar, and no cut.
+    static let receiptFooterNoCut: [UInt8] = [0x1B, 0x64, 0x07]
+    /// ESC B n t: two beeps of 200 ms. Not Epson's: the buzzer command of
+    /// Chinese ESC/POS firmware such as the NT-861's ZYWELL.
+    static let beep: [UInt8] = [0x1B, 0x42, 0x02, 0x02]
 
-    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int, storeBands: Bool = false) -> [UInt8] {
+    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int, storeBands: Bool = false,
+                           cut: Bool = true, beep: Bool = false) -> [UInt8] {
         receiptHeader
             + (storeBands ? storedBands(rows: rows, rowBytes: rowBytes, height: height) : raster(rows: rows, rowBytes: rowBytes, height: height))
-            + receiptFooter
+            + (cut ? receiptFooter : receiptFooterNoCut)
+            + (beep ? Self.beep : [])
     }
 
     /// How a job's image is encoded, for the job log line.
@@ -107,17 +114,25 @@ enum RasterJobs {
         profile.storesBands && storeBands ? .storedBands : .legacy
     }
 
-    /// The most image data stored in the printer before each print command.
-    /// An assumption: Epson's TM-m30III takes far more, but the NT-861 is a
-    /// clone with an undocumented buffer, and 16 KB fits any receipt printer
-    /// with a published figure. docs/plans/2026-12-13-fast-multi-printer.md.
-    static let storedBandBytes = 16_384
+    /// The most image data stored in the printer before each print command:
+    /// the most one GS ( L carries (p ≤ 65,535, 10 of it parameters), so a
+    /// fax prints in as few runs as the command allows. 16 KB lurched over
+    /// Bluetooth on the NT-861. docs/plans/2026-12-13-fast-multi-printer.md.
+    static let storedBandBytes = 65_520
 
     /// Rows a band: the most whole multiples of 8 rows whose data fits
-    /// `bufferBytes`, at least 8. 576 dots: 224 rows (16,128 bytes).
+    /// `bufferBytes`, at least 8. 576 dots: 904 rows (65,088 bytes).
     static func bandRows(rowBytes: Int, bufferBytes: Int = storedBandBytes) -> Int {
         max(8, bufferBytes / max(1, rowBytes) / 8 * 8)
     }
+
+    /// Sent first after an ESC/POS job was cut short (a disconnect or a
+    /// stall part way): 65,535 zero bytes, the most one GS ( L carries. A
+    /// band the printer was still taking is filled out with white rows, never
+    /// printed, and cleared by the job's ESC @; without it the printer would
+    /// read the next job as the rest of the band. A zero outside a command is
+    /// NUL, which ESC/POS does nothing with.
+    static let finishCutShort = [UInt8](repeating: 0, count: 65_535)
 
     /// GS ( L fn 50: print the graphic stored in the print buffer.
     static let printStored: [UInt8] = [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]

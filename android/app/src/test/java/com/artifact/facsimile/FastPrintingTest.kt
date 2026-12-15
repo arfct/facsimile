@@ -14,11 +14,13 @@ class FastPrintingTest {
     // Stored bands
 
     @Test fun bandRowsFitTheBuffer() {
-        assertEquals(16_384, RasterJobs.STORED_BAND_BYTES)
-        assertEquals(224, RasterJobs.bandRows(72))
-        assertEquals(256, RasterJobs.bandRows(64))
-        assertEquals(336, RasterJobs.bandRows(48))
+        assertEquals(65_520, RasterJobs.STORED_BAND_BYTES)
+        assertEquals(904, RasterJobs.bandRows(72))
+        assertEquals(1016, RasterJobs.bandRows(64))
+        assertEquals(1360, RasterJobs.bandRows(48))
         assertTrue(RasterJobs.bandRows(72) * 72 <= RasterJobs.STORED_BAND_BYTES)
+        // Every band fits one GS ( L: p = 10 + data ≤ 65,535.
+        for (rowBytes in listOf(1, 48, 64, 72, 255)) assertTrue(10 + RasterJobs.bandRows(rowBytes) * rowBytes <= 0xFFFF)
         // Never fewer than 8 rows.
         assertEquals(8, RasterJobs.bandRows(72, bufferBytes = 100))
     }
@@ -36,15 +38,29 @@ class FastPrintingTest {
         assertArrayEquals(expected, RasterJobs.storedBands(rows, rowBytes = 2, height = 3, bandRows = 2))
     }
 
-    /** A full 576-dot band: p = 10 + 224 × 72 = 16,138 = 0x3F0A; x = 576 = 0x0240; y = 224 = 0xE0. */
+    /** A full 576-dot band: p = 10 + 904 × 72 = 65,098 = 0xFE4A; x = 576 = 0x0240; y = 904 = 0x0388. */
     @Test fun aFullNt861BandHeader() {
-        val job = RasterJobs.storedBands(ByteArray(72 * 300), rowBytes = 72, height = 300)
-        assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x0A, 0x3F, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0xE0, 0x00), job.copyOfRange(0, 15))
-        val second = 15 + 224 * 72 + 7
+        val job = RasterJobs.storedBands(ByteArray(72 * 1000), rowBytes = 72, height = 1000)
+        assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x4A, 0xFE, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x88, 0x03), job.copyOfRange(0, 15))
+        val second = 15 + 904 * 72 + 7
         assertArrayEquals(RasterJobs.PRINT_STORED, job.copyOfRange(second - 7, second))
-        // 76 rows left: p = 10 + 76 × 72 = 5,482 = 0x156A.
-        assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x6A, 0x15, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x4C, 0x00), job.copyOfRange(second, second + 15))
-        assertEquals(2 * (15 + 7) + 300 * 72, job.size)
+        // 96 rows left: p = 10 + 96 × 72 = 6,922 = 0x1B0A.
+        assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x0A, 0x1B, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x60, 0x00), job.copyOfRange(second, second + 15))
+        assertEquals(2 * (15 + 7) + 1000 * 72, job.size)
+    }
+
+    /** CUT off feeds 7 lines and does not cut; BEEP adds ESC B 2 2 at the end. Other models ignore both. */
+    @Test fun cutAndBeepEndTheReceiptJob() {
+        val rows = ByteArray(48 * 4) { 0x0F }
+        val cut = RasterJobs.buildJob(rows, 4, PrinterProfile.NT861, storeBands = true)
+        val plain = RasterJobs.buildJob(rows, 4, PrinterProfile.NT861, storeBands = true, cut = false)
+        val beep = RasterJobs.buildJob(rows, 4, PrinterProfile.NT861, storeBands = true, beep = true)
+        val body = cut.copyOfRange(0, cut.size - RasterJobs.RECEIPT_FOOTER.size)
+        assertArrayEquals(body + bytes(0x1B, 0x64, 0x07), plain)
+        assertArrayEquals(body + bytes(0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00, 0x1B, 0x42, 0x02, 0x02), beep)
+        val generic = RasterJobs.buildJob(rows, 4, PrinterProfile.ESCPOS80, cut = false)
+        assertArrayEquals(bytes(0x1B, 0x64, 0x07), generic.copyOfRange(generic.size - 3, generic.size))
+        assertArrayEquals(RasterJobs.buildJob(rows, 4, PrinterProfile.M02), RasterJobs.buildJob(rows, 4, PrinterProfile.M02, cut = false, beep = true))
     }
 
     /** The NT-861's job with stored bands: reset, the scaled rows as one band, then feed and cut. */

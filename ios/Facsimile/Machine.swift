@@ -499,16 +499,41 @@ final class Machine {
             work.end()
         }
         let name = printer.printer(id)?.name ?? "-"
-        do {
-            guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
-            try await printer.print(rows, on: id)
-            Log.machine.info("Printed \(fax.id, privacy: .public) on \(name, privacy: .public)")
-            changeQueues { $0.done(fax.id, on: id) }
-            await dismissNotifications(for: fax)
-            return true
-        } catch {
-            Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else {
+            Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(PrinterError.badImage.localizedDescription, privacy: .public)")
             return false
+        }
+        for (attempt, wait) in Self.printRetries.enumerated() {
+            if let wait {
+                try? await Task.sleep(for: .seconds(wait))
+                // Taken off the queue, turned off or removed meanwhile.
+                guard queues.of(id).contains(fax.id), printer.printer(id)?.enabled == true else { return false }
+            }
+            do {
+                try await printer.print(rows, on: id)
+                Log.machine.info("Printed \(fax.id, privacy: .public) on \(name, privacy: .public)")
+                changeQueues { $0.done(fax.id, on: id) }
+                await dismissNotifications(for: fax)
+                return true
+            } catch {
+                Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public), try \(attempt + 1): \(error.localizedDescription, privacy: .public)")
+                if !Self.retriesPrint(after: error) { return false }
+            }
+        }
+        return false
+    }
+
+    /// A fax that does not print is tried again 5 s and then 15 s later
+    /// while the app runs; after that it waits in the queue for the printer's
+    /// next connect, as before.
+    nonisolated static let printRetries: [Double?] = [nil, 5, 15]
+
+    /// A printer that was not chosen, or an image that cannot be read, fails
+    /// the same way every time.
+    nonisolated static func retriesPrint(after error: Error) -> Bool {
+        switch error as? PrinterError {
+        case .notChosen?, .badImage?, .notAnAddress?, .localNetworkDenied?: false
+        default: true
         }
     }
 

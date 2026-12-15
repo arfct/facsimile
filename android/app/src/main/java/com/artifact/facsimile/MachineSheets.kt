@@ -64,7 +64,7 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
         val status = statuses[p.address.uppercase()] ?: PrinterStatus()
         val isDefault = PrinterBook.isDefault(p, default)
         MachineRow(
-            p.name.uppercase(),
+            p.displayName.uppercase(),
             Machines.brief(p, status, isDefault, printer.waitingFor(p.address).size),
             isDefault,
             enabled,
@@ -171,7 +171,7 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
-        SheetBar(title = p?.name?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
+        SheetBar(title = p?.displayName?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
                 Note("THE ROLL ON ${thisDevice(context)}'S SCREEN. IT SHOWS EVERY FAX.")
@@ -211,10 +211,18 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
             )
             if (!network) Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
             Toggle("ROTATE", p.rotate, Modifier.testTag("machine-rotate")) { printer.setRotate(p.address, it) }
-            if (p.profile.storesBands) {
-                Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
-            }
             Note("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
+            if (p.profile.isReceipt || p.profile.storesBands) {
+                SectionLabel("MORE SETTINGS", Modifier.testTag("machine-more"))
+                if (p.profile.isReceipt) {
+                    Toggle("CUT", p.cut, Modifier.testTag("machine-cut")) { printer.setCut(p.address, it) }
+                    Toggle("BEEP", p.beep, Modifier.testTag("machine-beep")) { printer.setBeep(p.address, it) }
+                }
+                if (p.profile.storesBands) {
+                    Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
+                }
+                Note(moreSettingsNote(p.profile))
+            }
             if (!isDefault) {
                 TextButton(
                     onClick = { printer.setDefault(p.address) },
@@ -358,8 +366,10 @@ private fun FoundRow(d: FoundDevice, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(d.name.uppercase(), color = if (d.likely) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary)
-            d.match.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+            val model = PrinterProfile.modelName(d.name)
+            Text((model ?: d.name).uppercase(), color = if (d.likely) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary)
+            // With a model name, the caption is the advertised name.
+            (if (model != null) d.name.uppercase() else d.match.caption)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
         }
         Text(d.transport.label, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
     }
@@ -512,6 +522,12 @@ private fun Field(label: String, value: String, modifier: Modifier = Modifier) {
         Text(value, modifier = Modifier.padding(start = 16.dp))
     }
 }
+
+/** Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do. Same text as iOS's MachineView.moreSettingsNote. */
+internal fun moreSettingsNote(profile: PrinterProfile): String = listOfNotNull(
+    "CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.".takeIf { profile.isReceipt },
+    "STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.".takeIf { profile.storesBands },
+).joinToString(" ")
 
 @Composable
 private fun Note(text: String) {

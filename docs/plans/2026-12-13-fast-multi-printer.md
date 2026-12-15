@@ -84,19 +84,53 @@ full speed through the band whatever the link's rate:
 The job: `1B 40`, then store + print for each band, then the same feed and
 half cut as before (`1B 64 03 1D 56 42 00`).
 
-**Band size**: `STORED_BAND_BYTES = 16,384` (a constant, `RasterJobs` on
-both platforms). Rows per band = the largest multiple of 8 rows whose data
-fits: 576 dots → **224 rows (28 mm), 16,128 bytes**; 512 → 256; 384 → 336.
-The assumption: Epson's TM-m30III takes far more (its receive buffer is 4 KB
-or 45 KB, and fn 112 graphics live in the print buffer, bounded by the print
-area), but the NT-861 is a clone with an undocumented buffer; 16 KB is small
-enough for any receipt printer I could find a figure for, large enough that a
-band prints in about 0.11 s at 250 mm/s. Raise it once his NT-861 shows it
-takes more; fewer bands means fewer pauses.
+**Band size**: `STORED_BAND_BYTES = 65,520` (a constant, `RasterJobs` on
+both platforms), the most one `GS ( L` carries: p is 16 bits and 10 of it are
+parameters. Rows per band = the largest multiple of 8 rows whose data fits:
+576 dots → **904 rows (113 mm), 65,088 bytes**; 512 → 1,016; 384 → 1,360.
 
-At 40 KB/s a 16 KB band takes about 0.4 s to send; the paper then moves
-28 mm in one go. A typical fax (384 × 1,500 dots, 2,250 rows at 576) is
-162 KB, 11 bands, about 4 s to send fast, against about 25 s now.
+It was 16,384 (224 rows, 28 mm) until 2026-12-14. Over Bluetooth the NT-861
+stopped between those bands, a couple of times a fax (Nicholas: "it still
+appears to lurch a couple times. can we have it buffer all before
+printing?"). The paper stops while the next band arrives, so fewer, larger
+bands mean fewer stops: a typical fax (2,250 rows at 576 dots, 162 KB) went
+from 11 bands to 3.
+
+A whole fax in one band needs `GS 8 L` (a 32-bit p) and a print buffer that
+holds 162 KB. Epson documents `GS 8 L` for the TM-m30III; whether the ZYWELL
+firmware takes it, and how much its buffer holds, is not known. Not done:
+the next step if 3 bands still lurch, tried on the printer first.
+
+**Buffer test** (debug builds, iOS: BUFFER TEST on a receipt printer's page,
+`BufferTest.swift`).
+
+A first version stored whole faxes with `GS 8 L` fn 112 (32-bit p). On
+2026-12-14 one block of 2,250 rows (162,000 bytes) printed in 4 to 5 bursts
+over Bluetooth (Nicholas): the NT-861 does not hold a fax that size, and
+each burst was about a quarter to a fifth of it, near 32 to 40 KB.
+
+To find the size with less paper, each test now sends a pair of `GS ( L`
+bands of one size (16, 24, 32 or 48 KB; at 576 dots 224, 336, 448 or 680
+rows a band), each printed after it is stored. Two bursts and END: the
+printer holds a band that size. `STORED_BAND_BYTES` becomes the largest
+size that passes. Nicholas asked for larger bands too: 64, 96, 128 and
+162 KB, one band each (`GS ( L` for 64 KB, `GS 8 L` above), and the 64 KB
+band again, 40% black like text, to tell dark rows from the buffer.
+
+On 2026-12-14 the plain and dark 64 KB bands both printed fast, and Nicholas
+found the larger sizes good: dark rows are not the cause, and the 64 KB
+bands (`STORED_BAND_BYTES` 65,520, the most one `GS ( L` carries) stay.
+
+**Getting every fax printed.** A fax that fails is tried again 5 s and then
+15 s later while it is still queued and its printer on (iOS
+`Machine.printRetries`, Android `PRINT_RETRY_MS`); after that it waits for the
+printer's next connect, as before. A job cut short part way through a stored
+band leaves the printer waiting for the rest of it, so it would read the next
+job as image data. The next job on that printer starts with 65,535 zero bytes
+(`finishCutShort`, `FINISH_CUT_SHORT`): they fill out the band with white
+rows, never printed, and the job's `ESC @` clears it. Not tried on the
+printer: that the NT-861 ignores NUL outside a command, and what a band cut
+short does.
 
 The M02 family keeps GS v 0 (Phomemo's firmware knows no GS ( L), and so do
 the CTP500 and P1. Each printer has a **STORE THEN PRINT** switch (on for the
@@ -218,11 +252,30 @@ printer.
   ON SCREEN.
 
 **ROTATE.** Per printer, prints the fax turned 180° so its bottom comes out
-first. On by default for the Phomemo M02 family (M02, M02S, M02 Pro), off for
-the rest; a printer stored before ROTATE gets its model's default. It applies
+first. On by default for the Phomemo M02 family (M02, M02S, M02 Pro) and,
+since 2026-12-14, the NT-861 (Nicholas: "print is upside down by default");
+off for the rest. A printer stored before ROTATE gets its model's default, and
+so does one stored before CUT (no `cut` key): that turns ROTATE on for an
+NT-861 saved with it off, once. It applies
 to faxes and the test sheet. The 1-bit image is turned after scaling to the
 printer's width and before encoding (`RasterJobs.rotate180`: last row first,
 each row right to left; padding bits past the printer's dots stay white), so
 with STORE THEN PRINT the whole image is turned, then cut into bands. Tests:
 byte-exact turns with and without padding, twice is the same, a turned job
 equals the job of the turned image for every profile with and without bands.
+
+**MORE SETTINGS.** A section on a printer's page, under ROTATE, for the
+switches only some models have:
+
+- **CUT** (receipt printers: NT-861 and ESC/POS 80MM; on by default). On, the
+  job ends as before: `1B 64 03 1D 56 42 00` (feed 3 lines, feed to the
+  cutter, half cut). Off: `1B 64 07`, 7 lines fed and no cut.
+- **BEEP** (receipt printers; off by default). On adds `1B 42 02 02` after
+  the footer: `ESC B n t`, the buzzer command of Chinese ESC/POS firmware
+  (n beeps, t × 50 to 100 ms each by maker). It is not Epson's, and Epson's
+  settings commands did nothing on the NT-861 (devices/netum-nt-861). The
+  printer's beeper DIP switch was set off on 2026-12-13 and may silence it.
+- **STORE THEN PRINT** (NT-861) moves here from beside ROTATE.
+
+Stored per printer as `cut` and `beep`, kept when the same printer is added
+again. Other models ignore both.
