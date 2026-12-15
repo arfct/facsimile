@@ -98,6 +98,15 @@ object RasterJobs {
      * lurched over Bluetooth on the NT-861. docs/plans/2026-12-13-fast-multi-printer.md. At 576
      * dots that is 904 rows, 113 mm.
      */
+    /**
+     * Sent first after an ESC/POS job was cut short (a disconnect or a stall part way): 65,535 zero
+     * bytes, the most one GS ( L carries. A band the printer was still taking is filled out with
+     * white rows, never printed, and cleared by the job's ESC @; without it the printer would read
+     * the next job as the rest of the band. A zero outside a command is NUL, which ESC/POS does
+     * nothing with. Same as iOS's `RasterJobs.finishCutShort`.
+     */
+    val FINISH_CUT_SHORT = ByteArray(65_535)
+
     const val STORED_BAND_BYTES = 65_520
 
     /** Rows in a stored band [rowBytes] wide: the most whole groups of 8 rows within [STORED_BAND_BYTES]. */

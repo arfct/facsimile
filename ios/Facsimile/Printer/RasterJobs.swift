@@ -126,6 +126,14 @@ enum RasterJobs {
         max(8, bufferBytes / max(1, rowBytes) / 8 * 8)
     }
 
+    /// Sent first after an ESC/POS job was cut short (a disconnect or a
+    /// stall part way): 65,535 zero bytes, the most one GS ( L carries. A
+    /// band the printer was still taking is filled out with white rows, never
+    /// printed, and cleared by the job's ESC @; without it the printer would
+    /// read the next job as the rest of the band. A zero outside a command is
+    /// NUL, which ESC/POS does nothing with.
+    static let finishCutShort = [UInt8](repeating: 0, count: 65_535)
+
     /// GS ( L fn 50: print the graphic stored in the print buffer.
     static let printStored: [UInt8] = [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
 

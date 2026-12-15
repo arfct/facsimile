@@ -114,7 +114,23 @@ bands of one size (16, 24, 32 or 48 KB; at 576 dots 224, 336, 448 or 680
 rows a band), each printed after it is stored. Two bursts and END: the
 printer holds a band that size. `STORED_BAND_BYTES` becomes the largest
 size that passes. Nicholas asked for larger bands too: 64, 96, 128 and
-162 KB, one band each (`GS ( L` for 64 KB, `GS 8 L` above). Results go here.
+162 KB, one band each (`GS ( L` for 64 KB, `GS 8 L` above), and the 64 KB
+band again, 40% black like text, to tell dark rows from the buffer.
+
+On 2026-12-14 the plain and dark 64 KB bands both printed fast, and Nicholas
+found the larger sizes good: dark rows are not the cause, and the 64 KB
+bands (`STORED_BAND_BYTES` 65,520, the most one `GS ( L` carries) stay.
+
+**Getting every fax printed.** A fax that fails is tried again 5 s and then
+15 s later while it is still queued and its printer on (iOS
+`Machine.printRetries`, Android `PRINT_RETRY_MS`); after that it waits for the
+printer's next connect, as before. A job cut short part way through a stored
+band leaves the printer waiting for the rest of it, so it would read the next
+job as image data. The next job on that printer starts with 65,535 zero bytes
+(`finishCutShort`, `FINISH_CUT_SHORT`): they fill out the band with white
+rows, never printed, and the job's `ESC @` clears it. Not tried on the
+printer: that the NT-861 ignores NUL outside a command, and what a band cut
+short does.
 
 The M02 family keeps GS v 0 (Phomemo's firmware knows no GS ( L), and so do
 the CTP500 and P1. Each printer has a **STORE THEN PRINT** switch (on for the

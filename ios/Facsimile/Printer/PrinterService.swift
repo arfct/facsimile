@@ -253,6 +253,9 @@ final class PrinterService: NSObject {
     /// for Settings.
     private(set) var localNetworkDenied = false
     @ObservationIgnored private var netSearch: Task<Void, Never>?
+    /// Printers whose last ESC/POS job was cut short: their next job starts
+    /// with `RasterJobs.finishCutShort`.
+    @ObservationIgnored var cutShort: Set<UUID> = []
     /// Each network printer's jobs, one after another.
     @ObservationIgnored private var netQueues: [UUID: Task<Void, Never>] = [:]
 
@@ -616,8 +619,11 @@ final class PrinterService: NSObject {
         }.value
         statuses[id] = .printing
         let start = Date()
+        let finish = cutShort.contains(id)
         do {
-            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: job, xon: profile.xonXoff)
+            cutShort.insert(id)
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: (finish ? RasterJobs.finishCutShort : []) + job, xon: profile.xonXoff)
+            cutShort.remove(id)
         } catch {
             let e = (error as? PrinterError) ?? .disconnected
             if e == .localNetworkDenied { localNetworkDenied = true }
@@ -1177,11 +1183,16 @@ final class PrinterLink: NSObject {
         let pacing = PrinterPacing.choose(profile: profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
                                           withResponse: w.properties.contains(.write), escPosLink: true)
         let start = Date()
+        let finish = service?.cutShort.contains(id) == true
+        if finish { log.info("Finishing a job cut short on \(choice.name, privacy: .public)") }
+        let bytes = (finish ? RasterJobs.finishCutShort : []) + job
+        service?.cutShort.insert(id)
         switch pacing {
-        case .fast: try await sendFast(job, to: p, via: w, xon: profile.xonXoff)
-        case .acknowledged: try await sendAcknowledged(job, to: p, via: w)
-        case .paced: try await sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
+        case .fast: try await sendFast(bytes, to: p, via: w, xon: profile.xonXoff)
+        case .acknowledged: try await sendAcknowledged(bytes, to: p, via: w)
+        case .paced: try await sendPaced(bytes, to: p, via: w, profile: .ctp500, flow: false)
         }
+        service?.cutShort.remove(id)
         let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
         log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: pacing.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
     }
