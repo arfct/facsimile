@@ -23,6 +23,20 @@ struct BufferTestTests {
         #expect(Array(job.suffix(7)) == RasterJobs.receiptFooter)
     }
 
+    /// 64 KB fits one GS ( L; 96 KB and up go in one GS 8 L. 162 KB is
+    /// 2,250 rows: p = 162,010 = 0x0278DA.
+    @Test func largeBandsAreOneBlock() {
+        #expect(BufferTest.kb64.bands == 1)
+        #expect(BufferTest.kb64.bandRows == 904)
+        #expect(BufferTest.kb64.job.firstRange(of: [0x1D, 0x28, 0x4C, 0x4A, 0xFE]) != nil)
+        #expect(BufferTest.kb96.bandRows == 1360)
+        let job = BufferTest.kb162.job
+        let header: [UInt8] = [0x1D, 0x38, 0x4C, 0xDA, 0x78, 0x02, 0x00, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0xCA, 0x08]
+        let at = try! #require(job.firstRange(of: header))
+        #expect(Array(job[(at.upperBound + 162_000)..<(at.upperBound + 162_007)]) == RasterJobs.printStored)
+        #expect(job.firstRange(of: [0x1D, 0x28, 0x4C, 0x0A]) == nil)
+    }
+
     @Test func barsMarkEachBandAndTheEnd() {
         let t = BufferTest.kb16
         let image = t.pattern

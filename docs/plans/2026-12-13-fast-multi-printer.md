@@ -113,7 +113,8 @@ To find the size with less paper, each test now sends a pair of `GS ( L`
 bands of one size (16, 24, 32 or 48 KB; at 576 dots 224, 336, 448 or 680
 rows a band), each printed after it is stored. Two bursts and END: the
 printer holds a band that size. `STORED_BAND_BYTES` becomes the largest
-size that passes. Results go here.
+size that passes. Nicholas asked for larger bands too: 64, 96, 128 and
+162 KB, one band each (`GS ( L` for 64 KB, `GS 8 L` above). Results go here.
 
 The M02 family keeps GS v 0 (Phomemo's firmware knows no GS ( L), and so do
 the CTP500 and P1. Each printer has a **STORE THEN PRINT** switch (on for the
