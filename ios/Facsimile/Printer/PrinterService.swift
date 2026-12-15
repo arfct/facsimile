@@ -494,6 +494,23 @@ final class PrinterService: NSObject {
         try await link.print(rows)
     }
 
+    #if DEBUG
+    /// Sends `job` as it is to a printer: the buffer test. Returns the
+    /// seconds the bytes took to send.
+    func sendRaw(_ job: [UInt8], on id: UUID) async throws -> Double {
+        guard let choice = printer(id) else { throw PrinterError.notChosen }
+        if choice.isNetwork {
+            guard let a = choice.address.flatMap(NetPrinter.parseAddress) else { throw PrinterError.notAnAddress }
+            let start = Date()
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: job, xon: choice.profile.xonXoff)
+            return Date().timeIntervalSince(start)
+        }
+        guard radio == .on else { throw PrinterError.noBluetooth }
+        guard let link = links[id] else { throw PrinterError.notConnected }
+        return try await link.sendRaw(job)
+    }
+    #endif
+
     // MARK: Connection
 
     /// Connects to each printer that is on whenever it is in range.
@@ -1164,6 +1181,38 @@ final class PrinterLink: NSObject {
         let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
         log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: pacing.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
     }
+
+    #if DEBUG
+    /// Sends `job` as it is, after any job before it on this printer, the
+    /// way an ESC/POS fax is sent. Returns the seconds the bytes took.
+    /// Debug builds: the buffer test.
+    func sendRaw(_ job: [UInt8]) async throws -> Double {
+        let previous = queue
+        let task = Task { @MainActor () throws -> Double in
+            await previous?.value
+            guard self.status == .ready, self.dialect == .escpos, let w = self.writer, self.peripheral.state == .connected else {
+                throw PrinterError.notConnected
+            }
+            let p = self.peripheral
+            let current = self.service?.printer(self.id) ?? self.choice
+            self.setStatus(.printing)
+            defer { if self.status == .printing { self.setStatus(.ready) } }
+            let pacing = PrinterPacing.choose(profile: current.profile, withoutResponse: w.properties.contains(.writeWithoutResponse),
+                                              withResponse: w.properties.contains(.write), escPosLink: true)
+            let start = Date()
+            switch pacing {
+            case .fast: try await self.sendFast(job, to: p, via: w, xon: current.profile.xonXoff)
+            case .acknowledged: try await self.sendAcknowledged(job, to: p, via: w)
+            case .paced: try await self.sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
+            }
+            let seconds = Date().timeIntervalSince(start)
+            self.log.info("Buffer test on \(current.name, privacy: .public): \(job.count) bytes, \(pacing.label, privacy: .public), \(seconds, format: .fixed(precision: 2)) s")
+            return seconds
+        }
+        queue = Task { _ = try? await task.value }
+        return try await task.value
+    }
+    #endif
 
     /// Write without response as fast as iOS takes it, in
     /// `maximumWriteValueLength(for: .withoutResponse)` pieces: while

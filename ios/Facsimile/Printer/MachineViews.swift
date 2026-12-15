@@ -176,6 +176,21 @@ struct MachineView: View {
                 Text(Self.moreSettingsNote(p.profile))
             }
         }
+        #if DEBUG
+        if p.profile.isReceipt {
+            Section {
+                ForEach(BufferTest.allCases) { test in
+                    Button(test.label) { Task { await runBufferTest(test, on: p.id) } }
+                        .disabled((p.isNetwork ? status == .printing : status != .ready) || testing)
+                        .accessibilityIdentifier("machine-buffer-\(test.rawValue)")
+                }
+            } header: {
+                Text("BUFFER TEST")
+            } footer: {
+                Text("DEBUG BUILDS. EACH TEST PRINTS ITS NAME, A STRIP WITH A BAR EVERY 250 ROWS, AND END. A STRIP THAT MOVES WITHOUT STOPPING, WITH EVERY BAR AND END, PASSED.")
+            }
+        }
+        #endif
         Section {
             if !isDefault {
                 Button("MAKE DEFAULT") { printer.setDefault(p.id) }
@@ -202,6 +217,20 @@ struct MachineView: View {
             }
         }
     }
+
+    #if DEBUG
+    private func runBufferTest(_ test: BufferTest, on id: UUID) async {
+        testing = true
+        message = nil
+        defer { testing = false }
+        do {
+            let seconds = try await machine.printer.sendRaw(test.job, on: id)
+            message = "\(test.label.prefix(6)): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
+        } catch {
+            message = "\(test.label.prefix(6)): \(error.localizedDescription)"
+        }
+    }
+    #endif
 
     private func printTest(_ id: UUID) async {
         testing = true

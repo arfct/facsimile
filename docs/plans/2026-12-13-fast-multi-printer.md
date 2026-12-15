@@ -101,6 +101,15 @@ holds 162 KB. Epson documents `GS 8 L` for the TM-m30III; whether the ZYWELL
 firmware takes it, and how much its buffer holds, is not known. Not done:
 the next step if 3 bands still lurch, tried on the printer first.
 
+**Buffer test** (debug builds, iOS: BUFFER TEST on a receipt printer's page,
+`BufferTest.swift`). Four strips sent over the printer's own link, as a fax
+is: (1) `GS 8 L` fn 112 with 64 rows, (2) one `GS 8 L` block of 2,250 rows
+(162,000 bytes), (3) one of 4,500 rows (324,000 bytes), (4) the same 2,250
+rows as 64 KB bands. Each prints its name, a strip with a bar every 250 rows
+and a 4-dot border, and END, and the page shows the seconds the bytes took.
+A test passes when the strip moves without stopping and shows every bar and
+END. Results go here.
+
 The M02 family keeps GS v 0 (Phomemo's firmware knows no GS ( L), and so do
 the CTP500 and P1. Each printer has a **STORE THEN PRINT** switch (on for the
 NT-861) to fall back to GS v 0 if the NT-861 does not take GS ( L.
