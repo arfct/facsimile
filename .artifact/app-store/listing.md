@@ -1,14 +1,16 @@
 # Facsimile: App Store Connect and TestFlight
 
-Bundle ID `com.artifact.facsimile`. Version 0.1. iPhone only, portrait, iOS 26
-or later. Prepared 2026-12-12. Nothing here has been entered in App Store
-Connect.
+Bundle ID `com.artifact.facsimile`. Version 1.0 (`MARKETING_VERSION` in
+`ios/project.yml`). iPhone only, portrait, iOS 26 or later. Revised 2026-12-14.
+The name and the subtitle are set in App Store Connect; nothing else here has
+been entered there.
 
-The copy describes the app as the site (`site/index.html`) and `server/src`
-describe it at commit 315bbaf: a number is claimed with a six-digit code sent
-to it by text, and a fax prints on a Bluetooth receipt printer as well as on
-the roll on the screen. The answers below the listing were written from the
-plan; the rows corrected since are named in "Not verified". Read it before
+The copy describes the app as the code describes it at commit 38d3942: `ios/`,
+`server/src` and `server/wrangler.jsonc`. Where the site (`site/index.html`,
+`site/privacy.html`, `site/support.html`) and the code disagree, the copy
+follows the code, and "Where the site is behind the code" below lists each
+case. Printer claims follow the site, which is the only record of what has
+printed. The app was not run for this revision. Read "Not verified" before
 entering anything.
 
 Counts are checked by `uv run python .artifact/src/check_copy.py`.
@@ -19,10 +21,11 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 
 | What | Value |
 |---|---|
-| Privacy Policy URL | https://facsimile.fyi/privacy. Live: answered 200 on 2026-12-12. |
-| Support URL | https://facsimile.fyi/support. Live: 200. |
-| Terms | https://facsimile.fyi/terms. Live: 200. Apple's standard licence agreement is assumed for the EULA field. |
-| Marketing URL | https://facsimile.fyi. Live: 200. Optional field. |
+| Name and subtitle | `Facsimⅰle - Fax your friends` and `Tiny printed memos`. Set in App Store Connect. Not to change. |
+| Privacy Policy URL | https://facsimile.fyi/privacy. Live: answered 200 on 2026-12-12. Not fetched again. |
+| Support URL | https://facsimile.fyi/support. Live: 200 on 2026-12-12. |
+| Terms | https://facsimile.fyi/terms. Live: 200 on 2026-12-12. Apple's standard licence agreement is assumed for the EULA field. |
+| Marketing URL | https://facsimile.fyi. Live: 200 on 2026-12-12. Optional field. |
 | TestFlight feedback email | support@artifact.com |
 | How App Review signs in | User name `review@example.com`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print. See `review-notes.md`. |
 | Price | Free |
@@ -32,79 +35,105 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | What | Value here | Why it is open |
 |---|---|---|
 | App Review contact: first name, last name, phone | TBD (Nicholas) | Required for Beta App Review and App Review. The email is support@artifact.com. |
-| Copyright | TBD (Nicholas) | The Primer names the legal entity Artifact Creative Foundation, which would make the line `2026 Artifact Creative Foundation`; not confirmed. |
+| Copyright | TBD (Nicholas) | The privacy page names the publisher Artifact Creative Foundation, which would make the line `2026 Artifact Creative Foundation`; not confirmed. |
+| The privacy policy and push | Not updated | `site/privacy.html` does not name Apple's or Google's push services or the push token. App Privacy below declares the token. Reviewers compare the two. |
 | The widget's private API | Undecided | `ios/FacsimileWidget/TransparentWidgetBackground.m` uses private WidgetKit API. App Review may reject it. See `review-notes.md`. |
 | Blocking and reporting | Not built | Guideline 1.2 asks for both in an app where people send each other content. The support page takes reports by email. |
-| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com; nothing in the app or on the server deletes a machine. |
-| Privacy policy link in the app | Not checked | Guideline 5.1.1(i). This row said no screen in `ios/` links to it; `ios/` was not read again for this revision. |
-| `PrivacyInfo.xcprivacy` | Not checked | This row said `ios/` has no privacy manifest; not read again for this revision. |
+| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. A person can remove an address under NUMBERS, but not the last one, and nothing in the app or on the server deletes a machine. |
+| Privacy policy link in the app | None | Guideline 5.1.1(i). No Swift file in `ios/` contains `/privacy`, `/terms` or `/support`. |
+| `PrivacyInfo.xcprivacy` | None | `ios/` has no privacy manifest. |
 | Category | Social Networking, then Utilities | A recommendation, not a decision. Play's category is decided as Communication; the App Store has no category of that name. |
 | The contacts answer in App Privacy | Declared | A judgement call; see the note under App Privacy. |
 | Availability | TBD (Nicholas) | Assumed every territory. |
 | iPhone Duo screenshots, header and search images | Not made | Optional. See "Screenshots". |
 
+## Where the site is behind the code
+
+The copy follows the code in each of these. The site needs the same changes.
+
+| The site says | The code says |
+|---|---|
+| A number is claimed with a code sent by text. | `ENABLE_PHONE` is `"false"` in `server/wrangler.jsonc`. Only an email address can be claimed, and both apps say `EMAIL FOR NOW. PHONE SUPPORT COMING SOON`. |
+| It does not send notifications. | An `INCOMING FAX` alert, removed once the fax prints (`ios/Facsimile/Push.swift`, `server/src/push.ts`). |
+| Tap the gear, then PRINTER. A phone has one printer at a time. | The gear opens FAX NUMBER, which lists FAX MACHINES with ADD MACHINE. Several printers can be saved; one is the DEFAULT, and others print with ALSO PRINTS FAXES on (`ios/Facsimile/Printer/MachineViews.swift`). |
+| There are four forms. | Twelve cover sheets and NONE (`FaxForm` in `ios/Shared/Models.swift`). |
+| A fax to a number nobody has claimed is refused (index), or held (privacy). | Held for 99 hours for whoever claims the address (`sendFax` in `server/src/index.ts`, status 202). The privacy page is right. |
+| On iPhone it does not print on paper in the background. | `bluetooth-central` and `remote-notification` are in `UIBackgroundModes`, and the code prints on a background connect. Not checked on hardware, so the description promises nothing. |
+| Nothing about numbers, e-readers or network printers. | NUMBERS (several addresses and a default), a CrossPoint e-reader, and printers on the network at port 9100. |
+
 ## Store listing
 
-### Name — 9 / 30
+### Name — 28 / 30
 
 ```
-Facsimile
+Facsimⅰle - Fax your friends
 ```
 
-### Subtitle — 29 / 30
+### Subtitle — 18 / 30
 
 ```
-Your phone number takes faxes
+Tiny printed memos
 ```
 
-### Promotional text — 161 / 170
+### Promotional text — 160 / 170
 
 ```
-Fax a friend's phone number. It prints on the Bluetooth receipt printer beside them, or down their phone's screen on a strip of paper, to the sound of the motor.
+Your phone says INCOMING FAX. A strip of receipt paper feeds down the screen to the sound of a motor, and out of the receipt printer beside you if you have one.
 ```
 
-### Description — 2817 / 4000
+### Description — 3451 / 4000
 
 ```
-A friend faxes your phone number. The small receipt printer beside you starts, and a strip of paper 58mm wide feeds out: URGENT across the top in heavy black, DO NOT LEAVE IN THE TRAY under it, then your name, the sender's, and a line about dinner on Saturday. You tear it off at the bar.
+Your phone says INCOMING FAX. You open it, and a strip of receipt paper feeds down the screen one row at a time, to the sound of a motor: URGENT across the top in heavy black, then your name, the sender's, and a line about dinner on Saturday. If a receipt printer is on beside you, the same fax comes out of it on paper, and you tear it off.
 
-Facsimile makes your phone number a fax machine. You claim the number with a six-digit code sent to it by text. After that, anyone with a machine can fax you, and you can fax any number that has been claimed.
+Facsimile is a pocket fax machine. You claim a fax number with a six-digit code, and after that anyone on Facsimile can fax you, and you can fax them. For now a fax number is an email address. Phone numbers are not accepted yet.
 
 Every fax is drawn the way a thermal printer draws it: black dots on white paper, 384 dots across. Photos are dithered into dots. Nothing is grey and nothing is in colour.
 
-THE PRINTER
-- Facsimile prints on a Core Innovations CTP500, a Bluetooth thermal receipt printer that takes 58mm paper. Some show up in the Bluetooth list as Stone Printer. iPhone works with the kinds that use Bluetooth Low Energy.
-- Attach it in the app: tap the gear on the roll, then PRINTER, and print a test sheet. A phone has one printer at a time.
-- With the app open and the printer on and near the phone, each fax you receive prints on paper and on the phone's roll.
-- If the printer is off, the fax is marked NOT PRINTED on the roll. It prints the next time the printer connects.
-- With no printer, a fax prints down the screen on a strip of paper, one row at a time, with the handshake, the motor and the cut.
-
 TO SEND
-- Write a message and choose a FORM: NONE, STANDARD, ADDRESSED or STAMP. The forms are cover sheets, set like the ones office machines used to print.
-- Address it to a contact or type a number.
-- Share text, a link or up to four photos from another app.
+- Write a message and choose a FORM. There are twelve cover sheets, among them URGENT, ADDRESSED, STAMP, ROUTING SLIP and WHILE YOU WERE OUT. NONE sends the message bare.
+- Address it to a contact, or type a fax number.
+- Add up to four photos.
+- Share text, a link or photos to Facsimile from another app.
+- A fax to an address nobody has claimed is held for 99 hours, and prints for whoever claims it in that time.
 
 TO RECEIVE
+- A notification says INCOMING FAX. It is removed once the fax has printed.
 - Open the app and whatever is waiting prints.
-- Prints stay on the roll, on this phone. Scroll back through them.
+- Prints stay on the roll, on this phone. Scroll back through them. SENT shows what you sent.
 - Put the latest fax on your Home Screen with the widget.
 
+NUMBERS
+- Add more addresses under NUMBERS, each with a code of its own. A fax to any of them comes out on your phone.
+- One is the DEFAULT. Your faxes go out from it.
+
+FAX MACHINES
+- With no printer, the phone is the machine. A fax prints down the screen with the handshake, the motor and the cut.
+- Three receipt printers have printed so far: the Core Innovations CTP500 on 58mm paper, the NETUM NT-861 on 80mm paper with a cutter, and the Phomemo M02 on 53mm paper.
+- From an iPhone, the CTP500 has printed a test sheet. iPhone works with the kinds of CTP500 that use Bluetooth Low Energy. The NT-861 has not been tried from an iPhone yet.
+- Tap the gear on the roll, then ADD MACHINE, and pick the printer. PRINT TEST SHEET prints one.
+- With the app open and the printer on and near the phone, a fax prints on paper and on the roll.
+- If the printer is off, the fax is marked NOT PRINTED on the roll, and prints the next time the printer connects. Hold a fax and choose PRINT to print it again.
+
 WHAT IT DOES NOT DO
-- It does not reach real fax machines or the telephone network. A fax goes only to a number someone has claimed in Facsimile.
-- It does not send notifications. A fax that arrives while the app is closed prints when you open it.
-- It does not print on paper without a phone, or while the app is in the background. The printer has no number of its own and gets its faxes from the app over Bluetooth.
+- It does not reach real fax machines or the telephone network. A fax goes only to an address someone has claimed in Facsimile.
+- It does not print on paper without a phone. The printer has no number of its own and gets its faxes from the app.
 - There are no feeds, likes or read receipts.
-- You cannot yet block a sender or delete your machine in the app. To have your machine and faxes deleted, see facsimile.fyi/support#delete.
+- You cannot yet block a sender, report a fax or delete your machine in the app. To have your machine and faxes deleted, see facsimile.fyi/support#delete.
 
 PRIVACY
-Your contacts are read on your phone to address a fax and are not uploaded. Only the number you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
+Your contacts are read on your phone to address a fax and are not uploaded. Only the address you choose is sent. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. To send the notification, Apple's push service is given a token for your phone and the sender's handle, a ten-character code that stands for their address. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
 ```
 
-### Keywords — 99 / 100
+### Keywords — 97 / 100
 
 ```
-fax,thermal,receipt,printer,paper,cover sheet,dither,1-bit,machine,message,retro,widget,photo,print
+facsimile,thermal,receipt,printer,paper,cover sheet,dither,1-bit,pocket,message,retro,widget,note
 ```
+
+The name and subtitle already carry fax, friends, tiny, printed and memos, so
+none of them is repeated. `facsimile` is kept because the name is spelled with
+`ⅰ` (U+2170), which search may not read as an `i`.
 
 ### URLs
 
@@ -132,7 +161,8 @@ fax,thermal,receipt,printer,paper,cover sheet,dither,1-bit,machine,message,retro
 ## Age rating
 
 Answered from what a person can make with the app: any text and any photo, sent
-to any claimed number, with no filter.
+to any claimed address, with no filter. Push changes none of these answers: the
+alert carries the words INCOMING FAX and the sender's handle, never the fax.
 
 | Question | Answer |
 |---|---|
@@ -151,38 +181,44 @@ to be raised by the two "Yes" answers.
 ## App Privacy
 
 Tracking: **No.** No data is used to track. There is no advertising SDK, no
-analytics SDK and no third-party SDK of any kind in `ios/`.
+analytics SDK and no third-party SDK of any kind in `ios/`. Push uses Apple's
+own frameworks.
 
 Data collected, all **linked to the person** (each is tied to a machine, which
-is tied to a phone number) and all for **App Functionality** only:
+is tied to an address) and all for **App Functionality** only:
 
 | Apple's data type | What it is here | Rests on |
 |---|---|---|
-| Contact Info: Phone Number | The number claimed as the machine. Sent to the server and kept. Sent to Twilio, which texts the code. | `POST /api/v1/verifications` and `POST /api/v1/machines` in the plan's "Accounts"; D1 tables `machines` and `numbers`. |
+| Contact Info: Email Address | The address claimed as the fax number, and any added under NUMBERS. Sent to the server and kept. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
+| Contact Info: Phone Number | Not claimable today: `ENABLE_PHONE` is `"false"`, and a claim on a number is refused with `phone-disabled`. Declared because the form still takes a number as a recipient, and because claiming returns when the flag is turned on, with Twilio texting the code. | `phoneEnabled` in `server/src/store.ts`; `server/wrangler.jsonc`. |
 | Contact Info: Name | The machine's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/machines` field `name`; D1 `machines.name`. |
-| Contact Info: Email Address | Only if a person claims an email address in place of a number. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | The plan's "Email addresses". |
-| User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every machine it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2 `faxes/<id>.html`; deleted when every transmission is finished; `HOLD_MS` in `server/src/store.ts`; R2 lifecycle rule. |
-| User Content: Photos or Videos | Photos in a fax, scaled to 576 pixels wide on the phone before upload. Held the same way. | `PUT /api/v1/photos/{id}`; R2. |
-| Contacts | The numbers a person faxes. One number is sent each time, the one chosen; the address book is never uploaded. The server keeps who faxed which number, when, and whether it printed only while the fax is held; the record is deleted with the fax (`server/migrations/0004_delete_fax_records.sql`). | `CNContactStore` is read only in the picker (`ios/ShareUI/RecipientPicker.swift`); `to` in `POST /api/v1/faxes`; D1 `faxes` and `transmissions`. |
-| Identifiers: User ID | The machine's ID, and a bearer token kept on the phone and stored hashed on the server. | D1 `machines.id`, `machines.token_hash`; `machine.json` in the app group container. |
+| User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every machine it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2; `HOLD_MS` in `server/src/store.ts`. |
+| User Content: Photos or Videos | Photos in a fax, scaled down on the phone before upload. Held the same way. | `PUT /api/v1/photos/{id}`; R2. |
+| Contacts | The addresses a person faxes. One is sent each time, the one chosen; the address book is never uploaded. The server keeps who faxed which address, when, and whether it printed only while the fax is held; the record is deleted with the fax. | `CNContactStore` is read only for the picker (`ios/ShareUI/Contacts.swift`); `to` in `POST /api/v1/faxes`; D1 `faxes` and `transmissions`. |
+| Identifiers: User ID | The machine's ID, and a bearer token kept on the phone and stored hashed on the server. The address's handle, ten characters that stand for it in links and in the alert. | D1 `machines.id`, `machines.token_hash`, `handles`; `server/src/handle.ts`. |
+| Identifiers: Device ID | **New with push.** The APNs device token of this install, with the APNs environment. Sent once the machine is claimed, whether or not notifications are allowed. Replaced when it changes. Deleted when the phone lets go of the machine, or when APNs reports the token dead. | `PUT` and `DELETE /v1/machines/{id}/push`; D1 `push_tokens`; `ios/Facsimile/Push.swift`; `dropToken` in `server/src/push.ts`. |
 
 Not collected: location, health, financial information, browsing history,
-search history, purchases, diagnostics, usage data, device or advertising
-identifiers. The server's logs carry IDs and counts, not numbers, names or
-content (`server/src/store.ts`).
+search history, purchases, diagnostics, usage data, an advertising identifier.
+The server's logs carry IDs and counts, not addresses, names or content
+(`server/src/store.ts`).
 
 Notes on these answers:
 
-- **The verification code** is not kept. The server makes it, texts or mails it, and keeps a hash for ten minutes.
-- **Contacts is a judgement call.** Apple's type is "a list of contacts in the user's phone, address book, or social graph". The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
+- **The device token is declared as Device ID.** Apple's type is "the device's advertising identifier, or other device-level ID". A push token names an install, not a device, which argues against. It is declared because it is kept on the server beyond the request and tied to a machine.
+- **What Apple's push service is sent:** the token, the title `INCOMING FAX`, the body `FROM ~HANDLE` (or `NEW FAX`), the fax's ID as the collapse ID, and its reference (`FX-000025`) so the app can remove the alert. No name, address, text or photo. A second, silent push carries nothing but `content-available`.
+- **The verification code** is not kept. The server makes it, mails it, and keeps a hash for ten minutes.
+- **Contacts is a judgement call.** The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
 - **Fax content is declared** although it is deleted once printed, because it is held for longer than the request that carries it.
-- **What stays on the phone** and is not collected: the prints (PNG files), the last eight recipients, and the machine's token, all in the app group container.
-- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Twilio (Messaging). Both act for Facsimile. Nothing is sold or passed to anyone for their own use.
+- **What stays on the phone** and is not collected: the prints, the sent copies, the saved people, the last eight recipients, the saved printers and the machine's token.
+- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Apple (APNs). Twilio is named in the privacy policy and is not used while phone numbers are off. Nothing is sold or passed to anyone for their own use.
+- **The privacy policy is behind.** `site/privacy.html` says nothing of push, the token or Apple. It needs a line before this label is entered.
 
 ## Screenshots
 
 Raw simulator captures, RGB, no alpha, status bar at 9:41, as the skill asks.
-No frames and no captions. The same five scenes, in this order, at both sizes:
+No frames and no captions. The same five scenes, in this order, at both sizes.
+They were captured on 2026-12-12 and not again for this revision.
 
 | # | File | Scene |
 |---|---|---|
@@ -196,8 +232,8 @@ No frames and no captions. The same five scenes, in this order, at both sizes:
 |---|---|---|---|
 | `iphone-6.3/` | 1206 x 2622 | iPhone 18 Pro, iOS 27.2 | Done. The required set. |
 | `iphone-6.9/` | 1320 x 2868 | iPhone 18 Pro Max, iOS 27.2 | Done. Optional. |
-| `iphone-duo-outer/` | 1398 x 2034 | iPhone Duo | Not made. Optional until April 2027. The simulator was in use by someone else. |
-| `iphone-duo-inner/` | 2007 x 2853 | iPhone Duo | Not made. Same reason. |
+| `iphone-duo-outer/` | 1398 x 2034 | iPhone Duo | Not made. Optional until April 2027. |
+| `iphone-duo-inner/` | 2007 x 2853 | iPhone Duo | Not made. Same. |
 | Header image | 3840 x 1646 | | Not made. Optional. |
 | Search results image | 3:2 | | Not made. Optional; search shows the screenshots instead. |
 
@@ -205,53 +241,60 @@ The setup screen is left out on purpose: it changes with verification.
 
 ## TestFlight
 
-### Beta App Description — 534 / 4000
+### Beta App Description — 539 / 4000
 
 ```
-Facsimile is a small network of faxes. You claim your phone number as a machine with a code sent to it by text, and anyone else with a machine can fax it. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a Core Innovations CTP500 receipt printer if one is attached. Prints stay on a roll on your phone, and a widget shows the latest one on the Home Screen.
+Facsimile is a small network of faxes. You claim a fax number with a six-digit code, and anyone else on Facsimile can fax it. For now a fax number is an email address. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a receipt printer if one is added. Prints stay on a roll on your phone, a notification says INCOMING FAX, and a widget shows the latest print on the Home Screen.
 
-This is the first build. It is for people who will fax each other and say what breaks.
+This build is for people who will fax each other and say what breaks.
 ```
 
-### What to Test, build 0.1 — 2336 / 4000
+### What to Test, build 1.0 — 2571 / 4000
 
 ```
-Facsimile 0.1 is the first build. Your phone number becomes a fax machine, and faxes print on a roll of paper on the screen and on a Bluetooth receipt printer if you have one.
+Facsimile 1.0. Your fax number is an email address for now, and faxes print on a roll of paper on the screen and on a receipt printer if you have one.
 
 SETTING UP
-- Enter a name and your phone number. A six-digit code arrives by text. Enter it to claim the number.
-- Try a wrong code. Try one that is more than a few minutes old.
-- If you have a second iPhone, claim the same number on it with a new code. A fax to that number should print on both.
+- Enter a name and an email address in FAX NO. and tap VERIFY. A six-digit code arrives by email from hello@facsimile.fyi. Enter it and tap CLAIM.
+- Try a wrong code. Try one that is more than ten minutes old.
+- Type a phone number. You should be told to write an email address.
+- Allow notifications when asked.
 
 RECEIVING
-- Ask another tester to fax your number, once with the app open and once with it closed.
+- Ask another tester to fax you, once with the app open and once with it closed.
+- With the app closed, a notification should say INCOMING FAX. Open the app: the fax prints and the notification goes.
 - Watch the print. The paper should feed row by row with the handshake, the motor and the cut, and stop at a torn edge.
 - With the phone on silent there should be no sound. With Reduce Motion on, the print should appear without feeding.
-- After several faxes, scroll back up the roll. Quit and open the app again: every print should still be there.
+- Quit and open the app again: every print should still be on the roll.
 
 SENDING
-- Open the FAX sheet, pick a contact or type a number, and send once with each FORM: NONE, STANDARD, ADDRESSED, STAMP.
-- Fax a number nobody has claimed. You should be told that no machine has claimed it.
+- Open the FAX sheet, pick a contact or type an address, and swipe through the forms under FORM. Send with several.
+- Fax an address nobody has claimed. It should show as WAITING under SENT.
 - From Photos, Safari and Notes, share a photo, a link and some text to Facsimile. Try four photos at once.
-- Refuse access to contacts, then check that you can still type a number.
+- Refuse access to contacts, then check that you can still type an address.
 
-PRINTER (if you have a Core Innovations CTP500)
-- Tap the gear on the roll, then PRINTER, pick the printer and print a test sheet.
+NUMBERS
+- Tap the gear, then ADD NUMBER, and add a second email address with its code. A fax to either should come out on your phone.
+- Make the second the DEFAULT and send a fax. It should be headed with that address.
+- REMOVE one. The last one cannot be removed.
+
+FAX MACHINES (if you have a CTP500, an NT-861 or an M02)
+- Tap the gear, then ADD MACHINE, pick the printer and tap PRINT TEST SHEET.
 - Have a fax sent to you with the app open and the printer on. It should print on paper and on the roll.
 - Turn the printer off and have another sent. It should say NOT PRINTED on the roll, and print when the printer connects again.
+- Leave the app in the background with the printer on and have a fax sent. Say whether it printed.
 
 WIDGET
-- Add the Facsimile widget to the Home Screen at each of its three sizes. It should show the latest fax on the glass, with the wallpaper around the paper.
+- Add the Facsimile widget to the Home Screen at each of its three sizes.
 
 KNOWN IN THIS BUILD
-- There are no notifications. A fax that arrives while the app is closed prints when you next open it.
+- Phone numbers cannot be claimed yet.
 - You cannot block a sender, report a fax or delete your machine in the app.
-- It does not print on paper while the app is in the background.
 
-PLEASE TELL US ABOUT
+TELL US ABOUT
 - A fax that never arrived, or printed twice.
+- A notification that stayed after its fax printed, or never came.
 - A print that looks wrong: clipped text, a photo that is all black or all white.
-- Sound that is out of step with the paper.
 - A code that did not arrive.
 ```
 
@@ -272,15 +315,19 @@ external group needs all of it.
 
 ## Not verified
 
-- **A fax arriving and printing on paper by itself.** The site says a CTP500 has printed a test sheet from an iPhone, and that a fax arriving and printing by itself has not been checked on a printer. The description says each fax received prints on paper.
-- **The P1 mini thermal printer** is left out of the description: the site says nothing has printed on one.
-- **The screenshots show the roll on the screen only.** None shows a printer.
-- **App Privacy** was corrected for the 99-hour hold and the fax record only. Whether Bluetooth or the printer changes any answer was not worked through; the site says the server is told nothing about a printer.
+- **The app was not run for this revision.** Every claim is read from the code and the site at commit 38d3942.
+- **A notification on a phone.** `docs/plans/2026-12-14-push.md` lists as not verified: the silent push on a real phone, the alert being removed after a print on a device, and token rotation. It also says iOS cannot remove an alert that arrives after the print has finished. The description says the notification is removed once the fax has printed.
+- **Whether production has APNs credentials.** The server sends nothing without them. `ios/Facsimile/Facsimile.entitlements` has `aps-environment` `development`; the store build's signing is expected to change it to `production`, and that was not checked.
+- **A fax arriving and printing on paper by itself.** The site says it has not been checked on a printer. The description says a fax prints on paper with the app open and the printer on.
+- **The Phomemo M02 from an iPhone.** The site says three printers have printed, and names the phone only for the CTP500 and the NT-861. The description does the same.
+- **The NT-861 from an iPhone** has not been tried, and the description says so.
+- **Printing in the background on iPhone.** The code is there; the site says it does not happen; no one has seen it on hardware. The description leaves it out.
+- **Left out of the description on purpose:** the P1 mini thermal printer (nothing has printed on one), printers on the network at port 9100 (no record that one has printed that way), a second printer with ALSO PRINTS FAXES, the CrossPoint e-reader, and links to a person (`facsimile.fyi/to/…`). The review notes tell App Review about the first four.
+- **Sample faxes and the review account** are read from `server/src/review.ts` and `server/src/sample-fax.ts`, not tried against production.
+- **The 99-hour hold for an unclaimed address** is read from `sendFax` and the privacy page, not tried.
+- **The screenshots are from 2026-12-12**, from a Debug build, and show the roll on the screen only. Screenshot 4 shows the compose sheet as it was then.
 - **Account deletion is by hand.** No endpoint deletes a machine, and no one has carried out a deletion yet.
-- **Verification is described from the plan, not from code.** The setup steps, the error for a wrong code and the second phone on one number are from the plan's "Accounts". The app in the screenshots was built before that code existed.
-- **The privacy answers for Twilio and for email** rest on the plan alone. Check them against `server/` when the code lands.
+- **The URLs** were last fetched on 2026-12-12.
 - **The age rating** App Store Connect computes has not been seen.
-- **Screenshots are from a Debug build** on the simulator, because the fixtures and the hooks that stage the scenes exist only in Debug. The skill asks for a release build.
-- **Silent switch and Reduce Motion** in What to Test are read from the code (`PrinterSounds.swift`, `RollView.swift`), not tried.
-- **Background refresh** was not seen to run, so the copy says a fax prints when the app is opened.
-- **Keywords** have not been checked against search volume.
+- **Silent switch and Reduce Motion** are read from the code (`PrinterSounds.swift`, `RollView.swift`) and the site, not tried.
+- **Keywords** have not been checked against search volume, and whether search reads `ⅰ` as `i` is not known.
