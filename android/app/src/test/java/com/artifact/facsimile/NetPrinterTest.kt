@@ -210,7 +210,7 @@ class NetPrinterTest {
         val ble = SavedPrinter("DC:0D:30:AA:01:04", "M02 Pro", PrinterTransport.LE, PrinterDialect.ESCPOS)
         val list = listOf(ble, net, generic)
         assertEquals(list, PrinterBook.decode(PrinterBook.encode(list)))
-        assertFalse(net.rotate)
+        assertTrue(net.rotate)
         assertTrue(net.storeBands)
         assertFalse(generic.rotate)
         assertFalse(generic.storeBands)

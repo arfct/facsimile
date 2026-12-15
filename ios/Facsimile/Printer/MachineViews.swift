@@ -24,7 +24,7 @@ struct MachinesSection: View {
             .accessibilityIdentifier("machine-onscreen")
             ForEach(Array(printer.printers.enumerated()), id: \.element.id) { i, p in
                 NavigationLink(value: SetupView.Page.machine(p.id)) {
-                    MachineRow(name: p.name.uppercased(),
+                    MachineRow(name: p.displayName.uppercased(),
                                brief: MachineView.brief(p, status: printer.status(of: p.id), isDefault: printer.isDefault(p.id),
                                                         waiting: machine.queues.of(p.id).count),
                                isDefault: printer.isDefault(p.id))
@@ -71,8 +71,8 @@ private struct MachineRow: View {
 
 /// One machine's page. ON SCREEN (`id` nil): what it is and MAKE DEFAULT. A
 /// printer: DEFAULT, ALSO PRINTS FAXES, model, connection, kind, status,
-/// ROTATE, STORE THEN PRINT where the model takes it, MAKE DEFAULT, PRINT
-/// TEST SHEET and REMOVE.
+/// ROTATE; MORE SETTINGS for a receipt printer (CUT, BEEP) and where the
+/// model takes it STORE THEN PRINT; MAKE DEFAULT, PRINT TEST SHEET and REMOVE.
 struct MachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -101,7 +101,7 @@ struct MachineView: View {
             }
         }
         .font(.body.monospaced())
-        .navigationTitle(id.flatMap { printer.printer($0)?.name.uppercased() } ?? ThisDevice.name)
+        .navigationTitle(id.flatMap { printer.printer($0)?.displayName.uppercased() } ?? ThisDevice.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard let id, let p = printer.printer(id) else { return }
@@ -155,13 +155,42 @@ struct MachineView: View {
         Section {
             Toggle("ROTATE", isOn: Binding(get: { p.rotate }, set: { printer.setRotate(p.id, $0) }))
                 .accessibilityIdentifier("machine-rotate")
-            if p.profile.storesBands {
-                Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
-                    .accessibilityIdentifier("machine-bands")
-            }
         } footer: {
             Text("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
         }
+        if p.profile.isReceipt || p.profile.storesBands {
+            Section {
+                if p.profile.isReceipt {
+                    Toggle("CUT", isOn: Binding(get: { p.cut }, set: { printer.setCut(p.id, $0) }))
+                        .accessibilityIdentifier("machine-cut")
+                    Toggle("BEEP", isOn: Binding(get: { p.beep }, set: { printer.setBeep(p.id, $0) }))
+                        .accessibilityIdentifier("machine-beep")
+                }
+                if p.profile.storesBands {
+                    Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
+                        .accessibilityIdentifier("machine-bands")
+                }
+            } header: {
+                Text("MORE SETTINGS")
+            } footer: {
+                Text(Self.moreSettingsNote(p.profile))
+            }
+        }
+        #if DEBUG
+        if p.profile.isReceipt {
+            Section {
+                ForEach(BufferTest.allCases) { test in
+                    Button(test.label) { Task { await runBufferTest(test, on: p.id) } }
+                        .disabled((p.isNetwork ? status == .printing : status != .ready) || testing)
+                        .accessibilityIdentifier("machine-buffer-\(test.rawValue)")
+                }
+            } header: {
+                Text("BUFFER TEST")
+            } footer: {
+                Text("DEBUG BUILDS. EACH TEST SENDS TWO STORED BANDS OF ONE SIZE UP TO 48 KB, WITH A BAR AT THE TOP OF EACH AND AT THE END. FROM 64 KB, ONE BAND. ONE BURST A BAND AND END: THE PRINTER HOLDS A BAND THAT SIZE. MORE BURSTS: IT DOES NOT.")
+            }
+        }
+        #endif
         Section {
             if !isDefault {
                 Button("MAKE DEFAULT") { printer.setDefault(p.id) }
@@ -189,6 +218,20 @@ struct MachineView: View {
         }
     }
 
+    #if DEBUG
+    private func runBufferTest(_ test: BufferTest, on id: UUID) async {
+        testing = true
+        message = nil
+        defer { testing = false }
+        do {
+            let seconds = try await machine.printer.sendRaw(test.job, on: id)
+            message = "\(test.label): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
+        } catch {
+            message = "\(test.label): \(error.localizedDescription)"
+        }
+    }
+    #endif
+
     private func printTest(_ id: UUID) async {
         testing = true
         message = nil
@@ -204,6 +247,14 @@ struct MachineView: View {
     /// A printer's row under its name in MACHINES: its model, then OFF or how it is.
     static func brief(_ p: PrinterChoice, status: PrinterService.Status, isDefault: Bool, waiting: Int) -> String {
         "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))"
+    }
+
+    /// Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do.
+    static func moreSettingsNote(_ profile: CatProtocol.Profile) -> String {
+        var lines: [String] = []
+        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
+        if profile.storesBands { lines.append("STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.") }
+        return lines.joined(separator: " ")
     }
 
     static let localNetworkNote = "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS, PRIVACY, LOCAL NETWORK."
@@ -328,9 +379,11 @@ struct AddMachineView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(found.name)
+                    let model = CatProtocol.Profile.modelName(advertised: found.name)
+                    Text(model ?? found.name)
                         .foregroundStyle(found.likely ? Color.primary : Color.secondary)
-                    if let caption = found.match.caption {
+                    // With a model name, the caption is the advertised name.
+                    if let caption = model.map({ _ in found.name.uppercased() }) ?? found.match.caption {
                         Text(caption)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)

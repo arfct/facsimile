@@ -186,7 +186,8 @@ struct NetPrinterTests {
         #expect(NetPrinter.profile(maker: nil, model: nil) == .escpos80)
         #expect(NetPrinter.profile(maker: "EPSON", model: "TM-T20") == .escpos80)
         #expect(CatProtocol.Profile.escpos80.dots == 576)
-        #expect(!CatProtocol.Profile.nt861.rotatesByDefault)
+        #expect(CatProtocol.Profile.nt861.rotatesByDefault)
+        #expect(!CatProtocol.Profile.escpos80.rotatesByDefault)
     }
 
     @Test func theSubnetIsEveryOtherHostOfTheSlash24() {
@@ -230,7 +231,7 @@ struct NetPrinterTests {
         #expect(back == list)
         #expect(back[1].transport == .network)
         #expect(back[1].address == "10.0.5.35:9100")
-        #expect(!net.rotate)
+        #expect(net.rotate)
         #expect(net.storeBands)
         // A list saved before network printers decodes as Bluetooth.
         let id = UUID()
@@ -254,7 +255,7 @@ struct NetPrinterTests {
         #expect(p.name == "NT-861")
         #expect(p.profile == .nt861)
         #expect(p.isNetwork)
-        #expect(!p.rotate)
+        #expect(p.rotate)
         #expect(service.setAddress(id, "10.0.5.36"))
         #expect(service.printer(id)?.address == "10.0.5.36:9100")
         #expect(!service.setAddress(id, "not an address/"))

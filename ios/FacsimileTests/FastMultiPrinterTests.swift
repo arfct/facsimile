@@ -6,10 +6,14 @@ import Testing
 /// Stored bands, write pacing and the job line: docs/plans/2026-12-13-fast-multi-printer.md.
 struct FastPrintingTests {
     @Test func bandRowsFitTheBuffer() {
-        #expect(RasterJobs.storedBandBytes == 16_384)
-        #expect(RasterJobs.bandRows(rowBytes: 72) == 224)
-        #expect(RasterJobs.bandRows(rowBytes: 64) == 256)
-        #expect(RasterJobs.bandRows(rowBytes: 48) == 336)
+        #expect(RasterJobs.storedBandBytes == 65_520)
+        #expect(RasterJobs.bandRows(rowBytes: 72) == 904)
+        #expect(RasterJobs.bandRows(rowBytes: 64) == 1016)
+        #expect(RasterJobs.bandRows(rowBytes: 48) == 1360)
+        // Every band fits one GS ( L: p = 10 + data ≤ 65,535.
+        for rowBytes in [1, 48, 64, 72, 255] {
+            #expect(10 + RasterJobs.bandRows(rowBytes: rowBytes) * rowBytes <= 0xFFFF)
+        }
         #expect(RasterJobs.bandRows(rowBytes: 72, bufferBytes: 100) == 8)
     }
 
@@ -26,14 +30,30 @@ struct FastPrintingTests {
         #expect(RasterJobs.storedBands(rows: rows, rowBytes: 2, height: 3, bandRows: 2) == expected)
     }
 
-    /// A full 576-dot band: p = 10 + 224 × 72 = 16,138 = 0x3F0A; 76 rows left: p = 0x156A.
+    /// A full 576-dot band: p = 10 + 904 × 72 = 65,098 = 0xFE4A, y = 904 = 0x0388;
+    /// 96 rows left: p = 6,922 = 0x1B0A.
     @Test func aFullNt861BandHeader() {
-        let job = RasterJobs.storedBands(rows: [UInt8](repeating: 0, count: 72 * 300), rowBytes: 72, height: 300)
-        #expect(Array(job[0..<15]) == [0x1D, 0x28, 0x4C, 0x0A, 0x3F, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0xE0, 0x00])
-        let second = 15 + 224 * 72 + 7
+        let job = RasterJobs.storedBands(rows: [UInt8](repeating: 0, count: 72 * 1000), rowBytes: 72, height: 1000)
+        #expect(Array(job[0..<15]) == [0x1D, 0x28, 0x4C, 0x4A, 0xFE, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x88, 0x03])
+        let second = 15 + 904 * 72 + 7
         #expect(Array(job[(second - 7)..<second]) == RasterJobs.printStored)
-        #expect(Array(job[second..<(second + 15)]) == [0x1D, 0x28, 0x4C, 0x6A, 0x15, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x4C, 0x00])
-        #expect(job.count == 2 * (15 + 7) + 300 * 72)
+        #expect(Array(job[second..<(second + 15)]) == [0x1D, 0x28, 0x4C, 0x0A, 0x1B, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x60, 0x00])
+        #expect(job.count == 2 * (15 + 7) + 1000 * 72)
+    }
+
+    /// CUT off feeds 7 lines and does not cut; BEEP adds ESC B 2 2 at the end.
+    @Test func cutAndBeepEndTheReceiptJob() {
+        let rows = [UInt8](repeating: 0xF0, count: 72 * 3)
+        let body = RasterJobs.storedBands(rows: rows, rowBytes: 72, height: 3)
+        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, storeBands: true, cut: false)
+                == RasterJobs.receiptHeader + body + [0x1B, 0x64, 0x07])
+        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, storeBands: true, beep: true)
+                == RasterJobs.receiptHeader + body + [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00, 0x1B, 0x42, 0x02, 0x02])
+        let fax = PrintRows(rows: [UInt8](repeating: 0x0F, count: PrintRows.rowBytes * 4), height: 4)
+        #expect(fax.escPosJob(for: .nt861, storeBands: true, cut: false, beep: true).suffix(7) == [0x1B, 0x64, 0x07, 0x1B, 0x42, 0x02, 0x02])
+        #expect(fax.escPosJob(for: .escpos80, cut: false).suffix(3) == [0x1B, 0x64, 0x07])
+        // Other models ignore both.
+        #expect(fax.escPosJob(for: .m02, cut: false, beep: true) == fax.escPosJob(for: .m02))
     }
 
     @Test func storedBandsOnlyWhereTheModelTakesThem() {

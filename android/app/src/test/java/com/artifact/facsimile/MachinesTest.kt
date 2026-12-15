@@ -59,11 +59,12 @@ class MachinesTest {
 
     // ROTATE.
 
-    @Test fun rotateIsOnForTheM02FamilyOnly() {
+    @Test fun rotateIsOnForTheM02FamilyAndTheNt861() {
         assertTrue(SavedPrinter("a", "M02 Pro", PrinterTransport.LE).rotate)
         assertTrue(SavedPrinter("a", "M02S", PrinterTransport.LE).rotate)
         assertTrue(SavedPrinter("a", "M02", PrinterTransport.LE).rotate)
-        assertFalse(SavedPrinter("a", "NT-861", PrinterTransport.LE).rotate)
+        assertTrue(SavedPrinter("a", "NT-861", PrinterTransport.LE).rotate)
+        assertTrue(SavedPrinter("a", "TM-m30III", PrinterTransport.LE).rotate)
         assertFalse(SavedPrinter("a", "Stone Printer", PrinterTransport.LE).rotate)
         assertFalse(SavedPrinter("a", "P1", PrinterTransport.LE).rotate)
     }
@@ -73,7 +74,30 @@ class MachinesTest {
         assertEquals(list, PrinterBook.decode(PrinterBook.encode(list)))
         val old = PrinterBook.decode("""[{"address":"aa","name":"M02 Pro"},{"address":"bb","name":"NT-861"}]""")
         assertTrue(old[0].rotate)
-        assertFalse(old[1].rotate)
+        assertTrue(old[1].rotate)
+    }
+
+    /** An NT-861 saved before CUT with ROTATE off turns it on; one saved since keeps what was chosen. */
+    @Test fun anNt861SavedBeforeCutTakesTheNewRotate() {
+        val old = PrinterBook.decode("""[{"address":"aa","name":"TM-m30III","profile":"NT861","rotate":false}]""").single()
+        assertTrue(old.rotate)
+        assertTrue(old.cut)
+        assertFalse(old.beep)
+        val kept = PrinterBook.decode("""[{"address":"aa","name":"TM-m30III","profile":"NT861","rotate":false,"cut":false,"beep":true}]""").single()
+        assertFalse(kept.rotate)
+        assertFalse(kept.cut)
+        assertTrue(kept.beep)
+    }
+
+    @Test fun cutAndBeepRoundTripAndSurviveAddingAgain() {
+        val a = netum.copy(cut = false, beep = true)
+        assertEquals(listOf(a), PrinterBook.decode(PrinterBook.encode(listOf(a))))
+        val again = PrinterBook.add(listOf(a), netum.copy(name = "TM-M30III"))
+        assertFalse(again[0].cut)
+        assertTrue(again[0].beep)
+        assertTrue("CUT" in moreSettingsNote(PrinterProfile.NT861))
+        assertTrue("STORE THEN PRINT" in moreSettingsNote(PrinterProfile.NT861))
+        assertFalse("STORE THEN PRINT" in moreSettingsNote(PrinterProfile.ESCPOS80))
     }
 
     @Test fun addingTheSamePrinterAgainKeepsRotate() {

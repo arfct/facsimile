@@ -23,6 +23,8 @@ enum PrinterBook {
         q.enabled = list[i].enabled
         q.storeBands = list[i].storeBands
         q.rotate = list[i].rotate
+        q.cut = list[i].cut
+        q.beep = list[i].beep
         out[i] = q
         return out
     }
