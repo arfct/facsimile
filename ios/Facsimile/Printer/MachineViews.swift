@@ -187,7 +187,7 @@ struct MachineView: View {
             } header: {
                 Text("BUFFER TEST")
             } footer: {
-                Text("DEBUG BUILDS. EACH TEST PRINTS ITS NAME, A STRIP WITH A BAR EVERY 250 ROWS, AND END. A STRIP THAT MOVES WITHOUT STOPPING, WITH EVERY BAR AND END, PASSED.")
+                Text("DEBUG BUILDS. EACH TEST SENDS TWO STORED BANDS OF ONE SIZE, WITH A BAR AT THE TOP OF EACH AND AT THE END. TWO BURSTS AND END: THE PRINTER HOLDS A BAND THAT SIZE. MORE BURSTS: IT DOES NOT.")
             }
         }
         #endif
@@ -225,9 +225,9 @@ struct MachineView: View {
         defer { testing = false }
         do {
             let seconds = try await machine.printer.sendRaw(test.job, on: id)
-            message = "\(test.label.prefix(6)): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
+            message = "\("\(test.rawValue) KB"): SENT \(test.job.count) BYTES IN \(String(format: "%.1f", seconds)) S"
         } catch {
-            message = "\(test.label.prefix(6)): \(error.localizedDescription)"
+            message = "\("\(test.rawValue) KB"): \(error.localizedDescription)"
         }
     }
     #endif

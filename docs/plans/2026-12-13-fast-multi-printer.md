@@ -102,13 +102,18 @@ firmware takes it, and how much its buffer holds, is not known. Not done:
 the next step if 3 bands still lurch, tried on the printer first.
 
 **Buffer test** (debug builds, iOS: BUFFER TEST on a receipt printer's page,
-`BufferTest.swift`). Four strips sent over the printer's own link, as a fax
-is: (1) `GS 8 L` fn 112 with 64 rows, (2) one `GS 8 L` block of 2,250 rows
-(162,000 bytes), (3) one of 4,500 rows (324,000 bytes), (4) the same 2,250
-rows as 64 KB bands. Each prints its name, a strip with a bar every 250 rows
-and a 4-dot border, and END, and the page shows the seconds the bytes took.
-A test passes when the strip moves without stopping and shows every bar and
-END. Results go here.
+`BufferTest.swift`).
+
+A first version stored whole faxes with `GS 8 L` fn 112 (32-bit p). On
+2026-12-14 one block of 2,250 rows (162,000 bytes) printed in 4 to 5 bursts
+over Bluetooth (Nicholas): the NT-861 does not hold a fax that size, and
+each burst was about a quarter to a fifth of it, near 32 to 40 KB.
+
+To find the size with less paper, each test now sends a pair of `GS ( L`
+bands of one size (16, 24, 32 or 48 KB; at 576 dots 224, 336, 448 or 680
+rows a band), each printed after it is stored. Two bursts and END: the
+printer holds a band that size. `STORED_BAND_BYTES` becomes the largest
+size that passes. Results go here.
 
 The M02 family keeps GS v 0 (Phomemo's firmware knows no GS ( L), and so do
 the CTP500 and P1. Each printer has a **STORE THEN PRINT** switch (on for the
