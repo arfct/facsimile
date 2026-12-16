@@ -32,3 +32,7 @@ Measured from Faxhellorp.ogg (Goertzel energy at 2100 Hz and at 1650/1850 Hz in 
 ## Stylize controls
 
 Pace shortens the waits (post-dial delay, ring gaps, the answer delay, V.21 preambles) without changing tones or frames. Band noise replaces the modem bursts with noise in the same band at the same level. Square waves, bit depth and sample-and-hold are there to hear how far the sound can go before it stops reading as a fax.
+
+## Iconic versions
+
+`renderIconic` in `fax.js` keeps the recognizable parts and drops the waits. Sending: 1100 Hz blip, 2100 Hz with one softened phase reversal, a V.21 burst carrying a real CSI frame, then the V.29 page signal as a source flying past the listener: Doppler (playback rate 1 / (1 + radial speed)), gain falling with distance, a low-pass corner falling with distance, and a pan to one side, ending in a pop. Receiving mirrors it as a landing: the page signal approaches from that side, decelerating to a stop, so its pitch settles from Doppler-high to true; a touchdown thump, a V.21 MCF burst, then 2100 Hz falling to 1100 Hz. Both are stereo and 2.77 s at the defaults.

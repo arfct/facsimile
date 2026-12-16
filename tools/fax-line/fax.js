@@ -597,10 +597,17 @@ export function render(options = {}) {
 // Iconic: a short, soft stylization built from the same parts
 //
 // CNG blip, a 2100 Hz answer tone with one phase reversal, one V.21 burst of
-// real flags and a CSI frame, then the page signal played back faster and
-// faster until its speed goes to infinity at `rushEnd`, where it pops.
+// real flags and a CSI frame, then the page signal flies past the listener
+// like a jet: Doppler pitch drop as it passes, then it recedes, quieter, duller
+// and off to one side, until it pops in the distance.
+//
+// Receiving is the same parts in reverse, as a landing: the page signal comes
+// in from the distance on that side, Doppler-high, slowing until it settles
+// in front of the listener at its true pitch, touches down, and the call
+// closes with a V.21 MCF burst, then 2100 Hz falling to 1100 Hz.
 
 export const ICONIC = {
+  scene: "send", //  "send": take-off and fly away; "receive": approach and land
   sampleRate: 48000,
   seed: 7,
   number: "14155550100",
@@ -609,12 +616,16 @@ export const ICONIC = {
   cng: 0.16, //      seconds of 1100 Hz
   ced: 0.42, //      seconds of 2100 Hz, phase reversal at the midpoint
   v21: 0.36, //      seconds of V.21
-  rush: 1.1, //      seconds from the start of the page signal to the pop
-  curve: 1, //       exponent of the speed-up: speed = (1 - t / rush) ^ -curve
-  soften: 3200, //   low-pass corner in Hz for everything before the pop
+  fly: 1.2, //       seconds from the start of the page signal to the pop
+  pass: 0.1, //      send: seconds into the flyby when the signal is closest
+  mach: 0.22, //     source speed over the speed of sound: sets the Doppler drop
+  near: 0.05, //     closest distance, in seconds of travel at that speed
+  air: 0.35, //      level of the wind noise riding with the signal
+  pan: 0.8, //       how far to the side it ends up, 0 = centre, 1 = hard right
+  soften: 3200, //   low-pass corner in Hz for the handshake
   glide: 2.5, //     ms of glide between V.21 mark and space
   room: 0.14, //     wet level of a small room, 0 = dry
-  pop: 0.5, //       level of the pop, 0 = none
+  pop: 0.35, //      level of the pop (send) or touchdown (receive), 0 = none
   gain: 0, //        dB
 };
 
@@ -649,27 +660,71 @@ function softV21(sr, bits, dur, amp, glideMs) {
 }
 
 /**
- * Play `src` from time 0 with speed 1 / (1 - t / T) ^ curve, so its position
- * runs away to infinity as t reaches T. Each output sample averages the source
- * span it skips over, which is the anti-aliasing filter and the softening at once.
+ * A source moving along a line past the listener. `path(t)` gives its position x and
+ * velocity vx, in units where the speed of sound is 1; it passes at distance d0.
+ * For each output sample: playback position (Doppler: rate = 1 / (1 + radial speed)),
+ * gain (d0 / distance), low-pass corner (air absorption, falls with distance) and pan
+ * (which side of the listener it is on).
  */
-function rushToInfinity(src, sr, T, curve) {
-  const n = Math.round(T * sr);
-  const out = new Float32Array(n);
-  const cum = new Float64Array(src.length + 1);
-  for (let i = 0; i < src.length; i++) cum[i + 1] = cum[i] + src[i];
-  const at = (t) => {
-    // Position in seconds: integral of the speed.
-    const u = 1 - t / T;
-    const pos = curve === 1 ? -T * Math.log(u) : (T / (curve - 1)) * (u ** (1 - curve) - 1);
-    return Math.min(src.length - 1, pos * sr);
-  };
-  let p0 = at(0);
+function moving(src, sr, dur, path, d0, o, rand, fadeIn, fadeOut) {
+  const n = Math.round(dur * sr);
+  const L = new Float32Array(n), R = new Float32Array(n);
+  let pos = 0, lp1 = 0, lp2 = 0, nlp = 0;
   for (let i = 0; i < n; i++) {
-    const p1 = at((i + 1) / sr);
-    const a = Math.floor(p0), b = Math.max(a + 1, Math.floor(p1));
-    out[i] = (cum[b] - cum[a]) / (b - a);
-    p0 = p1;
+    const t = i / sr;
+    const { x, vx } = path(t);
+    const r = Math.hypot(x, d0);
+    pos += 1 / (1 + (x * vx) / r);
+    const j = Math.min(src.length - 2, Math.floor(pos));
+    const f = pos - Math.floor(pos);
+    // Wind: low-passed noise that rides with the signal.
+    nlp += 0.08 * (rand() * 2 - 1 - nlp);
+    const y = src[j] * (1 - f) + src[j + 1] * f + o.air * 4 * FAX_LEVEL * nlp;
+    const near = d0 / r;
+    const fc = Math.max(250, 6000 * near ** 0.7);
+    const k = 1 - Math.exp((-2 * Math.PI * fc) / sr);
+    lp1 += k * (y - lp1);
+    lp2 += k * (lp1 - lp2);
+    const env = Math.min(1, t / fadeIn) ** 1.5 * Math.min(1, (dur - t) / fadeOut) ** 1.5;
+    const g = near ** 0.85 * env;
+    const p = Math.max(-1, Math.min(1, (x / r) * o.pan));
+    const th = ((p + 1) * Math.PI) / 4;
+    L[i] = lp2 * g * Math.cos(th) * Math.SQRT2;
+    R[i] = lp2 * g * Math.sin(th) * Math.SQRT2;
+  }
+  return [L, R];
+}
+
+/** Send: constant speed, closest at `pass`, then away to the right. */
+function takeOff(src, sr, o, rand) {
+  const v = o.mach;
+  const path = (t) => ({ x: v * (t - o.pass), vx: v });
+  return moving(src, sr, o.fly, path, Math.max(1e-3, o.near * v), o, rand, 0.03, o.fly * 0.25);
+}
+
+/** Receive: in from the right at `mach`, decelerating evenly to a stop beside the listener. */
+function landing(src, sr, o, rand) {
+  const v = o.mach, T = o.fly;
+  const path = (t) => {
+    const u = Math.max(0, 1 - t / T);
+    return { x: ((v * T) / 2) * u * u, vx: -v * u };
+  };
+  return moving(src, sr, T, path, Math.max(1e-3, o.near * v), o, rand, T * 0.3, 0.015);
+}
+
+/** Touchdown: a low thump with a short bubble that rises, the pop's mirror. */
+function softTouch(sr, amp) {
+  const n = Math.round(0.14 * sr);
+  const out = new Float32Array(n);
+  let ph = 0, ph2 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const hz = 700 - 480 * Math.exp(-t / 0.014);
+    const lo = 70 + 50 * Math.exp(-t / 0.02);
+    ph += (2 * Math.PI * hz) / sr;
+    ph2 += (2 * Math.PI * lo) / sr;
+    const atk = Math.min(1, t / 0.003);
+    out[i] = amp * atk * (0.5 * Math.sin(ph) * Math.exp(-t / 0.022) + Math.sin(ph2) * Math.exp(-t / 0.05));
   }
   return out;
 }
@@ -722,76 +777,120 @@ export function renderIconic(options = {}) {
   const sr = o.sampleRate;
   const rand = rng(o.seed);
   const k = o.speed;
+  const receive = o.scene === "receive";
   const mix = new Mix(sr);
   const amp = 0.32;
+  const m = MODEMS[o.modem];
+  const level = amp / FAX_LEVEL;
+  const center = []; // [t0, samples]: softened, centred
+  const moved = []; // [t0, [L, R]]
+  const side = ((o.pan + 1) * Math.PI) / 4;
   let t = 0.05;
 
-  t = mix.put(t, "local", softTone(sr, o.cng * k, 1100, amp * 0.8), "CNG 1100 Hz", "tone") + 0.09 * k;
-  t = mix.put(t, "remote", softTone(sr, o.ced * k, 2100, amp * 0.85, (o.ced * k) / 2), "CED 2100 Hz", "tone") + 0.05 * k;
-  // A few flags, then the start of a real CSI frame.
-  const bits = hdlcBits([{ fcf: T30.CSI, fif: ident(o.number) }], 0.08);
-  t = mix.put(t, "remote", softV21(sr, bits, o.v21 * k, amp, o.glide), "V.21 CSI", "v21") + 0.04 * k;
-
-  // The page signal: training and data, enough source for the rush to consume.
-  const m = MODEMS[o.modem];
-  const curve = Math.max(0.3, o.curve);
-  const need = curve === 1 ? 12 : Math.min(60, (o.rush / (curve - 1)) * ((1 / 2000) ** (1 - curve) - 1)) ;
-  const srcSec = Math.max(4, Math.min(12, need));
-  const syms = modemSymbols(o.modem, srcSec, () => (rand() < 0.5 ? 1 : 0), false, rand);
+  const cngTone = () => softTone(sr, o.cng * k, 1100, amp * 0.8);
+  const cedTone = () => softTone(sr, o.ced * k, 2100, amp * 0.85, (o.ced * k) / 2);
+  const burst = (fcf, fif) => softV21(sr, hdlcBits([{ fcf, fif }], 0.08), o.v21 * k, amp, o.glide);
+  const put = (buf, label, sideName, kind) => {
+    center.push([t, buf]);
+    mix.mark(t, t + buf.length / sr, label, sideName, kind);
+    return t + buf.length / sr;
+  };
+  // Enough page signal for the Doppler read-ahead, from past the training.
+  const syms = modemSymbols(o.modem, o.fly * 1.6 + 0.5, () => (rand() < 0.5 ? 1 : 0), false, rand);
   const src = qam(sr, syms, m.baud, m.carrier, m.beta);
-  const rush = rushToInfinity(src, sr, o.rush, curve);
-  // Fade as it speeds up, so it thins out instead of getting louder.
-  for (let i = 0; i < rush.length; i++) {
-    const u = 1 - i / rush.length;
-    rush[i] *= (amp / FAX_LEVEL) * 0.9 * Math.min(1, (i / sr) / 0.025) * u ** 0.55;
+  const page = src.subarray(Math.round(0.25 * sr));
+
+  if (!receive) {
+    t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
+    t = put(cedTone(), "CED 2100 Hz", "remote", "tone") + 0.05 * k;
+    t = put(burst(T30.CSI, ident(o.number)), "V.21 CSI", "remote", "v21") + 0.04 * k;
+    const lr = takeOff(page, sr, o, rand);
+    moved.push([t, lr]);
+    mix.mark(t, t + o.fly, `Page ${m.name}, flying away`, "local", "modem");
+    t += o.fly;
+    if (o.pop > 0) {
+      moved.push([t - 0.01, [softPop(sr, o.pop * amp * Math.cos(side) * Math.SQRT2), softPop(sr, o.pop * amp * Math.sin(side) * Math.SQRT2)]]);
+      mix.mark(t, t + 0.12, "Pop", "local", "click");
+    }
+    t += 0.4;
+  } else {
+    const lr = landing(page, sr, o, rand);
+    moved.push([t, lr]);
+    mix.mark(t, t + o.fly, `Page ${m.name}, landing`, "remote", "modem");
+    t += o.fly;
+    if (o.pop > 0) {
+      center.push([t - 0.005, softTouch(sr, o.pop * amp * 1.3)]);
+      mix.mark(t, t + 0.14, "Touchdown", "remote", "click");
+    }
+    t += 0.12 * k;
+    t = put(burst(T30.MCF), "V.21 MCF", "local", "v21") + 0.05 * k;
+    t = put(cedTone(), "2100 Hz", "local", "tone") + 0.06 * k;
+    t = put(cngTone(), "1100 Hz", "remote", "tone");
+    t += 0.35;
   }
-  const t1 = t + rush.length / sr;
-  mix.mark(t, t1, `Page ${m.name}, speeding up`, "local", "modem");
-  const end = t1 + 0.35;
-  const { local, remote } = mix.render(end);
-  const out = new Float32Array(local.length);
-  for (let i = 0; i < out.length; i++) out[i] = local[i] + remote[i];
-  // Soften the tones; the rush gets a higher corner so its climb stays audible.
-  biquad(out, sr, "hp", 180);
-  biquad(out, sr, "lp", o.soften, 0.6);
-  biquad(out, sr, "lp", o.soften * 1.6, 0.6);
-  biquad(rush, sr, "hp", 180);
-  biquad(rush, sr, "lp", o.soften * 2.2, 0.6);
-  const r0 = Math.round(t * sr);
-  for (let i = 0; i < rush.length && r0 + i < out.length; i++) out[r0 + i] += rush[i];
-  // The pop lands where the speed reaches infinity, after the softening so it keeps its edge.
-  if (o.pop > 0) {
-    const p = softPop(sr, o.pop * amp);
-    const i0 = Math.round(t1 * sr);
-    for (let i = 0; i < p.length && i0 + i < out.length; i++) out[i0 + i] += p[i];
-    mix.mark(t1, t1 + 0.12, "Pop", "local", "click");
+
+  const n = Math.ceil(t * sr);
+  const mono = new Float32Array(n);
+  for (const [t0, b] of center) {
+    const i0 = Math.round(t0 * sr);
+    for (let i = 0; i < b.length && i0 + i < n; i++) mono[i0 + i] += b[i];
   }
-  room(out, sr, o.room);
-  const g = db(o.gain);
-  for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * g * 0.8) / 0.8;
+  biquad(mono, sr, "hp", 180);
+  biquad(mono, sr, "lp", o.soften, 0.6);
+  biquad(mono, sr, "lp", o.soften * 1.6, 0.6);
+  const Lc = mono.slice(), Rc = mono.slice();
+  for (const [t0, [l, r]] of moved) {
+    const i0 = Math.round(t0 * sr);
+    const isPage = l.length > 0.5 * sr;
+    if (isPage) {
+      biquad(l, sr, "hp", 150);
+      biquad(r, sr, "hp", 150);
+    }
+    const g = isPage ? level * 0.7 : 1;
+    for (let i = 0; i < l.length && i0 + i < n; i++) {
+      Lc[i0 + i] += l[i] * g;
+      Rc[i0 + i] += r[i] * g;
+    }
+  }
+  room(Lc, sr, o.room);
+  room(Rc, sr, o.room * 1.1);
+  const gg = db(o.gain);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    Lc[i] = Math.max(-1, Math.min(1, Lc[i] * gg));
+    Rc[i] = Math.max(-1, Math.min(1, Rc[i] * gg));
+    out[i] = (Lc[i] + Rc[i]) / 2;
+  }
   mix.segments.sort((a, b) => a.t0 - b.t0);
-  return { samples: out, sampleRate: sr, duration: out.length / sr, segments: mix.segments };
+  return { samples: out, channels: [Lc, Rc], sampleRate: sr, duration: n / sr, segments: mix.segments };
 }
 
-/** 16-bit PCM mono WAV. */
+/** 16-bit PCM WAV from one channel or an array of channels. */
 export function wav(samples, sampleRate) {
-  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const ch = Array.isArray(samples) ? samples : [samples];
+  const n = ch[0].length, c = ch.length;
+  const buf = new ArrayBuffer(44 + n * 2 * c);
   const v = new DataView(buf);
-  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  const str = (o, s) => [...s].forEach((x, i) => v.setUint8(o + i, x.charCodeAt(0)));
   str(0, "RIFF");
-  v.setUint32(4, 36 + samples.length * 2, true);
+  v.setUint32(4, 36 + n * 2 * c, true);
   str(8, "WAVE");
   str(12, "fmt ");
   v.setUint32(16, 16, true);
   v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
+  v.setUint16(22, c, true);
   v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * 2, true);
-  v.setUint16(32, 2, true);
+  v.setUint32(28, sampleRate * 2 * c, true);
+  v.setUint16(32, 2 * c, true);
   v.setUint16(34, 16, true);
   str(36, "data");
-  v.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.round(samples[i] * 32767), true);
+  v.setUint32(40, n * 2 * c, true);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < c; k++) {
+      const x = Math.max(-1, Math.min(1, ch[k][i]));
+      v.setInt16(44 + (i * c + k) * 2, Math.round(x * 32767), true);
+    }
+  }
   return new Uint8Array(buf);
 }
 
