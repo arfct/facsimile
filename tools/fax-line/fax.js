@@ -601,10 +601,9 @@ export function render(options = {}) {
 // like a jet: Doppler pitch drop as it passes, then it recedes, quieter, duller
 // and off to one side, until it pops in the distance.
 //
-// Receiving is the same parts in reverse, as a landing: the page signal comes
+// Receiving opens with the same handshake, then lands: the page signal comes
 // in from the distance on that side, Doppler-high, slowing until it settles
-// in front of the listener at its true pitch, touches down, and the call
-// closes with a V.21 MCF burst, then 2100 Hz falling to 1100 Hz.
+// in front of the listener at its true pitch, and touches down.
 
 export const ICONIC = {
   scene: "send", //  "send": take-off and fly away; "receive": approach and land
@@ -800,10 +799,12 @@ export function renderIconic(options = {}) {
   const src = qam(sr, syms, m.baud, m.carrier, m.beta);
   const page = src.subarray(Math.round(0.25 * sr));
 
+  // Both scenes open with the same handshake.
+  t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
+  t = put(cedTone(), "CED 2100 Hz", "remote", "tone") + 0.05 * k;
+  t = put(burst(T30.CSI, ident(o.number)), "V.21 CSI", "remote", "v21") + 0.04 * k;
+
   if (!receive) {
-    t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
-    t = put(cedTone(), "CED 2100 Hz", "remote", "tone") + 0.05 * k;
-    t = put(burst(T30.CSI, ident(o.number)), "V.21 CSI", "remote", "v21") + 0.04 * k;
     const lr = takeOff(page, sr, o, rand);
     moved.push([t, lr]);
     mix.mark(t, t + o.fly, `Page ${m.name}, flying away`, "local", "modem");
@@ -812,7 +813,6 @@ export function renderIconic(options = {}) {
       moved.push([t - 0.01, [softPop(sr, o.pop * amp * Math.cos(side) * Math.SQRT2), softPop(sr, o.pop * amp * Math.sin(side) * Math.SQRT2)]]);
       mix.mark(t, t + 0.12, "Pop", "local", "click");
     }
-    t += 0.4;
   } else {
     const lr = landing(page, sr, o, rand);
     moved.push([t, lr]);
@@ -822,12 +822,8 @@ export function renderIconic(options = {}) {
       center.push([t - 0.005, softTouch(sr, o.pop * amp * 1.3)]);
       mix.mark(t, t + 0.14, "Touchdown", "remote", "click");
     }
-    t += 0.12 * k;
-    t = put(burst(T30.MCF), "V.21 MCF", "local", "v21") + 0.05 * k;
-    t = put(cedTone(), "2100 Hz", "local", "tone") + 0.06 * k;
-    t = put(cngTone(), "1100 Hz", "remote", "tone");
-    t += 0.35;
   }
+  t += 0.4;
 
   const n = Math.ceil(t * sr);
   const mono = new Float32Array(n);
