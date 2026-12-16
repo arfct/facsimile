@@ -64,12 +64,12 @@
   // Codes for email-address machines (hidden), from SEND_FROM_EMAIL. Needs
   // facsimile.fyi onboarded in Cloudflare Email Sending, with the root SPF record.
   "send_email": [{ "name": "EMAIL" }],
-  // REVIEW_ADDRESS: the review account for Apple's and Google's app review
-  // (src/review.ts). It signs in with no code and receives the sample faxes in
-  // src/sample-fax.ts. Remove it to turn the account off.
+  // REVIEW_ADDRESS, the review account for Apple's and Google's app review
+  // (src/review.ts), is a Workers secret: `wrangler secret put REVIEW_ADDRESS`.
+  // It signs in with no code and receives the sample faxes in
+  // src/sample-fax.ts. Delete the secret to turn the account off.
   "vars": {
     "SEND_FROM_EMAIL": "hello@facsimile.fyi",
-    "REVIEW_ADDRESS": "review@example.com",
     "ENABLE_PHONE": "false"
   },
   "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "facsimile-content" }],

@@ -51,10 +51,12 @@ three Twilio secrets are set it is ignored. It is never set in production.
 secrets, so tests never reach Twilio; the Twilio client is tested against a
 stubbed `fetch` (`test/twilio.test.ts`).
 
-**The review account** is not a secret: the var `REVIEW_ADDRESS` in
-`wrangler.jsonc` (`review@example.com`), for Apple's and Google's app
-review. It signs in with no code and needs neither Twilio nor `EMAIL`; see
-[The review account](#the-review-account). Remove the var to turn it off.
+**The review account** is the Workers secret `REVIEW_ADDRESS`
+(`wrangler secret put REVIEW_ADDRESS`), for Apple's and Google's app review.
+The address is in App Store Connect's and Play's sign-in fields; the repo
+does not hold it. It signs in with no code and needs neither Twilio nor
+`EMAIL`; see [The review account](#the-review-account). Delete the secret to
+turn it off. Tests set it to `review@example.com` in `vitest.config.ts`.
 
 Email codes (below) need no secret: they go out through the `EMAIL`
 binding (Cloudflare Email Sending, `send_email` in `wrangler.jsonc`) from the
@@ -276,7 +278,7 @@ longer, to fit the strip), and never logged.
 
 #### The review account
 
-`REVIEW_ADDRESS` (a var, `review@example.com`) is for Apple's Beta App
+`REVIEW_ADDRESS` (a Workers secret) is for Apple's Beta App
 Review and App Review and Google Play's review. In `src/review.ts`:
 
 - `POST /api/v1/verifications` for it sends nothing, counts nothing and

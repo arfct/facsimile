@@ -5,7 +5,7 @@ import { REVIEW_CLAIMS_PER_ADDRESS } from "../src/review";
 import { SAMPLE_FAXES } from "../src/sample-fax";
 import { address, call, claim, type Machine, number, poll, requestCode, send } from "./helpers";
 
-// wrangler.jsonc's REVIEW_ADDRESS.
+// vitest.config.ts's REVIEW_ADDRESS.
 const REVIEW = "review@example.com";
 const HTML = "<article><p>Hi</p></article>";
 
@@ -72,7 +72,7 @@ describe("signing in as the review account", () => {
     expect(plain.status).toBe(201);
     expect(((await plain.json()) as Machine).number).toBe(REVIEW);
     expect((await claimReview({ code: "123456" })).status).toBe(201);
-    expect((await claimReview({ number: "review@example.com" })).status).toBe(201);
+    expect((await claimReview({ number: "Review@Example.COM" })).status).toBe(201);
   });
 
   it("sends no text or mail and calls no provider, with Twilio and the EMAIL binding set", async () => {

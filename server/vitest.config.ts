@@ -21,6 +21,8 @@ export default defineConfig(async () => {
             TWILIO_ACCOUNT_SID: "",
             TWILIO_AUTH_TOKEN: "",
             TWILIO_FROM: "",
+            // The review account; in production, the REVIEW_ADDRESS secret.
+            REVIEW_ADDRESS: "review@example.com",
           },
         },
       }),

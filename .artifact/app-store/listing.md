@@ -27,7 +27,7 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | Terms | https://facsimile.fyi/terms. Live: 200 on 2026-12-12. Apple's standard licence agreement is assumed for the EULA field. |
 | Marketing URL | https://facsimile.fyi. Live: 200 on 2026-12-12. Optional field. |
 | TestFlight feedback email | support@artifact.com |
-| How App Review signs in | User name `review@example.com`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print. See `review-notes.md`. |
+| How App Review signs in | User name `<REVIEW_ADDRESS>`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print. See `review-notes.md`. |
 | Price | Free |
 
 ## Needs Nicholas
@@ -306,7 +306,7 @@ TELL US ABOUT
 | Marketing URL | https://facsimile.fyi |
 | Privacy Policy URL | https://facsimile.fyi/privacy |
 | Beta App Review contact | TBD (Nicholas) |
-| Sign-in required | Yes. User name `review@example.com`, password "No code needed"; see `review-notes.md`. |
+| Sign-in required | Yes. User name `<REVIEW_ADDRESS>`, password "No code needed"; see `review-notes.md`. |
 | Review notes | The fenced block in `review-notes.md` |
 | Licence agreement | Apple's standard EULA |
 

@@ -28,7 +28,7 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | Terms | https://facsimile.fyi/terms. Live: 200 on 2026-12-12. |
 | Contact email (shown on the listing, required) | support@artifact.com |
 | Account deletion URL | https://facsimile.fyi/support#delete. The section tells a person to email support@artifact.com to have their machine and faxes deleted. Nothing in the app or the server deletes a machine: a person does it by hand. |
-| How Play's reviewers sign in | App access: "All or some functionality is restricted". User name `review@example.com`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print (`server/src/review.ts`). |
+| How Play's reviewers sign in | App access: "All or some functionality is restricted". User name `<REVIEW_ADDRESS>`, typed in the FAX NO. field with any name. Password: "No code needed". It signs in at once and three sample faxes print (`server/src/review.ts`). |
 | Target age | 13 and over |
 | Category | Communication |
 | Free or paid | Free |
@@ -153,7 +153,7 @@ screen. Leave setup out; it changes with verification.
 | Category | Communication |
 | Free or paid | Free |
 | Contains ads | No |
-| App access | Restricted: a claimed address is needed. Reviewers use `review@example.com` in the FAX NO. field, any name, no code. |
+| App access | Restricted: a claimed address is needed. Reviewers use `<REVIEW_ADDRESS>` in the FAX NO. field, any name, no code. |
 | Target audience | 13 and over |
 | Tags | TBD in Console; fax and messaging if offered |
 
