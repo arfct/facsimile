@@ -82,8 +82,10 @@ input[type=range] { width: 100%; accent-color: var(--heat); }
   <div class="cols" id="iconic-knobs" hidden>
     <fieldset>
       <legend>Iconic</legend>
+      <label class="row">Number (send) <input type="text" id="i-number" inputmode="tel"><span></span></label>
       <label class="row">Dial, per digit (send) <input type="range" id="i-dial" min="0" max="0.15" step="0.005"><output></output></label>
       <label class="row">Dial glide <input type="range" id="i-dialGlide" min="0" max="40" step="1"><output></output></label>
+      <label class="row">Pause after dialling <input type="range" id="i-dialPause" min="0" max="0.8" step="0.01"><output></output></label>
       <label class="row">Handshake speed <input type="range" id="i-speed" min="0.4" max="2" step="0.05"><output></output></label>
       <label class="row">CNG beep <input type="range" id="i-cng" min="0" max="0.5" step="0.01"><output></output></label>
       <label class="row">2100 Hz tone <input type="range" id="i-ced" min="0.1" max="1.5" step="0.01"><output></output></label>
@@ -152,11 +154,11 @@ const FMT = {
   rings: (v) => v, pageSeconds: (v) => `${v} s`, lineNoise: (v) => `${v} dBm0`, remoteLoss: (v) => `${v} dB`,
   pace: (v) => `${Math.round(v * 100)}%`, crushBits: (v) => (+v ? `${v} bit` : "off"), holdRate: (v) => (+v ? `${v / 1000} kHz` : "off"), gain: (v) => `${v} dB`,
 };
-const IKNOBS = ["dial", "dialGlide", "speed", "cng", "ced", "v21", "modem", "fly", "pass", "mach", "near", "air", "pan", "soften", "glide", "room", "pop"];
-const IFMT = { dial: (v) => (+v ? `${Math.round(v * 1000)} ms` : "off"), dialGlide: (v) => `${v} ms`, speed: (v) => `${v}×`, cng: (v) => `${Math.round(v * 1000)} ms`, ced: (v) => `${Math.round(v * 1000)} ms`, v21: (v) => `${Math.round(v * 1000)} ms`,
+const IKNOBS = ["number", "dial", "dialGlide", "dialPause", "speed", "cng", "ced", "v21", "modem", "fly", "pass", "mach", "near", "air", "pan", "soften", "glide", "room", "pop"];
+const IFMT = { dial: (v) => (+v ? `${Math.round(v * 1000)} ms` : "off"), dialGlide: (v) => `${v} ms`, dialPause: (v) => `${Math.round(v * 1000)} ms`, number: () => "", speed: (v) => `${v}×`, cng: (v) => `${Math.round(v * 1000)} ms`, ced: (v) => `${Math.round(v * 1000)} ms`, v21: (v) => `${Math.round(v * 1000)} ms`,
   fly: (v) => `${v} s`, pass: (v) => `${Math.round(v * 1000)} ms`, mach: (v) => `${(v * 343) | 0} m/s`, near: (v) => `${(v * 1000) | 0} ms`, air: (v) => `${Math.round(v * 100)}%`, pan: (v) => (+v === 0 ? "centre" : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? "L" : "R"}`), soften: (v) => `${(v / 1000).toFixed(1)} kHz`, glide: (v) => `${v} ms`, room: (v) => `${Math.round(v * 100)}%`, pop: (v) => `${Math.round(v * 100)}%` };
 const $ = (id) => document.getElementById(id);
-const iopts = () => Object.fromEntries(IKNOBS.map((k) => [k, k === "modem" ? $(`i-${k}`).value : +$(`i-${k}`).value]));
+const iopts = () => Object.fromEntries(IKNOBS.map((k) => [k, k === "modem" || k === "number" ? $(`i-${k}`).value : +$(`i-${k}`).value]));
 function ilabel(k) { const out = $(`i-${k}`).parentElement.querySelector("output"); if (out) out.textContent = IFMT[k]($(`i-${k}`).value); }
 function setIKnobs(o) { for (const k of IKNOBS) { $(`i-${k}`).value = String(o[k]); ilabel(k); } }
 let ac = null, source = null, startedAt = 0, offset = 0, scene = "send";

@@ -609,11 +609,12 @@ export const ICONIC = {
   scene: "send", //  "send": take-off and fly away; "receive": approach and land
   sampleRate: 48000,
   seed: 7,
-  number: "14155550100",
+  number: "1-415-555-0100", // dialled as written; digits only in the CSI frame
   modem: "v29",
   speed: 1, //       scales every duration of the handshake
   dial: 0.045, //    send: seconds per DTMF digit, 0 = no dialling
   dialGlide: 12, //  ms of glide from one digit's pair of tones to the next
+  dialPause: 0.22, // seconds of silence between the dialling and the handshake
   cng: 0.16, //      seconds of 1100 Hz
   ced: 0.42, //      seconds of 2100 Hz, phase reversal at the midpoint
   v21: 0.36, //      seconds of V.21
@@ -733,28 +734,39 @@ function softTouch(sr, amp) {
 /**
  * DTMF dialling as one continuous gesture: a low and a high oscillator that glide
  * from one digit's row and column frequencies to the next, with a soft dip between
- * digits instead of silence.
+ * digits instead of silence. Any other character (dash, space, brackets, dot) is a
+ * silent half-digit pause; the tones fade out and back in around it.
  */
-function softDial(sr, digits, per, glideMs, amp) {
-  const keys = [...digits].filter((c) => DTMF_KEYS.some((r) => r.includes(c)));
-  const pairs = keys.map((c) => {
+function softDial(sr, number, per, glideMs, amp) {
+  const steps = [];
+  for (const c of number) {
     const r = DTMF_KEYS.findIndex((row) => row.includes(c));
-    return [DTMF_ROWS[r], DTMF_COLS[DTMF_KEYS[r].indexOf(c)]];
-  });
-  const n = Math.round(pairs.length * per * sr);
+    if (r >= 0) steps.push({ dur: per, pair: [DTMF_ROWS[r], DTMF_COLS[DTMF_KEYS[r].indexOf(c)]] });
+    else if (steps.length) steps.push({ dur: per / 2, pair: null });
+  }
+  while (steps.length && !steps[steps.length - 1].pair) steps.pop();
+  const total = steps.reduce((x, st) => x + st.dur, 0);
+  const n = Math.round(total * sr);
   const out = new Float32Array(n);
   if (!n) return out;
   const a = glideMs > 0 ? 1 - Math.exp(-1 / ((glideMs / 1000) * sr)) : 1;
-  let lo = pairs[0][0], hi = pairs[0][1], pl = 0, ph = 0;
+  const e = 1 - Math.exp(-1 / (0.004 * sr)); // 4 ms fade around pauses
+  let lo = steps[0].pair[0], hi = steps[0].pair[1], pl = 0, ph = 0, env = 0;
+  let s0 = 0, k = 0;
   for (let i = 0; i < n; i++) {
-    const d = Math.min(pairs.length - 1, Math.floor(i / (per * sr)));
-    const u = (i / (per * sr)) % 1;
-    lo += a * (pairs[d][0] - lo);
-    hi += a * (pairs[d][1] - hi);
+    const t = i / sr;
+    while (k < steps.length - 1 && t >= s0 + steps[k].dur) s0 += steps[k++].dur;
+    const st = steps[k];
+    const u = (t - s0) / st.dur;
+    if (st.pair) {
+      lo += a * (st.pair[0] - lo);
+      hi += a * (st.pair[1] - hi);
+    }
+    env += e * ((st.pair ? 1 : 0) - env);
     pl += (2 * Math.PI * lo) / sr;
     ph += (2 * Math.PI * hi) / sr;
-    const dip = 0.55 + 0.45 * Math.sin(Math.PI * u);
-    out[i] = amp * dip * (0.45 * Math.sin(pl) + 0.55 * Math.sin(ph));
+    const dip = st.pair ? 0.55 + 0.45 * Math.sin(Math.PI * u) : 1;
+    out[i] = amp * env * dip * (0.45 * Math.sin(pl) + 0.55 * Math.sin(ph));
   }
   return ramp(out, sr, 15);
 }
@@ -832,7 +844,7 @@ export function renderIconic(options = {}) {
 
   // Sending dials first.
   if (!receive && o.dial > 0) {
-    t = put(softDial(sr, o.number, o.dial * k, o.dialGlide, amp * 0.9), `DTMF ${o.number}`, "local", "dtmf") + 0.12 * k;
+    t = put(softDial(sr, o.number, o.dial * k, o.dialGlide, amp * 0.9), `DTMF ${o.number}`, "local", "dtmf") + o.dialPause * k;
   }
   // Both scenes share the same handshake.
   t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
