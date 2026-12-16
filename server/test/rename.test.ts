@@ -59,7 +59,7 @@ describe("renaming a machine", () => {
   it("lets the review account rename its own machine", async () => {
     const r = await call("/api/v1/machines", {
       method: "POST",
-      body: { name: "Reviewer", number: "arfct.test@gmail.com", kind: "phone", width: 384 },
+      body: { name: "Reviewer", number: "review@example.com", kind: "phone", width: 384 },
       headers: { "cf-connecting-ip": address() },
     });
     expect(r.status).toBe(201);
