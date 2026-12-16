@@ -1,6 +1,17 @@
 # facsimile
 A small social network of faxes: friends send content to each other's thermal receipt printers, addressed by phone number.
 
+## Raspberry Pi
+
+`pi/` makes a Raspberry Pi a Facsimile machine that prints on a network
+receipt printer. To install it, on the Pi:
+
+```sh
+curl -fsSL https://facsimile.fyi/pi/install.sh | sh
+```
+
+Setup and the commands are in `pi/README.md`.
+
 ## Site
 
 `site/` is the product's website, served at `facsimile.fyi` by the Worker in
