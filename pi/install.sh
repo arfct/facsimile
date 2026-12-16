@@ -30,6 +30,10 @@ sudo loginctl enable-linger "$USER"
 systemctl --user daemon-reload
 
 echo "Installed. Next:"
+case ":$PATH:" in
+*":$HOME/.local/bin:"*) ;;
+*) echo "  (log out and back in, or run: export PATH=\"\$HOME/.local/bin:\$PATH\")" ;;
+esac
 echo "  facsimile-pi claim you@example.com"
 echo "  facsimile-pi scan"
 echo "  facsimile-pi printer network <address>"
