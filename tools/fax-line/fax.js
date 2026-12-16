@@ -596,7 +596,7 @@ export function render(options = {}) {
 // ---------------------------------------------------------------------------
 // Iconic: a short, soft stylization built from the same parts
 //
-// CNG blip, a 2100 Hz answer tone with one phase reversal, one V.21 burst of
+// Fast, blended DTMF dialling (send only), a CNG blip, a 2100 Hz answer tone with one phase reversal, one V.21 burst of
 // real flags and a CSI frame, then the page signal flies past the listener
 // like a jet: Doppler pitch drop as it passes, then it recedes, quieter, duller
 // and off to one side, until it pops in the distance.
@@ -612,6 +612,8 @@ export const ICONIC = {
   number: "14155550100",
   modem: "v29",
   speed: 1, //       scales every duration of the handshake
+  dial: 0.045, //    send: seconds per DTMF digit, 0 = no dialling
+  dialGlide: 12, //  ms of glide from one digit's pair of tones to the next
   cng: 0.16, //      seconds of 1100 Hz
   ced: 0.42, //      seconds of 2100 Hz, phase reversal at the midpoint
   v21: 0.36, //      seconds of V.21
@@ -728,6 +730,35 @@ function softTouch(sr, amp) {
   return out;
 }
 
+/**
+ * DTMF dialling as one continuous gesture: a low and a high oscillator that glide
+ * from one digit's row and column frequencies to the next, with a soft dip between
+ * digits instead of silence.
+ */
+function softDial(sr, digits, per, glideMs, amp) {
+  const keys = [...digits].filter((c) => DTMF_KEYS.some((r) => r.includes(c)));
+  const pairs = keys.map((c) => {
+    const r = DTMF_KEYS.findIndex((row) => row.includes(c));
+    return [DTMF_ROWS[r], DTMF_COLS[DTMF_KEYS[r].indexOf(c)]];
+  });
+  const n = Math.round(pairs.length * per * sr);
+  const out = new Float32Array(n);
+  if (!n) return out;
+  const a = glideMs > 0 ? 1 - Math.exp(-1 / ((glideMs / 1000) * sr)) : 1;
+  let lo = pairs[0][0], hi = pairs[0][1], pl = 0, ph = 0;
+  for (let i = 0; i < n; i++) {
+    const d = Math.min(pairs.length - 1, Math.floor(i / (per * sr)));
+    const u = (i / (per * sr)) % 1;
+    lo += a * (pairs[d][0] - lo);
+    hi += a * (pairs[d][1] - hi);
+    pl += (2 * Math.PI * lo) / sr;
+    ph += (2 * Math.PI * hi) / sr;
+    const dip = 0.55 + 0.45 * Math.sin(Math.PI * u);
+    out[i] = amp * dip * (0.45 * Math.sin(pl) + 0.55 * Math.sin(ph));
+  }
+  return ramp(out, sr, 15);
+}
+
 /** A soft pop: a sine bubble whose pitch drops fast, plus a short low thump. */
 function softPop(sr, amp) {
   const n = Math.round(0.12 * sr);
@@ -799,7 +830,11 @@ export function renderIconic(options = {}) {
   const src = qam(sr, syms, m.baud, m.carrier, m.beta);
   const page = src.subarray(Math.round(0.25 * sr));
 
-  // Both scenes open with the same handshake.
+  // Sending dials first.
+  if (!receive && o.dial > 0) {
+    t = put(softDial(sr, o.number, o.dial * k, o.dialGlide, amp * 0.9), `DTMF ${o.number}`, "local", "dtmf") + 0.12 * k;
+  }
+  // Both scenes share the same handshake.
   t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
   t = put(cedTone(), "CED 2100 Hz", "remote", "tone") + 0.05 * k;
   t = put(burst(T30.CSI, ident(o.number)), "V.21 CSI", "remote", "v21") + 0.04 * k;
