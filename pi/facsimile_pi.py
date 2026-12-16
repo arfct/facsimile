@@ -315,10 +315,12 @@ def scan_network(port: int = 9100) -> list[tuple[str, str, str | None, str | Non
         parts = a.split(".")
         if len(parts) == 4 and all(x.isdigit() for x in parts):
             own.add(a)
-    hosts = []
+    hosts = set()
     for a in own:
         base, last = a.rsplit(".", 1)
-        hosts += [f"{base}.{n}" for n in range(1, 255) if str(n) != last]
+        hosts |= {f"{base}.{n}" for n in range(1, 255)}
+    hosts -= own
+    hosts = sorted(hosts)
 
     def try_host(h: str):
         try:
@@ -402,7 +404,10 @@ class Renderer:
         self.proc = subprocess.Popen(
             [self.chromium, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
              "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
-             "--force-device-scale-factor=1", "--mute-audio", "--disable-extensions", "about:blank"],
+             "--force-device-scale-factor=1", "--mute-audio", "--disable-extensions",
+             # Without a desktop session, Chromium's cookie store waits forever on the keyring over
+             # D-Bus and no http(s) request ever starts. The renderer keeps no secrets.
+             "--password-store=basic", "--disable-background-networking", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         port_file = Path(self.profile) / "DevToolsActivePort"
