@@ -37,3 +37,7 @@ nothing is committed for a release, and each build records its commit; setup
 shows both. `scripts/release.sh ios|android` builds a release, refusing
 uncommitted changes and a number not above the store's newest. Details in
 `ios/README.md` and `android/README.md`.
+
+## License
+
+MIT. See `LICENSE`.
