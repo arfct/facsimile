@@ -243,6 +243,19 @@ describe("the CrossPoint plugin", () => {
   });
 });
 
+describe("the Raspberry Pi installer", () => {
+  it("serves install.sh and the two files it fetches", async () => {
+    const install = await env.ASSETS.fetch("https://facsimile.fyi/pi/install.sh");
+    expect(install.status).toBe(200);
+    expect(await install.text()).toContain("https://facsimile.fyi/pi");
+    for (const name of ["facsimile_pi.py", "facsimile-pi.service"]) {
+      const r = await env.ASSETS.fetch(`https://facsimile.fyi/pi/${name}`);
+      expect(r.status, name).toBe(200);
+      expect((await r.text()).length, name).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe(".well-known", () => {
   it("serves the apple-app-site-association as JSON", async () => {
     const r = await get("/.well-known/apple-app-site-association");

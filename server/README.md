@@ -87,27 +87,27 @@ and posts to FCM HTTP v1. Tests generate throwaway keys; no key is committed.
 
 ## Layout
 
-| Path                        | What                                                                        |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `src/index.ts`              | Routes, accounts, sending, receiving                                        |
-| `src/verify.ts`             | Codes for numbers: texted by Twilio Messaging over `fetch`, or the dev code |
-| `src/codes.ts`              | Codes the Worker makes: six digits, hashed in D1, checked once              |
-| `src/email.ts`              | Email-address machines (hidden): codes made, hashed, mailed and checked     |
-| `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself          |
-| `src/sample-fax.ts`         | The review account's sample faxes, text and picture                         |
-| `src/machine.ts`            | `Machine` Durable Object (SQLite): one per machine, its queue and long poll |
-| `src/store.ts`              | Finishing a transmission and deleting R2 content                            |
-| `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                       |
-| `src/handle.ts`             | Handles: made, read and resolved                                            |
-| `src/links.ts`              | The page for a link to a person, and the two `.well-known` files            |
-| `migrations/`               | D1 schema                                                                   |
-| `public/render/`            | The renderer; see its README                                                |
-| `public/forms/`             | Form templates, bundled into `public/render/bundle.js`                      |
-| `test/`                     | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                 |
-| `scripts/assemble-site.mjs` | Puts `public/` and `../site` together in `.assets/`, which is served        |
-| `scripts/site-images.py`    | Remakes the site's pictures and textures from the store captures            |
-| `test/site.test.ts`         | The pages, their headers, the 404 page and the print host                   |
-| `test/links.test.ts`        | Handles, `~` recipients, the link page and the `.well-known` files          |
+| Path                        | What                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`              | Routes, accounts, sending, receiving                                                                    |
+| `src/verify.ts`             | Codes for numbers: texted by Twilio Messaging over `fetch`, or the dev code                             |
+| `src/codes.ts`              | Codes the Worker makes: six digits, hashed in D1, checked once                                          |
+| `src/email.ts`              | Email-address machines (hidden): codes made, hashed, mailed and checked                                 |
+| `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself                                      |
+| `src/sample-fax.ts`         | The review account's sample faxes, text and picture                                                     |
+| `src/machine.ts`            | `Machine` Durable Object (SQLite): one per machine, its queue and long poll                             |
+| `src/store.ts`              | Finishing a transmission and deleting R2 content                                                        |
+| `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                                                   |
+| `src/handle.ts`             | Handles: made, read and resolved                                                                        |
+| `src/links.ts`              | The page for a link to a person, and the two `.well-known` files                                        |
+| `migrations/`               | D1 schema                                                                                               |
+| `public/render/`            | The renderer; see its README                                                                            |
+| `public/forms/`             | Form templates, bundled into `public/render/bundle.js`                                                  |
+| `test/`                     | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                                             |
+| `scripts/assemble-site.mjs` | Puts `public/`, `../site`, the CrossPoint plugin and `../pi`'s installer in `.assets/`, which is served |
+| `scripts/site-images.py`    | Remakes the site's pictures and textures from the store captures                                        |
+| `test/site.test.ts`         | The pages, their headers, the 404 page and the print host                                               |
+| `test/links.test.ts`        | Handles, `~` recipients, the link page and the `.well-known` files                                      |
 
 ## The site
 

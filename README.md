@@ -7,7 +7,7 @@ A small social network of faxes: friends send content to each other's thermal re
 receipt printer. To install it, on the Pi:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/arfct/facsimile/main/pi/install.sh | sh
+curl -fsSL https://facsimile.fyi/pi/install.sh | sh
 ```
 
 Setup and the commands are in `pi/README.md`.
