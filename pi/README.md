@@ -8,9 +8,13 @@ Tested on travelpi: Raspberry Pi OS (Debian 13, trixie), a NETUM NT-861 on the L
 
 ## Install
 
+On the Pi:
+
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/arfct/facsimile/main/pi/install.sh | sh
 ```
+
+From a checkout, `./install.sh` in this folder does the same with the files beside it. Piped, it downloads `facsimile_pi.py` and `facsimile-pi.service` from `main`; set `FACSIMILE_PI_REF` to install from another branch or commit.
 
 It installs `chromium`, `python3-pil` and `python3-websocket` with apt, puts the script at `~/.local/bin/facsimile-pi`, and installs a user service, `facsimile-pi.service`, with lingering on so it runs at boot without a login.
 

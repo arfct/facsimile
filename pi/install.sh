@@ -1,8 +1,22 @@
 #!/bin/sh
 # Installs the Pi client for the current user: the packages, the script on
 # PATH as `facsimile-pi`, and a user service that starts at boot.
+#
+# Run it from a checkout (`./install.sh`), or piped from GitHub:
+#   curl -fsSL https://raw.githubusercontent.com/arfct/facsimile/main/pi/install.sh | sh
+# Piped, it downloads the script and the service from the same branch;
+# FACSIMILE_PI_REF picks another branch or commit.
 set -eu
+
+ref=${FACSIMILE_PI_REF:-main}
 here=$(cd "$(dirname "$0")" && pwd)
+if [ ! -f "$here/facsimile_pi.py" ] || [ ! -f "$here/facsimile-pi.service" ]; then
+    here=$(mktemp -d)
+    trap 'rm -rf "$here"' EXIT
+    for f in facsimile_pi.py facsimile-pi.service; do
+        curl -fsSL "https://raw.githubusercontent.com/arfct/facsimile/$ref/pi/$f" -o "$here/$f"
+    done
+fi
 
 sudo apt-get install -y chromium python3-pil python3-websocket
 
