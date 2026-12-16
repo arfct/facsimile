@@ -593,6 +593,186 @@ export function render(options = {}) {
   return { samples: out, sampleRate: sr, duration: out.length / sr, segments: mix.segments };
 }
 
+// ---------------------------------------------------------------------------
+// Iconic: a short, soft stylization built from the same parts
+//
+// CNG blip, a 2100 Hz answer tone with one phase reversal, one V.21 burst of
+// real flags and a CSI frame, then the page signal played back faster and
+// faster until its speed goes to infinity at `rushEnd`, where it pops.
+
+export const ICONIC = {
+  sampleRate: 48000,
+  seed: 7,
+  number: "14155550100",
+  modem: "v29",
+  speed: 1, //       scales every duration of the handshake
+  cng: 0.16, //      seconds of 1100 Hz
+  ced: 0.42, //      seconds of 2100 Hz, phase reversal at the midpoint
+  v21: 0.36, //      seconds of V.21
+  rush: 1.1, //      seconds from the start of the page signal to the pop
+  curve: 1, //       exponent of the speed-up: speed = (1 - t / rush) ^ -curve
+  soften: 3200, //   low-pass corner in Hz for everything before the pop
+  glide: 2.5, //     ms of glide between V.21 mark and space
+  room: 0.14, //     wet level of a small room, 0 = dry
+  pop: 0.5, //       level of the pop, 0 = none
+  gain: 0, //        dB
+};
+
+/** Sine tone with soft attack and release. */
+function softTone(sr, dur, hz, amp, reverseAt = -1) {
+  const n = Math.round(dur * sr);
+  const out = new Float32Array(n);
+  const w = (2 * Math.PI * hz) / sr;
+  const flip = reverseAt < 0 ? Infinity : Math.round(reverseAt * sr);
+  for (let i = 0; i < n; i++) out[i] = amp * Math.sin(w * i + (i >= flip ? Math.PI : 0));
+  // A V.25 reversal is a hard 180° jump; smooth it over 6 ms so it reads as a soft dip.
+  if (flip < n) {
+    const h = Math.round(0.006 * sr);
+    for (let i = Math.max(0, flip - h); i < Math.min(n, flip + h); i++) out[i] *= Math.abs(i - flip) / h;
+  }
+  return ramp(out, sr, 18);
+}
+
+/** V.21 channel 2 with a glide between the two frequencies. */
+function softV21(sr, bits, dur, amp, glideMs) {
+  const n = Math.round(dur * sr);
+  const out = new Float32Array(n);
+  const a = glideMs > 0 ? 1 - Math.exp(-1 / ((glideMs / 1000) * sr)) : 1;
+  let hz = 1650, ph = 0;
+  for (let i = 0; i < n; i++) {
+    const bit = bits[Math.floor((i * 300) / sr) % bits.length];
+    hz += a * ((bit ? 1650 : 1850) - hz);
+    ph += (2 * Math.PI * hz) / sr;
+    out[i] = amp * Math.sin(ph);
+  }
+  return ramp(out, sr, 12);
+}
+
+/**
+ * Play `src` from time 0 with speed 1 / (1 - t / T) ^ curve, so its position
+ * runs away to infinity as t reaches T. Each output sample averages the source
+ * span it skips over, which is the anti-aliasing filter and the softening at once.
+ */
+function rushToInfinity(src, sr, T, curve) {
+  const n = Math.round(T * sr);
+  const out = new Float32Array(n);
+  const cum = new Float64Array(src.length + 1);
+  for (let i = 0; i < src.length; i++) cum[i + 1] = cum[i] + src[i];
+  const at = (t) => {
+    // Position in seconds: integral of the speed.
+    const u = 1 - t / T;
+    const pos = curve === 1 ? -T * Math.log(u) : (T / (curve - 1)) * (u ** (1 - curve) - 1);
+    return Math.min(src.length - 1, pos * sr);
+  };
+  let p0 = at(0);
+  for (let i = 0; i < n; i++) {
+    const p1 = at((i + 1) / sr);
+    const a = Math.floor(p0), b = Math.max(a + 1, Math.floor(p1));
+    out[i] = (cum[b] - cum[a]) / (b - a);
+    p0 = p1;
+  }
+  return out;
+}
+
+/** A soft pop: a sine bubble whose pitch drops fast, plus a short low thump. */
+function softPop(sr, amp) {
+  const n = Math.round(0.12 * sr);
+  const out = new Float32Array(n);
+  let ph = 0, ph2 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const hz = 260 + 1500 * Math.exp(-t / 0.012);
+    ph += (2 * Math.PI * hz) / sr;
+    ph2 += (2 * Math.PI * 95) / sr;
+    const atk = Math.min(1, t / 0.0015);
+    out[i] = amp * atk * (Math.sin(ph) * Math.exp(-t / 0.028) + 0.6 * Math.sin(ph2) * Math.exp(-t / 0.04));
+  }
+  return out;
+}
+
+/** A small room: four damped combs in parallel, one allpass after. */
+function room(buf, sr, wet) {
+  if (wet <= 0) return buf;
+  const out = new Float32Array(buf.length);
+  for (const ms of [23.3, 29.7, 31.9, 37.1]) {
+    const d = Math.round((ms / 1000) * sr);
+    const line = new Float32Array(d);
+    let k = 0, lp = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const y = line[k];
+      lp = lp + 0.35 * (y - lp);
+      line[k] = buf[i] + 0.72 * lp;
+      out[i] += y / 4;
+      k = (k + 1) % d;
+    }
+  }
+  const d = Math.round(0.0051 * sr), line = new Float32Array(d);
+  for (let i = 0, k = 0; i < out.length; i++, k = (k + 1) % d) {
+    const x = out[i], y = line[k] - 0.5 * x;
+    line[k] = x + 0.5 * y;
+    out[i] = y;
+  }
+  for (let i = 0; i < buf.length; i++) buf[i] += wet * out[i];
+  return buf;
+}
+
+/** Render the iconic version. Same return shape as render(). */
+export function renderIconic(options = {}) {
+  const o = { ...ICONIC, ...options };
+  const sr = o.sampleRate;
+  const rand = rng(o.seed);
+  const k = o.speed;
+  const mix = new Mix(sr);
+  const amp = 0.32;
+  let t = 0.05;
+
+  t = mix.put(t, "local", softTone(sr, o.cng * k, 1100, amp * 0.8), "CNG 1100 Hz", "tone") + 0.09 * k;
+  t = mix.put(t, "remote", softTone(sr, o.ced * k, 2100, amp * 0.85, (o.ced * k) / 2), "CED 2100 Hz", "tone") + 0.05 * k;
+  // A few flags, then the start of a real CSI frame.
+  const bits = hdlcBits([{ fcf: T30.CSI, fif: ident(o.number) }], 0.08);
+  t = mix.put(t, "remote", softV21(sr, bits, o.v21 * k, amp, o.glide), "V.21 CSI", "v21") + 0.04 * k;
+
+  // The page signal: training and data, enough source for the rush to consume.
+  const m = MODEMS[o.modem];
+  const curve = Math.max(0.3, o.curve);
+  const need = curve === 1 ? 12 : Math.min(60, (o.rush / (curve - 1)) * ((1 / 2000) ** (1 - curve) - 1)) ;
+  const srcSec = Math.max(4, Math.min(12, need));
+  const syms = modemSymbols(o.modem, srcSec, () => (rand() < 0.5 ? 1 : 0), false, rand);
+  const src = qam(sr, syms, m.baud, m.carrier, m.beta);
+  const rush = rushToInfinity(src, sr, o.rush, curve);
+  // Fade as it speeds up, so it thins out instead of getting louder.
+  for (let i = 0; i < rush.length; i++) {
+    const u = 1 - i / rush.length;
+    rush[i] *= (amp / FAX_LEVEL) * 0.9 * Math.min(1, (i / sr) / 0.025) * u ** 0.55;
+  }
+  const t1 = t + rush.length / sr;
+  mix.mark(t, t1, `Page ${m.name}, speeding up`, "local", "modem");
+  const end = t1 + 0.35;
+  const { local, remote } = mix.render(end);
+  const out = new Float32Array(local.length);
+  for (let i = 0; i < out.length; i++) out[i] = local[i] + remote[i];
+  // Soften the tones; the rush gets a higher corner so its climb stays audible.
+  biquad(out, sr, "hp", 180);
+  biquad(out, sr, "lp", o.soften, 0.6);
+  biquad(out, sr, "lp", o.soften * 1.6, 0.6);
+  biquad(rush, sr, "hp", 180);
+  biquad(rush, sr, "lp", o.soften * 2.2, 0.6);
+  const r0 = Math.round(t * sr);
+  for (let i = 0; i < rush.length && r0 + i < out.length; i++) out[r0 + i] += rush[i];
+  // The pop lands where the speed reaches infinity, after the softening so it keeps its edge.
+  if (o.pop > 0) {
+    const p = softPop(sr, o.pop * amp);
+    const i0 = Math.round(t1 * sr);
+    for (let i = 0; i < p.length && i0 + i < out.length; i++) out[i0 + i] += p[i];
+    mix.mark(t1, t1 + 0.12, "Pop", "local", "click");
+  }
+  room(out, sr, o.room);
+  const g = db(o.gain);
+  for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * g * 0.8) / 0.8;
+  mix.segments.sort((a, b) => a.t0 - b.t0);
+  return { samples: out, sampleRate: sr, duration: out.length / sr, segments: mix.segments };
+}
+
 /** 16-bit PCM mono WAV. */
 export function wav(samples, sampleRate) {
   const buf = new ArrayBuffer(44 + samples.length * 2);

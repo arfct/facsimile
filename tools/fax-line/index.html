@@ -54,6 +54,7 @@ label.row select, label.row input[type=text] { width: 100%; }
 input[type=range] { width: 100%; accent-color: var(--heat); }
 .note { color: var(--dim); font-size: 13px; margin: 18px 0 0; max-width: 80ch; }
 .note a { color: inherit; }
+[hidden] { display: none !important; }
 </style>
 <main>
   <h1>Fax line sounds</h1>
@@ -62,6 +63,7 @@ input[type=range] { width: 100%; accent-color: var(--heat); }
   <div class="bar" role="group" aria-label="Scene">
     <button id="send" aria-pressed="true">Sending</button>
     <button id="receive" aria-pressed="false">Receiving</button>
+    <button id="iconic" aria-pressed="false">Iconic</button>
     <button id="ref" aria-pressed="false">Reference recording</button>
     <button id="play" class="play">Play</button>
     <button id="dl">WAV</button>
@@ -73,10 +75,31 @@ input[type=range] { width: 100%; accent-color: var(--heat); }
     <canvas id="lanes"></canvas>
     <div class="head" id="head"></div>
   </div>
-  <div class="axis"><span>0 Hz at the bottom, 4 kHz at the top</span><span id="axis-end"></span></div>
+  <div class="axis"><span id="axis-top">0 Hz at the bottom, 4 kHz at the top</span><span id="axis-end"></span></div>
   <div class="now" id="now"></div>
 
-  <div class="cols">
+  <div class="cols" id="iconic-knobs" hidden>
+    <fieldset>
+      <legend>Iconic</legend>
+      <label class="row">Handshake speed <input type="range" id="i-speed" min="0.4" max="2" step="0.05"><output></output></label>
+      <label class="row">CNG beep <input type="range" id="i-cng" min="0" max="0.5" step="0.01"><output></output></label>
+      <label class="row">2100 Hz tone <input type="range" id="i-ced" min="0.1" max="1.5" step="0.01"><output></output></label>
+      <label class="row">V.21 burst <input type="range" id="i-v21" min="0.1" max="1" step="0.01"><output></output></label>
+      <label class="row">Page modem <select id="i-modem"><option value="v27ter">V.27ter 4800</option><option value="v29">V.29 9600</option><option value="v17">V.17 14400</option></select><span></span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Rush and pop</legend>
+      <label class="row">Time to infinity <input type="range" id="i-rush" min="0.3" max="3" step="0.05"><output></output></label>
+      <label class="row">Speed-up curve <input type="range" id="i-curve" min="0.5" max="2" step="0.05"><output></output></label>
+      <label class="row">Softening <input type="range" id="i-soften" min="1200" max="8000" step="100"><output></output></label>
+      <label class="row">Glide <input type="range" id="i-glide" min="0" max="10" step="0.5"><output></output></label>
+      <label class="row">Room <input type="range" id="i-room" min="0" max="0.5" step="0.01"><output></output></label>
+      <label class="row">Pop <input type="range" id="i-pop" min="0" max="1.5" step="0.05"><output></output></label>
+      <div class="bar" style="margin-top:10px"><button id="i-reset">Reset</button></div>
+    </fieldset>
+  </div>
+
+  <div class="cols" id="full-knobs">
     <fieldset>
       <legend>Original</legend>
       <label class="row">Number <input type="text" id="number" inputmode="tel"><span></span></label>
@@ -106,7 +129,7 @@ input[type=range] { width: 100%; accent-color: var(--heat); }
 </main>
 
 <script type="module">
-import { DEFAULTS, render, wav } from "./fax.js";
+import { DEFAULTS, ICONIC, render, renderIconic, wav } from "./fax.js";
 
 const REF_URL = "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/35/Faxhellorp.ogg/Faxhellorp.ogg.mp3";
 // Measured from the recording: Goertzel energy at 2100 Hz and at 1650/1850 Hz in 10 ms frames.
@@ -122,7 +145,13 @@ const FMT = {
   rings: (v) => v, pageSeconds: (v) => `${v} s`, lineNoise: (v) => `${v} dBm0`, remoteLoss: (v) => `${v} dB`,
   pace: (v) => `${Math.round(v * 100)}%`, crushBits: (v) => (+v ? `${v} bit` : "off"), holdRate: (v) => (+v ? `${v / 1000} kHz` : "off"), gain: (v) => `${v} dB`,
 };
+const IKNOBS = ["speed", "cng", "ced", "v21", "modem", "rush", "curve", "soften", "glide", "room", "pop"];
+const IFMT = { speed: (v) => `${v}×`, cng: (v) => `${Math.round(v * 1000)} ms`, ced: (v) => `${Math.round(v * 1000)} ms`, v21: (v) => `${Math.round(v * 1000)} ms`,
+  rush: (v) => `${v} s`, curve: (v) => v, soften: (v) => `${(v / 1000).toFixed(1)} kHz`, glide: (v) => `${v} ms`, room: (v) => `${Math.round(v * 100)}%`, pop: (v) => `${Math.round(v * 100)}%` };
 const $ = (id) => document.getElementById(id);
+const iopts = () => Object.fromEntries(IKNOBS.map((k) => [k, k === "modem" ? $(`i-${k}`).value : +$(`i-${k}`).value]));
+function ilabel(k) { const out = $(`i-${k}`).parentElement.querySelector("output"); if (out) out.textContent = IFMT[k]($(`i-${k}`).value); }
+function setIKnobs(o) { for (const k of IKNOBS) { $(`i-${k}`).value = String(o[k]); ilabel(k); } }
 let ac = null, source = null, startedAt = 0, offset = 0, scene = "send";
 let current = null; // { samples, sampleRate, duration, segments, buffer }
 let refCache = null;
@@ -191,7 +220,8 @@ function drawSpec(r) {
   const g = cv.getContext("2d");
   const img = g.createImageData(W, H);
   const N = 1024, sr = r.sampleRate, x = r.samples;
-  const maxBin = Math.floor((4000 / sr) * N);
+  const top = scene === "iconic" ? 12000 : 4000;
+  const maxBin = Math.floor((top / sr) * N);
   const paper = rgb(css("--paper")), heat = rgb(css("--heat")), ink = rgb(css("--ink"));
   const win = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)));
   const re = new Float32Array(N), im = new Float32Array(N);
@@ -260,6 +290,7 @@ function draw() {
   drawSpec(current);
   drawLanes(current);
   $("axis-end").textContent = `${current.duration.toFixed(1)} s`;
+  $("axis-top").textContent = `0 Hz at the bottom, ${scene === "iconic" ? 12 : 4} kHz at the top`;
 }
 
 // --- playback ------------------------------------------------------------
@@ -303,7 +334,7 @@ function rerender(playAfter = false) {
     if (scene === "ref") return;
     const was = !!source, at = now();
     stop();
-    const r = render(opts());
+    const r = scene === "iconic" ? renderIconic(iopts()) : render(opts());
     current = { ...r, buffer: toBuffer(r) };
     offset = Math.min(at, r.duration);
     draw();
@@ -326,7 +357,9 @@ async function loadRef() {
 
 function pick(id) {
   scene = id;
-  for (const b of ["send", "receive", "ref"]) $(b).setAttribute("aria-pressed", String(b === id));
+  for (const b of ["send", "receive", "iconic", "ref"]) $(b).setAttribute("aria-pressed", String(b === id));
+  $("iconic-knobs").hidden = id !== "iconic";
+  $("full-knobs").hidden = id === "iconic";
   stop(false);
   if (id === "ref") loadRef().catch((e) => ($("now").textContent = `Couldn't load the recording: ${e.message}`));
   else rerender();
@@ -335,6 +368,9 @@ function pick(id) {
 $("send").onclick = () => pick("send");
 $("receive").onclick = () => pick("receive");
 $("ref").onclick = () => pick("ref");
+$("iconic").onclick = () => pick("iconic");
+$("i-reset").onclick = () => { setIKnobs(ICONIC); rerender(); };
+for (const k of IKNOBS) $(`i-${k}`).addEventListener("input", () => { ilabel(k); rerender(); });
 $("play").onclick = () => (source ? stop() : play());
 $("dl").onclick = () => {
   if (!current || scene === "ref") return;
@@ -368,7 +404,8 @@ addEventListener("resize", () => { if (innerWidth !== w) { w = innerWidth; draw(
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 
 setKnobs(DEFAULTS);
-rerender();
+setIKnobs(ICONIC);
+if (location.hash === "#iconic") pick("iconic"); else rerender();
 requestAnimationFrame(tick);
 window.fax = { render, opts, get current() { return current; } };
 </script>
