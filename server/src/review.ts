@@ -1,6 +1,6 @@
 // The review account, for Apple's Beta App Review and App Review and for
-// Google Play's review: one email address, REVIEW_ADDRESS in wrangler.jsonc's
-// vars, that signs in with no code and always shows the same faxes.
+// Google Play's review: one email address, the REVIEW_ADDRESS secret, that
+// signs in with no code and always shows the same faxes.
 //
 // - Asking for a code for it (POST /api/v1/verifications) sends no mail and
 //   answers `200 { "codeRequired": false }`; the apps then claim at once,

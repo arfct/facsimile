@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { mask } from "../src/index";
 import { address, call, claim, DEV_CODE, type Machine, number, poll, send } from "./helpers";
 
-// wrangler.jsonc's REVIEW_ADDRESS.
-const REVIEW = "arfct.test@gmail.com";
+// vitest.config.ts's REVIEW_ADDRESS.
+const REVIEW = "review@example.com";
 const HTML = "<article><p>Hi</p></article>";
 
 interface Account {
