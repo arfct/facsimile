@@ -159,6 +159,9 @@ targets:
       - path: ../server/public
         type: folder
         buildPhase: resources
+      # The baked send sound (ShareUI/FaxDial.swift plays it after the dial).
+      - path: Facsimile/Sounds/fax-send.wav
+        buildPhase: resources
     entitlements:
       path: FacsimileShare/FacsimileShare.entitlements
       properties:

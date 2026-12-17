@@ -85,8 +85,16 @@ val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
 val bundleSounds = tasks.register<BundleFiles>("bundleSounds") {
     source.set(repo.dir("ios/Facsimile/Sounds"))
     into.set("sounds")
-    patterns.set(listOf("*.wav"))
+    patterns.set(listOf("motor.wav", "cut.wav", "fax-send.wav", "fax-receive.wav"))
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/sounds"))
+}
+
+// The INCOMING FAX notification's sound must be a resource, not an asset.
+val bundleNotifySound = tasks.register<BundleFiles>("bundleNotifySound") {
+    source.set(repo.dir("ios/Facsimile/Sounds"))
+    into.set("raw")
+    patterns.set(listOf("fax_notify.wav"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/res"))
 }
 
 val bundleFixtures = tasks.register<BundleFiles>("bundleFixtures") {
@@ -165,6 +173,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleRenderer, BundleFiles::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(bundleSounds, BundleFiles::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(bundleNotifySound, BundleFiles::outputDir)
         if (variant.buildType == "debug") {
             variant.sources.assets?.addGeneratedSourceDirectory(bundleFixtures, BundleFiles::outputDir)
         }

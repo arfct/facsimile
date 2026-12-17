@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
@@ -115,10 +117,16 @@ class FaxMessagingService : FirebaseMessagingService() {
     }
 }
 
-/** The notification that faxes came while the app was closed: channel `faxes`, one at a time, replaced. */
+/**
+ * The notification that faxes came while the app was closed: channel `fax-line`, one at a time,
+ * replaced. The channel's sound is the fax line's receive sound at a quarter level (raw/fax_notify,
+ * from tools/fax-line/bake.mjs). A channel's sound is fixed when it is made, so the older
+ * `faxes` channel, with the default sound, is deleted.
+ */
 object FaxNotifications {
     private const val ID = 4202
-    private const val CHANNEL = "faxes"
+    private const val CHANNEL = "fax-line"
+    private const val OLD_CHANNEL = "faxes"
     private const val ASKED = "notifications_asked"
 
     private const val NAMED = "named"
@@ -161,7 +169,16 @@ object FaxNotifications {
     private fun build(context: Context, body: String): Notification {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "FAXES", NotificationManager.IMPORTANCE_DEFAULT))
+            manager.deleteNotificationChannel(OLD_CHANNEL)
+            val channel = NotificationChannel(CHANNEL, "FAXES", NotificationManager.IMPORTANCE_DEFAULT)
+            channel.setSound(
+                Uri.parse("android.resource://${context.packageName}/${R.raw.fax_notify}"),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            manager.createNotificationChannel(channel)
         }
         val open = PendingIntent.getActivity(
             context, 1,

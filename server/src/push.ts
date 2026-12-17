@@ -100,7 +100,9 @@ async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof f
     body: JSON.stringify({
       aps: {
         alert: { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" },
-        sound: "default",
+        // The fax line's receive sound at a quarter level (tools/fax-line/bake.mjs);
+        // an install without the file plays the default sound.
+        sound: "fax_notify.wav",
         "thread-id": "faxes",
       },
       ref: push.ref,

@@ -2,7 +2,9 @@ import AVFoundation
 import OSLog
 import UIKit
 
-/// The handshake, the motor loop and the cut, from `tools/sounds.py`.
+/// The receive sound (fax-receive.wav, from tools/fax-line/bake.mjs), then
+/// the motor loop and the cut (from `tools/sounds.py`). The receive sound
+/// plays at `FaxLineSound.volume`, a quarter of the current volume.
 /// The session is `.ambient`: it follows the silent switch and mixes with
 /// whatever else is playing.
 @MainActor
@@ -22,7 +24,7 @@ final class PrinterSounds {
         } catch {
             Log.debug.error("Audio session: \(error.localizedDescription, privacy: .public)")
         }
-        for name in ["handshake", "motor", "cut"] {
+        for name in ["fax-receive", "motor", "cut"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "wav") else {
                 Log.debug.error("Sound \(name, privacy: .public).wav missing")
                 continue
@@ -34,19 +36,20 @@ final class PrinterSounds {
         }
         players["motor"]?.numberOfLoops = -1
         players["motor"]?.volume = 0.6
+        players["fax-receive"]?.volume = FaxLineSound.volume
         impact.prepare()
         cutImpact.prepare()
     }
 
-    /// The handshake's length, so the feed can start when it ends.
+    /// The receive sound's length, so the feed starts as it lands.
     var handshakeDuration: TimeInterval {
         prepare()
-        return players["handshake"]?.duration ?? 1.7
+        return players["fax-receive"]?.duration ?? 2.77
     }
 
     func handshake() {
         prepare()
-        play("handshake")
+        play("fax-receive")
     }
 
     func startMotor() {

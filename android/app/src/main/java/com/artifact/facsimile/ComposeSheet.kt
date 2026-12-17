@@ -226,6 +226,9 @@ fun ComposeSheet(
     fun send() {
         val r = recipient ?: return
         state = SendState.Sending
+        // The number dialled as it reads; an email address has no number to
+        // dial and gets the handshake alone.
+        FaxLineSound.send(context, if (r.number.startsWith("+")) PhoneNumber.display(r.number) else "")
         scope.launch {
             state = try {
                 val sent = Sender(config, machine.sentStore).send(
@@ -241,6 +244,7 @@ fun ComposeSheet(
                 machine.reloadSent()
                 if (refused == null) machine.remember(r)
                 if (refused != null) {
+                    FaxLineSound.stop()
                     SendState.Failed(unclaimed(r))
                 } else {
                     SendState.Sent(sent.ref)
@@ -248,6 +252,7 @@ fun ComposeSheet(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                FaxLineSound.stop()
                 logError(Tag.SHARE, "Send failed: ${e.message}")
                 SendState.Failed(sendFailure(e, r))
             }

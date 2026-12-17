@@ -388,3 +388,36 @@ struct BuildInfoTests {
         #expect(BuildInfo.line(["CFBundleShortVersionString": "0.1", "CFBundleVersion": "0", "FacsimileCommit": ""]) == "0.1 (0)")
     }
 }
+
+/// FaxDial against dialTones in tools/fax-line/fax.js: the values
+/// tools/fax-line/bake.mjs prints.
+struct FaxDialTests {
+    @Test func matchesTheSynth() {
+        let cases: [(String, Int, Double, [Float])] = [
+            ("+1 415 555 0100", 36000, 433.3119, [-0.005029, -0.118777, 0.187847]),
+            ("(415) 555-0100", 31680, 394.1415, [0.000797, -0.000030, -0.222954]),
+        ]
+        for (number, count, sum, at) in cases {
+            let d = FaxDial.tones(number)
+            #expect(d.count == count)
+            #expect(abs(d.reduce(0.0) { $0 + Double($1) * Double($1) } - sum) < 0.001)
+            for (i, v) in zip([2400, 9000, 21000], at) {
+                #expect(abs(d[i] - v) < 0.00001)
+            }
+        }
+    }
+
+    @Test func noDigitsNoTones() {
+        #expect(FaxDial.tones("").isEmpty)
+        #expect(FaxDial.tones("+ -").isEmpty)
+    }
+
+    @Test func bakedSoundsAreStereo48k() throws {
+        // fax_notify is the APNs `sound`: it must sit at the top of the app bundle.
+        for name in ["fax-send", "fax-receive", "fax_notify"] {
+            let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"))
+            let pcm = try #require(FaxLineSound.pcm(try Data(contentsOf: url)))
+            #expect(pcm.count == 132_960 * 4)
+        }
+    }
+}
