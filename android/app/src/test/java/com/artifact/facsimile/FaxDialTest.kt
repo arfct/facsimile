@@ -35,7 +35,7 @@ class FaxDialTest {
             File(d, "ios/Facsimile/Sounds").takeIf { it.isDirectory }?.let { dir = it }
             d = d.parentFile
         }
-        for (name in listOf("fax-send", "fax-receive")) {
+        for (name in listOf("fax-send", "fax-receive", "fax_notify")) {
             val bytes = File(dir!!, "$name.wav").readBytes()
             assertEquals(2770L, WavInfo.durationMs(bytes))
             assertTrue(WavInfo.pcm(bytes)!!.size == 2770 * 48 * 2)

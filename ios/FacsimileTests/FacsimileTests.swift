@@ -413,7 +413,8 @@ struct FaxDialTests {
     }
 
     @Test func bakedSoundsAreStereo48k() throws {
-        for name in ["fax-send", "fax-receive"] {
+        // fax_notify is the APNs `sound`: it must sit at the top of the app bundle.
+        for name in ["fax-send", "fax-receive", "fax_notify"] {
             let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"))
             let pcm = try #require(FaxLineSound.pcm(try Data(contentsOf: url)))
             #expect(pcm.count == 132_960 * 4)

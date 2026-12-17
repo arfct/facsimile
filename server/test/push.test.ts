@@ -185,7 +185,7 @@ describe("push on send", () => {
     expect(alert.headers.get("apns-priority")).toBe("10");
     expect(alert.headers.get("apns-collapse-id")).toBe(faxId);
     expect(JSON.parse(alert.body)).toEqual({
-      aps: { alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` }, sound: "default", "thread-id": "faxes" },
+      aps: { alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` }, sound: "fax_notify.wav", "thread-id": "faxes" },
       ref: faxRef,
     });
     expect(bg.headers.get("apns-priority")).toBe("5");
