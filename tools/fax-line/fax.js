@@ -735,15 +735,15 @@ function softTouch(sr, amp) {
 /**
  * DTMF dialling as one continuous gesture: a low and a high oscillator that glide
  * from one digit's row and column frequencies to the next, with a soft dip between
- * digits, or `gap` seconds of silence at the end of each digit. Any other character (dash, space, brackets, dot) is a
- * silent half-digit pause; the tones fade out and back in around it.
+ * digits, or `gap` seconds of silence at the end of each digit. Any run of other characters (dash, space, brackets, dot)
+ * is one silent half-digit pause; the tones fade out and back in around it.
  */
 function softDial(sr, number, per, glideMs, amp, gap = 0) {
   const steps = [];
   for (const c of number) {
     const r = DTMF_KEYS.findIndex((row) => row.includes(c));
     if (r >= 0) steps.push({ dur: per, pair: [DTMF_ROWS[r], DTMF_COLS[DTMF_KEYS[r].indexOf(c)]] });
-    else if (steps.length) steps.push({ dur: per / 2, pair: null });
+    else if (steps.length && steps[steps.length - 1].pair) steps.push({ dur: per / 2, pair: null });
   }
   while (steps.length && !steps[steps.length - 1].pair) steps.pop();
   const total = steps.reduce((x, st) => x + st.dur, 0);
@@ -816,6 +816,16 @@ function room(buf, sr, wet) {
 }
 
 /** Render the iconic version. Same return shape as render(). */
+/**
+ * The dialled number alone, mono, as the apps make it on the phone
+ * (ios/ShareUI/FaxDial.swift, android/.../FaxDial.kt): same digits, timing and level.
+ */
+export function dialTones(number, options = {}) {
+  const o = { ...ICONIC, ...options };
+  const k = o.speed;
+  return softDial(o.sampleRate, number, o.dial * k, o.dialGlide, 0.32 * 0.9, o.dialGap * k);
+}
+
 export function renderIconic(options = {}) {
   const o = { ...ICONIC, ...options };
   const sr = o.sampleRate;
@@ -844,9 +854,13 @@ export function renderIconic(options = {}) {
   const src = qam(sr, syms, m.baud, m.carrier, m.beta);
   const page = src.subarray(Math.round(0.25 * sr));
 
-  // Sending dials first.
+  // Sending dials first. The dial stays dry (no filters, no room): the apps
+  // make it on the phone and play it ahead of the baked rest (bakeSend).
+  let dialBuf = null;
   if (!receive && o.dial > 0) {
-    t = put(softDial(sr, o.number, o.dial * k, o.dialGlide, amp * 0.9, o.dialGap * k), `DTMF ${o.number}`, "local", "dtmf") + o.dialPause * k;
+    dialBuf = dialTones(o.number, o);
+    mix.mark(t, t + dialBuf.length / sr, `DTMF ${o.number}`, "local", "dtmf");
+    t += dialBuf.length / sr + o.dialPause * k;
   }
   // Both scenes share the same handshake.
   t = put(cngTone(), "CNG 1100 Hz", "local", "tone") + 0.09 * k;
@@ -899,6 +913,13 @@ export function renderIconic(options = {}) {
   }
   room(Lc, sr, o.room);
   room(Rc, sr, o.room * 1.1);
+  if (dialBuf) {
+    const i0 = Math.round(0.05 * sr);
+    for (let i = 0; i < dialBuf.length; i++) {
+      Lc[i0 + i] += dialBuf[i];
+      Rc[i0 + i] += dialBuf[i];
+    }
+  }
   const gg = db(o.gain);
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {

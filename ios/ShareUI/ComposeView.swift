@@ -121,6 +121,10 @@ final class Composer {
     func send() async {
         guard let recipient, let config else { return }
         state = .sending
+        // The number dialled as it reads; a handle or an email address has no
+        // number to dial and gets the handshake alone.
+        let sound = FaxLineSound.shared
+        sound.send(dialling: recipient.handle == nil && recipient.number.hasPrefix("+") ? PhoneNumber.display(recipient.number) : "")
         do {
             let sent = try await Sender(config: config, store: store).send(
                 to: [recipient.address], names: [recipient.name], form: form, re: re, message: message,
@@ -128,9 +132,11 @@ final class Composer {
             store.rememberRecipient(recipient)
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
+            sound.stop()
             Log.share.error("Send 403: unverified")
             state = .failed(Sender.unverifiedText)
         } catch let error as APIError where error.status == 404 {
+            sound.stop()
             Log.share.error("Send 404: \(error.message, privacy: .public)")
             if recipient.handle != nil {
                 state = .failed("NO MACHINE ANSWERS TO \(recipient.displayAddress).")
@@ -138,6 +144,7 @@ final class Composer {
                 state = .failed("NO MACHINE HAS CLAIMED \(PhoneNumber.display(recipient.number)).")
             }
         } catch {
+            sound.stop()
             Log.share.error("Send failed: \(error.localizedDescription, privacy: .public)")
             state = .failed("NOT SENT. \(error.localizedDescription.uppercased())")
         }

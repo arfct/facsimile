@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Synthesise the iOS app's three sounds. Stdlib only, deterministic.
+"""Synthesise the printer's motor and cut sounds; tools/fax-line/bake.mjs makes the fax line sounds. Stdlib only, deterministic.
 
     python3 tools/sounds.py [out_dir]
 
 Writes 16-bit mono 44.1 kHz WAV files (default ios/Facsimile/Sounds/):
 
-    handshake.wav   modem-like tones when a fax arrives, about 1.8 s
     motor.wav       the printer's stepper motor, a seamless 1.0 s loop
     cut.wav         the cutter going through the paper, about 0.35 s
 
@@ -51,43 +50,6 @@ def lowpass(samples, cutoff):
         y = (1 - x) * s + x * y
         out.append(y)
     return out
-
-
-def handshake():
-    """Calling tone, answer tone, then a warble of two-tone bursts, the way a
-    fax machine sounds, but quieter at the top and with soft edges."""
-    rng = random.Random(1843)
-    out = []
-
-    def tone(freqs, seconds, level=1.0, attack=0.01, release=0.02):
-        n = int(seconds * RATE)
-        phases = [0.0] * len(freqs)
-        for i in range(n):
-            e = env(i, n, attack * RATE, release * RATE) * level
-            s = 0.0
-            for k, f in enumerate(freqs):
-                s += math.sin(phases[k])
-                phases[k] += 2 * math.pi * f / RATE
-            out.append(e * s / len(freqs))
-
-    def gap(seconds):
-        out.extend([0.0] * int(seconds * RATE))
-
-    tone([1100], 0.30, 0.8)            # CNG, the calling tone
-    gap(0.06)
-    tone([1650], 0.40, 0.55, 0.03, 0.05)  # answer, lowered from 2100 Hz
-    gap(0.05)
-    # Training: frequency-shift bursts between 1300 and 1850 Hz.
-    n = int(0.75 * RATE)
-    phase, f = 0.0, 1300.0
-    symbol = int(RATE / 300)
-    for i in range(n):
-        if i % symbol == 0:
-            f = 1300.0 if rng.random() < 0.5 else 1850.0
-        phase += 2 * math.pi * f / RATE
-        out.append(0.5 * env(i, n, 0.02 * RATE, 0.08 * RATE) * math.sin(phase))
-    gap(0.15)
-    return lowpass(out, 3500)
 
 
 def motor():
@@ -145,7 +107,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "ios", "Facsimile", "Sounds")
     os.makedirs(out_dir, exist_ok=True)
-    for name, fn in (("handshake", handshake), ("motor", motor), ("cut", cut)):
+    for name, fn in (("motor", motor), ("cut", cut)):
         samples = fn()
         path = os.path.join(out_dir, name + ".wav")
         write(path, samples)
