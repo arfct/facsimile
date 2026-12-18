@@ -29,6 +29,17 @@ describe("the site", () => {
     expect(r.headers.get("permissions-policy")).toContain("camera=()");
   });
 
+  it("lets only the home page run its own script and play its own sound", async () => {
+    const home = (await get("/")).headers.get("content-security-policy") ?? "";
+    expect(home).toContain("script-src 'self'");
+    expect(home).toContain("media-src 'self'");
+    for (const path of ["/privacy", "/terms", "/support"]) {
+      const csp = (await get(path)).headers.get("content-security-policy") ?? "";
+      expect(csp, path).not.toContain("script-src");
+      expect(csp, path).not.toContain("media-src");
+    }
+  });
+
   it("answers an unknown path with the 404 page", async () => {
     const r = await file("/no-such-page");
     expect(r.status).toBe(404);

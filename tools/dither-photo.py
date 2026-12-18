@@ -3,7 +3,8 @@
 Scales the photo to 384 dots across, applies Atkinson dithering with the same
 luminance weights and threshold as server/public/render/render.js, then scales
 up nearest neighbour to 928 px wide like the other site images. Writes a light
-copy (black ink on white) and a dark copy (white ink on black).
+copy (black ink on white) and a dark copy (white ink on black). The site shows
+photos in the light copy in both appearances, so a photo is never a negative.
 
     uv run --with pillow python tools/dither-photo.py SRC OUT [--contrast 1.2] [--gamma 1.4] [--sharpen 120]
 
