@@ -3,8 +3,9 @@
 Takes a sheet the renderer drew at 384 dots (server/public/render, captured at
 one pixel per dot) and draws it on a strip of paper rising out of a slot, in
 the look of site/img/printing.png: a dot screen behind, a black slot with a
-serrated tear bar. The paper feeds in whole dots and slows to a stop, to match
-the landing in fax-receive.wav (2.77 s). Everything is drawn at one pixel per
+serrated tear bar. The paper feeds in bursts with brief pauses between them,
+as a thermal head prints a band and stops, and settles to a stop at the
+landing in fax-receive.wav (2.77 s). Everything is drawn at one pixel per
 dot and scaled up 2x nearest neighbour to 928 px wide, like the other images.
 
     uv run --with pillow python tools/incoming-fax.py SHEET.png site/img/incoming
@@ -15,6 +16,7 @@ in both appearances. The GIF plays once and holds its last frame.
 """
 
 import argparse
+import random
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -30,7 +32,12 @@ SLOT_H = 56
 HANDSHAKE = 1.15
 TOUCHDOWN = 2.38
 CREEP = 0.1  # share of the paper out by the end of the handshake
-FPS = 20
+FPS = 25
+# The head prints in bursts: moves and pauses of these lengths, in seconds,
+# drawn from a fixed seed so every run makes the same GIF.
+MOVE = (0.10, 0.26)
+PAUSE = (0.08, 0.20)
+SEED = 1999
 
 
 def screen(w: int, h: int) -> Image.Image:
@@ -66,6 +73,25 @@ def fed(t: float) -> float:
     return CREEP + (1 - CREEP) * (1 - (1 - u) ** 2)
 
 
+def bursts(end: float) -> list[tuple[float, float]]:
+    """(start, stop) of each burst of feeding, ending at end with a move."""
+    rng = random.Random(SEED)
+    spans, t = [], 0.0
+    while t < end:
+        move = rng.uniform(*MOVE)
+        spans.append((t, min(end, t + move)))
+        t += move + rng.uniform(*PAUSE)
+    return spans
+
+
+def stutter(t: float, spans: list[tuple[float, float]], end: float) -> float:
+    """Time on the smooth curve at real time t: it advances only during bursts,
+    and faster, so it still reaches end at end."""
+    moving = sum(b - a for a, b in spans)
+    done = sum(max(0.0, min(t, b) - a) for a, b in spans)
+    return end * done / moving
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("sheet")
@@ -88,8 +114,9 @@ def main() -> None:
     frames = []
     # Frame 0 is the empty slot, shown as the sound starts.
     n = round(TOUCHDOWN * FPS)
+    spans = bursts(TOUCHDOWN)
     for i in range(n + 1):
-        shown = round(paper.height * fed(i / FPS))
+        shown = round(paper.height * fed(stutter(i / FPS, spans, TOUCHDOWN)))
         frames.append(frame(paper, shown, height, slot_y))
 
     def big(im: Image.Image) -> Image.Image:
