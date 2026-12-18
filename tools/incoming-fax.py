@@ -10,14 +10,14 @@ dot and scaled up 2x nearest neighbour to 928 px wide, like the other images.
     uv run --with pillow python tools/incoming-fax.py SHEET.png site/img/incoming
 
 Writes incoming.gif and incoming.png (the last frame, for no script and for
-reduced motion), and -dark copies of both: the negative, like the site's other
-dark pictures. The GIF plays once and holds its last frame.
+reduced motion). There is no dark copy: the site shows the fax as white paper
+in both appearances. The GIF plays once and holds its last frame.
 """
 
 import argparse
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 
 SCALE = 2
 W = 464  # 928 / 2
@@ -97,7 +97,7 @@ def main() -> None:
 
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    for suffix, conv in (("", lambda im: im), ("-dark", lambda im: ImageOps.invert(im.convert("L")).convert("1"))):
+    for suffix, conv in (("", lambda im: im),):
         seq = [big(conv(f)).convert("P") for f in frames]
         durations = [round(1000 / FPS)] * len(seq)
         durations[-1] = 1000  # GIF has no "hold forever"; it plays once and stops here

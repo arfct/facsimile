@@ -7,9 +7,8 @@
 (() => {
   const img = document.querySelector("[data-incoming]");
   if (!img || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const dark = matchMedia("(prefers-color-scheme: dark)");
-  const source = img.parentElement.querySelector("source");
-  const gif = () => (dark.matches ? "/img/incoming-dark.gif" : "/img/incoming.gif");
+  // White paper in both appearances: a fax is never a negative.
+  const gif = () => "/img/incoming.gif";
   const sound = new Audio("/sound/fax-receive.mp3");
   sound.preload = "auto";
   let runs = 0;
@@ -17,7 +16,6 @@
   const run = () => {
     // A new fragment makes a new image, so the GIF starts from its first frame.
     const url = `${gif()}#${++runs}`;
-    if (source) source.srcset = url;
     img.src = url;
     sound.currentTime = 0;
     sound.play().catch(() => {});
