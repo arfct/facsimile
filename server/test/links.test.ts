@@ -155,7 +155,7 @@ describe("the page for a link to a person", () => {
     expect(html).not.toContain(s.number);
     expect(html).not.toContain(s.handle);
     // The same headers as the site's static pages.
-    const site = await get("/");
+    const site = await get("/privacy");
     await site.arrayBuffer();
     for (const h of ["content-security-policy", "referrer-policy", "x-content-type-options", "permissions-policy"]) {
       expect(r.headers.get(h), h).toBe(site.headers.get(h));

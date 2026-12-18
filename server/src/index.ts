@@ -1261,7 +1261,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const site = !url.hostname.startsWith("print.");
   if (PAGES.has(url.pathname)) {
     if (!site) throw new HttpError(404, "not-found");
-    return env.ASSETS.fetch(req);
+    const page = await env.ASSETS.fetch(req);
+    if (url.pathname !== "/") return page;
+    // The home page runs one script of its own, site/incoming.js, which plays
+    // the receive sound with the first picture. _headers can't lift the site's
+    // policy for "/" alone (its detach doesn't take on that path), so the
+    // script and the sound are allowed here, from this origin only.
+    const csp = page.headers.get("content-security-policy");
+    if (!csp) return page;
+    const home = new Response(page.body, page);
+    home.headers.set("content-security-policy", `${csp}; script-src 'self'; media-src 'self'`);
+    return home;
   }
   const known = WELL_KNOWN[url.pathname];
   const person = PERSON.exec(url.pathname);
