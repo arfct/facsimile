@@ -239,6 +239,60 @@ The solve is exact to the dot at every head, and the letterforms are never stret
 - **`fit.py` and `render.js`.** The discrete solve above, and whole-dot font sizes per head.
 - **Native.** iOS `SheetFont` and Android `res/font` load the same files, so they need the new font files and the same whole-dot sizing. Not examined.
 
+## Hand-made bitmap faces
+
+Scope: Nicholas asked for options beyond Terminus, in particular Geneva and Chicago. The 2x head (384) and 3x head (576) decide the ranking, and 360 and 512 were checked as well. The 1x head (192) is rendered as one reference row per face and was not used to rank. Every face below was downloaded, read from its own file, and rendered 1-bit with nearest-neighbour enlargement at 1 font pixel per dot. Each role takes the strike and whole multiple whose cap height is nearest the role's target: at 384 the targets are cap 8 for the status line, label, ID rows and caption, 11 for values and 10 for the message, scaled by head width over 384. Images are `10-handmade-<face>.png` (384, 576, 360, 512, then the 192 reference row), `10-handmade-compare-384.png`, `10-handmade-compare-576.png` and `10-handmade-compare-360-512.png`. The scripts are `scripts/mh.py` and `scripts/render10.py`; per-size numbers are in `scripts/handmade-catalog.json` and the chosen strike per role and head is in `scripts/handmade-roles.json`.
+
+### Geneva and Chicago
+
+- Apple's own Chicago and Geneva bitmaps are proprietary. No Apple file was used.
+- ChiKareGo2 is a pixel-by-pixel copy of Chicago 12 by Giles Booth (BitFontMaker2 gallery, `https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=3780`). His post says letters and numbers are exactly faithful and punctuation is largely guesswork. The licence is the line "license : (Creative Commons Attribution)" on the gallery page. No licence file ships, no version is named, and the page does not say whether modification is allowed beyond what CC BY allows. It reproduces an Apple design, so redistribution rights also depend on Apple's claim, which I did not assess. Do not bundle it without a decision.
+- FindersKeepers is Giles Booth's recreation of Geneva 9 (`...gallery/?id=3809`), same licence line. It has 125 of 191 Latin-1 codepoints. It is a recreation of the Mac Finder label face, not Geneva 12.
+- Charcoal 12 by Rezmason on FontStruct has its download disabled: the page marks it "All Rights Reserved" while its licence field says Creative Commons BY-SA 3.0. Not downloaded. Geneva10Bold by Rezmason (FontStruct, listed as Open Font License) was not downloaded because FontStruct downloads need a login. No Geneva 12 recreation with a clear free licence was found.
+- Monaco recreations: none found with a clear licence. ProFont (below) is the nearest in spirit and is MIT.
+- The Amiga Topaz TrueType files in rewtnull/amigafonts are released under the GPL font exception, with Topaz itself marked as AmigaInc's copyright. Their outlines did not rasterize to a clean 1:1 pixel grid at 8 or 16 px, so they were not rendered.
+
+### Faces rendered
+
+Cap heights are in font pixels. Latin-1 counts are codepoints present of the 191 in U+0020 to U+007E and U+00A0 to U+00FF.
+
+- Terminus 4.49.1, Dimitar Toshkov Zhekov. Licence: SIL Open Font License 1.1 (`OFL.TXT`, reserved name "Terminus Font"). Mono, regular and bold. Sizes 12, 14, 16, 18, 20, 22, 24 with caps 8, 10, 10, 12, 13, 14, 15. 191 of 191. 384 picks: status 12 (cap 8), label 12 bold, value and message 14 (cap 10). 576 picks: 18 (cap 12) for status and label, 24 (cap 15) for message, 12 at x2 (cap 16) for values. 360 uses the 384 picks. 512 uses 14 for status and label, 20 for message, 24 for values.
+- Galmuri 2.40.4, Lee Minseo (quiple). Licence: SIL Open Font License 1.1 (`LICENSE.txt` in the release, which contains the OFL text). Proportional. Sizes 7, 9, 11, 14 with caps 7, 9, 11, 14, plus 11 Bold and 11 Condensed. 191 of 191 at every size. 384 picks: status 7, message 9, label 11 bold, value 11. 576 picks: status 11, message 14, label 11 bold, value 9 at x2 (cap 18). 512 picks: status 11, message and value 14. The only proportional face here with four sizes in one family, one of which is bold. Its shapes follow a Korean UI style, and its x-height is low against its cap (cap 9, x 6 at size 9).
+- Pixel Operator, Jayvee Enaguas (HarvettFox96). Licence: Creative Commons Zero 1.0 (`LICENSE.txt`, "CC0 1.0 Universal"). Proportional, plus a mono variant. Sizes 8 and 16 with caps 7 and 9, regular and bold at both, 179 of 191. 384 picks: status 8, label 8 bold, message and value 16 (cap 9). 576 picks: 8 at x2 (cap 14) for status, label and message, 16 at x2 (cap 18) for values. 512: 16 for status and label, 8 at x2 for message. Only two strikes, so the choice at 576 is x2 or nothing.
+- ChiKareGo2, Giles Booth. Licence as above. Proportional, one weight, one size, cap 9, x-height 7. 175 of 191. Heavy: at 384 it fills the line at a width of 8 dots for wide letters, so the sample TTI line wraps to two lines at 384 and the message to two. At 576 it is used at x1 (cap 9) for status and x2 (cap 18) for values and message. No bold, no smaller size.
+- FindersKeepers, Giles Booth. Licence as above. Proportional, one weight, cap 7, x-height 5. 125 of 191. At 384 it fits the TTI line in one row. At 576 it is used at x2 (cap 14). In the 384 comparison image, I, l and 1 in `Il1` are hard to tell apart at 1 dot = 3 px; I did not zoom further.
+- Cozette 1.30.0, Ines (the-moonwitch/Cozette). Licence: MIT (`LICENSE` in the release, "Copyright (c) 2020, Ines"). Mono, one size, 6x13 cell, cap 8, x-height 6. 191 of 191. Used at x1 for everything up to 512; at 576 and 512 it is used at x2 (cap 16) for values and message. No bold.
+- Tamzen, Scott Fial (Tamsyn) and Suraj N. Kurapati. Licence: the file `LICENSE` reads "Tamsyn font is free. You are hereby granted permission to use, copy, modify, and distribute it as you see fit", with no licence name. Mono, regular and bold. Sizes 5x9, 6x12, 7x13, 7x14, 8x15, 8x16, 10x20 with caps 5, 7, 7, 8, 8, 9, 10. 175 of 191 (174 for regular 7x14, 8x15 and 8x16). 384 picks: status 7x14 (cap 8), label 7x14 bold, value and message 10x20 (cap 10). 576: 10x20 for status and label, 7x14 at x2 (cap 16) for values, 5x9 at x3 (cap 15) for message. 360 picks 6x12 for status. A real size ladder, so the nearest-strike rule works at all four heads.
+- ProFont X11 build, Tobias Jung, Gareth Redman and others. Licence: MIT (`LICENSE`, "Copyright (c) 2014 Gareth Redman, Carl Osterwald, Stephen C. Gilardi, Andrew Welch"). Mono, regular only. Sizes 10, 11, 12, 15, 22, 29 with caps 6, 7, 8, 9, 14, 19. 191 of 191. The 17 px file reports an advance of 14, which looks wrong, so it was left out. 384 picks: status 12, message 15 (cap 9), values 10 at x2 (cap 12). 576: 10 at x2 (cap 12), message 22 (cap 14). 512: 22 for message and value.
+- Gohufont, Hugo Chargois. Licence: WTFPL version 2 (`COPYING-LICENSE`). Mono, regular and bold. Sizes 11 and 14 with caps 8 and 9. 191 of 191. 384 picks: 11 for status, 11 bold for label, 14 for value and message. 576: 14 for status, 11 at x2 (cap 16) for message and values.
+- Fairfax, Rebecca Bettencourt (Kreative Software, `open-relay/Fairfax`). Licence: SIL Open Font License 1.1 (`OFL.txt`; I did not check which reserved font names it lists). Mono, regular and bold, one size, 6x12 cell, cap 7, x-height 5. 191 of 191. Used at x1 at 384 and 360, at x2 (cap 14) at 576 and 512.
+- Unifont 18.0.02 (reference only, not a candidate). Licence: SIL OFL 1.1 and GPLv2+ with the Font Embedding Exception. 16 px, cap 10, mono, 191 of 191. Not rendered.
+
+### Which scales hit which roles
+
+- 384 is 2x of the 192 unit. A strike drawn at x1 reaches cap 7 to 10, which covers the status line, label and message. Only Terminus, Tamzen and Galmuri have a strike for every role at 384 without a x2 jump. Single-size faces (ChiKareGo2, FindersKeepers, Cozette, Fairfax, and Pixel Operator within each size) hit one role well and the others by a x2 jump to cap 14 to 18, which is too big for values at 384.
+- 576 is 3x. Strikes at x1 need cap 12 to 15, which only Terminus (18, 22, 24), Tamzen 10x20, ProFont 22 and Galmuri 11 and 14 supply. Faces with a small strike reach it at x2 (cap 14 to 18). A x3 jump only helps Tamzen 5x9 (cap 15).
+- 360 and 512 are 1.875 and 2.667 times the unit, so no unit-grid multiple is whole. Strikes are chosen by cap height at 1 font pixel per dot with no fractional scaling,. 360 reuses the 384 picks for most faces. At 512 every face with a size ladder moves up one strike, and every single-size face goes to x2 or stays small.
+
+### Ranking for 384 and 576, with 360 and 512 as a check
+
+1. Terminus. OFL 1.1. Seven sizes in two weights and full Latin-1, so every role has a native strike at all four heads. It is mono, so it suits the status line best and cover text acceptably.
+2. Galmuri. OFL 1.1. The best proportional choice: four sizes plus bold, full Latin-1, caps 7, 9, 11, 14 that match the cover roles at 384 and 576. Risk: Korean UI styling and a low x-height at size 9.
+3. Pixel Operator. CC0. Proportional, regular and bold at caps 7 and 9, so labels and message work at 384. At 576 it is x2 only. The simplest licence of any face here.
+4. Tamzen. Free licence with no name. Mono, regular and bold, the widest size ladder after Terminus. Latin-1 is 175 of 191.
+5. ProFont. MIT. Mono, six sizes, but regular only, so labels have no bold.
+6. Cozette. MIT. One size, cap 8, good at status and label size, no bold. Needs x2 for values.
+7. Gohufont. WTFPL. Two sizes with bold, less range than ProFont.
+8. ChiKareGo2. The Chicago look Nicholas asked for, but one size at cap 9, no bold, 175 of 191, wide letters that wrap the TTI line at 384, and an unclear licence on top of Apple's design.
+9. Fairfax. OFL 1.1. One size, regular and bold. Good as a status face only.
+10. FindersKeepers. The Geneva 9 look, but cap 7 only, 125 of 191, and the same licence issue as ChiKareGo2.
+
+### Bundling
+
+- Can be bundled with the licence text shipped alongside: Terminus, Galmuri, Fairfax (OFL 1.1), Pixel Operator (CC0, no condition), Cozette and ProFont (MIT, keep the copyright notice), Gohufont (WTFPL), Tamzen (permission text in its `LICENSE`, keep it). Converting an OFL face into the app's own glyph format is a modified version, and OFL forbids using a reserved font name for it. Use a different name.
+- Not recommended without review: ChiKareGo2 and FindersKeepers. Credit to Giles Booth would be required under CC BY, the version is unstated, and they copy Apple designs.
+- No font files were committed. The downloads are in `~/.hermes/cache/scratch/handmade-fonts`, and the sources are: Pixel Operator `https://www.dafont.com/pixel-operator.font`, Galmuri `https://github.com/quiple/galmuri` release v2.40.4, Cozette `https://github.com/the-moonwitch/Cozette` release v.1.30.0, Tamzen `https://github.com/sunaku/tamzen-font` (commit 3255e82), Gohufont `https://github.com/hchargois/gohufont` (commit cc36b8c), ProFont `https://tobiasjung.name/profont/` (X11 build), Fairfax `https://github.com/kreativekorp/open-relay` (commit 00c1567), Unifont `https://unifoundry.com/pub/unifont/unifont-18.0.02/`. `scripts/mh.py` expects them under `scripts/dl/hm/`.
+
 ## Proposed type scale
 
 Sizes are in dots per head. "IF" is Integer Flex, "IM" is Integer Mono or Integer Flex with tabular digits. Every Integer size is one font pixel per dot.
@@ -316,3 +370,4 @@ The trade between the recommendation and alternative 1 is work against character
 - Fax makers' fonts: not found, as described. Fax line geometry is from memory of T.4. Licences of the Google Fonts faces, Tom Thumb and Thermal Sans Mono are as stated by their pages or files and were not checked further.
 - Tiny5's Latin-1 coverage was not counted. The measuring script stopped on a later file.
 - The native iOS (`SheetFont`) and Android font loading were not examined.
+- Hand-made faces: nothing was printed. Latin-1 counts come from font cmaps, not from looking at each glyph. Licence texts were read from the files named above, but the ChiKareGo2 and FindersKeepers licence is only the one line on the gallery page, and whether those two files may be redistributed was not settled. Fairfax's and Galmuri's reserved font names were not checked. Strikes were picked by a cap-height rule, so a hand-picked size per role could beat the sheets. No Geneva 12, Charcoal or Monaco recreation could be fetched. Only the sample lines were inspected for glyph errors.

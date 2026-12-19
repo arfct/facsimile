@@ -1,0 +1,1852 @@
+{
+ "Terminus|384": {
+  "tti": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "label": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "trow": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "message": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "caption": [
+   "Terminus 12",
+   1,
+   8
+  ]
+ },
+ "Terminus|576": {
+  "tti": [
+   "Terminus 18",
+   1,
+   12
+  ],
+  "label": [
+   "Terminus 18 Bold",
+   1,
+   12
+  ],
+  "notice": [
+   "Terminus 18 Bold",
+   1,
+   12
+  ],
+  "value": [
+   "Terminus 12",
+   2,
+   16
+  ],
+  "trow": [
+   "Terminus 18",
+   1,
+   12
+  ],
+  "message": [
+   "Terminus 24",
+   1,
+   15
+  ],
+  "caption": [
+   "Terminus 18",
+   1,
+   12
+  ]
+ },
+ "Terminus|360": {
+  "tti": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "label": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "trow": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "message": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "caption": [
+   "Terminus 12",
+   1,
+   8
+  ]
+ },
+ "Terminus|512": {
+  "tti": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "label": [
+   "Terminus 14 Bold",
+   1,
+   10
+  ],
+  "notice": [
+   "Terminus 14 Bold",
+   1,
+   10
+  ],
+  "value": [
+   "Terminus 24",
+   1,
+   15
+  ],
+  "trow": [
+   "Terminus 14",
+   1,
+   10
+  ],
+  "message": [
+   "Terminus 20",
+   1,
+   13
+  ],
+  "caption": [
+   "Terminus 14",
+   1,
+   10
+  ]
+ },
+ "Terminus|192": {
+  "tti": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "label": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Terminus 12 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "trow": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "message": [
+   "Terminus 12",
+   1,
+   8
+  ],
+  "caption": [
+   "Terminus 12",
+   1,
+   8
+  ]
+ },
+ "ChiKareGo2|384": {
+  "tti": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "label": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "notice": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "value": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "trow": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "message": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "caption": [
+   "ChiKareGo2",
+   1,
+   9
+  ]
+ },
+ "ChiKareGo2|576": {
+  "tti": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "label": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "notice": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "value": [
+   "ChiKareGo2",
+   2,
+   18
+  ],
+  "trow": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "message": [
+   "ChiKareGo2",
+   2,
+   18
+  ],
+  "caption": [
+   "ChiKareGo2",
+   1,
+   9
+  ]
+ },
+ "ChiKareGo2|360": {
+  "tti": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "label": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "notice": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "value": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "trow": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "message": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "caption": [
+   "ChiKareGo2",
+   1,
+   9
+  ]
+ },
+ "ChiKareGo2|512": {
+  "tti": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "label": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "notice": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "value": [
+   "ChiKareGo2",
+   2,
+   18
+  ],
+  "trow": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "message": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "caption": [
+   "ChiKareGo2",
+   1,
+   9
+  ]
+ },
+ "ChiKareGo2|192": {
+  "tti": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "label": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "notice": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "value": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "trow": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "message": [
+   "ChiKareGo2",
+   1,
+   9
+  ],
+  "caption": [
+   "ChiKareGo2",
+   1,
+   9
+  ]
+ },
+ "FindersKeepers|384": {
+  "tti": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "label": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "notice": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "value": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "trow": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "message": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "caption": [
+   "FindersKeepers",
+   1,
+   7
+  ]
+ },
+ "FindersKeepers|576": {
+  "tti": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "label": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "notice": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "value": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "trow": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "message": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "caption": [
+   "FindersKeepers",
+   2,
+   14
+  ]
+ },
+ "FindersKeepers|360": {
+  "tti": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "label": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "notice": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "value": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "trow": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "message": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "caption": [
+   "FindersKeepers",
+   1,
+   7
+  ]
+ },
+ "FindersKeepers|512": {
+  "tti": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "label": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "notice": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "value": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "trow": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "message": [
+   "FindersKeepers",
+   2,
+   14
+  ],
+  "caption": [
+   "FindersKeepers",
+   2,
+   14
+  ]
+ },
+ "FindersKeepers|192": {
+  "tti": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "label": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "notice": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "value": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "trow": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "message": [
+   "FindersKeepers",
+   1,
+   7
+  ],
+  "caption": [
+   "FindersKeepers",
+   1,
+   7
+  ]
+ },
+ "Pixel Operator|384": {
+  "tti": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "label": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "trow": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "message": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "caption": [
+   "Pixel Operator 8",
+   1,
+   7
+  ]
+ },
+ "Pixel Operator|576": {
+  "tti": [
+   "Pixel Operator 8",
+   2,
+   14
+  ],
+  "label": [
+   "Pixel Operator 8 Bold",
+   2,
+   14
+  ],
+  "notice": [
+   "Pixel Operator 8 Bold",
+   2,
+   14
+  ],
+  "value": [
+   "Pixel Operator 16",
+   2,
+   18
+  ],
+  "trow": [
+   "Pixel Operator 8",
+   2,
+   14
+  ],
+  "message": [
+   "Pixel Operator 8",
+   2,
+   14
+  ],
+  "caption": [
+   "Pixel Operator 8",
+   2,
+   14
+  ]
+ },
+ "Pixel Operator|360": {
+  "tti": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "label": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "trow": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "message": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "caption": [
+   "Pixel Operator 8",
+   1,
+   7
+  ]
+ },
+ "Pixel Operator|512": {
+  "tti": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "label": [
+   "Pixel Operator 16 Bold",
+   1,
+   9
+  ],
+  "notice": [
+   "Pixel Operator 16 Bold",
+   1,
+   9
+  ],
+  "value": [
+   "Pixel Operator 8",
+   2,
+   14
+  ],
+  "trow": [
+   "Pixel Operator 16",
+   1,
+   9
+  ],
+  "message": [
+   "Pixel Operator 8",
+   2,
+   14
+  ],
+  "caption": [
+   "Pixel Operator 16",
+   1,
+   9
+  ]
+ },
+ "Pixel Operator|192": {
+  "tti": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "label": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Pixel Operator 8 Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "trow": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "message": [
+   "Pixel Operator 8",
+   1,
+   7
+  ],
+  "caption": [
+   "Pixel Operator 8",
+   1,
+   7
+  ]
+ },
+ "Galmuri|384": {
+  "tti": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "label": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "notice": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "value": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "trow": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "message": [
+   "Galmuri9",
+   1,
+   9
+  ],
+  "caption": [
+   "Galmuri7",
+   1,
+   7
+  ]
+ },
+ "Galmuri|576": {
+  "tti": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "label": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "notice": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "value": [
+   "Galmuri9",
+   2,
+   18
+  ],
+  "trow": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "message": [
+   "Galmuri14",
+   1,
+   14
+  ],
+  "caption": [
+   "Galmuri11",
+   1,
+   11
+  ]
+ },
+ "Galmuri|360": {
+  "tti": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "label": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "notice": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "value": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "trow": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "message": [
+   "Galmuri9",
+   1,
+   9
+  ],
+  "caption": [
+   "Galmuri7",
+   1,
+   7
+  ]
+ },
+ "Galmuri|512": {
+  "tti": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "label": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "notice": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "value": [
+   "Galmuri14",
+   1,
+   14
+  ],
+  "trow": [
+   "Galmuri11",
+   1,
+   11
+  ],
+  "message": [
+   "Galmuri14",
+   1,
+   14
+  ],
+  "caption": [
+   "Galmuri11",
+   1,
+   11
+  ]
+ },
+ "Galmuri|192": {
+  "tti": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "label": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "notice": [
+   "Galmuri11-Bold",
+   1,
+   11
+  ],
+  "value": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "trow": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "message": [
+   "Galmuri7",
+   1,
+   7
+  ],
+  "caption": [
+   "Galmuri7",
+   1,
+   7
+  ]
+ },
+ "Cozette|384": {
+  "tti": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "label": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "notice": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "value": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "trow": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "message": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "caption": [
+   "Cozette 13",
+   1,
+   8
+  ]
+ },
+ "Cozette|576": {
+  "tti": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "label": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "notice": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "value": [
+   "Cozette 13",
+   2,
+   16
+  ],
+  "trow": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "message": [
+   "Cozette 13",
+   2,
+   16
+  ],
+  "caption": [
+   "Cozette 13",
+   1,
+   8
+  ]
+ },
+ "Cozette|360": {
+  "tti": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "label": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "notice": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "value": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "trow": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "message": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "caption": [
+   "Cozette 13",
+   1,
+   8
+  ]
+ },
+ "Cozette|512": {
+  "tti": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "label": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "notice": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "value": [
+   "Cozette 13",
+   2,
+   16
+  ],
+  "trow": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "message": [
+   "Cozette 13",
+   2,
+   16
+  ],
+  "caption": [
+   "Cozette 13",
+   1,
+   8
+  ]
+ },
+ "Cozette|192": {
+  "tti": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "label": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "notice": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "value": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "trow": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "message": [
+   "Cozette 13",
+   1,
+   8
+  ],
+  "caption": [
+   "Cozette 13",
+   1,
+   8
+  ]
+ },
+ "Tamzen|384": {
+  "tti": [
+   "Tamzen 7x14",
+   1,
+   8
+  ],
+  "label": [
+   "Tamzen 7x14 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Tamzen 7x14 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "trow": [
+   "Tamzen 7x14",
+   1,
+   8
+  ],
+  "message": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "caption": [
+   "Tamzen 7x14",
+   1,
+   8
+  ]
+ },
+ "Tamzen|576": {
+  "tti": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "label": [
+   "Tamzen 10x20 Bold",
+   1,
+   10
+  ],
+  "notice": [
+   "Tamzen 10x20 Bold",
+   1,
+   10
+  ],
+  "value": [
+   "Tamzen 7x14",
+   2,
+   16
+  ],
+  "trow": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "message": [
+   "Tamzen 5x9",
+   3,
+   15
+  ],
+  "caption": [
+   "Tamzen 10x20",
+   1,
+   10
+  ]
+ },
+ "Tamzen|360": {
+  "tti": [
+   "Tamzen 6x12",
+   1,
+   7
+  ],
+  "label": [
+   "Tamzen 6x12 Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Tamzen 6x12 Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "trow": [
+   "Tamzen 6x12",
+   1,
+   7
+  ],
+  "message": [
+   "Tamzen 8x16",
+   1,
+   9
+  ],
+  "caption": [
+   "Tamzen 6x12",
+   1,
+   7
+  ]
+ },
+ "Tamzen|512": {
+  "tti": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "label": [
+   "Tamzen 10x20 Bold",
+   1,
+   10
+  ],
+  "notice": [
+   "Tamzen 10x20 Bold",
+   1,
+   10
+  ],
+  "value": [
+   "Tamzen 5x9",
+   3,
+   15
+  ],
+  "trow": [
+   "Tamzen 10x20",
+   1,
+   10
+  ],
+  "message": [
+   "Tamzen 6x12",
+   2,
+   14
+  ],
+  "caption": [
+   "Tamzen 10x20",
+   1,
+   10
+  ]
+ },
+ "Tamzen|192": {
+  "tti": [
+   "Tamzen 5x9",
+   1,
+   5
+  ],
+  "label": [
+   "Tamzen 5x9 Bold",
+   1,
+   5
+  ],
+  "notice": [
+   "Tamzen 5x9 Bold",
+   1,
+   5
+  ],
+  "value": [
+   "Tamzen 5x9",
+   1,
+   5
+  ],
+  "trow": [
+   "Tamzen 5x9",
+   1,
+   5
+  ],
+  "message": [
+   "Tamzen 5x9",
+   1,
+   5
+  ],
+  "caption": [
+   "Tamzen 5x9",
+   1,
+   5
+  ]
+ },
+ "ProFont|384": {
+  "tti": [
+   "ProFont 12",
+   1,
+   8
+  ],
+  "label": [
+   "ProFont 12",
+   1,
+   8
+  ],
+  "notice": [
+   "ProFont 12",
+   1,
+   8
+  ],
+  "value": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "trow": [
+   "ProFont 12",
+   1,
+   8
+  ],
+  "message": [
+   "ProFont 15",
+   1,
+   9
+  ],
+  "caption": [
+   "ProFont 12",
+   1,
+   8
+  ]
+ },
+ "ProFont|576": {
+  "tti": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "label": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "notice": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "value": [
+   "ProFont 12",
+   2,
+   16
+  ],
+  "trow": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "message": [
+   "ProFont 22",
+   1,
+   14
+  ],
+  "caption": [
+   "ProFont 10",
+   2,
+   12
+  ]
+ },
+ "ProFont|360": {
+  "tti": [
+   "ProFont 11",
+   1,
+   7
+  ],
+  "label": [
+   "ProFont 11",
+   1,
+   7
+  ],
+  "notice": [
+   "ProFont 11",
+   1,
+   7
+  ],
+  "value": [
+   "ProFont 15",
+   1,
+   9
+  ],
+  "trow": [
+   "ProFont 11",
+   1,
+   7
+  ],
+  "message": [
+   "ProFont 15",
+   1,
+   9
+  ],
+  "caption": [
+   "ProFont 11",
+   1,
+   7
+  ]
+ },
+ "ProFont|512": {
+  "tti": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "label": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "notice": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "value": [
+   "ProFont 22",
+   1,
+   14
+  ],
+  "trow": [
+   "ProFont 10",
+   2,
+   12
+  ],
+  "message": [
+   "ProFont 22",
+   1,
+   14
+  ],
+  "caption": [
+   "ProFont 10",
+   2,
+   12
+  ]
+ },
+ "ProFont|192": {
+  "tti": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "label": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "notice": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "value": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "trow": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "message": [
+   "ProFont 10",
+   1,
+   6
+  ],
+  "caption": [
+   "ProFont 10",
+   1,
+   6
+  ]
+ },
+ "Fairfax|384": {
+  "tti": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "label": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "trow": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "message": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "caption": [
+   "Fairfax",
+   1,
+   7
+  ]
+ },
+ "Fairfax|576": {
+  "tti": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "label": [
+   "Fairfax Bold",
+   2,
+   14
+  ],
+  "notice": [
+   "Fairfax Bold",
+   2,
+   14
+  ],
+  "value": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "trow": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "message": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "caption": [
+   "Fairfax",
+   2,
+   14
+  ]
+ },
+ "Fairfax|360": {
+  "tti": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "label": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "trow": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "message": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "caption": [
+   "Fairfax",
+   1,
+   7
+  ]
+ },
+ "Fairfax|512": {
+  "tti": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "label": [
+   "Fairfax Bold",
+   2,
+   14
+  ],
+  "notice": [
+   "Fairfax Bold",
+   2,
+   14
+  ],
+  "value": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "trow": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "message": [
+   "Fairfax",
+   2,
+   14
+  ],
+  "caption": [
+   "Fairfax",
+   2,
+   14
+  ]
+ },
+ "Fairfax|192": {
+  "tti": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "label": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "notice": [
+   "Fairfax Bold",
+   1,
+   7
+  ],
+  "value": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "trow": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "message": [
+   "Fairfax",
+   1,
+   7
+  ],
+  "caption": [
+   "Fairfax",
+   1,
+   7
+  ]
+ },
+ "Gohufont|384": {
+  "tti": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "label": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "trow": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "message": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "caption": [
+   "Gohufont 11",
+   1,
+   8
+  ]
+ },
+ "Gohufont|576": {
+  "tti": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "label": [
+   "Gohufont 14 Bold",
+   1,
+   9
+  ],
+  "notice": [
+   "Gohufont 14 Bold",
+   1,
+   9
+  ],
+  "value": [
+   "Gohufont 11",
+   2,
+   16
+  ],
+  "trow": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "message": [
+   "Gohufont 11",
+   2,
+   16
+  ],
+  "caption": [
+   "Gohufont 14",
+   1,
+   9
+  ]
+ },
+ "Gohufont|360": {
+  "tti": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "label": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "trow": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "message": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "caption": [
+   "Gohufont 11",
+   1,
+   8
+  ]
+ },
+ "Gohufont|512": {
+  "tti": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "label": [
+   "Gohufont 14 Bold",
+   1,
+   9
+  ],
+  "notice": [
+   "Gohufont 14 Bold",
+   1,
+   9
+  ],
+  "value": [
+   "Gohufont 11",
+   2,
+   16
+  ],
+  "trow": [
+   "Gohufont 14",
+   1,
+   9
+  ],
+  "message": [
+   "Gohufont 11",
+   2,
+   16
+  ],
+  "caption": [
+   "Gohufont 14",
+   1,
+   9
+  ]
+ },
+ "Gohufont|192": {
+  "tti": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "label": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "notice": [
+   "Gohufont 11 Bold",
+   1,
+   8
+  ],
+  "value": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "trow": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "message": [
+   "Gohufont 11",
+   1,
+   8
+  ],
+  "caption": [
+   "Gohufont 11",
+   1,
+   8
+  ]
+ }
+}
