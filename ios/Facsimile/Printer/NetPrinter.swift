@@ -75,16 +75,23 @@ enum NetPrinter {
         return text.isEmpty ? nil : text
     }
 
-    /// ZYWELL or P80 is the NT-861; anything else answering on 9100 a generic
-    /// 80 mm printer.
+    /// ZYWELL or P80 is the NT-861; EPSON with a TM-m30III model (the
+    /// TM-m30III-H too) the TM-m30III; anything else answering on 9100 a
+    /// generic 80 mm printer.
     static func profile(maker: String?, model: String?) -> CatProtocol.Profile {
         let m = "\(maker ?? "") \(model ?? "")".uppercased()
-        return m.contains("ZYWELL") || m.contains("P80") ? .nt861 : .escpos80
+        if m.contains("ZYWELL") || m.contains("P80") { return .nt861 }
+        if (maker ?? "").uppercased().contains("EPSON") && (model ?? "").uppercased().contains("TM-M30III") { return .tmm30iii }
+        return .escpos80
     }
 
     /// The name a found printer gets.
     static func name(for profile: CatProtocol.Profile) -> String {
-        profile == .nt861 ? "NT-861" : "ESC/POS PRINTER"
+        switch profile {
+        case .nt861: "NT-861"
+        case .tmm30iii: "TM-M30III"
+        default: "ESC/POS PRINTER"
+        }
     }
 
     /// `host`, `host:port` or `[v6]:port` to host and port; nil when it is

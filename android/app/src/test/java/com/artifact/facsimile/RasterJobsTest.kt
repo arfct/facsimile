@@ -65,7 +65,7 @@ class RasterJobsTest {
         assertEquals(PrinterProfile.CTP500, PrinterProfile.forName("Stone Printer"))
         assertEquals(PrinterProfile.P1, PrinterProfile.forName("P1-85F9"))
         assertEquals(listOf(384, 512, 576, 576), listOf(PrinterProfile.M02, PrinterProfile.M02S, PrinterProfile.M02_PRO, PrinterProfile.NT861).map { it.dots })
-        assertEquals(listOf(PrinterProfile.M02, PrinterProfile.M02S, PrinterProfile.M02_PRO, PrinterProfile.NT861, PrinterProfile.ESCPOS80), PrinterProfile.entries.filter { it.escPosOnly })
+        assertEquals(listOf(PrinterProfile.M02, PrinterProfile.M02S, PrinterProfile.M02_PRO, PrinterProfile.NT861, PrinterProfile.TM_M30III, PrinterProfile.ESCPOS80), PrinterProfile.entries.filter { it.escPosOnly })
         assertTrue(looksLikePrinter("M02"))
         assertTrue(looksLikePrinter("TM-m30III"))
         assertFalse(looksLikePrinter("AirPods"))

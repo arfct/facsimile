@@ -153,6 +153,16 @@ class NetPrinterTest {
         }
     }
 
+    @Test fun theProbeNamesTheTmM30iii() = runBlocking {
+        FakePrinter(maker = "_EPSON\u0000", model = "_TM-m30III\u0000").use { fake ->
+            val p = NetPrinter.probe("127.0.0.1", fake.port)!!
+            assertEquals("EPSON", p.maker)
+            assertEquals("TM-m30III", p.model)
+            assertEquals(PrinterProfile.TM_M30III, p.profile)
+            assertEquals("TM-M30III", NetPrinter.nameFor(p.profile))
+        }
+    }
+
     @Test fun statusParses() {
         assertEquals(NetPrinter.Status.ONLINE, NetPrinter.parseStatus(byteArrayOf(0x16)))
         assertEquals(NetPrinter.Status.ONLINE, NetPrinter.parseStatus(byteArrayOf(0x12)))
@@ -172,6 +182,9 @@ class NetPrinterTest {
         assertEquals(PrinterProfile.NT861, NetPrinter.profileFor(null, "P80-Serials"))
         assertEquals(PrinterProfile.ESCPOS80, NetPrinter.profileFor(null, null))
         assertEquals(PrinterProfile.ESCPOS80, NetPrinter.profileFor("EPSON", "TM-T20"))
+        assertEquals(PrinterProfile.TM_M30III, NetPrinter.profileFor("EPSON", "TM-m30III"))
+        assertEquals(PrinterProfile.TM_M30III, NetPrinter.profileFor("EPSON", "TM-m30III-H"))
+        assertEquals(PrinterProfile.NT861, NetPrinter.profileFor("ZYWELL", "P80-Serials"))
     }
 
     @Test fun theSubnetIsEveryOtherHostOfTheSlash24() {

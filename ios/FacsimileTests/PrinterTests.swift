@@ -497,7 +497,7 @@ struct RasterJobTests {
         #expect(P(name: "TM-m30III") == .nt861)
         #expect(P(name: "Stone Printer") == .ctp500)
         #expect([P.m02, .m02s, .m02pro, .nt861].map(\.dots) == [384, 512, 576, 576])
-        #expect(P.allCases.filter(\.escPosOnly) == [.m02, .m02s, .m02pro, .nt861, .escpos80])
+        #expect(P.allCases.filter(\.escPosOnly) == [.m02, .m02s, .m02pro, .nt861, .tmm30iii, .escpos80])
         #expect(PrinterService.looksLikePrinter("M02"))
         #expect(PrinterService.looksLikePrinter("TM-m30III"))
     }

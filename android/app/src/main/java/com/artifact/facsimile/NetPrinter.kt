@@ -60,14 +60,27 @@ object NetPrinter {
         return text.ifEmpty { null }
     }
 
-    /** ZYWELL or P80-Serials is the NT-861; anything else answering on 9100 a generic 80 mm printer. */
+    /**
+     * ZYWELL or P80-Serials is the NT-861; EPSON with a TM-m30III model (the TM-m30III-H too) the
+     * TM-m30III, any other EPSON the generic profile; a NETUM name the NT-861; anything else
+     * answering on 9100 a generic 80 mm printer.
+     */
     fun profileFor(maker: String?, model: String?): PrinterProfile {
         val m = "${maker.orEmpty()} ${model.orEmpty()}".uppercase()
-        return if ("ZYWELL" in m || "P80" in m || PrinterProfile.forName(m) == PrinterProfile.NT861) PrinterProfile.NT861 else PrinterProfile.ESCPOS80
+        return when {
+            "ZYWELL" in m || "P80" in m -> PrinterProfile.NT861
+            "EPSON" in maker.orEmpty().uppercase() -> if ("TM-M30III" in model.orEmpty().uppercase()) PrinterProfile.TM_M30III else PrinterProfile.ESCPOS80
+            PrinterProfile.forName(m) == PrinterProfile.NT861 -> PrinterProfile.NT861
+            else -> PrinterProfile.ESCPOS80
+        }
     }
 
     /** The name a found printer gets. */
-    fun nameFor(profile: PrinterProfile): String = if (profile == PrinterProfile.NT861) "NT-861" else "ESC/POS PRINTER"
+    fun nameFor(profile: PrinterProfile): String = when (profile) {
+        PrinterProfile.NT861 -> "NT-861"
+        PrinterProfile.TM_M30III -> "TM-M30III"
+        else -> "ESC/POS PRINTER"
+    }
 
     /** `host`, `host:port` or `[v6]:port` to host and port; null when it is not an address. */
     fun parseAddress(text: String): Pair<String, Int>? {

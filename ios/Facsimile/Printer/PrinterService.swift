@@ -83,14 +83,15 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         self.profile = profile ?? CatProtocol.Profile(name: name)
         self.dialect = dialect
         self.enabled = enabled
-        self.storeBands = storeBands ?? self.profile.storesBands
+        self.storeBands = storeBands ?? self.profile.storesBandsByDefault
         self.rotate = rotate ?? self.profile.rotatesByDefault
         self.cut = cut
         self.beep = beep
     }
 
     /// The name shown: maker and model when the advertised name gives them
-    /// (`TM-m30III` shows as NETUM NT-861), else the advertised name.
+    /// (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON
+    /// TM-M30III), else the advertised name.
     var displayName: String { CatProtocol.Profile.modelName(advertised: name) ?? name }
 
     /// A printer remembered before profiles takes its profile from its name;

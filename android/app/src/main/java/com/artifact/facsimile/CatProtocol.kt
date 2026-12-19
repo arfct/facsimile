@@ -245,35 +245,46 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
     M02_PRO("M02 PRO", 576, true),
     /** The NETUM NT-861: generic ESC/POS, 576 dots, a cutter. */
     NT861("NT-861", 576, true),
+    /** The Epson TM-m30III: ESC/POS, 576 dots, a cutter, no buzzer. docs/plans/2026-12-18-epson-tm-m30iii.md. */
+    TM_M30III("TM-M30III", 576, true),
     /** Any other ESC/POS receipt printer found on the network: 80 mm, 576 dots, GS v 0, a cutter. */
     ESCPOS80("ESC/POS 80MM", 576, true);
 
     val rowBytes: Int get() = (dots + 7) / 8
 
-    /** Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861. */
-    val storesBands: Boolean get() = this == NT861
+    /** Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861 and the TM-m30III. MORE SETTINGS offers STORE THEN PRINT. */
+    val storesBands: Boolean get() = this == NT861 || this == TM_M30III
+
+    /** STORE THEN PRINT starts on: the NT-861 only. The TM-m30III's band limit is not checked, so it starts with GS v 0. */
+    val storesBandsByDefault: Boolean get() = this == NT861
 
     /** Signals a full buffer with XOFF and XON, as a serial receipt printer. Not the Phomemos: their replies are binary. */
     val xonXoff: Boolean get() = this == NT861
 
     /**
      * Prints the fax upside down by default, so its bottom comes out first: the Phomemo M02 family,
-     * whose paper leaves the head facing away from the reader, and the NT-861.
-     * docs/plans/2026-12-13-fast-multi-printer.md.
+     * whose paper leaves the head facing away from the reader, the NT-861 and the TM-m30III (the
+     * NT-861's body). docs/plans/2026-12-13-fast-multi-printer.md.
      */
-    val rotatesByDefault: Boolean get() = this == M02 || this == M02S || this == M02_PRO || this == NT861
+    val rotatesByDefault: Boolean get() = this == M02 || this == M02S || this == M02_PRO || this == NT861 || this == TM_M30III
 
-    /** A receipt printer with a cutter: MORE SETTINGS offers CUT and BEEP. */
-    val isReceipt: Boolean get() = this == NT861 || this == ESCPOS80
+    /** A receipt printer with a cutter: MORE SETTINGS offers CUT. */
+    val isReceipt: Boolean get() = this == NT861 || this == TM_M30III || this == ESCPOS80
+
+    /** A receipt printer that takes `ESC B`: MORE SETTINGS offers BEEP. Not the TM-m30III: no buzzer, and `ESC B` is not Epson's. */
+    val beeps: Boolean get() = isReceipt && this != TM_M30III
 
     companion object {
         /**
          * By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other `M02` and `T02` the Phomemos;
-         * `NT-861`, `NT-H861`, `NETUM` or `TM-m30` (the NT-861's default name) the NT-861; anything
-         * else the CTP500. docs/plans/2026-12-13-phomemo-netum.md.
+         * `TM-m30III_xxxxxx` (or `TM-m30III-H_xxxxxx`) the Epson TM-m30III; `NT-861`, `NT-H861`,
+         * `NETUM` or `TM-m30` (exactly `TM-m30III` is the NT-861's default name) the NT-861; anything
+         * else, the Epson's Low Energy name (`…-L`) included, the CTP500.
+         * docs/plans/2026-12-13-phomemo-netum.md, docs/plans/2026-12-18-epson-tm-m30iii.md.
          */
         fun forName(name: String?): PrinterProfile {
             val n = name?.uppercase() ?: return CTP500
+            epsonBluetooth(n)?.let { return if (it) TM_M30III else CTP500 }
             return when {
                 n.startsWith("P1-") -> P1
                 "M02S" in n -> M02S
@@ -291,6 +302,7 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
          */
         fun modelName(advertised: String?): String? {
             val n = advertised?.uppercase() ?: return null
+            epsonBluetooth(n)?.let { return if (it) "EPSON TM-M30III" else null }
             return when {
                 "M02S" in n -> "PHOMEMO M02S"
                 "M02 PRO" in n || "M02PRO" in n || "M02_PRO" in n -> "PHOMEMO M02 PRO"
@@ -300,6 +312,17 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
                 listOf("NT-861", "NT-H861", "NT861", "NETUM", "TM-M30").any { it in n } -> "NETUM NT-861"
                 else -> null
             }
+        }
+
+        /**
+         * An Epson TM-m30III's Bluetooth name, upper-cased: `TM-M30III_` or `TM-M30III-H_` and its
+         * serial. True for its Classic name, false for its Low Energy name (ending `-L`, which needs
+         * Epson's SDK), null for any other name (exactly `TM-M30III` is the NT-861).
+         */
+        fun epsonBluetooth(n: String): Boolean? {
+            val prefix = listOf("TM-M30III_", "TM-M30III-H_").firstOrNull { n.startsWith(it) } ?: return null
+            if (n.length <= prefix.length) return null
+            return !n.endsWith("-L")
         }
     }
 }

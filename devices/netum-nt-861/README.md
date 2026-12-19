@@ -17,7 +17,7 @@ its web page, and the maker's Windows setting tool.
 | IEEE 1284 device ID | `MFG:EPSON;CMD:ESC/POS;MDL:TM-m30-ii;…;CID:EpsonTM00001003` |
 | `GS I 66` / `GS I 67` | `ZYWELL` / `P80-Serials` |
 | `GS I 65` and self-test | Firmware `2.61ER1_hwv30`, modified 2026/03/16 |
-| Bluetooth name | `TM-m30III`, PIN `0000` |
+| Bluetooth name | `TM-m30III`, PIN `0000` (exactly that; a real Epson is `TM-m30III_xxxxxx`, docs/plans/2026-12-18-epson-tm-m30iii.md) |
 
 Epson's own commands for settings do not work on it: `GS ( A` (print the
 settings page) printed nothing. Its settings commands are the ZYWELL ones

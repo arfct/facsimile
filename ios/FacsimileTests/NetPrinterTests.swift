@@ -164,6 +164,16 @@ struct NetPrinterTests {
         #expect(try await NetPrinter.probe(host: "127.0.0.1", port: other.port).profile == .escpos80)
     }
 
+    @Test func theProbeNamesTheTmM30iii() async throws {
+        let fake = try await FakePrinter(maker: "_EPSON\0", model: "_TM-m30III\0")
+        defer { fake.stop() }
+        let p = try await NetPrinter.probe(host: "127.0.0.1", port: fake.port)
+        #expect(p.maker == "EPSON")
+        #expect(p.model == "TM-m30III")
+        #expect(p.profile == .tmm30iii)
+        #expect(NetPrinter.name(for: p.profile) == "TM-M30III")
+    }
+
     // Parsing.
 
     @Test func statusParses() {
@@ -185,6 +195,9 @@ struct NetPrinterTests {
         #expect(NetPrinter.profile(maker: nil, model: "P80-Serials") == .nt861)
         #expect(NetPrinter.profile(maker: nil, model: nil) == .escpos80)
         #expect(NetPrinter.profile(maker: "EPSON", model: "TM-T20") == .escpos80)
+        #expect(NetPrinter.profile(maker: "EPSON", model: "TM-m30III") == .tmm30iii)
+        #expect(NetPrinter.profile(maker: "EPSON", model: "TM-m30III-H") == .tmm30iii)
+        #expect(NetPrinter.profile(maker: "ZYWELL", model: "P80-Serials") == .nt861)
         #expect(CatProtocol.Profile.escpos80.dots == 576)
         #expect(CatProtocol.Profile.nt861.rotatesByDefault)
         #expect(!CatProtocol.Profile.escpos80.rotatesByDefault)
@@ -263,5 +276,18 @@ struct NetPrinterTests {
         let again = PrinterService(defaults: defaults)
         #expect(again.printer(id)?.address == "10.0.5.36:9100")
         #expect(again.printer(id)?.transport == .network)
+    }
+
+    @MainActor
+    @Test func theServiceAddsATmM30iii() throws {
+        let defaults = try #require(UserDefaults(suiteName: "net-\(UUID().uuidString)"))
+        let service = PrinterService(defaults: defaults)
+        let probe = NetPrinter.Probe(host: "10.0.5.41", port: 9100, status: .online, maker: "EPSON", model: "TM-m30III")
+        let p = try #require(service.printer(service.addNetwork(probe)))
+        #expect(p.name == "TM-M30III")
+        #expect(p.profile == .tmm30iii)
+        #expect(p.cut)
+        #expect(!p.storeBands)
+        #expect(p.rotate)
     }
 }
