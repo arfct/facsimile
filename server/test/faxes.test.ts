@@ -428,4 +428,27 @@ describe("sending and receiving", () => {
     expect((await call(`/v1/transmissions/${t.id}/photos/0`, { token: nicholas.token })).status).toBe(404);
     await expectForgotten(sent.id);
   });
+
+  it("marks a fax to the sender's own account as a self send, and no other", async () => {
+    const nicholas = await claim("Nicholas");
+    // A second machine on the same address: also the sender's account.
+    const desk = await claim("Desk", nicholas.number);
+    const margot = await claim("Margot");
+
+    const own = await send(nicholas, [nicholas.number], HTML);
+    expect(own.status).toBe(201);
+    for (const m of [nicholas, desk]) {
+      const r = await poll(m);
+      expect(r.status).toBe(200);
+      const t = (await r.json()) as Record<string, unknown>;
+      expect(t.self).toBe(true);
+      expect(t.html).toBe(HTML);
+    }
+
+    const other = await send(nicholas, [margot.number], HTML);
+    expect(other.status).toBe(201);
+    const r = await poll(margot);
+    expect(r.status).toBe(200);
+    expect("self" in ((await r.json()) as Record<string, unknown>)).toBe(false);
+  });
 });

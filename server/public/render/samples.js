@@ -109,5 +109,16 @@
       ),
       photos: [ramp],
     },
+    // A self send: the server sets `self`, and the form and header are left off.
+    self: {
+      transmission: {
+        ...t(
+          "Nicholas",
+          `<article data-form="stamp"><h1>Shared photo</h1><p>The view from the office.</p><img src="photo:0"><ul><li>One</li><li><b>Two</b></li></ul><p class="center">Centred</p></article>`,
+        ),
+        self: true,
+      },
+      photos: [ramp],
+    },
   };
 })();

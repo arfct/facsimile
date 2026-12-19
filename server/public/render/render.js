@@ -535,11 +535,18 @@
 
   // ---------------------------------------------------------------- render
 
-  function buildSheet(payload, v) {
-    const tpl = payload.form && BUNDLE.forms[payload.form];
+  // A self send (the transmission's `self`, set by the server) prints the
+  // payload alone: the bare sheet, whatever form the payload names.
+  function sheetForm(payload, self) {
+    if (self) return "bare";
+    return payload.form && BUNDLE.forms[payload.form] ? payload.form : "plain";
+  }
+
+  function buildSheet(payload, v, self) {
+    const tpl = !self && payload.form && BUNDLE.forms[payload.form];
     const frag = document.createElement("template");
     if (tpl) frag.innerHTML = tpl;
-    else frag.innerHTML = BUNDLE.forms._plain || "";
+    else frag.innerHTML = (self ? BUNDLE.forms._bare : BUNDLE.forms._plain) || "";
     const root = frag.content;
 
     // h1 is the RE line; everything else is the message.
@@ -590,9 +597,10 @@
     const v = values(t);
     const sheet = document.getElementById("sheet");
     sheet.className = "mono";
-    sheet.setAttribute("data-form", payload.form && BUNDLE.forms[payload.form] ? payload.form : "plain");
+    const self = t.self === true;
+    sheet.setAttribute("data-form", sheetForm(payload, self));
     sheet.style.height = "";
-    sheet.replaceChildren(buildSheet(payload, v));
+    sheet.replaceChildren(buildSheet(payload, v, self));
 
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));

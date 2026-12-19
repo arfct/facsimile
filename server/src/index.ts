@@ -339,6 +339,38 @@ async function accountMachines(env: Env, account: string): Promise<string[]> {
   return rows.results.map((r) => r.id);
 }
 
+// A machine that has not polled for this long is left out of the account's
+// machines as MYSELF lists them: no machine row is ever deleted, so one
+// replaced by a new install would stay listed otherwise.
+const LISTED_MS = 30 * 24 * 3600 * 1000;
+// `seen` is written at most this often per machine, not on every poll.
+const SEEN_MS = 3600 * 1000;
+
+// GET /api/v1/account/machines: the account's other machines, as MYSELF
+// offers them (docs/plans/2026-12-19-print-to-myself.md): those that polled,
+// or were claimed, in the last 30 days, the most recently seen first. The
+// calling machine is left out; the phone lists its own printers itself.
+async function getAccountMachines(req: Request, env: Env): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const since = Date.now() - LISTED_MS;
+  const rows = await env.DB.prepare(
+    `SELECT m.id, m.name, m.kind, m.number, m.seen FROM machines m JOIN numbers n ON n.number = m.number
+     WHERE n.account = ? AND m.id != ? AND (m.seen >= ? OR m.created >= ?)
+     ORDER BY COALESCE(m.seen, m.created) DESC`,
+  )
+    .bind(me.account, me.id, since, since)
+    .all<{ id: string; name: string; kind: string; number: string; seen: number | null }>();
+  return json({
+    machines: rows.results.map((r) => ({
+      id: r.id,
+      name: r.name,
+      kind: r.kind,
+      number: r.number,
+      ...(r.seen !== null ? { seen: new Date(r.seen).toISOString() } : {}),
+    })),
+  });
+}
+
 // PATCH /api/v1/machines/me: the calling machine's name, as faxes it sends
 // from now on are headed. Faxes already sent read the name when polled, so a
 // fax still held is headed with the new name too.
@@ -649,6 +681,24 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     const row = await env.DB.prepare("SELECT owner FROM photos WHERE id = ?").bind(p).first<{ owner: string }>();
     if (!row || row.owner !== me.id) throw new HttpError(400, "unknown-photo");
   }
+  // `machines` picks which of the sender's own machines receive a fax to the
+  // sender's own address (MYSELF, docs/plans/2026-12-19-print-to-myself.md):
+  // every `to` must be an address of the sender's account, and only the
+  // machines named receive it.
+  let only: string[] | null = null;
+  if (b.machines !== undefined) {
+    const ids = b.machines;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-machines");
+    const own = await accountMachines(env, me.account);
+    only = [];
+    for (const m of ids) {
+      if (typeof m !== "string" || !own.includes(m)) throw new HttpError(400, "bad-machines");
+      if (!only.includes(m)) only.push(m);
+    }
+    for (const e of entries) {
+      if (e.number === null || (await accountOf(env, e.number)) !== me.account) throw new HttpError(400, "not-own");
+    }
+  }
   if (typeof b.html !== "string") throw new HttpError(400, "bad-html");
   const html = await sanitize(b.html, photoIds.length);
   if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
@@ -674,6 +724,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     }
     let machines: string[] = [];
     if (fromReview) machines = [me.id];
+    else if (only !== null) machines = only;
     else {
       const account = await accountOf(env, e.number);
       if (account !== null) machines = await accountMachines(env, account);
@@ -837,16 +888,19 @@ interface TransmissionRow {
   to_name: string;
   to_number: string;
   to_handle: string | null;
+  self: number;
 }
 
 async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow | null> {
   return env.DB.prepare(
     `SELECT t.id, t.fax_id, t.machine, t.state, f.seq, f.created, f.photos,
             s.name AS from_name, f.sender_number AS from_number, h.handle AS from_handle,
-            r.name AS to_name, t.to_number, th.handle AS to_handle
+            r.name AS to_name, t.to_number, th.handle AS to_handle,
+            (nf.account IS NOT NULL AND nf.account = nt.account) AS self
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id
      JOIN machines s ON s.id = f.sender JOIN machines r ON r.id = t.machine
      LEFT JOIN handles h ON h.number = f.sender_number LEFT JOIN handles th ON th.number = t.to_number
+     LEFT JOIN numbers nf ON nf.number = f.sender_number LEFT JOIN numbers nt ON nt.number = t.to_number
      WHERE t.id = ?`,
   )
     .bind(tid)
@@ -861,6 +915,10 @@ const HANDLE_HEADER = "facsimile-handle";
 async function poll(req: Request, env: Env, machineId: string, url: URL): Promise<Response> {
   const me = await ownMachine(req, env, machineId);
   const handle = await ensureHandle(env, me.number);
+  const now = Date.now();
+  await env.DB.prepare("UPDATE machines SET seen = ? WHERE id = ? AND (seen IS NULL OR seen < ?)")
+    .bind(now, me.id, now - SEEN_MS)
+    .run();
   const withHandle = (r: Response) => {
     r.headers.set(HANDLE_HEADER, handle);
     return r;
@@ -880,6 +938,11 @@ async function poll(req: Request, env: Env, machineId: string, url: URL): Promis
       date: new Date(t.created).toISOString(),
       html: obj ? await obj.text() : "",
       photos: t.photos,
+      // Sent to an address of the sender's own account: the machine prints
+      // the content alone, with no header or form (render/README.md, "Self
+      // sends"). Only the server can say so, so no one else's fax can print
+      // without the line that names its sender.
+      ...(t.self ? { self: true } : {}),
     }),
   );
 }
@@ -1212,6 +1275,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/v1\/machines$/, (q, e, _a, _u, c) => claim(q, e, c)],
   ["PATCH", /^\/api\/v1\/machines\/me$/, (q, e) => rename(q, e)],
   ["GET", /^\/api\/v1\/account$/, (q, e) => getAccount(q, e)],
+  ["GET", /^\/api\/v1\/account\/machines$/, (q, e) => getAccountMachines(q, e)],
   ["POST", /^\/api\/v1\/account\/numbers$/, (q, e, _a, _u, c) => linkNumber(q, e, c)],
   ["DELETE", /^\/api\/v1\/account\/numbers\/([^/]+)$/, (q, e, [n]) => unlinkNumber(q, e, n as string)],
   ["PUT", /^\/api\/v1\/account\/default$/, (q, e) => setDefault(q, e)],
