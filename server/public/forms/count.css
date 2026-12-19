@@ -9,17 +9,15 @@
   color: #fff;
   white-space: pre;
 }
-#sheet[data-form="count"] .report-head > :first-child {
-  font-family: var(--flex);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.08em;
-}
-#sheet[data-form="count"] .report-head > :last-child {
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
+/* Both ends in Integer Flex Bold at label size. */
+#sheet[data-form="count"] .report-head > * {
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
+  font-optical-sizing: auto;
 }
 #sheet[data-form="count"] .g2 {
   height: round(calc(2 * var(--d)), 1px);

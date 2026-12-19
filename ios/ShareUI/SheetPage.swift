@@ -9,15 +9,16 @@ enum ComposeField: Hashable {
     case message(FaxForm)
 }
 
-/// The renderer's two typefaces, for the fields set over a drawn sheet.
+/// The renderer's typefaces, for the fields set over a drawn sheet.
 @MainActor
 enum SheetFont {
-    /// Registers the bundled Roboto Mono and Roboto Flex once. False when
-    /// either is missing; the fields then use the system's faces.
+    /// Registers the bundled Roboto Mono, Roboto Flex, Integer Flex and Integer
+    /// Flex Compact once. False when any is missing; the fields then use the
+    /// system's faces.
     static let registered: Bool = {
         guard let folder = FaxRenderer.publicFolder?.appendingPathComponent("fonts") else { return false }
         var all = true
-        for name in ["RobotoMono", "RobotoFlex"] {
+        for name in ["RobotoMono", "RobotoFlex", "IntegerFlex-VF", "IntegerFlexCompact-VF"] {
             let url = folder.appendingPathComponent("\(name).woff2") as CFURL
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url, .process, &error) {
@@ -39,8 +40,18 @@ enum SheetFont {
         guard registered else {
             return style.mono ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
         }
-        // The `wght` axis of both variable faces.
+        // The `wght` and `opsz` axes of the variable faces.
         let wght = 0x7767_6874
+        let opsz = 0x6F70_737A
+        if let px = style.pixel {
+            // The drawing for a size is picked by `opsz` set to that size in
+            // dots, whatever the points on screen; Bold is `wght` 700.
+            let descriptor = UIFontDescriptor(fontAttributes: [
+                .family: "Integer Flex",
+                UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [opsz: px, wght: style.weight],
+            ])
+            return UIFont(descriptor: descriptor, size: size)
+        }
         let descriptor = UIFontDescriptor(fontAttributes: [
             .family: style.mono ? "Roboto Mono" : "Roboto Flex",
             UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: style.weight],

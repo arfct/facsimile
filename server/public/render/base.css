@@ -9,6 +9,17 @@
  * to whole device dots with round() so rules and boxes stay sharp when
  * dots / 192 is not a whole number.
  *
+ * Small type is set in Integer Flex (labels, values, the message, table rows)
+ * and Integer Flex Compact (the TTI line): variable fonts with one bitmap
+ * drawing per whole pixel size from 7 to 26, picked by the stepped `opsz`
+ * axis with `font-optical-sizing: auto`, in Regular, Medium and Bold (`wght`
+ * 400, 500, 700). A drawing prints as its bitmap when the font size is a
+ * whole number of CSS pixels and the text starts on a whole dot. render.js
+ * sets the size of each role for the head in --px-tti-size, --px-value-size,
+ * --px-text-size, --px-row-size and --px-label-size (pixelSize()), then moves
+ * each pixel text line onto whole dots. Tracking in these roles is whole dots.
+ * See cover-sheets.md, "Type".
+ *
  * Classes a payload may use (the published list, mirrored in
  * src/allow.json): .center, .right
  */
@@ -18,6 +29,20 @@
   src: url("../fonts/RobotoFlex.woff2") format("woff2");
   font-weight: 100 1000;
   font-stretch: 25% 151%;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Integer Flex";
+  src: url("../fonts/IntegerFlex-VF.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Integer Flex Compact";
+  src: url("../fonts/IntegerFlexCompact-VF.woff2") format("woff2");
+  font-weight: 400 800;
   font-display: block;
 }
 
@@ -33,6 +58,17 @@
   --dots: 384px;
   --flex: "Roboto Flex", sans-serif;
   --mono: "Roboto Mono", monospace;
+  --px: "Integer Flex", monospace;
+  --px-compact: "Integer Flex Compact", monospace;
+  --px-tti-size: 17px;
+  --px-value-size: 15px;
+  --px-value-weight: 500;
+  --px-text-size: 13px;
+  --px-row-size: 11px;
+  --px-label-size: 10px;
+  /* Integer Flex Bold is not ready for print; the Bold roles use Regular
+     until it is. Set 700 to restore Bold. */
+  --px-bold: 400;
 }
 
 html,
@@ -64,7 +100,7 @@ body {
   padding: round(calc(12 * var(--d)), 1px) round(calc(8 * var(--d)), 1px) round(calc(20 * var(--d)), 1px);
   background: #fff;
   color: #000;
-  font-family: var(--mono);
+  font-family: var(--px);
   font-optical-sizing: none;
   font-kerning: normal;
   text-rendering: geometricPrecision;
@@ -124,6 +160,43 @@ body {
   background: #000;
 }
 
+/* Every role set in Integer Flex: no smoothing, kerning or synthetic bold,
+   and the drawing for the font size picked by optical sizing, so the outlines
+   print as their pixels. */
+.tti,
+.label,
+.value,
+.check > span,
+.kicker,
+.notice,
+.mono-line,
+.cell-label,
+.cell-value,
+.trow,
+.link-text,
+.caption,
+.message {
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: auto;
+  font-kerning: none;
+  font-synthesis: none;
+  font-optical-sizing: auto;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+  text-rendering: optimizeSpeed;
+}
+
+/* TTI line: Integer Flex Compact Regular, one line. render.js steps it down a
+   grid when it is too wide, then closes the gaps and shortens the sender's name. */
+.tti {
+  font-family: var(--px-compact);
+  font-weight: 400;
+  font-size: var(--px-tti-size);
+  line-height: max(round(calc(14 * var(--d)), 1px), 1em);
+  white-space: pre;
+  overflow: hidden;
+}
+
 /* Fitted line: a box of the solved height; render.js places the text. */
 .fit {
   position: relative;
@@ -151,23 +224,21 @@ body {
   overflow: hidden;
 }
 
-/* Label: Roboto Flex Bold, tracking 8%. Board 9, set at 10 by the smallest-size rule. */
+/* Label: Integer Flex Bold, label size. */
 .label {
-  font-family: var(--flex);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.08em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   text-transform: uppercase;
   white-space: pre;
   line-height: 1;
 }
 
-/* Value: Roboto Mono Medium 15. */
+/* Value: Integer Flex Medium, value size. */
 .value {
-  font-family: var(--mono);
-  font-weight: 500;
-  font-size: calc(15 * var(--d));
+  font-family: var(--px);
+  font-weight: var(--px-value-weight);
+  font-size: var(--px-value-size);
   line-height: round(calc(20 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
@@ -200,45 +271,41 @@ body {
   background: #000;
 }
 .check > span {
-  font-family: var(--flex);
-  font-weight: 500;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.04em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   line-height: 1;
   white-space: pre;
   text-transform: uppercase;
 }
 
-/* Kicker: Roboto Flex Bold, 12, wide tracking, centred. */
+/* Kicker: Integer Flex Bold, label size, tracked a third of the size in
+   whole dots, centred. */
 .kicker {
-  font-family: var(--flex);
-  font-weight: 700;
-  font-size: calc(12 * var(--d));
-  font-variation-settings: "opsz" 12;
-  letter-spacing: 0.6em;
-  text-indent: 0.6em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
+  letter-spacing: round(down, calc(var(--px-label-size) / 3), 1px);
+  text-indent: round(down, calc(var(--px-label-size) / 3), 1px);
   text-align: center;
   line-height: round(calc(14 * var(--d)), 1px);
   white-space: pre;
 }
 
-/* Notice: Roboto Flex Bold, tracking 6%. Board 9, set at 10. */
+/* Notice: Integer Flex Bold, label size. */
 .notice {
-  font-family: var(--flex);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.06em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-transform: uppercase;
 }
 
-/* A line of mono text centred, as under the stamp. */
+/* A line of Integer Flex Regular at table row size, centred, as under the stamp. */
 .mono-line {
-  font-family: var(--mono);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: calc(10 * var(--d));
+  font-size: var(--px-row-size);
   line-height: round(calc(13 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
@@ -254,44 +321,42 @@ body {
 }
 
 /* Cell label and cell value: a label stacked over a value (02, 08). Cell label
-   Roboto Flex Bold, tracking 10%; board 8, set at 10. Value Roboto Mono Medium 14. */
+   Integer Flex Bold at label size; value Integer Flex Medium at value size. */
 .cell-label {
-  font-family: var(--flex);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.1em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   line-height: round(calc(11 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
 }
 .cell-value {
-  font-family: var(--mono);
-  font-weight: 500;
-  font-size: calc(14 * var(--d));
+  font-family: var(--px);
+  font-weight: var(--px-value-weight);
+  font-size: var(--px-value-size);
   line-height: round(calc(18 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
 }
 
-/* Table row: a key on the left and a value on the right, Roboto Mono 11, the
-   value in Bold, 21 high (06, 09). */
+/* Table row: a key on the left and a value on the right, Integer Flex at
+   table row size, the value in Bold, 21 high (06, 09). */
 .trow {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: round(calc(8 * var(--d)), 1px);
   height: round(calc(21 * var(--d)), 1px);
-  font-family: var(--mono);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: calc(11 * var(--d));
+  font-size: var(--px-row-size);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
 }
 .trow > :last-child {
-  font-weight: 700;
+  font-weight: var(--px-bold);
   overflow: hidden;
 }
 
@@ -311,30 +376,31 @@ body {
   image-rendering: pixelated;
 }
 .link-text {
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* Footer caption: Roboto Mono, centred. Board 8, set at 10. */
+/* Footer caption: Integer Flex Bold, label size, centred. */
 .caption {
-  font-family: var(--mono);
-  font-weight: 400;
-  font-size: calc(10 * var(--d));
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
 }
 
-/* The message: Roboto Mono Regular 13 on 20, sentence case. */
+/* The message: Integer Flex Regular on 20, sentence case. Headings stay in
+   Roboto Flex. */
 .message {
-  font-family: var(--mono);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: calc(13 * var(--d));
+  font-size: var(--px-text-size);
   line-height: round(calc(20 * var(--d)), 1px);
   overflow-wrap: anywhere;
 }
@@ -355,6 +421,9 @@ body {
 .message h2,
 .message h3 {
   font-family: var(--flex);
+  -webkit-font-smoothing: auto;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
   font-weight: 800;
   font-size: calc(15 * var(--d));
   font-variation-settings: "opsz" 15;
@@ -368,10 +437,11 @@ body {
 }
 .message b,
 .message strong {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 .message small {
-  font-size: calc(11 * var(--d));
+  font-family: var(--px);
+  font-size: var(--px-label-size);
 }
 .message u {
   text-decoration-thickness: 1px;
@@ -391,7 +461,7 @@ body {
 }
 .message pre,
 .message code {
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: inherit;
   white-space: pre-wrap;
 }
@@ -412,7 +482,7 @@ body {
   vertical-align: top;
 }
 .message th {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 .message td:last-child:not(:first-child),
 .message th:last-child:not(:first-child) {
@@ -431,6 +501,9 @@ body {
 }
 .message h1 {
   font-family: var(--flex);
+  -webkit-font-smoothing: auto;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
   font-weight: 800;
   font-size: calc(20 * var(--d));
   font-variation-settings: "opsz" 20;

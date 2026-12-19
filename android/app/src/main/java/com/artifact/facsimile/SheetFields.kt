@@ -43,6 +43,8 @@ data class SheetFields(
         /** `left`, `center` or `right`. */
         val align: String,
         val upper: Boolean,
+        /** The size in whole dots when the slot is set in Integer Flex; then [size] is that number and the drawing is the one for that grid. */
+        val pixel: Int? = null,
     )
 
     data class Slot(val box: Box, val style: TextStyle)
@@ -78,8 +80,25 @@ data class SheetFields(
     }
 
     companion object {
-        /** The message as every sheet's base stylesheet sets it: Roboto Mono 13 on 20. */
-        val messageStyle = TextStyle(size = 13.0, line = 20.0, weight = 400, mono = true, white = false, align = "left", upper = false)
+        /** The whole-dot sizes Integer Flex has a drawing for. */
+        val pixelSizes = 7..26
+
+        /** Sizes agreed per head where they differ from the rule, by board size. */
+        val pixelAgreed = mapOf(576 to mapOf(13 to 20))
+
+        /**
+         * A role's size at a head [dots] wide: its size on the 384-dot board
+         * scaled to the head, rounded down to a whole dot, within the sizes the
+         * font has. As render.js `pixelSize` and `pixelSizes`.
+         */
+        fun pixelSize(board: Int, dots: Int): Int {
+            pixelAgreed[dots]?.get(board)?.let { return it }
+            val px = kotlin.math.floor(board * dots / 384.0 + 1e-9).toInt()
+            return px.coerceIn(pixelSizes.first, pixelSizes.last)
+        }
+
+        /** The message as every sheet's base stylesheet sets it: Integer Flex Regular 13 on 20. */
+        val messageStyle = TextStyle(size = 13.0, line = 20.0, weight = 400, mono = false, white = false, align = "left", upper = false, pixel = 13)
 
         /** An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24. */
         val headingStyle = TextStyle(size = 20.0, line = 24.0, weight = 800, mono = false, white = false, align = "left", upper = true)
@@ -97,7 +116,8 @@ data class SheetFields(
             val top = (12 * d).roundToInt().toDouble()
             val side = (8 * d).roundToInt().toDouble()
             val bottom = (20 * d).roundToInt().toDouble()
-            val style = messageStyle.copy(size = messageStyle.size * d, line = (messageStyle.line * d).roundToInt().toDouble())
+            val px = pixelSize(messageStyle.pixel!!, dots)
+            val style = messageStyle.copy(size = px.toDouble(), line = (messageStyle.line * d).roundToInt().toDouble(), pixel = px)
             return SheetFields(
                 width = dots.toDouble(),
                 height = top + bottom,
@@ -140,6 +160,7 @@ data class SheetFields(
                     white = s.optBoolean("white"),
                     align = s.optString("align", "left"),
                     upper = s.optBoolean("upper"),
+                    pixel = s.optInt("pixel", 0).takeIf { it > 0 },
                 ),
             )
         }
@@ -161,6 +182,7 @@ data class SheetFields(
                   size, line: parseFloat(s.lineHeight) || size * 1.2,
                   weight: parseInt(s.fontWeight, 10) || 400,
                   mono: /mono/i.test(s.fontFamily),
+                  pixel: /Integer Flex(?! Compact)/.test(s.fontFamily) ? Math.round(size) : undefined,
                   white: /^rgba?\(\s*255,\s*255,\s*255/.test(s.color),
                   align: ["center", "right", "end"].includes(s.textAlign) ? (s.textAlign === "center" ? "center" : "right") : "left",
                   upper: s.textTransform === "uppercase",

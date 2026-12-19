@@ -165,6 +165,7 @@
     };
     v.link = formatLink(from.handle, from.name);
     v.tti = `${day} ${time}   FROM: ${v["from.name"]}  ${v["from.number"]}   P.${page}/${pages}`;
+    v.ttiParts = { day, time, name: v["from.name"], number: v["from.number"], page, pages };
     return v;
   }
 
@@ -192,6 +193,86 @@
   }
 
   const fill = (pattern, v) => pattern.replace(/\{([a-z.]+)\}/g, (_, k) => (k in v ? v[k] : ""));
+
+  // ---------------------------------------------------------------- pixel type
+
+  // Small type is Integer Flex and Integer Flex Compact: variable fonts with
+  // one bitmap drawing per whole pixel size from 7 to 26 (the stepped `opsz`
+  // axis, picked by `font-optical-sizing: auto`) in Regular, Medium and Bold
+  // (`wght` 400, 500, 700). A font pixel is a dot when the font size is a
+  // whole number of CSS pixels and the text starts on a whole dot.
+  const PIXEL_MIN = 7;
+  const PIXEL_MAX = 26;
+  // Pixel roles: size in dots on the 384-dot board (cover-sheets.md, "Type").
+  const PIXEL_ROLES = { tti: 17, value: 15, text: 13, row: 11, label: 10 };
+  // Sizes agreed per head where they differ from the rule in pixelSize().
+  const PIXEL_AGREED = { 576: { text: 20 } };
+  // Values: Medium where Medium has its own drawing at the grid, otherwise the
+  // same drawing as Regular.
+  const VALUE_WEIGHT = 500;
+
+  // A role's size at a head `dots` wide: the board size scaled to the head,
+  // rounded down to a whole pixel, within the grids the fonts have.
+  function pixelSize(board, dots) {
+    const px = Math.floor((board * dots) / BOARD + 1e-9);
+    return Math.min(PIXEL_MAX, Math.max(PIXEL_MIN, px));
+  }
+
+  function pixelSizes(dots) {
+    const out = {};
+    for (const [role, board] of Object.entries(PIXEL_ROLES)) {
+      out[role] = PIXEL_AGREED[dots]?.[role] ?? pixelSize(board, dots);
+    }
+    return out;
+  }
+
+  // The TTI line at its size, or a grid smaller when it is too wide. At the
+  // smaller grid the gaps close to two spaces and then the sender's name is cut.
+  function fitTti(el, v, size) {
+    const fits = () => el.scrollWidth <= el.clientWidth;
+    for (const px of [size, Math.max(PIXEL_MIN, size - 1)]) {
+      el.style.fontSize = `${px}px`;
+      if (fits()) return { size: px, text: el.textContent };
+    }
+    const p = v.ttiParts;
+    const line = (name, gap) =>
+      `${p.day} ${p.time}${gap}FROM: ${name ? `${name}  ` : ""}${p.number}${gap}P.${p.page}/${p.pages}`.replace(
+        /\s+$/,
+        "",
+      );
+    el.textContent = line(p.name, "  ");
+    let name = Array.from(p.name);
+    while (!fits() && name.length > 0) {
+      name = name.slice(0, -1);
+      el.textContent = line(name.length ? `${name.join("").trimEnd()}.` : "", "  ");
+    }
+    return { size: Math.max(PIXEL_MIN, size - 1), text: el.textContent };
+  }
+
+  // Moves each element whose own text is set in Integer Flex so its first
+  // line starts on a whole dot, across and down. Centred text, half-leading
+  // and flex centring can each leave half a dot.
+  function snapPixelText(sheet) {
+    const range = document.createRange();
+    for (const el of Array.from(sheet.querySelectorAll("*"))) {
+      if (!/Integer Flex/.test(getComputedStyle(el).fontFamily)) continue;
+      const t = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.data.trim());
+      if (!t) continue;
+      // From the first letter to the end of the node: WebKit snaps the box of
+      // a single character to whole pixels, but not the box of a run.
+      range.setStart(t, t.data.search(/\S/));
+      range.setEnd(t, t.data.length);
+      const r = range.getClientRects()[0];
+      if (!r) continue;
+      const dx = r.left - Math.round(r.left);
+      const dy = r.top - Math.round(r.top);
+      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === "static") el.style.position = "relative";
+      el.style.left = `${(Number.parseFloat(el.style.left) || 0) - dx}px`;
+      el.style.top = `${(Number.parseFloat(el.style.top) || 0) - dy}px`;
+    }
+  }
 
   // ---------------------------------------------------------------- fitted lines
 
@@ -589,8 +670,13 @@
     html.style.setProperty("--d", `${d}px`);
     html.style.setProperty("--dots", `${dots}px`);
 
-    await document.fonts.load('700 100px "Roboto Flex"');
-    await document.fonts.load('400 100px "Roboto Mono"');
+    const pixel = pixelSizes(dots);
+    for (const [role, px] of Object.entries(pixel)) html.style.setProperty(`--px-${role}-size`, `${px}px`);
+    html.style.setProperty("--px-value-weight", String(VALUE_WEIGHT));
+    const loads = [document.fonts.load('700 100px "Roboto Flex"')];
+    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Flex"`));
+    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Flex Compact"`));
+    await Promise.all(loads);
     await document.fonts.ready;
 
     const payload = sanitize(t.html, photos.length);
@@ -604,6 +690,8 @@
 
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
+    let tti = null;
+    for (const el of Array.from(sheet.querySelectorAll(".tti"))) tti = fitTti(el, v, pixel.tti);
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
     let qr = null;
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
@@ -617,12 +705,14 @@
       }
     }
 
+    snapPixelText(sheet);
+
     const height = Math.ceil(sheet.getBoundingClientRect().height);
     sheet.style.height = `${height}px`;
     html.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
     const result = { width: dots, height };
-    window.facsimile.last = { result, fits: fits.filter(Boolean), qr };
+    window.facsimile.last = { result, fits: fits.filter(Boolean), qr, pixel, tti };
     const handler = window.webkit?.messageHandlers?.facsimile;
     if (handler) handler.postMessage(result);
     if (window.parent !== window)
@@ -630,7 +720,7 @@
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, formatLink, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, pixelSize, pixelSizes, formatNumber, formatLink, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

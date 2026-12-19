@@ -65,6 +65,35 @@ Not verified: the filter in a `WKWebView` on an iPhone. The machine
 thresholds its capture as well, so a web view that ignores the filter still
 prints 1-bit, with rougher letterforms.
 
+## Small type
+
+Small type is set in Integer Flex and Integer Flex Compact
+(`fonts/IntegerFlex-VF.woff2`, `fonts/IntegerFlexCompact-VF.woff2`, built by
+arfct/integer at commit `54116b4` from Roboto Flex; license in
+`fonts/OFL-IntegerFlex.txt`). Each is a variable font with a stepped `opsz`
+axis holding one bitmap drawing per whole pixel size from 7 to 26, and a
+`wght` axis with Regular (400), Medium (500) and Bold (700).
+
+A drawing prints as its exact bitmap when the font size is a whole number of
+dots, `font-optical-sizing` is `auto`, and its text starts on a whole dot.
+`render()` sets one size per role and head as custom properties on the root:
+`--px-tti-size`, `--px-value-size`, `--px-text-size`, `--px-row-size` and
+`--px-label-size`. A size is the role's board size times `dots / 384`, rounded
+down and kept within 7 to 26 (`window.facsimile.pixelSize(board, dots)`), with
+the agreed exceptions in `PIXEL_AGREED`; `window.facsimile.pixelSizes(dots)`
+returns all five. After layout, `render()` moves each element whose text is
+Integer Flex by the fraction of a dot its text is off, across and down.
+`window.facsimile.last.pixel` holds the sizes for the sheet just drawn and
+`.tti` the TTI line's size and text.
+
+The rules for these roles turn off smoothing, kerning, synthetic bold and
+tracking other than whole dots. Rendered through this page at 360, 384, 512
+and 576 dots, every Integer Flex character of every form matches its source
+bitmap dot for dot in Chromium, in WebKit, and in WebKit captured at 3x with
+smoothing off and reduced 3 by 3 (2026-12-19). With smoothing on, as iOS
+draws, sizes 11, 13, 17, 22 and 25 are not exact. At 192 two characters are
+not exact; 192 is not a product head.
+
 ## Fitted lines
 
 Solved in the page as in `docs/design/cover-sheets.md`: bisect

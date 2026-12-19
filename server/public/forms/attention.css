@@ -1,17 +1,21 @@
-/* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends. */
+/* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends, Integer
+   Flex Bold at label size, tracked a third of the size in whole dots. */
 #sheet[data-form="attention"] .attn-row {
   display: flex;
   justify-content: space-between;
-  font-family: var(--flex);
-  font-weight: 900;
-  font-size: calc(11 * var(--d));
-  font-variation-settings: "opsz" 11;
-  letter-spacing: 0.2em;
+  font-family: var(--px);
+  font-weight: var(--px-bold);
+  font-size: var(--px-label-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
+  font-optical-sizing: auto;
+  letter-spacing: round(down, calc(var(--px-label-size) / 3), 1px);
   line-height: round(calc(13 * var(--d)), 1px);
   white-space: pre;
 }
 #sheet[data-form="attention"] .attn-row > :last-child {
-  margin-right: -0.2em;
+  margin-right: calc(-1 * round(down, calc(var(--px-label-size) / 3), 1px));
 }
 #sheet[data-form="attention"] .details {
   display: flex;

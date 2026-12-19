@@ -189,17 +189,23 @@ depend on its height: the name's line is 109 dots tall for `JO` and 37 for
 
 ### Live text
 
-Roboto Mono's advance is 0.6 of its size, so mono budgets are exact.
+Integer Flex is proportional, so budgets are in dots, measured at 384 dots
+([Type](cover-sheets.md#type)). An upper-case letter averages 8.0 dots in Bold
+10, 8.7 in Regular 13 and 10.2 in Medium 15.
 
-| Text | Size | Budget | Longest on the board |
+The Bold 10 budgets stand while those roles print in Regular
+([Type](cover-sheets.md#type)); Regular is narrower than Bold at 10 for every ASCII character except `_`.
+
+| Text | Size at 384 | Budget | Longest on the board |
 |---|---|---|---|
-| Message | 13 | 47 characters a line, wrapped on spaces | 71 characters, two lines |
-| Value beside `RE` | 15 | 38 characters, with the label at its size on the board | `DINNER AT OURS`, 14 |
-| Footer caption | 10 after the [smallest-size rule](cover-sheets.md#smallest-size) | 61 characters | 43 on `01`, at size 8 |
-| Sender's link | 10, Bold | 61 characters a line; a longer link breaks after the handle | 42 for `MARGOT`, 68 for a 32-letter name |
-| Check label | 10 | 168 dots: half the width less the box and its gap | `READ AND PASS ON`, 16 characters, 99 dots |
-| Notice | 9 on the board | One line of 368 dots | `FROM MARGOT. 03 PAGES. PASS IT ON WHEN READ.`, 44 characters, 251 dots |
-| Label | 9 on the board | One or two words | `REPLY REQUESTED BY`, 18 characters |
+| TTI line | Compact Regular 17 | 368 dots, then one size smaller | The sample line, 59 characters, 365 dots |
+| Message | Regular 13 | 368 dots a line, wrapped on spaces | 71 characters, 420 dots, two lines |
+| Value beside `RE` | Medium 15 | 344 dots, from 28 to 372 | `DINNER AT OURS`, 125 dots |
+| Footer caption | Bold 10 | 368 dots | `END OF COVER / PAGE 01 OF 03`, 173 dots |
+| Sender's link | Bold 10 | 368 dots a line; a longer link breaks after the handle | 42 characters for `MARGOT`, 294 dots |
+| Check label | Bold 10 | 168 dots: half the width less the box and its gap | `READ AND PASS ON`, 113 dots |
+| Notice | Bold 10 | One line of 360 dots | `FROM MARGOT. 03 PAGES. PASS IT ON WHEN READ.`, 298 dots |
+| Label | Bold 10 | One or two words | `REPLY REQUESTED BY`, 126 dots |
 
 Check labels are two to four words, and the set on one sheet is parallel:
 four that start `READ AND`, or four states of one errand. Four boxes is the
@@ -285,6 +291,6 @@ Also open:
 - **Rules 3 to 5 under Register** are my reading of the board, not something Nicholas stated. The board is consistent with them.
 - **Name length.** Nothing limits a display name. `JO` and `MARGOT AND BARTHOLOMEW` both fit badly. A limit, or a second layout for short and long names, is not decided.
 - **Overlong written text.** What happens to an `RE` line past 38 characters, or a message past the sheet's length, is not decided: wrap, shrink or refuse.
-- **Characters outside A to Z.** No accented, non-Latin or emoji text has been set. Whether Roboto Flex and Roboto Mono cover what senders type was not checked.
+- **Characters outside A to Z.** No accented, non-Latin or emoji text has been set. Integer Flex covers U+0020 to U+007E and most of Latin-1; it has no ¤, §, ª, soft hyphen, ¯, ², ³, ¹, º, ¼, ½ or ¾. Whether Roboto Flex covers what senders type was not checked.
 - **Who ticks the boxes.** Issue #1 gives the cover page a row of check boxes without saying whether the sender picks them.
 - **Languages.** Everything here is English.

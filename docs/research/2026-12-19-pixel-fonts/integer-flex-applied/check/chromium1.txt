@@ -1,0 +1,5 @@
+chromium1 192: 2777 chars, 2771 exact, 2 off; moved a dot 27, no glyph (skipped) 5, pen off a whole dot 55, outside capture 4; largest pen fraction 0.5000
+chromium1 360: 2855 chars, 2855 exact, 0 off; no glyph (skipped) 5; largest pen fraction 0.0000
+chromium1 384: 2855 chars, 2855 exact, 0 off; pen off a whole dot 862, no glyph (skipped) 5; largest pen fraction 0.0312
+chromium1 512: 2855 chars, 2855 exact, 0 off; pen off a whole dot 1063, no glyph (skipped) 5; largest pen fraction 0.0312
+chromium1 576: 2855 chars, 2855 exact, 0 off; pen off a whole dot 534, no glyph (skipped) 5; largest pen fraction 0.0312
