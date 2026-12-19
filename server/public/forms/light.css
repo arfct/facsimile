@@ -1,5 +1,5 @@
 /* 04 Light: Roboto Flex Light for the fitted lines and Regular 16 for the
-   message; the kicker is Integer Flex at label size and the rows at table row
+   message; the kicker is Integer Roboto Flex at label size and the rows at table row
    size, in Regular, this sheet's lighter weight. Gaps of 28 and 32 are this
    sheet's own. */
 #sheet[data-form="light"] .g28 {
@@ -8,7 +8,7 @@
 #sheet[data-form="light"] .g32 {
   height: round(calc(32 * var(--d)), 1px);
 }
-/* Kicker: Integer Flex Regular at label size, tracked a third of the size. */
+/* Kicker: Integer Roboto Flex Regular at label size, tracked a third of the size. */
 #sheet[data-form="light"] .kicker-light {
   font-family: var(--px);
   font-weight: 400;
@@ -21,7 +21,7 @@
   line-height: round(calc(11 * var(--d)), 1px);
   white-space: pre;
 }
-/* Rows: label in the label column, value at content x, Integer Flex Regular
+/* Rows: label in the label column, value at content x, Integer Roboto Flex Regular
    at table row size, 22 high. */
 #sheet[data-form="light"] .row {
   display: flex;

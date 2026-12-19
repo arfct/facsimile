@@ -1,12 +1,12 @@
-Integer Flex (IntegerFlex-VF.woff2) and Integer Flex Compact
-(IntegerFlexCompact-VF.woff2) are bitmap drawings made by the Integer pipeline
-(github.com/arfct/integer, branch integer-flex, commit 54116b4) from Roboto
+Integer Roboto Flex (IntegerRobotoFlex-VF.woff2) and Integer Roboto Flex Compact
+(IntegerRobotoFlexCompact-VF.woff2) are bitmap drawings made by the Integer
+pipeline (github.com/arfct/integer, commit e8ed83f on main) from Roboto
 Flex 3.200, and are distributed under the SIL Open Font License 1.1 below.
 Roboto Flex declares no Reserved Font Name.
 
 sha256:
-f765f435e2adc20fc759f3628e3d52fb212fbc418aa3359aa3b3fe9bdd6e1aec  IntegerFlex-VF.woff2
-9d1b0ee6b542adb545883168df72cd396972f16aaab81a9899e5ce7789c7b5fc  IntegerFlexCompact-VF.woff2
+de332ae58e908ce968ca9efdae85653de7e55129398aa0597fa6080a5b2e77d7  IntegerRobotoFlex-VF.woff2
+29d15edbada394d5850c9b09fa2950991d0cc22c5095c8aa9a5c3786a9eb41e1  IntegerRobotoFlexCompact-VF.woff2
 
 Copyright 2017 The Roboto Flex Project Authors (https://github.com/TypeNetwork/Roboto-Flex)
 

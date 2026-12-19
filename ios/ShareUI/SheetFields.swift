@@ -24,7 +24,7 @@ struct SheetFields: Codable, Equatable, Sendable {
         var weight: Int
         /// Roboto Mono; otherwise Roboto Flex.
         var mono: Bool
-        /// The size in whole dots when the slot is set in Integer Flex; then
+        /// The size in whole dots when the slot is set in Integer Roboto Flex; then
         /// `size` is that number and the drawing is the one for that grid.
         var pixel: Int?
         /// White text, on a black band.
@@ -70,7 +70,7 @@ struct SheetFields: Codable, Equatable, Sendable {
     /// Each place the recipient's name or number prints.
     var to: [Box] = []
 
-    /// The whole-dot sizes Integer Flex has a drawing for.
+    /// The whole-dot sizes Integer Roboto Flex has a drawing for.
     static let pixelSizes = 7...26
     /// Sizes agreed per head where they differ from the rule, by board size.
     static let pixelAgreed: [Int: [Int: Int]] = [576: [13: 20]]
@@ -84,7 +84,7 @@ struct SheetFields: Codable, Equatable, Sendable {
         return min(pixelSizes.upperBound, max(pixelSizes.lowerBound, px))
     }
 
-    /// The message as every sheet's base stylesheet sets it: Integer Flex
+    /// The message as every sheet's base stylesheet sets it: Integer Roboto Flex
     /// Regular 13 on 20.
     static let messageStyle = TextStyle(size: 13, line: 20, weight: 400, mono: false, pixel: 13, white: false, align: "left", upper: false)
     /// An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24.
@@ -163,7 +163,7 @@ struct SheetFields: Codable, Equatable, Sendable {
         size, line: parseFloat(s.lineHeight) || size * 1.2,
         weight: parseInt(s.fontWeight, 10) || 400,
         mono: /mono/i.test(s.fontFamily),
-        pixel: /Integer Flex(?! Compact)/.test(s.fontFamily) ? Math.round(size) : undefined,
+        pixel: /Integer Roboto Flex(?! Compact)/.test(s.fontFamily) ? Math.round(size) : undefined,
         white: /^rgba?\\(\\s*255,\\s*255,\\s*255/.test(s.color),
         align: ["center", "right", "end"].includes(s.textAlign) ? (s.textAlign === "center" ? "center" : "right") : "left",
         upper: s.textTransform === "uppercase",

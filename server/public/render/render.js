@@ -196,7 +196,7 @@
 
   // ---------------------------------------------------------------- pixel type
 
-  // Small type is Integer Flex and Integer Flex Compact: variable fonts with
+  // Small type is Integer Roboto Flex and Integer Roboto Flex Compact: variable fonts with
   // one bitmap drawing per whole pixel size from 7 to 26 (the stepped `opsz`
   // axis, picked by `font-optical-sizing: auto`) in Regular, Medium and Bold
   // (`wght` 400, 500, 700). A font pixel is a dot when the font size is a
@@ -249,13 +249,13 @@
     return { size: Math.max(PIXEL_MIN, size - 1), text: el.textContent };
   }
 
-  // Moves each element whose own text is set in Integer Flex so its first
+  // Moves each element whose own text is set in Integer Roboto Flex so its first
   // line starts on a whole dot, across and down. Centred text, half-leading
   // and flex centring can each leave half a dot.
   function snapPixelText(sheet) {
     const range = document.createRange();
     for (const el of Array.from(sheet.querySelectorAll("*"))) {
-      if (!/Integer Flex/.test(getComputedStyle(el).fontFamily)) continue;
+      if (!/Integer Roboto Flex/.test(getComputedStyle(el).fontFamily)) continue;
       const t = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.data.trim());
       if (!t) continue;
       // From the first letter to the end of the node: WebKit snaps the box of
@@ -674,8 +674,8 @@
     for (const [role, px] of Object.entries(pixel)) html.style.setProperty(`--px-${role}-size`, `${px}px`);
     html.style.setProperty("--px-value-weight", String(VALUE_WEIGHT));
     const loads = [document.fonts.load('700 100px "Roboto Flex"')];
-    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Flex"`));
-    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Flex Compact"`));
+    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Roboto Flex"`));
+    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Roboto Flex Compact"`));
     await Promise.all(loads);
     await document.fonts.ready;
 

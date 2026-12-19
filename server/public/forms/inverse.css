@@ -1,4 +1,4 @@
-/* 07 Inverse block. Kicker: Integer Flex Bold at label size, tracked a third
+/* 07 Inverse block. Kicker: Integer Roboto Flex Bold at label size, tracked a third
    of the size in whole dots, white. */
 #sheet[data-form="inverse"] .band-kicker {
   font-family: var(--px);
@@ -13,7 +13,7 @@
   white-space: pre;
 }
 /* The band's last line: sender on the left, page count on the right, Integer
-   Flex Bold at table row size. */
+   Roboto Flex Bold at table row size. */
 #sheet[data-form="inverse"] .band-row {
   display: flex;
   justify-content: space-between;

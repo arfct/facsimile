@@ -189,7 +189,7 @@ depend on its height: the name's line is 109 dots tall for `JO` and 37 for
 
 ### Live text
 
-Integer Flex is proportional, so budgets are in dots, measured at 384 dots
+Integer Roboto Flex is proportional, so budgets are in dots, measured at 384 dots
 ([Type](cover-sheets.md#type)). An upper-case letter averages 8.0 dots in Bold
 10, 8.7 in Regular 13 and 10.2 in Medium 15.
 
@@ -291,6 +291,6 @@ Also open:
 - **Rules 3 to 5 under Register** are my reading of the board, not something Nicholas stated. The board is consistent with them.
 - **Name length.** Nothing limits a display name. `JO` and `MARGOT AND BARTHOLOMEW` both fit badly. A limit, or a second layout for short and long names, is not decided.
 - **Overlong written text.** What happens to an `RE` line past 38 characters, or a message past the sheet's length, is not decided: wrap, shrink or refuse.
-- **Characters outside A to Z.** No accented, non-Latin or emoji text has been set. Integer Flex covers U+0020 to U+007E and most of Latin-1; it has no ¤, §, ª, soft hyphen, ¯, ², ³, ¹, º, ¼, ½ or ¾. Whether Roboto Flex covers what senders type was not checked.
+- **Characters outside A to Z.** No accented, non-Latin or emoji text has been set. Integer Roboto Flex covers U+0020 to U+007E and most of Latin-1; it has no ¤, §, ª, soft hyphen, ¯, ², ³, ¹, º, ¼, ½ or ¾. Whether Roboto Flex covers what senders type was not checked.
 - **Who ticks the boxes.** Issue #1 gives the cover page a row of check boxes without saying whether the sender picks them.
 - **Languages.** Everything here is English.

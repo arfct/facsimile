@@ -9,8 +9,8 @@
  * to whole device dots with round() so rules and boxes stay sharp when
  * dots / 192 is not a whole number.
  *
- * Small type is set in Integer Flex (labels, values, the message, table rows)
- * and Integer Flex Compact (the TTI line): variable fonts with one bitmap
+ * Small type is set in Integer Roboto Flex (labels, values, the message, table rows)
+ * and Integer Roboto Flex Compact (the TTI line): variable fonts with one bitmap
  * drawing per whole pixel size from 7 to 26, picked by the stepped `opsz`
  * axis with `font-optical-sizing: auto`, in Regular, Medium and Bold (`wght`
  * 400, 500, 700). A drawing prints as its bitmap when the font size is a
@@ -33,15 +33,15 @@
 }
 
 @font-face {
-  font-family: "Integer Flex";
-  src: url("../fonts/IntegerFlex-VF.woff2") format("woff2");
+  font-family: "Integer Roboto Flex";
+  src: url("../fonts/IntegerRobotoFlex-VF.woff2") format("woff2");
   font-weight: 400 800;
   font-display: block;
 }
 
 @font-face {
-  font-family: "Integer Flex Compact";
-  src: url("../fonts/IntegerFlexCompact-VF.woff2") format("woff2");
+  font-family: "Integer Roboto Flex Compact";
+  src: url("../fonts/IntegerRobotoFlexCompact-VF.woff2") format("woff2");
   font-weight: 400 800;
   font-display: block;
 }
@@ -58,15 +58,15 @@
   --dots: 384px;
   --flex: "Roboto Flex", sans-serif;
   --mono: "Roboto Mono", monospace;
-  --px: "Integer Flex", monospace;
-  --px-compact: "Integer Flex Compact", monospace;
+  --px: "Integer Roboto Flex", monospace;
+  --px-compact: "Integer Roboto Flex Compact", monospace;
   --px-tti-size: 17px;
   --px-value-size: 15px;
   --px-value-weight: 500;
   --px-text-size: 13px;
   --px-row-size: 11px;
   --px-label-size: 10px;
-  /* Integer Flex Bold is not ready for print; the Bold roles use Regular
+  /* Integer Roboto Flex Bold is not ready for print; the Bold roles use Regular
      until it is. Set 700 to restore Bold. */
   --px-bold: 400;
 }
@@ -173,7 +173,7 @@ body {
   background: #000;
 }
 
-/* Every role set in Integer Flex: no smoothing, kerning or synthetic bold,
+/* Every role set in Integer Roboto Flex: no smoothing, kerning or synthetic bold,
    and the drawing for the font size picked by optical sizing, so the outlines
    print as their pixels. */
 .tti,
@@ -199,7 +199,7 @@ body {
   text-rendering: optimizeSpeed;
 }
 
-/* TTI line: Integer Flex Compact Regular, one line. render.js steps it down a
+/* TTI line: Integer Roboto Flex Compact Regular, one line. render.js steps it down a
    grid when it is too wide, then closes the gaps and shortens the sender's name. */
 .tti {
   font-family: var(--px-compact);
@@ -238,7 +238,7 @@ body {
   overflow: hidden;
 }
 
-/* Label: Integer Flex Bold, label size. */
+/* Label: Integer Roboto Flex Bold, label size. */
 .label {
   font-family: var(--px);
   font-weight: var(--px-bold);
@@ -248,7 +248,7 @@ body {
   line-height: 1;
 }
 
-/* Value: Integer Flex Medium, value size. */
+/* Value: Integer Roboto Flex Medium, value size. */
 .value {
   font-family: var(--px);
   font-weight: var(--px-value-weight);
@@ -325,7 +325,7 @@ body {
   text-transform: uppercase;
 }
 
-/* Kicker: Integer Flex Bold, label size, tracked a third of the size in
+/* Kicker: Integer Roboto Flex Bold, label size, tracked a third of the size in
    whole dots, centred. */
 .kicker {
   font-family: var(--px);
@@ -338,7 +338,7 @@ body {
   white-space: pre;
 }
 
-/* Notice: Integer Flex Bold, label size. */
+/* Notice: Integer Roboto Flex Bold, label size. */
 .notice {
   font-family: var(--px);
   font-weight: var(--px-bold);
@@ -347,7 +347,7 @@ body {
   text-transform: uppercase;
 }
 
-/* A line of Integer Flex Regular at table row size, centred, as under the stamp. */
+/* A line of Integer Roboto Flex Regular at table row size, centred, as under the stamp. */
 .mono-line {
   font-family: var(--px);
   font-weight: 400;
@@ -367,7 +367,7 @@ body {
 }
 
 /* Cell label and cell value: a label stacked over a value (02, 08). Cell label
-   Integer Flex Bold at label size; value Integer Flex Medium at value size. */
+   Integer Roboto Flex Bold at label size; value Integer Roboto Flex Medium at value size. */
 .cell-label {
   font-family: var(--px);
   font-weight: var(--px-bold);
@@ -387,7 +387,7 @@ body {
 }
 
 /* Table row: a key in the label column and a value at content x, Integer
-   Flex at table row size, the value in Bold, 21 high (06, 09). */
+   Roboto Flex at table row size, the value in Bold, 21 high (06, 09). */
 .trow {
   display: flex;
   align-items: center;
@@ -431,7 +431,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Footer caption: Integer Flex Bold, label size, centred. */
+/* Footer caption: Integer Roboto Flex Bold, label size, centred. */
 .caption {
   font-family: var(--px);
   font-weight: var(--px-bold);
@@ -441,7 +441,7 @@ body {
   white-space: pre;
 }
 
-/* The message: Integer Flex Regular on 20, sentence case. Headings stay in
+/* The message: Integer Roboto Flex Regular on 20, sentence case. Headings stay in
    Roboto Flex. */
 .message {
   font-family: var(--px);

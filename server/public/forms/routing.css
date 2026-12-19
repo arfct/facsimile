@@ -3,8 +3,8 @@
   padding: round(calc(9 * var(--d)), 1px) round(calc(12 * var(--d)), 1px);
 }
 /* Route row: 29 high, a 13-dot check box, the name 8 to its
-   right, INITIAL ______ on the right. The name is Integer Flex at value size, INITIAL
-   Integer Flex at label size. */
+   right, INITIAL ______ on the right. The name is Integer Roboto Flex at value size, INITIAL
+   Integer Roboto Flex at label size. */
 #sheet[data-form="routing"] .route {
   display: flex;
   align-items: center;

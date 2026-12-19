@@ -441,12 +441,12 @@ private fun SheetOverlays(fields: SheetFields, part: SheetFields.Part, headed: B
 private fun SheetFields.TextStyle.compose(s: Float): TextStyle {
     val w = weight.coerceIn(100, if (mono) 700 else 1000)
     val family = remember(mono, w, pixel) {
-        // Integer Flex: the drawing for a size is picked by `opsz` set to that
+        // Integer Roboto Flex: the drawing for a size is picked by `opsz` set to that
         // size in dots, whatever the pixels on screen; Bold is `wght` 700.
         pixel?.let {
             return@remember FontFamily(
                 Font(
-                    R.font.integer_flex,
+                    R.font.integer_roboto_flex,
                     FontWeight(w),
                     variationSettings = FontVariation.Settings(FontVariation.Setting("opsz", it.toFloat()), FontVariation.weight(w)),
                 ),
