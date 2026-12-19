@@ -1,5 +1,5 @@
 /* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends, Integer
-   Flex Bold at label size, tracked a third of the size in whole dots. */
+   Roboto Flex Bold at label size, tracked a third of the size in whole dots. */
 #sheet[data-form="attention"] .attn-row {
   display: flex;
   justify-content: space-between;

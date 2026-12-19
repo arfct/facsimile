@@ -9,7 +9,7 @@
   color: #fff;
   white-space: pre;
 }
-/* Both ends in Integer Flex Bold at label size. */
+/* Both ends in Integer Roboto Flex Bold at label size. */
 #sheet[data-form="count"] .report-head > * {
   font-family: var(--px);
   font-weight: var(--px-bold);

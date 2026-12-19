@@ -12,13 +12,13 @@ enum ComposeField: Hashable {
 /// The renderer's typefaces, for the fields set over a drawn sheet.
 @MainActor
 enum SheetFont {
-    /// Registers the bundled Roboto Mono, Roboto Flex, Integer Flex and Integer
-    /// Flex Compact once. False when any is missing; the fields then use the
+    /// Registers the bundled Roboto Mono, Roboto Flex, Integer Roboto Flex and Integer
+    /// Roboto Flex Compact once. False when any is missing; the fields then use the
     /// system's faces.
     static let registered: Bool = {
         guard let folder = FaxRenderer.publicFolder?.appendingPathComponent("fonts") else { return false }
         var all = true
-        for name in ["RobotoMono", "RobotoFlex", "IntegerFlex-VF", "IntegerFlexCompact-VF"] {
+        for name in ["RobotoMono", "RobotoFlex", "IntegerRobotoFlex-VF", "IntegerRobotoFlexCompact-VF"] {
             let url = folder.appendingPathComponent("\(name).woff2") as CFURL
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url, .process, &error) {
@@ -47,7 +47,7 @@ enum SheetFont {
             // The drawing for a size is picked by `opsz` set to that size in
             // dots, whatever the points on screen; Bold is `wght` 700.
             let descriptor = UIFontDescriptor(fontAttributes: [
-                .family: "Integer Flex",
+                .family: "Integer Roboto Flex",
                 UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [opsz: px, wght: style.weight],
             ])
             return UIFont(descriptor: descriptor, size: size)
