@@ -698,8 +698,11 @@
     const live = sheet.clientWidth - Number.parseFloat(getComputedStyle(sheet).paddingLeft) * 2;
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
+      // A photo is the message's width, which is less than the live width
+      // where the message starts at content x or sits in a cell.
+      const width = Math.min(live, img.closest(".message")?.clientWidth || live);
       try {
-        await drawPhoto(img, url, live);
+        await drawPhoto(img, url, width);
       } catch {
         img.remove();
       }

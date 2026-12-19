@@ -59,9 +59,52 @@ one dot at every scale. The 3-dot and 6-dot rules scale with the sheet.
 - The live width is 368. Every full-width part is 368 wide.
 - Nothing is positioned by hand. Space between parts is a gap from the scale below.
 - A sheet opens with the TTI line and closes with the resolution chart and the footer caption. `04 Light` omits the chart; it is the only sheet that does.
+- No rule is drawn under the TTI line. Where the masthead or the message follows the TTI line directly, the gap is 16 (`01`, `05`, `06`, `12` and the plain sheet). Before 2026-12-19 those sheets drew a 1-dot rule (`01`, `06`, plain) or a 3-dot rule (`05`, `12`) 8 under the TTI line; Nicholas asked for it to go.
 
 Between those, the usual order is masthead, routing fields, check boxes,
 message. A form may drop any of the four.
+
+### The content column
+
+On a sheet with label and value rows, every line of content starts at one x,
+the content x. Labels sit in the label column, at the left of the live width;
+content starts at the column's right edge.
+
+| Property | Value |
+|---|---|
+| Label column | 64 dots on the board (32 units). `06 Page count` sets 112 (56 units), because its keys are at the row size and `REMOTE MACHINE` is 104 wide. |
+| Gap after a label | 8, the last 8 of the column. A label wider than the column less 8 pushes its own value right. |
+| Content x | The sheet's left padding plus the column, each rounded to whole dots: 72 on the board, 120 on `06`. |
+| Variables | `--label-col` (board dots, on `#sheet`), `--content-col` (whole device dots) and `--label-gap` in `base.css`. A form sets `--label-col` and nothing else. |
+
+Content x by head, in dots from the sheet's left edge:
+
+| Label column | 360 | 384 | 512 | 576 |
+|---|---|---|---|---|
+| 64 | 68 | 72 | 96 | 108 |
+| 112 (`06`) | 113 | 120 | 160 | 180 |
+
+The widest label at 64 is `MESSAGE` on `01`: 53 wide at 384, 68 at 576.
+What starts at content x:
+
+- Field values (`.field`), table row values (`.trow`) and the rows of `04 Light`.
+- Check labels. The check box and its 5 gap hang in the label column, left of content x (`.checks.indent`, `.check.indent`).
+- The message, on `01`, `03`, `04`, `05`, `06`, `07`, `09` and `10` (`.indent`). On `01` the `MESSAGE` label sits in the label column on the message's first baseline (`.labelled`), and the lines to write on start at content x.
+- `RE` on `06`: a label and a value on one baseline, as a field without its rules.
+- A photo in the message is the message's width.
+
+Mastheads, bands, the TTI line, notices, the footer caption, the chart and the
+sender's link stay full width or centred.
+
+Sheets without a content column:
+
+| Sheet | Reason |
+|---|---|
+| `02 Banner and grid` | Cell labels sit over their values, so each cell's label and value already share one x. |
+| `08 Attention slip` | Pairs stack a label over a value at the live width's left edge, as the message does. |
+| `11 Routing slip` | Route rows are a check box and a name; there are no labels. |
+| `12 While you were out` | A message pad: the name and the lines under it are display lines, and `MESSAGE` heads a full-width message. |
+| Plain and bare sheets | No labels. |
 
 ### Gaps
 
@@ -143,7 +186,7 @@ Values are set in Medium. Medium has its own drawing at 15 (384), and at 14,
 | Notice | Integer Flex Bold | Label | 0 | One line of instruction under the fields |
 | Value | Integer Flex Medium | Value | 0 | Beside a label |
 | Cell value | Integer Flex Medium | Value | 0 | Under a cell label |
-| Table row | Integer Flex Regular, value in Bold | Row | 0 | Key on the left, value on the right |
+| Table row | Integer Flex Regular, value in Bold | Row | 0 | Key in the label column, value at content x |
 | Message | Integer Flex Regular | Text on 20 | 0 | The sender's text, sentence case |
 | Footer caption | Integer Flex Bold | Label | 0 | Centred under the chart |
 | Link text line | Integer Flex Bold | Label | 0 | The sender's link under its QR code |
@@ -279,16 +322,16 @@ Every sheet is built from these. Layer names on the board match the names here.
 | **TTI line** | The header a fax machine prints on each page: `12 DEC 2026 09:14   FROM: MARGOT  +1 510 555 0188   P.01/03`. Integer Flex Compact Regular, 17 at 384, stepped down to fit (see [Type](#type)). First on every sheet. The board draws it as a fitted line at size 17, weight 560, `opsz` 30, 368 wide. |
 | **Masthead** | One to three fitted lines. A sheet has one. |
 | **Band** | A black block with 12 padding holding white text or a white fitted line (`02`, `07`, `11`). |
-| **Field** | A label and a value on one baseline, 9 above and 3 below, then a 1-dot rule. |
+| **Field** | A label in the label column and a value at content x, on one baseline, 9 above and 3 below, then a 1-dot rule. |
 | **Cell grid** | A 2-dot box divided by 1-dot lines, each cell a cell label over a cell value (`02`). |
 | **Pair** | A cell label over a cell value with no box (`08`). |
-| **Table row** | A key on the left and a value on the right (`06`, `09`). |
-| **Check box** | An 11-dot square with a 2-dot stroke and a check label 5 to its right. On is solid black. No tick is drawn. Two to a row. |
+| **Table row** | A key in the label column and a value at content x (`06`, `09`). |
+| **Check box** | An 11-dot square with a 2-dot stroke and a check label 5 to its right. On is solid black. No tick is drawn. Two to a row. On a sheet with a content column the label starts at content x and the box hangs in the label column. |
 | **Stamp** | A 2-dot box with 4 padding around a 6-dot box with 12 padding around one fitted line (`10`). Strokes take layout space, so the line's target is 368 less both strokes and both paddings on each side: 320. |
 | **Pages box** | A 2-dot box holding `PAGE` and a fitted `1/3`, 120 wide (`08`). |
 | **Route row** | A 13-dot check box with a name in Integer Flex Medium at the value size, and `INITIAL ______` on the right. The addressee's row is on, in Bold, and reads `YOU ARE HERE` (`11`). |
 | **Hazard stripes** | 368 by 20, diagonal bars. Above and below a masthead (`03`). |
-| **Message** | The sender's text in the message style, full width. |
+| **Message** | The sender's text in the message style, from content x to the right edge on a sheet with a content column, full width otherwise. |
 | **Resolution chart** | 368 by 28: groups of vertical bars 8, 6, 4, 3, 2 and 1 dots wide. It shows on paper what the head resolved. Last but one on every sheet. |
 | **Footer caption** | `END OF COVER  /  PAGE 01 OF 03`, centred, 5 under the chart. |
 | **Sender's link** | The sender's link as a QR code, centred, with the link as text directly under it. Printed only when the reply check box is on (`01`, `10`). See [The sender's link](#the-senders-link). |
@@ -397,6 +440,7 @@ line can be, and how to word a new form are in [`wording.md`](wording.md).
 ## Not verified
 
 - **Nothing has been printed.** Every claim about legibility comes from thresholding Figma's export, not from paper.
+- **The content column and the removed TTI rule are not on the board.** The renderer has them; the Figma board still shows values after their labels, right-aligned table rows and the rule under the TTI line.
 - **The board is not redrawn in Integer Flex.** The renderer sets small type in Integer Flex; the Figma board still shows Roboto Flex and Roboto Mono at 8 to 15.
 - **The TTI line with a long machine name.** The renderer shortens the sender's name to fit (see [Type](#type)). A length limit on the machine name is not decided.
 - **Other scales.** No sheet has been drawn at 3x for a 576-dot head, or at the two scales that aren't whole numbers. Whether the 3-dot and 6-dot rules should scale or stay fixed is a guess until one is.

@@ -19,9 +19,8 @@
   font-synthesis: none;
   font-optical-sizing: auto;
 }
-#sheet[data-form="count"] .g2 {
-  height: round(calc(2 * var(--d)), 1px);
-}
-#sheet[data-form="count"] .re {
-  display: block;
+/* The machine rows' keys are at table row size and REMOTE MACHINE is the
+   widest, so the label column is wider here. */
+#sheet[data-form="count"] {
+  --label-col: 112;
 }

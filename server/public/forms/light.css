@@ -21,13 +21,12 @@
   line-height: round(calc(11 * var(--d)), 1px);
   white-space: pre;
 }
-/* Rows: label on the left, value on the right, Integer Flex Regular at table
-   row size, 22 high. */
+/* Rows: label in the label column, value at content x, Integer Flex Regular
+   at table row size, 22 high. */
 #sheet[data-form="light"] .row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: round(calc(8 * var(--d)), 1px);
+  gap: var(--label-gap);
   height: round(calc(22 * var(--d)), 1px);
   font-family: var(--px);
   font-size: var(--px-row-size);
@@ -40,9 +39,12 @@
   overflow: hidden;
 }
 #sheet[data-form="light"] .row > :first-child {
+  flex: none;
+  min-width: calc(var(--content-col) - var(--label-gap));
   font-weight: 400;
 }
 #sheet[data-form="light"] .row > :last-child {
+  min-width: 0;
   font-weight: 400;
   overflow: hidden;
 }
