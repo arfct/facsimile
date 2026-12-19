@@ -110,6 +110,10 @@ dot, when the font size is a whole number of dots and the text starts on a
 whole dot. A fractional font size prints the wrong drawing. The renderer sets
 no smoothing, no kerning, no synthetic bold and no tracking other than whole
 dots, and it moves each line of Integer Flex text onto whole dots after layout.
+
+No role prints in Bold yet. Integer Flex Bold is not ready for print
+(Nicholas, 2026-12-19), so every role written as Bold below prints in Regular:
+`--px-bold` in `base.css` is 400. Setting it to 700 restores Bold.
 Integer Flex type is not scaled by `--d`.
 
 A role's size at a head is its board size times `dots / 384`, rounded down to
@@ -357,7 +361,7 @@ sheet is as before. Other forms print no link.
 | Wrapping | One line when it fits. A longer link breaks after the handle's `/`, so the name starts the second line. A name too long for its own line breaks anywhere. |
 
 The text line is at the footer caption's size, set in Bold where the caption
-is Regular. A person types this line, so it is set to be read, not to match the
+is Regular, once Bold prints (see [Type](#type)). A person types this line, so it is set to be read, not to match the
 caption. In Roboto Mono Regular, thresholded at 384 dots, `H` read `II`, `T`
 lost its bar and `E` read `L`; that was the reason for Bold.
 

@@ -15,5 +15,5 @@
   height: round(calc(20 * var(--d)), 1px);
 }
 #sheet[data-form="urgent"] .reply-by > span {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }

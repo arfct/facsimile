@@ -193,6 +193,9 @@ Integer Flex is proportional, so budgets are in dots, measured at 384 dots
 ([Type](cover-sheets.md#type)). An upper-case letter averages 8.0 dots in Bold
 10, 8.7 in Regular 13 and 10.2 in Medium 15.
 
+The Bold 10 budgets stand while those roles print in Regular
+([Type](cover-sheets.md#type)); Regular is narrower than Bold at 10 for every ASCII character except `_`.
+
 | Text | Size at 384 | Budget | Longest on the board |
 |---|---|---|---|
 | TTI line | Compact Regular 17 | 368 dots, then one size smaller | The sample line, 59 characters, 365 dots |

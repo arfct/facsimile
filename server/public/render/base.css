@@ -66,6 +66,9 @@
   --px-text-size: 13px;
   --px-row-size: 11px;
   --px-label-size: 10px;
+  /* Integer Flex Bold is not ready for print; the Bold roles use Regular
+     until it is. Set 700 to restore Bold. */
+  --px-bold: 400;
 }
 
 html,
@@ -224,7 +227,7 @@ body {
 /* Label: Integer Flex Bold, label size. */
 .label {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   text-transform: uppercase;
   white-space: pre;
@@ -269,7 +272,7 @@ body {
 }
 .check > span {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   line-height: 1;
   white-space: pre;
@@ -280,7 +283,7 @@ body {
    whole dots, centred. */
 .kicker {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   letter-spacing: round(down, calc(var(--px-label-size) / 3), 1px);
   text-indent: round(down, calc(var(--px-label-size) / 3), 1px);
@@ -292,7 +295,7 @@ body {
 /* Notice: Integer Flex Bold, label size. */
 .notice {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-transform: uppercase;
@@ -321,7 +324,7 @@ body {
    Integer Flex Bold at label size; value Integer Flex Medium at value size. */
 .cell-label {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   line-height: round(calc(11 * var(--d)), 1px);
   text-transform: uppercase;
@@ -353,7 +356,7 @@ body {
   overflow: hidden;
 }
 .trow > :last-child {
-  font-weight: 700;
+  font-weight: var(--px-bold);
   overflow: hidden;
 }
 
@@ -374,7 +377,7 @@ body {
 }
 .link-text {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
@@ -385,7 +388,7 @@ body {
 /* Footer caption: Integer Flex Bold, label size, centred. */
 .caption {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
@@ -434,7 +437,7 @@ body {
 }
 .message b,
 .message strong {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 .message small {
   font-family: var(--px);
@@ -479,7 +482,7 @@ body {
   vertical-align: top;
 }
 .message th {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 .message td:last-child:not(:first-child),
 .message th:last-child:not(:first-child) {

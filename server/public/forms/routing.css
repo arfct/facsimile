@@ -39,7 +39,7 @@
   overflow: hidden;
 }
 #sheet[data-form="routing"] .here .name {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 /* A line to write a name on, on the name's baseline. */
 #sheet[data-form="routing"] .name.blank {
@@ -58,7 +58,7 @@
   line-height: round(calc(12 * var(--d)), 1px);
 }
 #sheet[data-form="routing"] .here .initial {
-  font-weight: 700;
+  font-weight: var(--px-bold);
 }
 #sheet[data-form="routing"] .route .name.blank + .initial {
   margin-left: auto;

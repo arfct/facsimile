@@ -12,7 +12,7 @@
 /* Both ends in Integer Flex Bold at label size. */
 #sheet[data-form="count"] .report-head > * {
   font-family: var(--px);
-  font-weight: 700;
+  font-weight: var(--px-bold);
   font-size: var(--px-label-size);
   -webkit-font-smoothing: none;
   font-kerning: none;
