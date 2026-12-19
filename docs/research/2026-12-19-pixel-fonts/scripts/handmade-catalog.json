@@ -1,0 +1,935 @@
+[
+ {
+  "name": "Terminus 12",
+  "cap": 8,
+  "xh": 6,
+  "h": 12,
+  "asc": 10,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u12n.bdf"
+ },
+ {
+  "name": "Terminus 14",
+  "cap": 10,
+  "xh": 7,
+  "h": 14,
+  "asc": 12,
+  "desc": 2,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u14n.bdf"
+ },
+ {
+  "name": "Terminus 16",
+  "cap": 10,
+  "xh": 7,
+  "h": 16,
+  "asc": 12,
+  "desc": 4,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u16n.bdf"
+ },
+ {
+  "name": "Terminus 18",
+  "cap": 12,
+  "xh": 9,
+  "h": 18,
+  "asc": 15,
+  "desc": 3,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u18n.bdf"
+ },
+ {
+  "name": "Terminus 20",
+  "cap": 13,
+  "xh": 9,
+  "h": 20,
+  "asc": 16,
+  "desc": 4,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u20n.bdf"
+ },
+ {
+  "name": "Terminus 22",
+  "cap": 14,
+  "xh": 10,
+  "h": 22,
+  "asc": 17,
+  "desc": 5,
+  "adv": 11,
+  "prop": false,
+  "advs": [
+   11
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u22n.bdf"
+ },
+ {
+  "name": "Terminus 24",
+  "cap": 15,
+  "xh": 11,
+  "h": 24,
+  "asc": 19,
+  "desc": 5,
+  "adv": 12,
+  "prop": false,
+  "advs": [
+   12
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u24n.bdf"
+ },
+ {
+  "name": "Terminus 12 Bold",
+  "cap": 8,
+  "xh": 6,
+  "h": 12,
+  "asc": 10,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u12b.bdf"
+ },
+ {
+  "name": "Terminus 14 Bold",
+  "cap": 10,
+  "xh": 7,
+  "h": 14,
+  "asc": 12,
+  "desc": 2,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u14b.bdf"
+ },
+ {
+  "name": "Terminus 16 Bold",
+  "cap": 10,
+  "xh": 7,
+  "h": 16,
+  "asc": 12,
+  "desc": 4,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u16b.bdf"
+ },
+ {
+  "name": "Terminus 18 Bold",
+  "cap": 12,
+  "xh": 9,
+  "h": 18,
+  "asc": 15,
+  "desc": 3,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u18b.bdf"
+ },
+ {
+  "name": "Terminus 20 Bold",
+  "cap": 13,
+  "xh": 9,
+  "h": 20,
+  "asc": 16,
+  "desc": 4,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u20b.bdf"
+ },
+ {
+  "name": "Terminus 22 Bold",
+  "cap": 14,
+  "xh": 10,
+  "h": 22,
+  "asc": 17,
+  "desc": 5,
+  "adv": 11,
+  "prop": false,
+  "advs": [
+   11
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u22b.bdf"
+ },
+ {
+  "name": "Terminus 24 Bold",
+  "cap": 15,
+  "xh": 11,
+  "h": 24,
+  "asc": 19,
+  "desc": 5,
+  "adv": 12,
+  "prop": false,
+  "advs": [
+   12
+  ],
+  "fam": "Terminus",
+  "l1": 191,
+  "file": "dl/terminus-font-4.49.1/ter-u24b.bdf"
+ },
+ {
+  "name": "ChiKareGo2",
+  "cap": 9,
+  "xh": 7,
+  "h": 15,
+  "asc": 12,
+  "desc": 3,
+  "adv": 8,
+  "prop": true,
+  "advs": [
+   4,
+   5,
+   8,
+   12
+  ],
+  "fam": "ChiKareGo2",
+  "l1": 175,
+  "file": "ChiKareGo2.ttf"
+ },
+ {
+  "name": "FindersKeepers",
+  "cap": 7,
+  "xh": 5,
+  "h": 13,
+  "asc": 11,
+  "desc": 2,
+  "adv": 6,
+  "prop": true,
+  "advs": [
+   2,
+   3,
+   6,
+   8
+  ],
+  "fam": "FindersKeepers",
+  "l1": 125,
+  "file": "FindersKeepers.ttf"
+ },
+ {
+  "name": "Pixel Operator 8",
+  "cap": 7,
+  "xh": 5,
+  "h": 8,
+  "asc": 7,
+  "desc": 1,
+  "adv": 7,
+  "prop": true,
+  "advs": [
+   5,
+   7,
+   9
+  ],
+  "fam": "Pixel Operator",
+  "l1": 179,
+  "file": "pixop/PixelOperator8.ttf"
+ },
+ {
+  "name": "Pixel Operator 8 Bold",
+  "cap": 7,
+  "xh": 5,
+  "h": 8,
+  "asc": 7,
+  "desc": 1,
+  "adv": 8,
+  "prop": true,
+  "advs": [
+   6,
+   8,
+   9
+  ],
+  "fam": "Pixel Operator",
+  "l1": 179,
+  "file": "pixop/PixelOperator8-Bold.ttf"
+ },
+ {
+  "name": "Pixel Operator 16",
+  "cap": 9,
+  "xh": 7,
+  "h": 16,
+  "asc": 13,
+  "desc": 3,
+  "adv": 7,
+  "prop": true,
+  "advs": [
+   5,
+   7,
+   9
+  ],
+  "fam": "Pixel Operator",
+  "l1": 179,
+  "file": "pixop/PixelOperator.ttf"
+ },
+ {
+  "name": "Pixel Operator 16 Bold",
+  "cap": 9,
+  "xh": 7,
+  "h": 16,
+  "asc": 13,
+  "desc": 3,
+  "adv": 8,
+  "prop": true,
+  "advs": [
+   6,
+   8,
+   9
+  ],
+  "fam": "Pixel Operator",
+  "l1": 179,
+  "file": "pixop/PixelOperator-Bold.ttf"
+ },
+ {
+  "name": "Pixel Operator Mono 16",
+  "cap": 9,
+  "xh": 7,
+  "h": 16,
+  "asc": 13,
+  "desc": 3,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Pixel Operator Mono",
+  "l1": 179,
+  "file": "pixop/PixelOperatorMono.ttf"
+ },
+ {
+  "name": "Galmuri7",
+  "cap": 7,
+  "xh": 5,
+  "h": 10,
+  "asc": 9,
+  "desc": 1,
+  "adv": 5,
+  "prop": true,
+  "advs": [
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri7.bdf"
+ },
+ {
+  "name": "Galmuri9",
+  "cap": 9,
+  "xh": 6,
+  "h": 12,
+  "asc": 11,
+  "desc": 1,
+  "adv": 6,
+  "prop": true,
+  "advs": [
+   2,
+   3,
+   4,
+   6,
+   8
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri9.bdf"
+ },
+ {
+  "name": "Galmuri11",
+  "cap": 11,
+  "xh": 8,
+  "h": 16,
+  "asc": 14,
+  "desc": 2,
+  "adv": 8,
+  "prop": true,
+  "advs": [
+   4,
+   6,
+   8,
+   10
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri11.bdf"
+ },
+ {
+  "name": "Galmuri14",
+  "cap": 14,
+  "xh": 10,
+  "h": 21,
+  "asc": 18,
+  "desc": 3,
+  "adv": 10,
+  "prop": true,
+  "advs": [
+   5,
+   6,
+   10,
+   11
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri14.bdf"
+ },
+ {
+  "name": "Galmuri11-Bold",
+  "cap": 11,
+  "xh": 8,
+  "h": 16,
+  "asc": 14,
+  "desc": 2,
+  "adv": 8,
+  "prop": true,
+  "advs": [
+   3,
+   5,
+   8,
+   10,
+   11,
+   13
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri11-Bold.bdf"
+ },
+ {
+  "name": "Galmuri11-Condensed",
+  "cap": 10,
+  "xh": 7,
+  "h": 16,
+  "asc": 14,
+  "desc": 2,
+  "adv": 5,
+  "prop": true,
+  "advs": [
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "fam": "Galmuri",
+  "l1": 191,
+  "file": "galmuri-x/Galmuri11-Condensed.bdf"
+ },
+ {
+  "name": "Cozette 13",
+  "cap": 8,
+  "xh": 6,
+  "h": 13,
+  "asc": 10,
+  "desc": 3,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Cozette",
+  "l1": 191,
+  "file": "cozette-rel/cozette.bdf"
+ },
+ {
+  "name": "Tamzen 5x9",
+  "cap": 5,
+  "xh": 4,
+  "h": 9,
+  "asc": 7,
+  "desc": 2,
+  "adv": 5,
+  "prop": false,
+  "advs": [
+   5
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen5x9r.bdf"
+ },
+ {
+  "name": "Tamzen 5x9 Bold",
+  "cap": 5,
+  "xh": 4,
+  "h": 9,
+  "asc": 7,
+  "desc": 2,
+  "adv": 5,
+  "prop": false,
+  "advs": [
+   5
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen5x9b.bdf"
+ },
+ {
+  "name": "Tamzen 6x12",
+  "cap": 7,
+  "xh": 5,
+  "h": 12,
+  "asc": 10,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen6x12r.bdf"
+ },
+ {
+  "name": "Tamzen 6x12 Bold",
+  "cap": 7,
+  "xh": 5,
+  "h": 12,
+  "asc": 10,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen6x12b.bdf"
+ },
+ {
+  "name": "Tamzen 7x13",
+  "cap": 7,
+  "xh": 5,
+  "h": 13,
+  "asc": 11,
+  "desc": 2,
+  "adv": 7,
+  "prop": false,
+  "advs": [
+   7
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen7x13r.bdf"
+ },
+ {
+  "name": "Tamzen 7x13 Bold",
+  "cap": 7,
+  "xh": 5,
+  "h": 13,
+  "asc": 11,
+  "desc": 2,
+  "adv": 7,
+  "prop": false,
+  "advs": [
+   7
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen7x13b.bdf"
+ },
+ {
+  "name": "Tamzen 7x14",
+  "cap": 8,
+  "xh": 6,
+  "h": 14,
+  "asc": 11,
+  "desc": 3,
+  "adv": 7,
+  "prop": false,
+  "advs": [
+   7
+  ],
+  "fam": "Tamzen",
+  "l1": 174,
+  "file": "tamzen/bdf/Tamzen7x14r.bdf"
+ },
+ {
+  "name": "Tamzen 7x14 Bold",
+  "cap": 8,
+  "xh": 6,
+  "h": 14,
+  "asc": 11,
+  "desc": 3,
+  "adv": 7,
+  "prop": false,
+  "advs": [
+   7
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen7x14b.bdf"
+ },
+ {
+  "name": "Tamzen 8x15",
+  "cap": 8,
+  "xh": 6,
+  "h": 15,
+  "asc": 12,
+  "desc": 3,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Tamzen",
+  "l1": 174,
+  "file": "tamzen/bdf/Tamzen8x15r.bdf"
+ },
+ {
+  "name": "Tamzen 8x15 Bold",
+  "cap": 8,
+  "xh": 6,
+  "h": 15,
+  "asc": 12,
+  "desc": 3,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen8x15b.bdf"
+ },
+ {
+  "name": "Tamzen 8x16",
+  "cap": 9,
+  "xh": 7,
+  "h": 16,
+  "asc": 12,
+  "desc": 4,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Tamzen",
+  "l1": 174,
+  "file": "tamzen/bdf/Tamzen8x16r.bdf"
+ },
+ {
+  "name": "Tamzen 8x16 Bold",
+  "cap": 9,
+  "xh": 7,
+  "h": 16,
+  "asc": 12,
+  "desc": 4,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen8x16b.bdf"
+ },
+ {
+  "name": "Tamzen 10x20",
+  "cap": 10,
+  "xh": 8,
+  "h": 20,
+  "asc": 14,
+  "desc": 6,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen10x20r.bdf"
+ },
+ {
+  "name": "Tamzen 10x20 Bold",
+  "cap": 10,
+  "xh": 8,
+  "h": 20,
+  "asc": 14,
+  "desc": 6,
+  "adv": 10,
+  "prop": false,
+  "advs": [
+   10
+  ],
+  "fam": "Tamzen",
+  "l1": 175,
+  "file": "tamzen/bdf/Tamzen10x20b.bdf"
+ },
+ {
+  "name": "Gohufont 11",
+  "cap": 8,
+  "xh": 5,
+  "h": 11,
+  "asc": 9,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Gohufont",
+  "l1": 191,
+  "file": "gohufont/gohufont-11.bdf"
+ },
+ {
+  "name": "Gohufont 11 Bold",
+  "cap": 8,
+  "xh": 5,
+  "h": 11,
+  "asc": 9,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Gohufont",
+  "l1": 191,
+  "file": "gohufont/gohufont-11b.bdf"
+ },
+ {
+  "name": "Gohufont 14",
+  "cap": 9,
+  "xh": 7,
+  "h": 14,
+  "asc": 11,
+  "desc": 3,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Gohufont",
+  "l1": 191,
+  "file": "gohufont/gohufont-14.bdf"
+ },
+ {
+  "name": "Gohufont 14 Bold",
+  "cap": 9,
+  "xh": 7,
+  "h": 14,
+  "asc": 11,
+  "desc": 3,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Gohufont",
+  "l1": 191,
+  "file": "gohufont/gohufont-14b.bdf"
+ },
+ {
+  "name": "ProFont 10",
+  "cap": 6,
+  "xh": 4,
+  "h": 10,
+  "asc": 8,
+  "desc": 2,
+  "adv": 5,
+  "prop": false,
+  "advs": [
+   5
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-10.pcf"
+ },
+ {
+  "name": "ProFont 11",
+  "cap": 7,
+  "xh": 5,
+  "h": 11,
+  "asc": 9,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-11.pcf"
+ },
+ {
+  "name": "ProFont 12",
+  "cap": 8,
+  "xh": 5,
+  "h": 12,
+  "asc": 10,
+  "desc": 2,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-12.pcf"
+ },
+ {
+  "name": "ProFont 15",
+  "cap": 9,
+  "xh": 6,
+  "h": 15,
+  "asc": 12,
+  "desc": 3,
+  "adv": 7,
+  "prop": false,
+  "advs": [
+   7
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-15.pcf"
+ },
+ {
+  "name": "ProFont 17",
+  "cap": 11,
+  "xh": 8,
+  "h": 17,
+  "asc": 14,
+  "desc": 3,
+  "adv": 14,
+  "prop": false,
+  "advs": [
+   14
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-17.pcf"
+ },
+ {
+  "name": "ProFont 22",
+  "cap": 14,
+  "xh": 10,
+  "h": 22,
+  "asc": 18,
+  "desc": 4,
+  "adv": 12,
+  "prop": false,
+  "advs": [
+   12
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-22.pcf"
+ },
+ {
+  "name": "ProFont 29",
+  "cap": 19,
+  "xh": 14,
+  "h": 29,
+  "asc": 24,
+  "desc": 5,
+  "adv": 16,
+  "prop": false,
+  "advs": [
+   16
+  ],
+  "fam": "ProFont",
+  "l1": 191,
+  "file": "profontx11/profont-x11/ProFont_r400-29.pcf"
+ },
+ {
+  "name": "Fairfax",
+  "cap": 7,
+  "xh": 5,
+  "h": 12,
+  "asc": 9,
+  "desc": 3,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Fairfax",
+  "l1": 191,
+  "file": "open-relay/Fairfax/Fairfax.ttf"
+ },
+ {
+  "name": "Fairfax Bold",
+  "cap": 7,
+  "xh": 5,
+  "h": 12,
+  "asc": 9,
+  "desc": 3,
+  "adv": 6,
+  "prop": false,
+  "advs": [
+   6
+  ],
+  "fam": "Fairfax",
+  "l1": 191,
+  "file": "open-relay/Fairfax/FairfaxBold.ttf"
+ },
+ {
+  "name": "Unifont 16",
+  "cap": 10,
+  "xh": 8,
+  "h": 16,
+  "asc": 14,
+  "desc": 2,
+  "adv": 8,
+  "prop": false,
+  "advs": [
+   8
+  ],
+  "fam": "Unifont",
+  "l1": 191,
+  "file": "unifont/unifont-18.0.02.bdf"
+ }
+]

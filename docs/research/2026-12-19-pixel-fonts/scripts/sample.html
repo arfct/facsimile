@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:"Roboto Flex";src:url("file:///Users/artifact/Code/facsimile/.worktrees/9-pixel-fonts/server/public/fonts/RobotoFlex.woff2") format("woff2");font-weight:100 1000;font-stretch:25% 151%;font-display:block}
+@font-face{font-family:"Roboto Mono";src:url("file:///Users/artifact/Code/facsimile/.worktrees/9-pixel-fonts/server/public/fonts/RobotoMono.woff2") format("woff2");font-weight:100 700;font-display:block}
+html,body{margin:0;background:#fff;color:#000;text-rendering:geometricPrecision;-webkit-text-size-adjust:none}
+#s{width:calc(384*var(--d));padding:calc(4*var(--d)) calc(8*var(--d));box-sizing:border-box;text-transform:none}
+#s>div{white-space:nowrap;overflow:hidden;margin-bottom:calc(5*var(--d))}
+.tti{font-family:"Roboto Flex";font-weight:500;font-size:calc(17*var(--d));font-variation-settings:"opsz" 30;line-height:calc(14*var(--d))}
+.label{font-family:"Roboto Flex";font-weight:700;font-size:calc(10*var(--d));font-variation-settings:"opsz" 10;letter-spacing:.08em;line-height:calc(12*var(--d))}
+.label span{margin-right:calc(14*var(--d))}
+.notice{font-family:"Roboto Flex";font-weight:700;font-size:calc(10*var(--d));font-variation-settings:"opsz" 10;letter-spacing:.06em;line-height:calc(12*var(--d))}
+.value{font-family:"Roboto Mono";font-weight:500;font-size:calc(15*var(--d));line-height:calc(18*var(--d))}
+.trow{font-family:"Roboto Mono";font-weight:400;font-size:calc(11*var(--d));line-height:calc(14*var(--d))}
+.trow b{font-weight:700}
+.message{font-family:"Roboto Mono";font-weight:400;font-size:calc(13*var(--d));line-height:calc(20*var(--d));white-space:normal!important}
+.caption{font-family:"Roboto Mono";font-weight:400;font-size:calc(10*var(--d));line-height:calc(12*var(--d))}
+</style>
+<div id="s">
+<div class="tti" id="tti">12 DEC 2026 09:14&nbsp;&nbsp;FROM: MARGOT&nbsp;&nbsp;+1 510 555 0188&nbsp;&nbsp;P.01/03</div>
+<div class="label"><span>TO</span><span>FROM</span><span>RE</span><span>URGENT</span></div>
+<div class="notice">READ AND KEEP &nbsp; NO REPLY NEEDED</div>
+<div class="value">MARGOT 12 DEC 2026</div>
+<div class="trow">PAGES <b>01/03</b> &nbsp; 0123456789</div>
+<div class="trow">S5 B8 O0 Il1</div>
+<div class="message">Saturday, 7pm. Bring the good olive oil and nothing else.</div>
+<div class="caption">END OF COVER</div>
+</div>
+<script>
+async function go(dots){
+  document.documentElement.style.setProperty("--d",(dots/384)+"px");
+  await document.fonts.load('500 17px "Roboto Flex"');await document.fonts.load('400 13px "Roboto Mono"');await document.fonts.ready;
+  const el=document.getElementById("tti"),target=368*dots/384;let lo=25,hi=151;
+  const r=document.createRange();r.selectNodeContents(el);
+  for(let i=0;i<20;i++){const m=(lo+hi)/2;el.style.fontStretch=m+"%";if(r.getBoundingClientRect().width>target)hi=m;else lo=m}
+  return {wdth:lo,h:document.getElementById("s").getBoundingClientRect().height,w:r.getBoundingClientRect().width}
+}
+</script>
