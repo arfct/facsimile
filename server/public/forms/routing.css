@@ -3,7 +3,8 @@
   padding: round(calc(9 * var(--d)), 1px) round(calc(12 * var(--d)), 1px);
 }
 /* Route row: 29 high, a 13-dot check box, the name 8 to its
-   right, INITIAL ______ on the right. The name is FxTerm text, INITIAL FxTerm small. */
+   right, INITIAL ______ on the right. The name is Integer Flex at value size, INITIAL
+   Integer Flex at label size. */
 #sheet[data-form="routing"] .route {
   display: flex;
   align-items: center;
@@ -27,12 +28,13 @@
 #sheet[data-form="routing"] .name {
   flex: 1 1 0;
   min-width: 0;
-  font-family: var(--px-text);
-  font-weight: 400;
-  font-size: var(--px-text-size);
+  font-family: var(--px);
+  font-weight: var(--px-value-weight);
+  font-size: var(--px-value-size);
   -webkit-font-smoothing: none;
   font-kerning: none;
   font-synthesis: none;
+  font-optical-sizing: auto;
   line-height: round(calc(17 * var(--d)), 1px);
   overflow: hidden;
 }
@@ -47,11 +49,12 @@
   border-bottom: 1px solid #000;
 }
 #sheet[data-form="routing"] .initial {
-  font-family: var(--px-small);
-  font-size: var(--px-small-size);
+  font-family: var(--px);
+  font-size: var(--px-label-size);
   -webkit-font-smoothing: none;
   font-kerning: none;
   font-synthesis: none;
+  font-optical-sizing: auto;
   line-height: round(calc(12 * var(--d)), 1px);
 }
 #sheet[data-form="routing"] .here .initial {

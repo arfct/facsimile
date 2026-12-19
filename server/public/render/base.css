@@ -9,15 +9,16 @@
  * to whole device dots with round() so rules and boxes stay sharp when
  * dots / 192 is not a whole number.
  *
- * Small type is set in FxTerm, Terminus Font's bitmaps as square-pixel
- * outlines, one family per strike ("FxTerm 12" is the 6 by 12 strike). A
- * strike prints its exact bitmap when the font size is the strike's height
- * times a whole number and the text starts on a whole dot. render.js picks the
- * strike and multiple for each head and sets them in --px-small (labels,
- * captions, check labels, the TTI line), --px-text (the message, cell values)
- * and --px-value (field values), each with a -size. It then moves each pixel
- * text line onto whole dots. Tracking in these roles is 0 or half a cell
- * (0.5ch), which is a whole number of dots. See cover-sheets.md, "Type".
+ * Small type is set in Integer Flex (labels, values, the message, table rows)
+ * and Integer Flex Compact (the TTI line): variable fonts with one bitmap
+ * drawing per whole pixel size from 7 to 26, picked by the stepped `opsz`
+ * axis with `font-optical-sizing: auto`, in Regular, Medium and Bold (`wght`
+ * 400, 500, 700). A drawing prints as its bitmap when the font size is a
+ * whole number of CSS pixels and the text starts on a whole dot. render.js
+ * sets the size of each role for the head in --px-tti-size, --px-value-size,
+ * --px-text-size, --px-row-size and --px-label-size (pixelSize()), then moves
+ * each pixel text line onto whole dots. Tracking in these roles is whole dots.
+ * See cover-sheets.md, "Type".
  *
  * Classes a payload may use (the published list, mirrored in
  * src/allow.json): .center, .right
@@ -32,72 +33,16 @@
 }
 
 @font-face {
-  font-family: "FxTerm 12";
-  src: url("../fonts/FxTerm-12.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Integer Flex";
+  src: url("../fonts/IntegerFlex-VF.woff2") format("woff2");
+  font-weight: 400 800;
   font-display: block;
 }
 
 @font-face {
-  font-family: "FxTerm 12";
-  src: url("../fonts/FxTerm-12-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 14";
-  src: url("../fonts/FxTerm-14.woff2") format("woff2");
-  font-weight: 400;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 14";
-  src: url("../fonts/FxTerm-14-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 18";
-  src: url("../fonts/FxTerm-18.woff2") format("woff2");
-  font-weight: 400;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 18";
-  src: url("../fonts/FxTerm-18-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 20";
-  src: url("../fonts/FxTerm-20.woff2") format("woff2");
-  font-weight: 400;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 20";
-  src: url("../fonts/FxTerm-20-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 24";
-  src: url("../fonts/FxTerm-24.woff2") format("woff2");
-  font-weight: 400;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "FxTerm 24";
-  src: url("../fonts/FxTerm-24-Bold.woff2") format("woff2");
-  font-weight: 700;
+  font-family: "Integer Flex Compact";
+  src: url("../fonts/IntegerFlexCompact-VF.woff2") format("woff2");
+  font-weight: 400 800;
   font-display: block;
 }
 
@@ -113,12 +58,14 @@
   --dots: 384px;
   --flex: "Roboto Flex", sans-serif;
   --mono: "Roboto Mono", monospace;
-  --px-small: "FxTerm 12", monospace;
-  --px-small-size: 12px;
-  --px-text: "FxTerm 14", monospace;
-  --px-text-size: 14px;
-  --px-value: "FxTerm 14", monospace;
-  --px-value-size: 14px;
+  --px: "Integer Flex", monospace;
+  --px-compact: "Integer Flex Compact", monospace;
+  --px-tti-size: 17px;
+  --px-value-size: 15px;
+  --px-value-weight: 500;
+  --px-text-size: 13px;
+  --px-row-size: 11px;
+  --px-label-size: 10px;
 }
 
 html,
@@ -150,7 +97,7 @@ body {
   padding: round(calc(12 * var(--d)), 1px) round(calc(8 * var(--d)), 1px) round(calc(20 * var(--d)), 1px);
   background: #fff;
   color: #000;
-  font-family: var(--px-text);
+  font-family: var(--px);
   font-optical-sizing: none;
   font-kerning: normal;
   text-rendering: geometricPrecision;
@@ -210,8 +157,9 @@ body {
   background: #000;
 }
 
-/* Every role set in FxTerm: no smoothing, kerning, synthetic bold or
-   optical sizing, so the outlines print as their pixels. */
+/* Every role set in Integer Flex: no smoothing, kerning or synthetic bold,
+   and the drawing for the font size picked by optical sizing, so the outlines
+   print as their pixels. */
 .tti,
 .label,
 .value,
@@ -229,17 +177,18 @@ body {
   -moz-osx-font-smoothing: auto;
   font-kerning: none;
   font-synthesis: none;
+  font-optical-sizing: auto;
   font-variation-settings: normal;
   letter-spacing: 0;
   text-rendering: optimizeSpeed;
 }
 
-/* TTI line: FxTerm small Regular, one line. render.js steps it down a strike
-   when it is too wide, and shortens the sender's name at the smallest. */
+/* TTI line: Integer Flex Compact Regular, one line. render.js steps it down a
+   grid when it is too wide, then closes the gaps and shortens the sender's name. */
 .tti {
-  font-family: var(--px-small);
+  font-family: var(--px-compact);
   font-weight: 400;
-  font-size: var(--px-small-size);
+  font-size: var(--px-tti-size);
   line-height: max(round(calc(14 * var(--d)), 1px), 1em);
   white-space: pre;
   overflow: hidden;
@@ -272,20 +221,20 @@ body {
   overflow: hidden;
 }
 
-/* Label: FxTerm small Bold. */
+/* Label: Integer Flex Bold, label size. */
 .label {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 700;
-  font-size: var(--px-small-size);
+  font-size: var(--px-label-size);
   text-transform: uppercase;
   white-space: pre;
   line-height: 1;
 }
 
-/* Value: FxTerm value Regular. */
+/* Value: Integer Flex Medium, value size. */
 .value {
-  font-family: var(--px-value);
-  font-weight: 400;
+  font-family: var(--px);
+  font-weight: var(--px-value-weight);
   font-size: var(--px-value-size);
   line-height: round(calc(20 * var(--d)), 1px);
   text-transform: uppercase;
@@ -319,40 +268,41 @@ body {
   background: #000;
 }
 .check > span {
-  font-family: var(--px-small);
-  font-weight: 400;
-  font-size: var(--px-small-size);
+  font-family: var(--px);
+  font-weight: 700;
+  font-size: var(--px-label-size);
   line-height: 1;
   white-space: pre;
   text-transform: uppercase;
 }
 
-/* Kicker: FxTerm small Bold, a cell of tracking, centred. */
+/* Kicker: Integer Flex Bold, label size, tracked a third of the size in
+   whole dots, centred. */
 .kicker {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 700;
-  font-size: var(--px-small-size);
-  letter-spacing: 1ch;
-  text-indent: 1ch;
+  font-size: var(--px-label-size);
+  letter-spacing: round(down, calc(var(--px-label-size) / 3), 1px);
+  text-indent: round(down, calc(var(--px-label-size) / 3), 1px);
   text-align: center;
   line-height: round(calc(14 * var(--d)), 1px);
   white-space: pre;
 }
 
-/* Notice: FxTerm small Bold. */
+/* Notice: Integer Flex Bold, label size. */
 .notice {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 700;
-  font-size: var(--px-small-size);
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-transform: uppercase;
 }
 
-/* A line of FxTerm small text centred, as under the stamp. */
+/* A line of Integer Flex Regular at table row size, centred, as under the stamp. */
 .mono-line {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: var(--px-small-size);
+  font-size: var(--px-row-size);
   line-height: round(calc(13 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
@@ -368,36 +318,36 @@ body {
 }
 
 /* Cell label and cell value: a label stacked over a value (02, 08). Cell label
-   FxTerm small Bold; value FxTerm text Regular. */
+   Integer Flex Bold at label size; value Integer Flex Medium at value size. */
 .cell-label {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 700;
-  font-size: var(--px-small-size);
+  font-size: var(--px-label-size);
   line-height: round(calc(11 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
 }
 .cell-value {
-  font-family: var(--px-text);
-  font-weight: 400;
-  font-size: var(--px-text-size);
+  font-family: var(--px);
+  font-weight: var(--px-value-weight);
+  font-size: var(--px-value-size);
   line-height: round(calc(18 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
 }
 
-/* Table row: a key on the left and a value on the right, FxTerm small, the
-   value in Bold, 21 high (06, 09). */
+/* Table row: a key on the left and a value on the right, Integer Flex at
+   table row size, the value in Bold, 21 high (06, 09). */
 .trow {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: round(calc(8 * var(--d)), 1px);
   height: round(calc(21 * var(--d)), 1px);
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: var(--px-small-size);
+  font-size: var(--px-row-size);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
@@ -423,29 +373,29 @@ body {
   image-rendering: pixelated;
 }
 .link-text {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 700;
-  font-size: var(--px-small-size);
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* Footer caption: FxTerm small Regular, centred. */
+/* Footer caption: Integer Flex Bold, label size, centred. */
 .caption {
-  font-family: var(--px-small);
-  font-weight: 400;
-  font-size: var(--px-small-size);
+  font-family: var(--px);
+  font-weight: 700;
+  font-size: var(--px-label-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
 }
 
-/* The message: FxTerm text Regular on 20, sentence case. Headings stay in
+/* The message: Integer Flex Regular on 20, sentence case. Headings stay in
    Roboto Flex. */
 .message {
-  font-family: var(--px-text);
+  font-family: var(--px);
   font-weight: 400;
   font-size: var(--px-text-size);
   line-height: round(calc(20 * var(--d)), 1px);
@@ -487,8 +437,8 @@ body {
   font-weight: 700;
 }
 .message small {
-  font-family: var(--px-small);
-  font-size: var(--px-small-size);
+  font-family: var(--px);
+  font-size: var(--px-label-size);
 }
 .message u {
   text-decoration-thickness: 1px;

@@ -43,7 +43,7 @@ data class SheetFields(
         /** `left`, `center` or `right`. */
         val align: String,
         val upper: Boolean,
-        /** The FxTerm strike (its pixel height) when the slot is set in FxTerm; then [size] is that height times a whole number. */
+        /** The size in whole dots when the slot is set in Integer Flex; then [size] is that number and the drawing is the one for that grid. */
         val pixel: Int? = null,
     )
 
@@ -80,29 +80,25 @@ data class SheetFields(
     }
 
     companion object {
-        /** FxTerm's strikes: pixel height to cap height, in font pixels. */
-        val strikes = linkedMapOf(12 to 8, 14 to 10, 18 to 12, 20 to 13, 24 to 15)
+        /** The whole-dot sizes Integer Flex has a drawing for. */
+        val pixelSizes = 7..26
 
-        /** The strike and whole multiple whose cap is nearest [cap] board dots scaled to [dots]; on a tie, the smaller. As render.js `strikeFor`. */
-        fun strike(cap: Double, dots: Double): Pair<Int, Int> {
-            val want = cap * dots / 384
-            var best = Triple(12, 1, Double.MAX_VALUE)
-            var bestCap = 0
-            for (k in 1..8) {
-                for ((px, c) in strikes) {
-                    val got = c * k
-                    val off = kotlin.math.abs(got - want)
-                    if (off < best.third - 1e-9 || (kotlin.math.abs(off - best.third) < 1e-9 && got < bestCap)) {
-                        best = Triple(px, k, off)
-                        bestCap = got
-                    }
-                }
-            }
-            return best.first to best.second
+        /** Sizes agreed per head where they differ from the rule, by board size. */
+        val pixelAgreed = mapOf(576 to mapOf(13 to 20))
+
+        /**
+         * A role's size at a head [dots] wide: its size on the 384-dot board
+         * scaled to the head, rounded down to a whole dot, within the sizes the
+         * font has. As render.js `pixelSize` and `pixelSizes`.
+         */
+        fun pixelSize(board: Int, dots: Int): Int {
+            pixelAgreed[dots]?.get(board)?.let { return it }
+            val px = kotlin.math.floor(board * dots / 384.0 + 1e-9).toInt()
+            return px.coerceIn(pixelSizes.first, pixelSizes.last)
         }
 
-        /** The message as every sheet's base stylesheet sets it: FxTerm 14 on 20. */
-        val messageStyle = TextStyle(size = 14.0, line = 20.0, weight = 400, mono = true, white = false, align = "left", upper = false, pixel = 14)
+        /** The message as every sheet's base stylesheet sets it: Integer Flex Regular 13 on 20. */
+        val messageStyle = TextStyle(size = 13.0, line = 20.0, weight = 400, mono = false, white = false, align = "left", upper = false, pixel = 13)
 
         /** An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24. */
         val headingStyle = TextStyle(size = 20.0, line = 24.0, weight = 800, mono = false, white = false, align = "left", upper = true)
@@ -120,8 +116,8 @@ data class SheetFields(
             val top = (12 * d).roundToInt().toDouble()
             val side = (8 * d).roundToInt().toDouble()
             val bottom = (20 * d).roundToInt().toDouble()
-            val (px, k) = strike(10.0, 384 * d)
-            val style = messageStyle.copy(size = (px * k).toDouble(), line = (messageStyle.line * d).roundToInt().toDouble(), pixel = px)
+            val px = pixelSize(messageStyle.pixel!!, dots)
+            val style = messageStyle.copy(size = px.toDouble(), line = (messageStyle.line * d).roundToInt().toDouble(), pixel = px)
             return SheetFields(
                 width = dots.toDouble(),
                 height = top + bottom,
@@ -186,7 +182,7 @@ data class SheetFields(
                   size, line: parseFloat(s.lineHeight) || size * 1.2,
                   weight: parseInt(s.fontWeight, 10) || 400,
                   mono: /mono/i.test(s.fontFamily),
-                  pixel: Number((/FxTerm (\d+)/.exec(s.fontFamily) || [])[1]) || undefined,
+                  pixel: /Integer Flex(?! Compact)/.test(s.fontFamily) ? Math.round(size) : undefined,
                   white: /^rgba?\(\s*255,\s*255,\s*255/.test(s.color),
                   align: ["center", "right", "end"].includes(s.textAlign) ? (s.textAlign === "center" ? "center" : "right") : "left",
                   upper: s.textTransform === "uppercase",

@@ -67,30 +67,32 @@ prints 1-bit, with rougher letterforms.
 
 ## Small type
 
-Small type is set in FxTerm, Terminus Font 4.49.1 with each bitmap pixel
-drawn as a square outline (`fonts/FxTerm-*.woff2`, built by
-`tools/terminus-webfont.py`, license in `fonts/OFL-FxTerm.txt`). Each strike is
-a family of its own: `FxTerm 12`, `14`, `18`, `20` and `24`, Regular and Bold,
-each covering Latin-1.
+Small type is set in Integer Flex and Integer Flex Compact
+(`fonts/IntegerFlex-VF.woff2`, `fonts/IntegerFlexCompact-VF.woff2`, built by
+arfct/integer at commit `54116b4` from Roboto Flex; license in
+`fonts/OFL-IntegerFlex.txt`). Each is a variable font with a stepped `opsz`
+axis holding one bitmap drawing per whole pixel size from 7 to 26, and a
+`wght` axis with Regular (400), Medium (500) and Bold (700).
 
-A strike prints its exact bitmap when its font size is its pixel height times
-a whole number and its text starts on a whole dot. `render()` picks a strike
-and multiple per head for three roles and sets them as custom properties on
-the root: `--px-small` and `--px-small-size` (labels, check labels, kickers,
-notices, table rows, the caption, the link text, the TTI line), `--px-text`
-(the message, cell values) and `--px-value` (field values). The choice is the
-strike whose cap height is nearest the role's board cap times `dots / 384`;
-`window.facsimile.strikeFor(cap, dots)` returns it. After layout, `render()`
-moves each element whose text is FxTerm by the fraction of a dot its first
-character is off, across and down. `window.facsimile.last.pixel` holds the
-choice for the sheet just drawn and `.tti` the TTI line's strike and text.
+A drawing prints as its exact bitmap when the font size is a whole number of
+dots, `font-optical-sizing` is `auto`, and its text starts on a whole dot.
+`render()` sets one size per role and head as custom properties on the root:
+`--px-tti-size`, `--px-value-size`, `--px-text-size`, `--px-row-size` and
+`--px-label-size`. A size is the role's board size times `dots / 384`, rounded
+down and kept within 7 to 26 (`window.facsimile.pixelSize(board, dots)`), with
+the agreed exceptions in `PIXEL_AGREED`; `window.facsimile.pixelSizes(dots)`
+returns all five. After layout, `render()` moves each element whose text is
+Integer Flex by the fraction of a dot its text is off, across and down.
+`window.facsimile.last.pixel` holds the sizes for the sheet just drawn and
+`.tti` the TTI line's size and text.
 
 The rules for these roles turn off smoothing, kerning, synthetic bold and
-tracking other than whole cells (`ch`). Rendered through this page at 360,
-384, 512 and 576 dots, every FxTerm character of every form matches its
-Terminus bitmap dot for dot in Chromium, in WebKit, and in WebKit captured at
-3x and reduced 3 by 3 like `Threshold.bitmap` on iOS (2026-12-19). At 192 the
-TTI line and some cells are not exact; 192 is not a product head.
+tracking other than whole dots. Rendered through this page at 360, 384, 512
+and 576 dots, every Integer Flex character of every form matches its source
+bitmap dot for dot in Chromium, in WebKit, and in WebKit captured at 3x with
+smoothing off and reduced 3 by 3 (2026-12-19). With smoothing on, as iOS
+draws, sizes 11, 13, 17, 22 and 25 are not exact. At 192 two characters are
+not exact; 192 is not a product head.
 
 ## Fitted lines
 

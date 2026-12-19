@@ -24,8 +24,8 @@ struct SheetFields: Codable, Equatable, Sendable {
         var weight: Int
         /// Roboto Mono; otherwise Roboto Flex.
         var mono: Bool
-        /// The FxTerm strike (its pixel height) when the slot is set in
-        /// FxTerm; then `size` is that height times a whole number.
+        /// The size in whole dots when the slot is set in Integer Flex; then
+        /// `size` is that number and the drawing is the one for that grid.
         var pixel: Int?
         /// White text, on a black band.
         var white: Bool
@@ -38,10 +38,10 @@ struct SheetFields: Codable, Equatable, Sendable {
             var s = self
             s.size *= d
             s.line = (s.line * d).rounded()
-            if let px = pixel, let cap = SheetFields.strikes.first(where: { $0.px == px })?.cap {
-                let st = SheetFields.strike(cap: Double(cap) * (size / Double(px)).rounded(), dots: 384 * d)
-                s.pixel = st.px
-                s.size = Double(st.px * st.k)
+            if let px = pixel {
+                let size = SheetFields.pixelSize(board: px, dots: Int((384 * d).rounded()))
+                s.pixel = size
+                s.size = Double(size)
             }
             return s
         }
@@ -70,28 +70,23 @@ struct SheetFields: Codable, Equatable, Sendable {
     /// Each place the recipient's name or number prints.
     var to: [Box] = []
 
-    /// FxTerm's strikes: pixel height and cap height in font pixels.
-    static let strikes: [(px: Int, cap: Int)] = [(12, 8), (14, 10), (18, 12), (20, 13), (24, 15)]
+    /// The whole-dot sizes Integer Flex has a drawing for.
+    static let pixelSizes = 7...26
+    /// Sizes agreed per head where they differ from the rule, by board size.
+    static let pixelAgreed: [Int: [Int: Int]] = [576: [13: 20]]
 
-    /// The strike and whole multiple whose cap is nearest `cap` board dots
-    /// scaled to `dots`; on a tie, the smaller. As render.js `strikeFor`.
-    static func strike(cap: Double, dots: Double) -> (px: Int, k: Int) {
-        let want = cap * dots / 384
-        var best = (px: 12, k: 1, off: Double.infinity, cap: 0)
-        for k in 1...8 {
-            for s in strikes {
-                let got = s.cap * k
-                let off = abs(Double(got) - want)
-                if off < best.off - 1e-9 || (abs(off - best.off) < 1e-9 && got < best.cap) {
-                    best = (s.px, k, off, got)
-                }
-            }
-        }
-        return (best.px, best.k)
+    /// A role's size at a head `dots` wide: its size on the 384-dot board
+    /// scaled to the head, rounded down to a whole dot, within the sizes the
+    /// font has. As render.js `pixelSize` and `pixelSizes`.
+    static func pixelSize(board: Int, dots: Int) -> Int {
+        if let agreed = pixelAgreed[dots]?[board] { return agreed }
+        let px = Int((Double(board * dots) / 384 + 1e-9).rounded(.down))
+        return min(pixelSizes.upperBound, max(pixelSizes.lowerBound, px))
     }
 
-    /// The message as every sheet's base stylesheet sets it: FxTerm 14 on 20.
-    static let messageStyle = TextStyle(size: 14, line: 20, weight: 400, mono: true, pixel: 14, white: false, align: "left", upper: false)
+    /// The message as every sheet's base stylesheet sets it: Integer Flex
+    /// Regular 13 on 20.
+    static let messageStyle = TextStyle(size: 13, line: 20, weight: 400, mono: false, pixel: 13, white: false, align: "left", upper: false)
     /// An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24.
     static let headingStyle = TextStyle(size: 20, line: 24, weight: 800, mono: false, white: false, align: "left", upper: true)
     /// The gap under that `h1`, and around each photo, in dots.
@@ -168,7 +163,7 @@ struct SheetFields: Codable, Equatable, Sendable {
         size, line: parseFloat(s.lineHeight) || size * 1.2,
         weight: parseInt(s.fontWeight, 10) || 400,
         mono: /mono/i.test(s.fontFamily),
-        pixel: Number((/FxTerm (\\d+)/.exec(s.fontFamily) || [])[1]) || undefined,
+        pixel: /Integer Flex(?! Compact)/.test(s.fontFamily) ? Math.round(size) : undefined,
         white: /^rgba?\\(\\s*255,\\s*255,\\s*255/.test(s.color),
         align: ["center", "right", "end"].includes(s.textAlign) ? (s.textAlign === "center" ? "center" : "right") : "left",
         upper: s.textTransform === "uppercase",

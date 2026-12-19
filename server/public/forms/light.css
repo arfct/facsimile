@@ -1,36 +1,40 @@
 /* 04 Light: Roboto Flex Light for the fitted lines and Regular 16 for the
-   message; the kicker and rows are FxTerm small, as on every sheet. Gaps of 28
-   and 32 are this sheet's own. */
+   message; the kicker is Integer Flex at label size and the rows at table row
+   size, in Regular, this sheet's lighter weight. Gaps of 28 and 32 are this
+   sheet's own. */
 #sheet[data-form="light"] .g28 {
   height: round(calc(28 * var(--d)), 1px);
 }
 #sheet[data-form="light"] .g32 {
   height: round(calc(32 * var(--d)), 1px);
 }
-/* Kicker: FxTerm small Regular, half a cell of tracking. */
+/* Kicker: Integer Flex Regular at label size, tracked a third of the size. */
 #sheet[data-form="light"] .kicker-light {
-  font-family: var(--px-small);
+  font-family: var(--px);
   font-weight: 400;
-  font-size: var(--px-small-size);
+  font-size: var(--px-label-size);
   -webkit-font-smoothing: none;
   font-kerning: none;
   font-synthesis: none;
-  letter-spacing: 0.5ch;
+  font-optical-sizing: auto;
+  letter-spacing: round(down, calc(var(--px-label-size) / 3), 1px);
   line-height: round(calc(11 * var(--d)), 1px);
   white-space: pre;
 }
-/* Rows: label on the left, value on the right, FxTerm small Regular, 22 high. */
+/* Rows: label on the left, value on the right, Integer Flex Regular at table
+   row size, 22 high. */
 #sheet[data-form="light"] .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: round(calc(8 * var(--d)), 1px);
   height: round(calc(22 * var(--d)), 1px);
-  font-family: var(--px-small);
-  font-size: var(--px-small-size);
+  font-family: var(--px);
+  font-size: var(--px-row-size);
   -webkit-font-smoothing: none;
   font-kerning: none;
   font-synthesis: none;
+  font-optical-sizing: auto;
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;

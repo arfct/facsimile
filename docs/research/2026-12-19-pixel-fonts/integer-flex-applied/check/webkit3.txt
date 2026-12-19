@@ -1,0 +1,5 @@
+webkit3 192: 2777 chars, 2771 exact, 2 off; moved a dot 169, pen off a whole dot 1594, no glyph (skipped) 5, outside capture 4; largest pen fraction 0.5000
+webkit3 360: 2855 chars, 2855 exact, 0 off; pen off a whole dot 2266, no glyph (skipped) 5, moved a dot 23; largest pen fraction 0.5000
+webkit3 384: 2855 chars, 2855 exact, 0 off; moved a dot 879, pen off a whole dot 1910, no glyph (skipped) 5; largest pen fraction 0.5000
+webkit3 512: 2855 chars, 2855 exact, 0 off; moved a dot 1447, pen off a whole dot 1097, no glyph (skipped) 5; largest pen fraction 0.0000
+webkit3 576: 2855 chars, 2855 exact, 0 off; moved a dot 665, pen off a whole dot 1616, no glyph (skipped) 5; largest pen fraction 0.5000

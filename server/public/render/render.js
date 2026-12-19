@@ -196,91 +196,72 @@
 
   // ---------------------------------------------------------------- pixel type
 
-  // FxTerm strikes (Terminus Font as square-pixel outlines): pixel height,
-  // cap height and cell width in font pixels. A strike set at its height
-  // times a whole number k prints its bitmap exactly, k dots to a pixel.
-  const STRIKES = [
-    [12, 8, 6],
-    [14, 10, 8],
-    [18, 12, 10],
-    [20, 13, 10],
-    [24, 15, 12],
-  ];
-  // Pixel roles and their cap height on the 384-dot board (cover-sheets.md,
-  // "Type"). A head takes, per role, the strike and multiple whose cap is
-  // nearest the board cap scaled to its width; on a tie, the smaller.
-  const PIXEL_ROLES = { small: 8, text: 10, value: 11 };
+  // Small type is Integer Flex and Integer Flex Compact: variable fonts with
+  // one bitmap drawing per whole pixel size from 7 to 26 (the stepped `opsz`
+  // axis, picked by `font-optical-sizing: auto`) in Regular, Medium and Bold
+  // (`wght` 400, 500, 700). A font pixel is a dot when the font size is a
+  // whole number of CSS pixels and the text starts on a whole dot.
+  const PIXEL_MIN = 7;
+  const PIXEL_MAX = 26;
+  // Pixel roles: size in dots on the 384-dot board (cover-sheets.md, "Type").
+  const PIXEL_ROLES = { tti: 17, value: 15, text: 13, row: 11, label: 10 };
+  // Sizes agreed per head where they differ from the rule in pixelSize().
+  const PIXEL_AGREED = { 576: { text: 20 } };
+  // Values: Medium where Medium has its own drawing at the grid, otherwise the
+  // same drawing as Regular.
+  const VALUE_WEIGHT = 500;
 
-  function strikeFor(cap, dots) {
-    const want = (cap * dots) / BOARD;
-    let best = null;
-    for (let k = 1; k <= 8; k++) {
-      for (const [px, c, cell] of STRIKES) {
-        const got = c * k;
-        const off = Math.abs(got - want);
-        if (!best || off < best.off - 1e-9 || (Math.abs(off - best.off) < 1e-9 && got < best.cap)) {
-          best = { px, k, size: px * k, cap: got, cell: cell * k, off };
-        }
-      }
+  // A role's size at a head `dots` wide: the board size scaled to the head,
+  // rounded down to a whole pixel, within the grids the fonts have.
+  function pixelSize(board, dots) {
+    const px = Math.floor((board * dots) / BOARD + 1e-9);
+    return Math.min(PIXEL_MAX, Math.max(PIXEL_MIN, px));
+  }
+
+  function pixelSizes(dots) {
+    const out = {};
+    for (const [role, board] of Object.entries(PIXEL_ROLES)) {
+      out[role] = PIXEL_AGREED[dots]?.[role] ?? pixelSize(board, dots);
     }
-    return { px: best.px, k: best.k, size: best.size, cap: best.cap, cell: best.cell };
+    return out;
   }
 
-  // Every strike and multiple at or below `top`'s cap, largest first: the
-  // steps the TTI line takes down when it is too wide.
-  function stepsBelow(top) {
-    const out = [];
-    for (let k = 1; k <= top.k; k++) {
-      for (const [px, c, cell] of STRIKES) {
-        if (c * k <= top.cap) out.push({ px, k, size: px * k, cap: c * k, cell: cell * k });
-      }
-    }
-    return out.sort((a, b) => b.cap - a.cap || b.size - a.size);
-  }
-
-  function pixelFamily(px) {
-    return `"FxTerm ${px}", monospace`;
-  }
-
-  function setPixel(el, st) {
-    el.style.fontFamily = pixelFamily(st.px);
-    el.style.fontSize = `${st.size}px`;
-  }
-
-  // The TTI line at the largest step that fits on one line. At the smallest
-  // step the gaps close to two spaces and then the sender's name is cut.
-  function fitTti(el, v, top) {
-    const steps = stepsBelow(top);
+  // The TTI line at its size, or a grid smaller when it is too wide. At the
+  // smaller grid the gaps close to two spaces and then the sender's name is cut.
+  function fitTti(el, v, size) {
     const fits = () => el.scrollWidth <= el.clientWidth;
-    for (const st of steps) {
-      setPixel(el, st);
-      if (fits()) return { ...st, text: el.textContent };
+    for (const px of [size, Math.max(PIXEL_MIN, size - 1)]) {
+      el.style.fontSize = `${px}px`;
+      if (fits()) return { size: px, text: el.textContent };
     }
     const p = v.ttiParts;
     const line = (name, gap) =>
-      `${p.day} ${p.time}${gap}FROM: ${name}  ${p.number}${gap}P.${p.page}/${p.pages}`.replace(/\s+$/, "");
+      `${p.day} ${p.time}${gap}FROM: ${name ? `${name}  ` : ""}${p.number}${gap}P.${p.page}/${p.pages}`.replace(
+        /\s+$/,
+        "",
+      );
     el.textContent = line(p.name, "  ");
     let name = Array.from(p.name);
     while (!fits() && name.length > 0) {
       name = name.slice(0, -1);
       el.textContent = line(name.length ? `${name.join("").trimEnd()}.` : "", "  ");
     }
-    const st = steps[steps.length - 1];
-    return { ...st, text: el.textContent };
+    return { size: Math.max(PIXEL_MIN, size - 1), text: el.textContent };
   }
 
-  // Moves each element whose own text is set in FxTerm so its first line
-  // starts on a whole dot, across and down. Centred text, half-leading and
-  // flex centring can each leave half a dot.
+  // Moves each element whose own text is set in Integer Flex so its first
+  // line starts on a whole dot, across and down. Centred text, half-leading
+  // and flex centring can each leave half a dot.
   function snapPixelText(sheet) {
     const range = document.createRange();
     for (const el of Array.from(sheet.querySelectorAll("*"))) {
-      if (!/FxTerm/.test(getComputedStyle(el).fontFamily)) continue;
+      if (!/Integer Flex/.test(getComputedStyle(el).fontFamily)) continue;
       const t = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.data.trim());
       if (!t) continue;
-      const i = t.data.search(/\S/);
-      range.setStart(t, i);
-      range.setEnd(t, i + 1);
+      // From the first letter to the end of the node: WebKit snaps the box of
+      // a single character to whole pixels, but not the box of a run.
+      range.setStart(t, t.data.search(/\S/));
+      range.setEnd(t, t.data.length);
       const r = range.getClientRects()[0];
       if (!r) continue;
       const dx = r.left - Math.round(r.left);
@@ -689,17 +670,12 @@
     html.style.setProperty("--d", `${d}px`);
     html.style.setProperty("--dots", `${dots}px`);
 
-    const pixel = {};
-    for (const [role, cap] of Object.entries(PIXEL_ROLES)) {
-      const st = strikeFor(cap, dots);
-      pixel[role] = st;
-      html.style.setProperty(`--px-${role}`, pixelFamily(st.px));
-      html.style.setProperty(`--px-${role}-size`, `${st.size}px`);
-    }
+    const pixel = pixelSizes(dots);
+    for (const [role, px] of Object.entries(pixel)) html.style.setProperty(`--px-${role}-size`, `${px}px`);
+    html.style.setProperty("--px-value-weight", String(VALUE_WEIGHT));
     const loads = [document.fonts.load('700 100px "Roboto Flex"')];
-    for (const [px] of STRIKES) {
-      for (const w of [400, 700]) loads.push(document.fonts.load(`${w} ${px}px "FxTerm ${px}"`));
-    }
+    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Flex"`));
+    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Flex Compact"`));
     await Promise.all(loads);
     await document.fonts.ready;
 
@@ -715,7 +691,7 @@
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
     let tti = null;
-    for (const el of Array.from(sheet.querySelectorAll(".tti"))) tti = fitTti(el, v, pixel.small);
+    for (const el of Array.from(sheet.querySelectorAll(".tti"))) tti = fitTti(el, v, pixel.tti);
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
     let qr = null;
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
@@ -744,7 +720,7 @@
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit: solveFit, strikeFor, formatNumber, formatLink, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, pixelSize, pixelSizes, formatNumber, formatLink, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

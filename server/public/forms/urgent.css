@@ -10,7 +10,7 @@
   );
 }
 
-/* The reply row: FxTerm small Bold, 20 high. */
+/* The reply row: Integer Flex Bold at label size, 20 high. */
 #sheet[data-form="urgent"] .reply-by {
   height: round(calc(20 * var(--d)), 1px);
 }
