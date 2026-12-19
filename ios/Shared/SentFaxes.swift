@@ -60,6 +60,9 @@ struct SentFax: Codable, Sendable, Identifiable, Equatable {
     var width: Int?
     var height: Int?
     var checkedAt: Date?
+    /// Sent only to this account's own addresses: drawn as it prints, with
+    /// no header. Nil on faxes kept before self sends.
+    var isSelf: Bool? = nil
 
     var isRendered: Bool { width != nil && height != nil }
     var isSettled: Bool { recipients.allSatisfy(\.status.isFinal) }
@@ -168,6 +171,7 @@ enum SentStatus {
         if let first = fax.recipients.first {
             t["to"] = party(Party(name: first.name?.uppercased(), number: first.to.hasPrefix("~") ? first.to.uppercased() : mask(first.to)))
         }
+        if fax.isSelf == true { t["self"] = true }
         return t
     }
 }

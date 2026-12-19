@@ -90,6 +90,23 @@ data class MachineConfig(
     /** The `from` party a fax is headed and kept with: the name, the default address masked, and its handle. */
     fun fromParty(): Party = Party(name.uppercase(), SentStatus.mask(fromNumber), fromHandle)
 
+    /** The account's addresses, or the claimed number alone while the account is not known. */
+    val ownNumbers: List<LinkedNumber> get() = account?.numbers ?: listOf(LinkedNumber(number, handle, true))
+
+    /**
+     * True when [address] (a number, an email address or `~HANDLE`) is one of this account's own:
+     * a fax to it is a self send, which prints the content alone (server/public/render/README.md, "Self sends").
+     */
+    fun isOwn(address: String): Boolean {
+        val a = address.trim()
+        if (a.isEmpty()) return false
+        if (a.startsWith("~")) {
+            val h = a.drop(1)
+            return ownNumbers.any { it.handle.equals(h, ignoreCase = true) }
+        }
+        return ownNumbers.any { it.number.equals(a, ignoreCase = true) }
+    }
+
     companion object {
         /**
          * The config as [MachinePrefs] saved it: [get] reads a saved string, [open] unseals the token.

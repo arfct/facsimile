@@ -80,15 +80,21 @@ class ApiClient(server: String, private val token: String? = null) {
         request("PUT", "/api/v1/photos/$id", jpeg, "image/jpeg", auth = true, expect = setOf(200, 201, 204))
     }
 
-    suspend fun sendFax(id: String, to: List<String>, html: String, photos: List<String>): Sent {
+    /** [machines], when given, are the only machines that receive it: the account's own, for a self send to one machine. */
+    suspend fun sendFax(id: String, to: List<String>, html: String, photos: List<String>, machines: List<String>? = null): Sent {
         val body = JSONObject()
             .put("id", id)
             .put("to", JSONArray(to))
             .put("html", html)
             .put("photos", JSONArray(photos))
+        if (!machines.isNullOrEmpty()) body.put("machines", JSONArray(machines))
         val text = request("POST", "/api/v1/faxes", body.toString().toByteArray(), JSON, auth = true, expect = setOf(200, 201, 202)).text
         return parseSent(text)
     }
+
+    /** `GET /api/v1/account/machines`: the account's other machines, most recently seen first. */
+    suspend fun accountMachines(): List<AccountMachine> =
+        AccountMachine.parseList(request("GET", "$ACCOUNT_PATH/machines", null, null, auth = true, expect = setOf(200)).text)
 
     /** `GET /api/v1/faxes/{id}/report`: the body, or null for `404` (the fax's records are deleted). */
     suspend fun report(faxId: String): String? {

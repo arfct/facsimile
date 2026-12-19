@@ -291,7 +291,7 @@ struct CoverPager: View {
 }
 
 /// Hands its window to `found` once it is in one.
-private struct WindowReader: UIViewRepresentable {
+struct WindowReader: UIViewRepresentable {
     var found: (UIWindow?) -> Void
 
     func makeUIView(context: Context) -> Probe {

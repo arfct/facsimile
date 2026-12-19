@@ -79,6 +79,19 @@ struct MachineConfig: Codable, Sendable, Equatable {
         account?.numbers ?? [LinkedNumber(number: number, handle: handle, isDefault: true)]
     }
 
+    /// True when `address` (a number, an email address or `~HANDLE`) is one
+    /// of this account's own: a fax to it is a self send, which prints the
+    /// content alone (server/public/render/README.md, "Self sends").
+    func isOwn(_ address: String) -> Bool {
+        let a = address.trimmingCharacters(in: .whitespaces)
+        guard !a.isEmpty else { return false }
+        if a.hasPrefix("~") {
+            let h = a.dropFirst().uppercased()
+            return numbers.contains { $0.handle?.uppercased() == h }
+        }
+        return numbers.contains { $0.number.caseInsensitiveCompare(a) == .orderedSame }
+    }
+
     /// The simulator talks to `npm run dev` on the Mac; a phone talks to
     /// the deployed Worker.
     #if targetEnvironment(simulator)

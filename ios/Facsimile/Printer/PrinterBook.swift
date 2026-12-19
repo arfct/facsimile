@@ -138,3 +138,10 @@ extension FaxStore {
         try? JSONEncoder().encode(q).write(to: queuesURL, options: .atomic)
     }
 }
+
+extension PrinterChoice {
+    /// The printer as MYSELF lists it.
+    var local: LocalPrinter {
+        LocalPrinter(id: id, name: displayName, enabled: enabled, address: isNetwork ? address : nil)
+    }
+}

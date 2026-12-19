@@ -125,6 +125,8 @@ sealed interface SendState {
     data object Editing : SendState
     data object Sending : SendState
     data class Sent(val ref: String) : SendState
+    /** A self send printed on this phone: no reference, as it went through no server. */
+    data object Printed : SendState
     data class Failed(val message: String) : SendState
 }
 
@@ -183,6 +185,11 @@ fun ComposeSheet(
     var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
+    // The device MYSELF prints on (docs/plans/2026-12-19-print-to-myself.md, Decision 2).
+    var target by remember { mutableStateOf<SelfTarget?>(null) }
+    // Opened on MYSELF (the share sheet's MYSELF shortcut, or `show=myself`), the sheet opens
+    // on the device list rather than guessing a device: the person picks where it prints.
+    var choosingDevice by remember { mutableStateOf(recipient?.number?.let { it == machine.config.value?.number } == true) }
     var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, DebugHooks.composeDither) }) }
     var previewing by remember { mutableStateOf(DebugHooks.composePreview?.takeIf { it in photos.indices }) }
     val dithers = remember { DitherCache() }
@@ -205,7 +212,13 @@ fun ComposeSheet(
     // A message is typed unless another app shared text or a link.
     val typesMessage = content.message.isEmpty()
     val registered = config?.isRegistered == true
-    val canSend = recipient != null && registered && state != SendState.Sending
+    // To MYSELF, or another of the account's addresses: the fax prints the
+    // content alone, so no form is offered or sent.
+    val isSelf = recipient?.let { r -> config?.isOwn(r.number) } == true
+    // MYSELF is this machine's claimed number, and goes to the device picked. Another of the
+    // account's addresses typed in goes through the server to every machine, as before.
+    val isMyself = recipient != null && recipient?.number == config?.number
+    val canSend = recipient != null && registered && state != SendState.Sending && (!isMyself || target != null)
 
     if (picking) {
         RecipientPicker(
@@ -215,9 +228,28 @@ fun ComposeSheet(
             recents = recents,
             onPick = {
                 recipient = it
+                target = null
                 picking = false
+                // This machine's own number, typed in, also goes to a device picked.
+                if (it.number == config?.number) choosingDevice = true
+            },
+            onMyself = {
+                picking = false
+                choosingDevice = true
             },
             onBack = { picking = false },
+        )
+        return
+    }
+    if (choosingDevice) {
+        SelfDeviceList(
+            machine = machine,
+            onPick = { t ->
+                config?.number?.let { recipient = Recipient(Recipient.MYSELF_NAME, it) }
+                target = t
+                choosingDevice = false
+            },
+            onBack = { choosingDevice = false },
         )
         return
     }
@@ -225,7 +257,32 @@ fun ComposeSheet(
 
     fun send() {
         val r = recipient ?: return
+        val t = target?.takeIf { isMyself }
         state = SendState.Sending
+        if (t != null && t.isLocal) {
+            // Printed here: no server, no line sound, nothing kept in SENT.
+            val c = config ?: return
+            scope.launch {
+                state = try {
+                    val error = SelfPrint.print(
+                        context,
+                        c,
+                        t,
+                        re = re,
+                        message = if (typesMessage) typed else content.message,
+                        images = photos.map { it.image },
+                        dithers = photos.map { it.dither },
+                    )
+                    if (error == null) SendState.Printed else SendState.Failed("NOT PRINTED. ${error.uppercase()}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(Tag.SHARE, "Self print failed: ${e.message}")
+                    SendState.Failed("NOT PRINTED. ${(e.message ?: e.javaClass.simpleName).uppercase()}")
+                }
+            }
+            return
+        }
         // The number dialled as it reads; an email address has no number to
         // dial and gets the handshake alone.
         FaxLineSound.send(context, if (r.number.startsWith("+")) PhoneNumber.display(r.number) else "")
@@ -234,11 +291,13 @@ fun ComposeSheet(
                 val sent = Sender(config, machine.sentStore).send(
                     to = listOf(r.number),
                     names = listOf(r.name),
-                    form = form,
+                    form = if (isSelf) FaxForm.NONE else form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
                     images = photos.map { it.image },
                     dithers = photos.map { it.dither },
+                    // Another machine of the account picked under MYSELF: it alone receives it.
+                    machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) },
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 machine.reloadSent()
@@ -262,7 +321,7 @@ fun ComposeSheet(
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        val sent = state is SendState.Sent
+        val sent = state is SendState.Sent || state is SendState.Printed
         SheetBar(
             title = "FAX",
             leading = if (sent) null else "CANCEL" to onDone,
@@ -276,7 +335,11 @@ fun ComposeSheet(
             ) {
                 Text("TO", color = MaterialTheme.colorScheme.secondary)
                 val r = recipient
-                if (r != null) {
+                val t = target
+                if (r != null && isMyself) {
+                    val me = Recipient.MYSELF_NAME.uppercase()
+                    Text(if (t != null) "$me: ${t.label}" else "$me: CHOOSE", maxLines = 1)
+                } else if (r != null) {
                     Text(r.name?.uppercase() ?: PhoneNumber.display(r.number), maxLines = 1)
                 } else {
                     Text("CHOOSE", fontWeight = FontWeight.SemiBold)
@@ -291,13 +354,15 @@ fun ComposeSheet(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             )
-            SectionLabel("FORM")
-            CoverPager(
-                form = form,
-                onForm = { form = it },
-                input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
-                photos = photos.map { it.image },
-            )
+            if (!isSelf) {
+                SectionLabel("FORM")
+                CoverPager(
+                    form = form,
+                    onForm = { form = it },
+                    input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
+                    photos = photos.map { it.image },
+                )
+            }
             SectionLabel("MESSAGE")
             if (typesMessage) {
                 OutlinedTextField(
@@ -361,9 +426,10 @@ fun ComposeSheet(
                 SendState.Sending -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.size(12.dp))
-                    Text("SENDING")
+                    Text(if (target?.takeIf { isMyself }?.isLocal == true) "PRINTING" else "SENDING")
                 }
                 is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
+                SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
                 is SendState.Failed -> Notice(s.message)
             }
         }
@@ -487,7 +553,8 @@ private fun Notice(text: String) {
 }
 
 /**
- * The TO sheet: a search over MYSELF (this machine's own number), the saved
+ * The TO sheet: a search over MYSELF (this machine's own number, which opens
+ * the device list through [onMyself]), the saved
  * people and the recent recipients, a row for a typed number, and CHOOSE A
  * CONTACT, which opens the system's contact picker. The app holds no contacts
  * permission; the picker returns the one number chosen.
@@ -499,6 +566,7 @@ fun RecipientPicker(
     people: List<Recipient>,
     recents: List<Recipient>,
     onPick: (Recipient) -> Unit,
+    onMyself: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -549,7 +617,8 @@ fun RecipientPicker(
                 item("typed") { RecipientRow(Recipient(null, typed)) { onPick(it) } }
             }
             if (me != null) {
-                item("myself") { RecipientRow(me) { onPick(it) } }
+                // MYSELF opens the device list, where one is given.
+                item("myself") { RecipientRow(me) { onMyself?.invoke() ?: onPick(it) } }
             }
             if (saved.isNotEmpty()) {
                 item("people-h") { SectionLabel("PEOPLE") }

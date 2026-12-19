@@ -164,8 +164,34 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   once a fax is sent. Numbers become E.164 using the region of the machine's
   own number. Only the number a fax is addressed to leaves the phone. Photos
   are scaled to 576 px wide. The app is a share target for text and images,
-  and publishes recent recipients as sharing shortcuts, so they appear by name
-  in Android's share sheet.
+  and publishes MYSELF first, then up to three recent recipients, as sharing
+  shortcuts, so they appear by name in Android's share sheet.
+- **Myself.** A fax to one of the account's own addresses prints the content
+  alone: no TTI header and no form, so the FAX sheet hides FORM
+  (`docs/plans/2026-12-19-print-to-myself.md`). MYSELF, picked in the TO sheet
+  or from the share sheet's MYSELF shortcut, opens a device list rather than
+  guessing a device. The TO row then reads `MYSELF: <DEVICE>`:
+  - THIS PHONE lists ON SCREEN and every printer in MACHINES, on or off. The
+    fax is drawn on the phone with the bundled renderer and kept on the roll.
+    It is then printed on that one printer, or on none for ON SCREEN. Nothing
+    goes to the server and nothing is kept in SENT. The sheet shows PRINTED,
+    or the printer's error.
+  - OTHER MACHINES are the account's other machines
+    (`GET /api/v1/account/machines`). The fax goes through the server to that
+    machine alone (`machines: [id]`) and is kept in SENT.
+  - NEARBY lists printers found while the list is open, as ADD MACHINE finds
+    them (Bluetooth and network, with the same permissions), that are not yet
+    in MACHINES. A Bluetooth device counts when it is a known model or
+    advertises a printer service; a name that only sounds like a printer
+    does not. A network host counts when it answered the status probe. A
+    printer picked from NEARBY joins MACHINES switched off and never becomes
+    the default. The scan stops when the list closes.
+
+  ```sh
+  adb shell am start -n com.artifact.facsimile/.MainActivity \
+    -e fake_machine 1 -e fake_printers 1 -e fake_machines 1 \
+    -e found '+GB03,M02 Pro,Office Printer,net:10.0.5.36' -e show myself
+  ```
 - **Links to a person.** `https://facsimile.fyi/to/<HANDLE>/<NAME>` (an App
   Link with `autoVerify`, which needs `/.well-known/assetlinks.json` live on
   facsimile.fyi) and `facsimile://to/<HANDLE>/<NAME>` open the add sheet over

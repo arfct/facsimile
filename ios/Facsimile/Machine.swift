@@ -44,6 +44,8 @@ final class Machine {
         self.sent = store.listSent()
         self.queues = Self.loadQueues(store: store, migrated: printer.migrated, faxes: faxes)
         printer.onReady = { [weak self] id in self?.printerReady(id) }
+        printer.onListChange = { [store] list in store.saveLocalPrinters(list.map(\.local)) }
+        store.saveLocalPrinters(printer.printers.map(\.local))
         printer.start()
     }
 
@@ -647,6 +649,54 @@ final class Machine {
     func setPrinterEnabled(_ id: UUID, _ on: Bool) {
         printer.setEnabled(id, on)
         if !on { changeQueues { $0.drop(id) } }
+    }
+
+    // MARK: MYSELF
+
+    /// Prints a fax drawn on this phone for MYSELF on one printer only, on
+    /// or off; a nearby printer is added, off, first. It is queued for that
+    /// printer alone, so a printer that is on and does not print it now
+    /// prints it on its next connect; one that is off keeps nothing waiting.
+    func printSelf(_ fax: SavedFax, on device: MyselfDevice) async throws {
+        let id: UUID
+        switch device {
+        case .onScreen, .machine: return
+        case .printer(let p): id = p.id
+        case .nearby(let n): id = try await printer.addNearby(n)
+        }
+        guard printer.printer(id) != nil else { throw PrinterError.notChosen }
+        guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
+        let work = BackgroundWork("Print \(fax.id) for MYSELF")
+        work.begin()
+        changeQueues { $0.add(fax.id, to: id) }
+        sending[id, default: []].insert(fax.id)
+        defer {
+            sending[id]?.remove(fax.id)
+            work.end()
+        }
+        do {
+            try await printer.printOnce(rows, on: id)
+            Log.machine.info("Printed \(fax.id, privacy: .public) for MYSELF on \(self.printer.printer(id)?.name ?? "-", privacy: .public)")
+            changeQueues { $0.done(fax.id, on: id) }
+        } catch {
+            Log.machine.error("\(fax.id, privacy: .public) did not print for MYSELF: \(error.localizedDescription, privacy: .public)")
+            if printer.printer(id)?.enabled != true { changeQueues { $0.done(fax.id, on: id) } }
+            throw error
+        }
+    }
+
+    /// Prints what the share extension drew for a printer of this phone
+    /// (`PendingPrint`), once, when the app opens. A fax or printer gone
+    /// since is skipped.
+    func printPending() {
+        let list = store.takePendingPrints()
+        guard !list.isEmpty else { return }
+        reload()
+        Log.machine.info("\(list.count) MYSELF prints from the share extension")
+        for job in list {
+            guard let fax = faxes.first(where: { $0.id == job.fax }), let p = printer.printer(job.printer) else { continue }
+            Task { try? await printSelf(fax, on: .printer(p.local)) }
+        }
     }
 
     // MARK: The e-reader

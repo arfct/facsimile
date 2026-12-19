@@ -107,6 +107,13 @@ struct APIClient: Sendable {
         try await JSONDecoder().decode(Account.self, from: send("GET", "/api/v1/account", json: nil, auth: true, expect: [200]))
     }
 
+    /// `GET /api/v1/account/machines`: the account's other machines, the
+    /// most recently seen first (MYSELF's OTHER MACHINES).
+    func accountMachines() async throws -> [OwnMachine] {
+        struct List: Decodable { var machines: [OwnMachine] }
+        return try await JSONDecoder().decode(List.self, from: send("GET", "/api/v1/account/machines", json: nil, auth: true, expect: [200])).machines
+    }
+
     /// Links `number` to the account with the code sent to it.
     func linkNumber(_ number: String, code: String?) async throws -> Account {
         var body: [String: Any] = ["number": number]
@@ -139,8 +146,11 @@ struct APIClient: Sendable {
         _ = try await perform(request, expect: [200, 201, 204])
     }
 
-    func sendFax(id: String, to: [String], html: String, photos: [String]) async throws -> Sent {
-        let body: [String: Any] = ["id": id, "to": to, "html": html, "photos": photos]
+    /// `machines`, when given, are the only machines of the sender's own
+    /// account that receive it; every `to` must then be an own address.
+    func sendFax(id: String, to: [String], html: String, photos: [String], machines: [String]? = nil) async throws -> Sent {
+        var body: [String: Any] = ["id": id, "to": to, "html": html, "photos": photos]
+        if let machines { body["machines"] = machines }
         let data = try await send("POST", "/api/v1/faxes", json: body, auth: true, expect: [200, 201, 202])
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let ref = object["ref"] as? String ?? ""

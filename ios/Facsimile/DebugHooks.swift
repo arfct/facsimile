@@ -227,7 +227,7 @@ enum DebugHooks {
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
         case "printer", "machine", "add-machine", "reader", "number", "add-number": showPrinter()
-        case "compose", "picker": showCompose()
+        case "compose", "picker", "myself": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)
         default: break

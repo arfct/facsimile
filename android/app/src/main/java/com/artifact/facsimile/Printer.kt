@@ -372,14 +372,24 @@ class Printer private constructor(private val app: Context) {
         _found.value = (list + d).sortedWith(PrinterMatch.ORDER)
     }
 
-    /** Debug builds: ADD MACHINE's NEARBY list, made up. Each name, `+` first when it advertises a printer service. */
+    /**
+     * Debug builds: ADD MACHINE's NEARBY list, made up. Each name, `+` first when it advertises a
+     * printer service; `net:HOST` is a network printer that answered the probe, an NT-861.
+     */
     fun debugFound(names: List<String>) {
-        _found.value = names.mapIndexed { i, n ->
+        val (net, ble) = names.partition { it.startsWith("net:") }
+        _found.value = ble.mapIndexed { i, n ->
             val service = n.startsWith("+")
             val name = n.removePrefix("+")
             FoundDevice("00:00:00:00:00:%02X".format(i), name, PrinterTransport.LE, PrinterMatch.of(name, service))
         }.sortedWith(PrinterMatch.ORDER)
+        _netFound.value = net.map { NetPrinter.Probe(it.removePrefix("net:"), NetPrinter.PORT, NetPrinter.Status.ONLINE, "NETUM", "NT-861") }
+        debugNearby = true
     }
+
+    /** Debug builds: the NEARBY lists are made up, so nothing scans over them. */
+    @Volatile var debugNearby = false
+        private set
 
     private var scanJob: Job? = null
 
@@ -904,6 +914,43 @@ class Printer private constructor(private val app: Context) {
         changeQueues { it.add(fax.id, on) }
         syncUnprinted(listOf(fax.id))
         scope.launch { printQueues(on.map { it.address }) }
+    }
+
+    /**
+     * Prints [fax] on [address] alone: a self send to one of this phone's printers
+     * (docs/plans/2026-12-19-print-to-myself.md, Decision 2). A printer that is on gets it in its
+     * queue, so one that fails prints it on its next connect, as a received fax would. A printer
+     * that is off prints it once, unqueued. Returns null when it printed, else the printer's error.
+     */
+    suspend fun printOnly(fax: SavedFax, address: String): String? {
+        val p = printer(address) ?: return "no printer"
+        if (p.enabled) {
+            changeQueues { it.add(fax.id, p.address) }
+            syncUnprinted(listOf(fax.id))
+            val reached = connect(p.address, pollFirst = false)
+            if (reached && fax.id !in queues.of(p.address)) return null
+            return status(p.address).message ?: if (reached) "did not print" else "not reached"
+        }
+        val (rows, height) = try {
+            withContext(Dispatchers.Default) { rowsOf(Machine.get(app).store.imageFile(fax).path) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return e.message ?: "nothing to print"
+        }
+        val u = unit(p.address)
+        return u.jobs.withLock {
+            try {
+                send(p.address, u, rows, height)
+                logInfo(Tag.PRINTER, "Printed ${fax.id} on ${p.name}, switched off, $height rows")
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(p.address, u, e)
+                status(p.address).message ?: e.message ?: "did not print"
+            }
+        }
     }
 
     suspend fun printTestSheet(address: String): Boolean {

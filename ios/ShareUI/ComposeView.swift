@@ -41,11 +41,15 @@ final class Composer {
         case editing
         case sending
         case sent(ref: String)
+        /// Printed on this phone (MYSELF): what happened, in place of a ref.
+        case printed(String)
         case failed(String)
     }
 
     var content: SharedContent
     var recipient: Recipient?
+    /// The device picked under MYSELF; the recipient is then this machine.
+    var device: MyselfDevice?
     var form: FaxForm = .none
     var re = ""
     /// The message typed here when nothing was shared (the app's FAX sheet).
@@ -55,10 +59,13 @@ final class Composer {
     let store: FaxStore
     let config: MachineConfig?
     let previews: CoverPreviews
+    /// The app's printers; nil in the share extension.
+    let phone: (any PhonePrinters)?
 
-    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared) {
+    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil) {
         self.content = content
         self.store = store
+        self.phone = phone
         self.config = store.loadConfig()
         self.recipient = recipient ?? store.recentRecipients().first
         self.previews = CoverPreviews()
@@ -71,6 +78,15 @@ final class Composer {
         if let to = env["FACSIMILE_TO"] { self.recipient = Recipient(name: env["FACSIMILE_TO_NAME"], number: to) }
         if let re = env["FACSIMILE_RE"] { self.re = re }
         if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }
+        // FACSIMILE_MYSELF=screen, or a printer's or made-up machine's name,
+        // picks that device under MYSELF.
+        if let name = env["FACSIMILE_MYSELF"], let config {
+            let printers = phone?.localPrinters ?? store.loadLocalPrinters()
+            let all = Myself.groups(printers: printers, machines: Myself.debugMachines, nearby: [])
+            if let d = (all.phone + all.machines).first(where: { $0.name == name.uppercased() || (name == "screen" && $0 == .onScreen) }) {
+                pick(device: d, config: config)
+            }
+        }
         #endif
     }
 
@@ -114,22 +130,63 @@ final class Composer {
 
     var message: String { typesMessage ? typed : content.message }
 
+    /// To MYSELF, or another of this account's addresses: the fax prints the
+    /// content alone, so no form is offered or sent.
+    var isSelf: Bool {
+        if device != nil { return true }
+        guard let recipient, let config else { return false }
+        return config.isOwn(recipient.address)
+    }
+
+    /// A recipient picked from TO; no device.
+    func pick(_ r: Recipient) {
+        recipient = r
+        device = nil
+    }
+
+    /// A device picked under MYSELF: the fax goes to this machine's number.
+    func pick(device d: MyselfDevice, config: MachineConfig) {
+        recipient = Recipient(name: Recipient.myselfName, number: config.number)
+        device = d
+    }
+
+    /// What the TO row reads.
+    var toLabel: String? {
+        if let device { return device.toLabel }
+        guard let r = recipient else { return nil }
+        return r.name.map { $0.uppercased() } ?? r.displayAddress
+    }
+
+    /// Sent or printed: DONE closes the sheet.
+    var isFinished: Bool {
+        switch state {
+        case .sent, .printed: true
+        default: false
+        }
+    }
+
     var canSend: Bool {
         recipient != nil && config?.isRegistered == true && state != .sending
     }
 
     func send() async {
         guard let recipient, let config else { return }
+        if let device, device.isLocal {
+            await printHere(on: device, config: config)
+            return
+        }
         state = .sending
         // The number dialled as it reads; a handle or an email address has no
         // number to dial and gets the handshake alone.
         let sound = FaxLineSound.shared
         sound.send(dialling: recipient.handle == nil && recipient.number.hasPrefix("+") ? PhoneNumber.display(recipient.number) : "")
         do {
+            var machines: [String]?
+            if case .machine(let m) = device { machines = [m.id] }
             let sent = try await Sender(config: config, store: store).send(
-                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message,
-                images: content.images, styles: content.photos.map(\.style))
-            store.rememberRecipient(recipient)
+                to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
+                re: re, message: message, images: content.images, styles: content.photos.map(\.style))
+            if device == nil { store.rememberRecipient(recipient) }
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
             sound.stop()
@@ -149,6 +206,46 @@ final class Composer {
             state = .failed("NOT SENT. \(error.localizedDescription.uppercased())")
         }
     }
+
+    /// MYSELF on this phone: nothing goes to the server. The sheet is drawn
+    /// here as a self send (the content alone), kept on the roll, and printed
+    /// on the one printer picked; ON SCREEN keeps it on the roll only. Not
+    /// kept in SENT, as it was not sent.
+    private func printHere(on device: MyselfDevice, config: MachineConfig) async {
+        state = .sending
+        do {
+            let html = Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
+            var photos: [String] = []
+            for image in content.images {
+                guard let jpeg = ImageScaler.jpeg(image) else { throw Sender.Failure.photoTooLarge }
+                photos.append("data:image/jpeg;base64,\(jpeg.base64EncodedString())")
+            }
+            let id = UUID().uuidString.lowercased()
+            let now = Date()
+            let from = Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle)
+            let transmission = Myself.transmission(id: id, html: html, from: from, date: now, photos: photos.count)
+            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos,
+                                                             dots: config.width, in: previews.window)
+            let saved = try store.saveFax(id: id, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
+                                          ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now)
+            Log.share.info("Drew \(id, privacy: .public) for MYSELF, \(saved.width)x\(saved.height)")
+            if let phone {
+                phone.keep(saved)
+                if device != .onScreen { try await phone.printSelf(saved, on: device) }
+                state = .printed("PRINTED")
+            } else if case .printer(let p) = device {
+                // The extension cannot reach a printer; the app prints it
+                // when it next opens (`PendingPrint`).
+                try store.addPendingPrint(PendingPrint(fax: id, printer: p.id))
+                state = .printed("ON THE ROLL. PRINTS ON \(p.name.uppercased()) WHEN FACSIMILE OPENS.")
+            } else {
+                state = .printed("PRINTED")
+            }
+        } catch {
+            Log.share.error("MYSELF print failed: \(error.localizedDescription, privacy: .public)")
+            state = .failed("NOT PRINTED. \(error.localizedDescription.uppercased())")
+        }
+    }
 }
 
 struct ComposeView: View {
@@ -156,6 +253,7 @@ struct ComposeView: View {
     var onDone: () -> Void
 
     @State private var picking = Self.opensPicker
+    @State private var listingMyself = Self.opensMyself
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
     /// `FACSIMILE_COMPOSE_PREVIEW=1` in a debug build opens the first photo's preview.
@@ -164,7 +262,16 @@ struct ComposeView: View {
     /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
     private static var opensPicker: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "picker"
+        ["picker", "myself"].contains(ProcessInfo.processInfo.environment["FACSIMILE_SHOW"])
+        #else
+        false
+        #endif
+    }
+
+    /// `FACSIMILE_SHOW=myself` in a debug build opens TO on MYSELF's devices.
+    private static var opensMyself: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "myself"
         #else
         false
         #endif
@@ -188,8 +295,8 @@ struct ComposeView: View {
                         HStack {
                             Text("TO").foregroundStyle(.secondary)
                             Spacer()
-                            if let r = composer.recipient {
-                                Text(r.name.map { $0.uppercased() } ?? r.displayAddress)
+                            if let label = composer.toLabel {
+                                Text(label)
                                     .lineLimit(1)
                             } else {
                                 Text("CHOOSE").foregroundStyle(.tint)
@@ -200,9 +307,11 @@ struct ComposeView: View {
                     TextField("RE", text: $composer.re)
                         .textInputAutocapitalization(.characters)
                 }
-                Section("FORM") {
-                    CoverPager(composer: composer, previews: composer.previews)
-                        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
+                if !composer.isSelf {
+                    Section("FORM") {
+                        CoverPager(composer: composer, previews: composer.previews)
+                            .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
+                    }
                 }
                 Section("MESSAGE") {
                     if composer.typesMessage {
@@ -256,19 +365,22 @@ struct ComposeView: View {
             .font(.body.monospaced())
             .navigationTitle("FAX")
             .navigationBarTitleDisplayMode(.inline)
+            // The renderer's web view goes in this window when the sheet is
+            // drawn here (MYSELF on this phone), FORM shown or not.
+            .background(WindowReader { if let w = $0 { composer.previews.window = w } })
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if case .sent = composer.state {
+                    if composer.isFinished {
                         EmptyView()
                     } else {
                         Button("CANCEL", action: onDone)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if case .sent = composer.state {
+                    if composer.isFinished {
                         Button("DONE", action: onDone)
                     } else {
-                        Button("SEND") { Task { await composer.send() } }
+                        Button(composer.device?.isLocal == true ? "PRINT" : "SEND") { Task { await composer.send() } }
                             .disabled(!composer.canSend)
                     }
                 }
@@ -278,10 +390,19 @@ struct ComposeView: View {
                     region: composer.region,
                     ownNumber: composer.config?.number,
                     recents: composer.store.recentRecipients(),
-                    people: composer.store.people().map(\.recipient)
+                    people: composer.store.people().map(\.recipient),
+                    onMyself: composer.config.map { _ in { listingMyself = true } }
                 ) { r in
-                    composer.recipient = r
+                    composer.pick(r)
                     picking = false
+                }
+                .navigationDestination(isPresented: $listingMyself) {
+                    MyselfList(config: composer.config, phone: composer.phone, store: composer.store) { d in
+                        guard let config = composer.config else { return }
+                        composer.pick(device: d, config: config)
+                        listingMyself = false
+                        picking = false
+                    }
                 }
             }
             .sheet(item: $previewing) { item in
@@ -300,9 +421,11 @@ struct ComposeView: View {
         case .editing:
             EmptyView()
         case .sending:
-            Section { HStack { ProgressView(); Text("SENDING") } }
+            Section { HStack { ProgressView(); Text(composer.device?.isLocal == true ? "PRINTING" : "SENDING") } }
         case .sent(let ref):
             Section { Text(ref.isEmpty ? "SENT" : "SENT. REF \(ref)") }
+        case .printed(let text):
+            Section { Text(text) }
         case .failed(let message):
             Section { Text(message) }
         }
