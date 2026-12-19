@@ -80,7 +80,24 @@ abstract class PrinterLink {
             val end = minOf(data.size, sent + p.chunk)
             send(data.copyOfRange(sent, end))
             sent = end
+            written = end
             if (p.delayMs > 0) delay(p.delayMs)
+        }
+    }
+
+    /** Bytes of the write under way, or of the last one, handed to the link. */
+    @Volatile var written = 0
+        private set
+
+    /** [write] of a print job, telling [progress] how much of it went: part once the first bytes go, all at the end. */
+    suspend fun writeJob(data: ByteArray, progress: (PrintSent) -> Unit, flow: Boolean, xon: Boolean = false) {
+        written = 0
+        try {
+            write(data, flow, xon)
+            progress(PrintSent.ALL)
+        } catch (e: Throwable) {
+            progress(if (written > 0) PrintSent.PART else PrintSent.NOTHING)
+            throw e
         }
     }
 
@@ -197,6 +214,10 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
             op?.complete(status)
         }
 
+        override fun onReadRemoteRssi(g: BluetoothGatt, value: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) rssi = value
+        }
+
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             op?.complete(status)
         }
@@ -213,6 +234,15 @@ class BleLink(private val context: Context, private val device: BluetoothDevice)
     }
 
     @Volatile private var closed = false
+
+    /** Signal strength in dBm, as last read; null until the printer answers. How near it is. */
+    @Volatile var rssi: Int? = null
+        private set
+
+    /** Asks for the signal strength; [rssi] has it when the printer answers. */
+    fun readRssi() {
+        runCatching { gatt?.readRemoteRssi() }
+    }
 
     override suspend fun open() {
         val c = CompletableDeferred<Boolean>().also { connected = it }

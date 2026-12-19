@@ -93,6 +93,7 @@ struct FacsimileApp: App {
                 machine.printPending()
                 machine.startPolling()
                 machine.printer.checkNetworkPrinters()
+                machine.printWaiting()
                 // A machine claimed before push is asked here, once.
                 machine.askForNotifications()
             case .background:

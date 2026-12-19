@@ -65,7 +65,7 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
         val isDefault = PrinterBook.isDefault(p, default)
         MachineRow(
             p.displayName.uppercase(),
-            Machines.brief(p, status, isDefault, printer.waitingFor(p.address).size),
+            Machines.brief(p, status, isDefault, printer.waitingFor(p.address)),
             isDefault,
             enabled,
             Modifier.testTag("machine-$i"),
@@ -76,8 +76,8 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
     ) { Text("ADD MACHINE", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     Note(
-        if (default == null) "EVERY FAX SHOWS ON $self. PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
-        else "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON $self.",
+        if (default == null) "EVERY FAX SHOWS ON $self. IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
+        else "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON $self.",
     )
 }
 
@@ -145,7 +145,7 @@ private fun rememberBackgroundPrinting(after: () -> Unit = {}): (SavedPrinter, B
 
 /**
  * One machine's page. ON SCREEN ([address] null): what it is and MAKE DEFAULT. A printer: DEFAULT,
- * ALSO PRINTS FAXES, model, connection, kind, status, background printing, ROTATE, STORE THEN
+ * PRINTS FAXES, model, connection, kind, status, background printing, ROTATE, STORE THEN
  * PRINT where the model takes it, MAKE DEFAULT, CONNECT, PRINT TEST SHEET and REMOVE.
  */
 @Composable
@@ -182,19 +182,19 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 8.dp).testTag("machine-make-default"),
                     ) { Text("MAKE DEFAULT") }
                 }
-                Note("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. PRINTERS WITH ALSO PRINTS FAXES ON STILL PRINT THEM.")
+                Note("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. THE NEAREST PRINTER WITH PRINTS FAXES ON STILL PRINTS THEM.")
                 return@Column
             }
             val isDefault = PrinterBook.isDefault(p, default)
             val status = statuses[p.address.uppercase()] ?: PrinterStatus()
             val busy = status.phase == PrinterStatus.Phase.CONNECTING || status.phase == PrinterStatus.Phase.PRINTING
-            val waiting = printer.waitingFor(p.address).size
+            val waiting = printer.waitingFor(p.address)
             val background = p.address.uppercase() in associated
             Field("DEFAULT", if (isDefault) "YES" else "NO", Modifier.testTag("machine-default"))
             if (isDefault) {
-                Field("PRINTS FAXES", "EVERY FAX")
+                Field("PRINTS FAXES", "YES")
             } else {
-                Toggle("ALSO PRINTS FAXES", p.enabled, Modifier.testTag("machine-on")) { printer.setEnabled(p.address, it) }
+                Toggle("PRINTS FAXES", p.enabled, Modifier.testTag("machine-on")) { printer.setEnabled(p.address, it) }
             }
             val network = p.transport == PrinterTransport.NETWORK
             Field("MODEL", p.profile.label)

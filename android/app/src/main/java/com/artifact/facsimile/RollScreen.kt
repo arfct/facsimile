@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -118,6 +119,8 @@ object Roll {
 
     /** The gap between two torn pieces, and the lip of paper above the slot. */
     val TEAR = 28.dp
+    /** Between a fax's paper and its print status under it. */
+    val STATUS_GAP = 8.dp
     val LIP = 12.dp
 
     /** What the roll shows (docs/plans/2026-12-13-sent-faxes.md). */
@@ -166,6 +169,8 @@ fun RollScreen(
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
     val printers by printer.printers.collectAsState()
+    val jobs by printer.jobs.collectAsState()
+    val hours24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val view = LocalView.current
     val density = LocalDensity.current
     val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
@@ -274,7 +279,7 @@ fun RollScreen(
                         visibleRows = if (isPrinting) minOf(printedRows, fax.rows()) else fax.rows(),
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
-                        unprinted = fax.unprinted && !isPrinting,
+                        status = if (isPrinting) null else PrintOnce.line(jobs[fax.id], hours24 = hours24),
                         onPrint = if (printers.any { it.enabled }) ({ printer.printLater(fax) }) else null,
                         onReply = onReply,
                         onAddSender = onAddSender,
@@ -382,7 +387,8 @@ private fun FaxPiece(
     visibleRows: Float,
     tailRows: Float,
     printing: Boolean,
-    unprinted: Boolean,
+    /** Where its print job stands, shown under the paper; null with none. */
+    status: String?,
     onPrint: (() -> Unit)?,
     onReply: (Party) -> Unit,
     onAddSender: (Party) -> Unit,
@@ -404,8 +410,9 @@ private fun FaxPiece(
             menu = true
         })
     }
-    val description = Roll.label(fax) + if (unprinted) ", NOT PRINTED" else ""
-    Box(modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR).semantics { contentDescription = description }.then(press)) {
+    val description = Roll.label(fax)
+    Column(modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.semantics { contentDescription = description }.then(press)) {
         Piece(TornPaperShape(top = true, bottom = !printing)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
@@ -429,17 +436,7 @@ private fun FaxPiece(
                     }
                 }
                 val tail = with(density) { (tailRows * ppd).roundToInt().toDp() } + if (printing) Roll.TEAR else 0.dp
-                Box(Modifier.width(paperWidth).height(tail), contentAlignment = Alignment.Center) {
-                    // On the blank paper after the fax: it did not come out of the printer.
-                    if (unprinted) {
-                        Text(
-                            "NOT PRINTED",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF737373),
-                            modifier = Modifier.testTag("fax-unprinted"),
-                        )
-                    }
-                }
+                Spacer(Modifier.width(paperWidth).height(tail))
             }
         }
         if (sender != null || onPrint != null) {
@@ -459,6 +456,17 @@ private fun FaxPiece(
                 }
             }
         }
+    }
+    // Under the paper, not on it: where the fax's print job stands.
+    if (status != null) {
+        Text(
+            status,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF737373),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(paperWidth).padding(top = Roll.STATUS_GAP).testTag("fax-print-status"),
+        )
+    }
     }
 }
 

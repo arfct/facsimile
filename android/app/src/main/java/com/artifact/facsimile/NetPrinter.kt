@@ -148,13 +148,13 @@ object NetPrinter {
      * One job on one connection: DLE EOT 1 first (OFFLINE throws and sends nothing more; no reply
      * goes ahead), then every byte of [job], then close. Returns the status.
      */
-    suspend fun sendJob(host: String, port: Int, job: ByteArray, xon: Boolean, connectMs: Int = CONNECT_MS): Status {
+    suspend fun sendJob(host: String, port: Int, job: ByteArray, xon: Boolean, connectMs: Int = CONNECT_MS, progress: (PrintSent) -> Unit = {}): Status {
         val l = TcpLink(host, port, connectMs)
         try {
             l.open()
             val status = parseStatus(l.request(STATUS, STATUS_MS))
             if (status == Status.OFFLINE) throw PrinterException("the printer is offline (out of paper or the lid is open?)")
-            l.write(job, flow = false, xon = xon)
+            l.writeJob(job, progress, flow = false, xon = xon)
             return status
         } finally {
             l.close()

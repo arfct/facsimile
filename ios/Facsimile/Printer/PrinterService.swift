@@ -263,6 +263,17 @@ final class PrinterService: NSObject {
     /// app group for the share extension's MYSELF list.
     @ObservationIgnored var onListChange: (([PrinterChoice]) -> Void)?
 
+    /// How much of each printer's last job reached it: nothing until the
+    /// first byte of the job goes, all once the last has.
+    /// docs/plans/2026-12-19-print-once-nearest.md.
+    @ObservationIgnored private(set) var sent: [UUID: PrintSent] = [:]
+    /// Each connected Bluetooth printer's signal strength in dBm, read when
+    /// it connects and after each job.
+    @ObservationIgnored private(set) var rssi: [UUID: Int] = [:]
+
+    func setSent(_ id: UUID, _ s: PrintSent) { sent[id] = s }
+    func setRSSI(_ id: UUID, _ value: Int?) { rssi[id] = value }
+
     /// Called each time a printer connects and answers, with its ID.
     @ObservationIgnored var onReady: (@MainActor (UUID) -> Void)?
 
@@ -578,6 +589,7 @@ final class PrinterService: NSObject {
     /// Prints one job on a printer, after any before it there. Throws when
     /// the printer is not connected rather than waiting for it.
     func print(_ rows: PrintRows, on id: UUID) async throws {
+        sent[id] = .nothing
         if let p = printer(id), p.isNetwork { return try await printNetwork(rows, on: id) }
         guard radio == .on else { throw PrinterError.noBluetooth }
         guard printer(id) != nil else { throw PrinterError.notChosen }
@@ -706,7 +718,9 @@ final class PrinterService: NSObject {
         let finish = cutShort.contains(id)
         do {
             cutShort.insert(id)
-            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: (finish ? RasterJobs.finishCutShort : []) + job, xon: profile.xonXoff)
+            _ = try await NetPrinter.sendJob(host: a.host, port: a.port, job: (finish ? RasterJobs.finishCutShort : []) + job, xon: profile.xonXoff,
+                                             onJob: { [weak self] in await self?.setSent(id, .part) })
+            sent[id] = .all
             cutShort.remove(id)
         } catch {
             let e = (error as? PrinterError) ?? .disconnected
@@ -1141,6 +1155,7 @@ final class PrinterLink: NSObject {
     func didDisconnect() {
         log.info("\(self.choice.name, privacy: .public) disconnected")
         if pending { return fail(.didNotConnect) }
+        service?.setRSSI(id, nil)
         reset()
         linkWork.end()
         // Wait for it to come back; iOS keeps the connect pending.
@@ -1210,6 +1225,7 @@ final class PrinterLink: NSObject {
             service?.update(id) { $0.dialect = dialect }
         }
         setStatus(.ready)
+        peripheral.readRSSI()
         log.info("Printer ready: \(self.choice.name, privacy: .public), \(self.choice.profile.rawValue, privacy: .public), \(dialect.label, privacy: .public)\(self.isUart ? " over ISSC" : "", privacy: .public)")
         service?.becameReady(id)
         // onReady takes its own background time for the printing.
@@ -1243,7 +1259,10 @@ final class PrinterLink: NSObject {
         let job = await Task.detached(priority: .userInitiated) { (rotate ? rows.rotated() : rows).job(for: profile) }.value
         let before = stateReplies
         let start = Date()
+        service?.setSent(id, .part)
         try await sendPaced(job, to: p, via: w, profile: profile)
+        service?.setSent(id, .all)
+        peripheral.readRSSI()
         log.info("\(jobLine(name: current.name, bytes: job.count, rows: rows.height, encoding: RasterJobs.Encoding.legacy.rawValue, path: PrinterPacing.paced.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
         // The job ends with a state request (after A8 on the P1), answered
         // when the printer gets there.
@@ -1271,12 +1290,15 @@ final class PrinterLink: NSObject {
         if finish { log.info("Finishing a job cut short on \(choice.name, privacy: .public)") }
         let bytes = (finish ? RasterJobs.finishCutShort : []) + job
         service?.cutShort.insert(id)
+        service?.setSent(id, .part)
         switch pacing {
         case .fast: try await sendFast(bytes, to: p, via: w, xon: profile.xonXoff)
         case .acknowledged: try await sendAcknowledged(bytes, to: p, via: w)
         case .paced: try await sendPaced(bytes, to: p, via: w, profile: .ctp500, flow: false)
         }
         service?.cutShort.remove(id)
+        service?.setSent(id, .all)
+        peripheral.readRSSI()
         let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
         log.info("\(jobLine(name: choice.name, bytes: job.count, rows: rows.height, encoding: encoding.rawValue, path: pacing.label, seconds: Date().timeIntervalSince(start)), privacy: .public)")
     }
@@ -1469,6 +1491,12 @@ final class PrinterLink: NSObject {
 }
 
 extension PrinterLink: @preconcurrency CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        // 127 is CoreBluetooth's "not available".
+        guard error == nil, RSSI.intValue != 127 else { return }
+        service?.setRSSI(id, RSSI.intValue)
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         let services = (peripheral.services ?? []).filter { PrinterService.allServices.contains($0.uuid) }
         log.info("Services: \(services.map(\.uuid.uuidString).joined(separator: ", "), privacy: .public)")

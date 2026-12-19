@@ -166,13 +166,17 @@ enum NetPrinter {
 
     /// One job on one connection: DLE EOT 1 first (OFFLINE throws, nothing
     /// more is sent; no reply goes ahead), every byte of `job`, then close.
+    /// `onJob` runs just before the job's first byte: until then nothing has
+    /// reached the printer.
     static func sendJob(host: String, port: UInt16, job: [UInt8], xon: Bool,
-                        connectTimeout: Double = connectTimeout) async throws -> Status {
+                        connectTimeout: Double = connectTimeout,
+                        onJob: (@Sendable () async -> Void)? = nil) async throws -> Status {
         let link = TCPLink(host: host, port: port)
         try await link.open(timeout: connectTimeout)
         do {
             let status = parseStatus(try await link.request(Self.status, timeout: statusTimeout))
             if status == .offline { throw PrinterError.notReady }
+            await onJob?()
             try await link.write(job, xon: xon)
             await link.finish()
             return status

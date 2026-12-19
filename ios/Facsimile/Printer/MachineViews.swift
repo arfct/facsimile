@@ -26,7 +26,7 @@ struct MachinesSection: View {
                 NavigationLink(value: SetupView.Page.machine(p.id)) {
                     MachineRow(name: p.displayName.uppercased(),
                                brief: MachineView.brief(p, status: printer.status(of: p.id), isDefault: printer.isDefault(p.id),
-                                                        waiting: machine.queues.of(p.id).count),
+                                                        waiting: machine.jobs.count(on: p.id)),
                                isDefault: printer.isDefault(p.id))
                 }
                 .accessibilityIdentifier("machine-\(i)")
@@ -40,8 +40,8 @@ struct MachinesSection: View {
             Text("FAX MACHINES")
         } footer: {
             Text(printer.defaultMachine == nil
-                 ? "EVERY FAX SHOWS ON \(ThisDevice.name). PRINTERS WITH ALSO PRINTS FAXES ON PRINT IT TOO."
-                 : "THE DEFAULT PRINTS EVERY FAX, AS DO PRINTERS WITH ALSO PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
+                 ? "EVERY FAX SHOWS ON \(ThisDevice.name). IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
+                 : "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
         }
     }
 }
@@ -70,7 +70,7 @@ private struct MachineRow: View {
 }
 
 /// One machine's page. ON SCREEN (`id` nil): what it is and MAKE DEFAULT. A
-/// printer: DEFAULT, ALSO PRINTS FAXES, model, connection, kind, status,
+/// printer: DEFAULT, PRINTS FAXES, model, connection, kind, status,
 /// ROTATE; MORE SETTINGS for a receipt printer (CUT, BEEP) and where the
 /// model takes it STORE THEN PRINT; MAKE DEFAULT, PRINT TEST SHEET and REMOVE.
 struct MachineView: View {
@@ -96,7 +96,7 @@ struct MachineView: View {
                 } header: {
                     Text("THE ROLL ON \(ThisDevice.name)'S SCREEN. IT SHOWS EVERY FAX.")
                 } footer: {
-                    Text("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. PRINTERS WITH ALSO PRINTS FAXES ON STILL PRINT THEM.")
+                    Text("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. THE NEAREST PRINTER WITH PRINTS FAXES ON STILL PRINTS THEM.")
                 }
             }
         }
@@ -112,7 +112,7 @@ struct MachineView: View {
     @ViewBuilder private func printerPage(_ p: PrinterChoice) -> some View {
         let printer = machine.printer
         let status = printer.status(of: p.id)
-        let waiting = machine.queues.of(p.id).count
+        let waiting = machine.jobs.count(on: p.id)
         let isDefault = printer.isDefault(p.id)
         if p.isNetwork, printer.localNetworkDenied {
             Section { Text(Self.localNetworkNote).accessibilityIdentifier("printer-local-network") }
@@ -126,9 +126,9 @@ struct MachineView: View {
             LabeledContent("DEFAULT", value: isDefault ? "YES" : "NO")
                 .accessibilityIdentifier("machine-default")
             if isDefault {
-                LabeledContent("PRINTS FAXES", value: "EVERY FAX")
+                LabeledContent("PRINTS FAXES", value: "YES")
             } else {
-                Toggle("ALSO PRINTS FAXES", isOn: Binding(get: { p.enabled }, set: { machine.setPrinterEnabled(p.id, $0) }))
+                Toggle("PRINTS FAXES", isOn: Binding(get: { p.enabled }, set: { machine.setPrinterEnabled(p.id, $0) }))
                     .accessibilityIdentifier("machine-on")
             }
             LabeledContent("MODEL", value: p.profile.label)

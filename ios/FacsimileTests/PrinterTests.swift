@@ -384,15 +384,6 @@ struct BackgroundPrintingTests {
         #expect(PrinterService.restore(printers: [printer], restored: []) == PrinterService.Restore())
     }
 
-    @Test func connectPrintsUnprintedOldestFirstSkippingThoseOnTheirWay() {
-        let roll = ["a", "b", "c", "d"].map(fax)
-        let list = Machine.toPrint(faxes: roll, unprinted: ["d", "b", "c"], sending: ["c"])
-        #expect(list.map(\.id) == ["b", "d"])
-        #expect(Machine.toPrint(faxes: roll, unprinted: [], sending: []).isEmpty)
-        // An unprinted ID with no fax on the roll is not printed.
-        #expect(Machine.toPrint(faxes: roll, unprinted: ["gone"], sending: []).isEmpty)
-    }
-
     @Test func refreshWaitsWhileAJobIsGoing() {
         for status in [PrinterService.Status.idle, .waiting, .ready, .failed("X")] {
             #expect(Machine.keepsWaiting(status: status, busy: true, unprinted: false))
