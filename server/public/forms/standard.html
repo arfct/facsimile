@@ -1,9 +1,7 @@
 <!-- 01 Standard: office cover sheet. Board frame "01 Standard". Wording from docs/design/wording.md. -->
 <template>
 <div class="tti" data-text="{tti}"></div>
-<div class="g8"></div>
-<div class="r1"></div>
-<div class="g14"></div>
+<div class="g16"></div>
 <div class="fit" data-fit="FAX" data-wght="900" data-size="150"></div>
 <div class="g10"></div>
 <div class="fit" data-fit="TRANSMITTAL COVER SHEET" data-wght="600" data-size="18" data-opsz="30"></div>
@@ -22,7 +20,7 @@
 <div class="field" data-if="re"><span class="label">RE</span><span class="value" data-slot="re"></span></div>
 <div class="r1" data-if="re"></div>
 <div class="g12"></div>
-<div class="checks">
+<div class="checks indent">
 <div class="check" data-check="urgent"><span>URGENT</span></div>
 <div class="check" data-check="reply"><span>PLEASE REPLY</span></div>
 <div class="check" data-check="review"><span>FOR REVIEW</span></div>
@@ -31,11 +29,9 @@
 <div class="g12"></div>
 <div class="r1"></div>
 <div class="g8"></div>
-<div class="label">MESSAGE</div>
-<div class="g6"></div>
-<div class="message" data-slot="message"></div>
-<div class="writing"></div>
-<div class="writing"></div>
+<div class="labelled"><span class="label">MESSAGE</span><div class="message" data-slot="message"></div></div>
+<div class="writing indent"></div>
+<div class="writing indent"></div>
 <div class="g16"></div>
 <div class="r3"></div>
 <div class="g6"></div>

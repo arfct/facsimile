@@ -108,6 +108,19 @@ body {
   text-size-adjust: none;
 }
 
+/* The content column. On a sheet with label and value rows, labels sit in a
+   column --label-col board dots wide at the left of the live width, and every
+   line of content starts at its right edge, content x: field and table row
+   values, check labels, the message and the lines to write on. The column is
+   rounded to whole dots, and its last 8 are the gap after the label. A form
+   whose labels are wider sets its own --label-col. See cover-sheets.md, "The
+   content column". */
+#sheet {
+  --label-col: 64;
+  --content-col: round(calc(var(--label-col) * var(--d)), 1px);
+  --label-gap: round(calc(8 * var(--d)), 1px);
+}
+
 /* The 1-bit look: luminance, then a 50% threshold. See README.md. */
 #sheet.mono {
   filter: url("#mono");
@@ -213,11 +226,12 @@ body {
   font-kerning: normal;
 }
 
-/* Field: a label and a value on one baseline, 9 above and 3 below. */
+/* Field: a label in the label column and a value at content x, on one
+   baseline, 9 above and 3 below. */
 .field {
   display: flex;
   align-items: baseline;
-  gap: round(calc(8 * var(--d)), 1px);
+  gap: var(--label-gap);
   padding-top: round(calc(9 * var(--d)), 1px);
   padding-bottom: round(calc(3 * var(--d)), 1px);
   height: round(calc(20 * var(--d)), 1px);
@@ -246,6 +260,32 @@ body {
   text-overflow: clip;
 }
 
+/* A label in the label column: the column less the gap, or the label's own
+   width when that is wider. */
+.field > .label,
+.labelled > .label,
+.trow > :first-child {
+  flex: none;
+  min-width: calc(var(--content-col) - var(--label-gap));
+}
+
+/* A block that starts at content x: the message, the lines to write on. */
+#sheet .indent {
+  margin-left: var(--content-col);
+}
+
+/* A label and a block of content on the first line's baseline, the label in
+   the label column: MESSAGE and the message on 01. */
+.labelled {
+  display: flex;
+  align-items: baseline;
+  gap: var(--label-gap);
+}
+.labelled > :last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* Check boxes: two to a row, 11-dot square with a 2-dot stroke, label 5 to the right. */
 .checks {
   display: grid;
@@ -269,6 +309,12 @@ body {
 }
 .check.on::before {
   background: #000;
+}
+/* Check boxes on a content column hang in the label column: the box and its
+   gap sit left of content x, and the check label starts at content x. */
+#sheet .checks.indent,
+#sheet .check.indent {
+  margin-left: calc(var(--content-col) - round(calc(11 * var(--d)), 1px) - round(calc(5 * var(--d)), 1px));
 }
 .check > span {
   font-family: var(--px);
@@ -340,13 +386,12 @@ body {
   overflow: hidden;
 }
 
-/* Table row: a key on the left and a value on the right, Integer Flex at
-   table row size, the value in Bold, 21 high (06, 09). */
+/* Table row: a key in the label column and a value at content x, Integer
+   Flex at table row size, the value in Bold, 21 high (06, 09). */
 .trow {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: round(calc(8 * var(--d)), 1px);
+  gap: var(--label-gap);
   height: round(calc(21 * var(--d)), 1px);
   font-family: var(--px);
   font-weight: 400;
@@ -356,6 +401,7 @@ body {
   overflow: hidden;
 }
 .trow > :last-child {
+  min-width: 0;
   font-weight: var(--px-bold);
   overflow: hidden;
 }
