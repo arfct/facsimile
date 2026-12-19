@@ -90,6 +90,7 @@ struct FacsimileApp: App {
             switch phase {
             case .active:
                 machine.reload()
+                machine.printPending()
                 machine.startPolling()
                 machine.printer.checkNetworkPrinters()
                 // A machine claimed before push is asked here, once.
@@ -154,7 +155,7 @@ struct RootView: View {
                 #endif
             }
             .sheet(item: $composing) { request in
-                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient)) { composing = nil }
+                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient, phone: machine)) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
                 if let r = afterAdd {

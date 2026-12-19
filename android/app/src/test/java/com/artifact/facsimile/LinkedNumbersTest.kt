@@ -75,7 +75,7 @@ class LinkedNumbersTest {
     }
 
     @Test fun coverSheetFromUsesTheDefault() {
-        val input = CoverInput.of(null, config(Account.parse(answer)), "", "", emptyList())
+        val input = CoverInput.of(null, config(Account.parse(answer)))
         assertEquals(SentStatus.mask("margot@example.com"), input.fromNumber)
         assertEquals("7K3M9QXA2F", input.fromHandle)
     }

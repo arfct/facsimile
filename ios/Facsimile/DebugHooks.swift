@@ -28,7 +28,10 @@ import WidgetKit
 ///     FACSIMILE_FORM=stamp         open the FAX sheet on that form (ShareUI/ComposeView.swift)
 ///     FACSIMILE_RE, FACSIMILE_MESSAGE   fill the FAX sheet's RE and MESSAGE
 ///     FACSIMILE_TO, FACSIMILE_TO_NAME   open the FAX sheet to that number and name
-///     FACSIMILE_FORM_SWIPE=0.5     hold the FORM pager mid-swipe (ShareUI/CoverPreview.swift)
+///     FACSIMILE_FORM_SWIPE=0.5     hold the form pages mid-swipe (ShareUI/CoverPreview.swift)
+///     FACSIMILE_CHECKS=urgent,reply    tick those check boxes on the FAX sheet
+///     FACSIMILE_COMPOSE_FOCUS=message|re  start typing in that field, keyboard up
+///     FACSIMILE_COMPOSE_SCROLL=bottom  scroll the page shown to its end
 ///     FACSIMILE_RENDER_SAMPLES=1   render the renderer page's own samples
 ///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
@@ -227,7 +230,7 @@ enum DebugHooks {
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
         case "printer", "machine", "add-machine", "reader", "number", "add-number": showPrinter()
-        case "compose", "picker": showCompose()
+        case "compose", "picker", "myself": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)
         default: break

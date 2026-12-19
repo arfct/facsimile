@@ -31,9 +31,9 @@ struct SharedContent: Sendable {
     var message: String { Payload.message(text: text, url: url) }
 }
 
-/// The share extension's sheet. It asks for a recipient, a form and an RE
-/// line, then sends through `Sender`. It renders the cover previews only;
-/// the receiving machine renders the fax.
+/// The compose sheet's state: a recipient, a form, an RE line, a message and
+/// photos, sent through `Sender`. The sheet draws each form to type on; the
+/// receiving machine renders the fax.
 @MainActor
 @Observable
 final class Composer {
@@ -41,27 +41,37 @@ final class Composer {
         case editing
         case sending
         case sent(ref: String)
+        /// Printed on this phone (MYSELF): what happened, in place of a ref.
+        case printed(String)
         case failed(String)
     }
 
     var content: SharedContent
     var recipient: Recipient?
+    /// The device picked under MYSELF; the recipient is then this machine.
+    var device: MyselfDevice?
     var form: FaxForm = .none
     var re = ""
-    /// The message typed here when nothing was shared (the app's FAX sheet).
+    /// The message, typed on the sheet. It starts as what another app shared.
     var typed = ""
+    /// The check boxes ticked, by name. Each form prints those it has.
+    var checks: Set<String> = []
     var state: State = .editing
 
     let store: FaxStore
     let config: MachineConfig?
     let previews: CoverPreviews
+    /// The app's printers; nil in the share extension.
+    let phone: (any PhonePrinters)?
 
-    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared) {
+    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil) {
         self.content = content
         self.store = store
+        self.phone = phone
         self.config = store.loadConfig()
         self.recipient = recipient ?? store.recentRecipients().first
         self.previews = CoverPreviews()
+        self.typed = content.message
         #if DEBUG
         // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
         // and FACSIMILE_MESSAGE fill those fields; FACSIMILE_TO (a number)
@@ -71,15 +81,23 @@ final class Composer {
         if let to = env["FACSIMILE_TO"] { self.recipient = Recipient(name: env["FACSIMILE_TO_NAME"], number: to) }
         if let re = env["FACSIMILE_RE"] { self.re = re }
         if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }
+        // FACSIMILE_CHECKS=urgent,reply ticks those boxes.
+        if let checks = env["FACSIMILE_CHECKS"] { self.checks = Set(checks.split(separator: ",").map(String.init)) }
+        // FACSIMILE_MYSELF=screen, or a printer's or made-up machine's name,
+        // picks that device under MYSELF.
+        if let name = env["FACSIMILE_MYSELF"], let config {
+            let printers = phone?.localPrinters ?? store.loadLocalPrinters()
+            let all = Myself.groups(printers: printers, machines: Myself.debugMachines, nearby: [])
+            if let d = (all.phone + all.machines).first(where: { $0.name == name.uppercased() || (name == "screen" && $0 == .onScreen) }) {
+                pick(device: d, config: config)
+            }
+        }
         #endif
     }
 
     var region: String? {
         PhoneNumber.region(ofE164: config?.number) ?? PhoneNumber.localeRegion
     }
-
-    /// A message is typed unless another app shared text or a link.
-    var typesMessage: Bool { content.message.isEmpty }
 
     /// How many more photos the picker may add.
     var photosLeft: Int { max(0, SharedContent.maxPhotos - content.photos.count) }
@@ -112,7 +130,46 @@ final class Composer {
         content.photos[i].style = style
     }
 
-    var message: String { typesMessage ? typed : content.message }
+    var message: String { typed }
+
+    func toggle(check name: String) {
+        if checks.contains(name) { checks.remove(name) } else { checks.insert(name) }
+    }
+
+    /// To MYSELF, or another of this account's addresses: the fax prints the
+    /// content alone, so no form is offered or sent.
+    var isSelf: Bool {
+        if device != nil { return true }
+        guard let recipient, let config else { return false }
+        return config.isOwn(recipient.address)
+    }
+
+    /// A recipient picked from TO; no device.
+    func pick(_ r: Recipient) {
+        recipient = r
+        device = nil
+    }
+
+    /// A device picked under MYSELF: the fax goes to this machine's number.
+    func pick(device d: MyselfDevice, config: MachineConfig) {
+        recipient = Recipient(name: Recipient.myselfName, number: config.number)
+        device = d
+    }
+
+    /// What the TO row reads.
+    var toLabel: String? {
+        if let device { return device.toLabel }
+        guard let r = recipient else { return nil }
+        return r.name.map { $0.uppercased() } ?? r.displayAddress
+    }
+
+    /// Sent or printed: DONE closes the sheet.
+    var isFinished: Bool {
+        switch state {
+        case .sent, .printed: true
+        default: false
+        }
+    }
 
     var canSend: Bool {
         recipient != nil && config?.isRegistered == true && state != .sending
@@ -120,16 +177,23 @@ final class Composer {
 
     func send() async {
         guard let recipient, let config else { return }
+        if let device, device.isLocal {
+            await printHere(on: device, config: config)
+            return
+        }
         state = .sending
         // The number dialled as it reads; a handle or an email address has no
         // number to dial and gets the handshake alone.
         let sound = FaxLineSound.shared
         sound.send(dialling: recipient.handle == nil && recipient.number.hasPrefix("+") ? PhoneNumber.display(recipient.number) : "")
         do {
+            var machines: [String]?
+            if case .machine(let m) = device { machines = [m.id] }
             let sent = try await Sender(config: config, store: store).send(
-                to: [recipient.address], names: [recipient.name], form: form, re: re, message: message,
-                images: content.images, styles: content.photos.map(\.style))
-            store.rememberRecipient(recipient)
+                to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
+                re: re, message: message, images: content.images, styles: content.photos.map(\.style),
+                checks: isSelf ? [] : checks)
+            if device == nil { store.rememberRecipient(recipient) }
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
             sound.stop()
@@ -149,22 +213,79 @@ final class Composer {
             state = .failed("NOT SENT. \(error.localizedDescription.uppercased())")
         }
     }
+
+    /// MYSELF on this phone: nothing goes to the server. The sheet is drawn
+    /// here as a self send (the content alone), kept on the roll, and printed
+    /// on the one printer picked; ON SCREEN keeps it on the roll only. Not
+    /// kept in SENT, as it was not sent.
+    private func printHere(on device: MyselfDevice, config: MachineConfig) async {
+        state = .sending
+        do {
+            let html = Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
+            var photos: [String] = []
+            for image in content.images {
+                guard let jpeg = ImageScaler.jpeg(image) else { throw Sender.Failure.photoTooLarge }
+                photos.append("data:image/jpeg;base64,\(jpeg.base64EncodedString())")
+            }
+            let id = UUID().uuidString.lowercased()
+            let now = Date()
+            let from = Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle)
+            let transmission = Myself.transmission(id: id, html: html, from: from, date: now, photos: photos.count)
+            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos,
+                                                             dots: config.width, in: previews.window)
+            let saved = try store.saveFax(id: id, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
+                                          ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now)
+            Log.share.info("Drew \(id, privacy: .public) for MYSELF, \(saved.width)x\(saved.height)")
+            if let phone {
+                phone.keep(saved)
+                if device != .onScreen { try await phone.printSelf(saved, on: device) }
+                state = .printed("PRINTED")
+            } else if case .printer(let p) = device {
+                // The extension cannot reach a printer; the app prints it
+                // when it next opens (`PendingPrint`).
+                try store.addPendingPrint(PendingPrint(fax: id, printer: p.id))
+                state = .printed("ON THE ROLL. PRINTS ON \(p.name.uppercased()) WHEN FACSIMILE OPENS.")
+            } else {
+                state = .printed("PRINTED")
+            }
+        } catch {
+            Log.share.error("MYSELF print failed: \(error.localizedDescription, privacy: .public)")
+            state = .failed("NOT PRINTED. \(error.localizedDescription.uppercased())")
+        }
+    }
 }
 
+/// The compose sheet. The sheet being sent is the whole surface: the form
+/// pages swipe sideways, and TO, RE, the check boxes and the message are
+/// typed and tapped on the drawn form. Photos append under the message in
+/// the dots they print in. TO stays above the pages and a bar stays under
+/// them, above the keyboard when it is up; SEND is in the navigation bar,
+/// which the keyboard never covers.
 struct ComposeView: View {
     @Bindable var composer: Composer
     var onDone: () -> Void
 
     @State private var picking = Self.opensPicker
+    @State private var listingMyself = Self.opensMyself
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
     /// `FACSIMILE_COMPOSE_PREVIEW=1` in a debug build opens the first photo's preview.
     @State private var opensPreview = Self.opensPreview
+    @FocusState private var focus: ComposeField?
 
     /// `FACSIMILE_SHOW=picker` in a debug build opens the sheet on TO.
     private static var opensPicker: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "picker"
+        ["picker", "myself"].contains(ProcessInfo.processInfo.environment["FACSIMILE_SHOW"])
+        #else
+        false
+        #endif
+    }
+
+    /// `FACSIMILE_SHOW=myself` in a debug build opens TO on MYSELF's devices.
+    private static var opensMyself: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] == "myself"
         #else
         false
         #endif
@@ -178,98 +299,55 @@ struct ComposeView: View {
         #endif
     }
 
+    private func open(_ index: Int, _ photo: SharedContent.Photo) {
+        focus = nil
+        previewing = PhotoPreview.Item(index: index, photo: photo)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Button {
-                        picking = true
-                    } label: {
-                        HStack {
-                            Text("TO").foregroundStyle(.secondary)
-                            Spacer()
-                            if let r = composer.recipient {
-                                Text(r.name.map { $0.uppercased() } ?? r.displayAddress)
-                                    .lineLimit(1)
-                            } else {
-                                Text("CHOOSE").foregroundStyle(.tint)
-                            }
-                        }
+            VStack(spacing: 0) {
+                toRow
+                Divider()
+                if composer.isSelf {
+                    // A self send prints the content alone: one bare sheet, no forms.
+                    GeometryReader { geo in
+                        SheetPage(composer: composer, previews: composer.previews, form: .none,
+                                  sheet: CoverSheet(bare: CoverPreviews.dots),
+                                  paperWidth: SheetPage.paperWidth(in: geo.size.width),
+                                  focus: $focus, onTo: { picking = true }, onOpenPhoto: open)
                     }
-                    .foregroundStyle(.primary)
-                    TextField("RE", text: $composer.re)
-                        .textInputAutocapitalization(.characters)
+                    .accessibilityIdentifier("BARE SHEET")
+                } else {
+                    CoverPager(composer: composer, previews: composer.previews, focus: $focus,
+                               onTo: { focus = nil; picking = true }, onOpenPhoto: open)
                 }
-                Section("FORM") {
-                    CoverPager(composer: composer, previews: composer.previews)
-                        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
-                }
-                Section("MESSAGE") {
-                    if composer.typesMessage {
-                        TextField("MESSAGE", text: $composer.typed, axis: .vertical)
-                            .lineLimit(3...10)
-                    }
-                    if !composer.content.message.isEmpty {
-                        Text(composer.content.message)
-                            .font(.footnote.monospaced())
-                            .lineLimit(8)
-                    }
-                    if !composer.content.photos.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack(alignment: .top) {
-                                ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
-                                    PhotoThumb(photo: photo, index: index) {
-                                        previewing = PhotoPreview.Item(index: index, photo: photo)
-                                    } onRemove: {
-                                        composer.removePhoto(at: index)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // The system picker runs outside the app, so it needs no
-                    // photo library permission and sees only what is chosen.
-                    PhotosPicker(
-                        selection: $pickedPhotos,
-                        maxSelectionCount: max(1, composer.photosLeft),
-                        selectionBehavior: .ordered,
-                        matching: .images
-                    ) {
-                        Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
-                    }
-                    .disabled(composer.photosLeft == 0 || composer.state == .sending)
-                    .onChange(of: pickedPhotos) { _, items in
-                        guard !items.isEmpty else { return }
-                        Task {
-                            await composer.add(items)
-                            pickedPhotos = []
-                        }
-                    }
-                }
-                if composer.config?.isRegistered != true {
-                    Section {
-                        Text("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
-                    }
-                }
-                status
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .font(.body.monospaced())
             .navigationTitle("FAX")
             .navigationBarTitleDisplayMode(.inline)
+            // The renderer's web view goes in this window: for each form
+            // page, and when the sheet is drawn here (MYSELF on this phone).
+            .background(WindowReader { if let w = $0 { composer.previews.window = w } })
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if case .sent = composer.state {
+                    if composer.isFinished {
                         EmptyView()
                     } else {
                         Button("CANCEL", action: onDone)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if case .sent = composer.state {
+                    if composer.isFinished {
                         Button("DONE", action: onDone)
                     } else {
-                        Button("SEND") { Task { await composer.send() } }
-                            .disabled(!composer.canSend)
+                        Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
+                            focus = nil
+                            composer.re = composer.re.uppercased()
+                            Task { await composer.send() }
+                        }
+                        .disabled(!composer.canSend)
                     }
                 }
             }
@@ -278,16 +356,29 @@ struct ComposeView: View {
                     region: composer.region,
                     ownNumber: composer.config?.number,
                     recents: composer.store.recentRecipients(),
-                    people: composer.store.people().map(\.recipient)
+                    people: composer.store.people().map(\.recipient),
+                    onMyself: composer.config.map { _ in { listingMyself = true } }
                 ) { r in
-                    composer.recipient = r
+                    composer.pick(r)
                     picking = false
+                }
+                .navigationDestination(isPresented: $listingMyself) {
+                    MyselfList(config: composer.config, phone: composer.phone, store: composer.store) { d in
+                        guard let config = composer.config else { return }
+                        composer.pick(device: d, config: config)
+                        listingMyself = false
+                        picking = false
+                    }
                 }
             }
             .sheet(item: $previewing) { item in
                 PhotoPreview(item: item) { composer.setStyle($0, of: item.photo.id) }
             }
+            .onChange(of: composer.content.photos.map(\.id)) { _, _ in composer.previews.keep(composer.content.photos) }
             .task {
+                #if DEBUG
+                await debugFocus()
+                #endif
                 guard opensPreview, let first = composer.content.photos.first else { return }
                 opensPreview = false
                 previewing = PhotoPreview.Item(index: 0, photo: first)
@@ -295,77 +386,101 @@ struct ComposeView: View {
         }
     }
 
-    @ViewBuilder private var status: some View {
-        switch composer.state {
-        case .editing:
-            EmptyView()
-        case .sending:
-            Section { HStack { ProgressView(); Text("SENDING") } }
-        case .sent(let ref):
-            Section { Text(ref.isEmpty ? "SENT" : "SENT. REF \(ref)") }
-        case .failed(let message):
-            Section { Text(message) }
-        }
+    #if DEBUG
+    /// `FACSIMILE_COMPOSE_FOCUS=message` (or `re`) starts typing in that
+    /// field of the page shown, so the keyboard is up for a screenshot.
+    private func debugFocus() async {
+        guard let name = ProcessInfo.processInfo.environment["FACSIMILE_COMPOSE_FOCUS"] else { return }
+        try? await Task.sleep(for: .seconds(3))
+        let form: FaxForm = composer.isSelf ? .none : composer.form
+        focus = name == "re" ? .re(form) : .message(form)
     }
-}
+    #endif
 
-/// An attached photo in black and white, as it prints, by its method, which
-/// is named under it. A tap opens it large; a long press removes it.
-private struct PhotoThumb: View {
-    let photo: SharedContent.Photo
-    let index: Int
-    let onOpen: () -> Void
-    let onRemove: () -> Void
-    @State private var dithered: UIImage?
-
-    private struct Key: Hashable {
-        let image: ObjectIdentifier
-        let style: PhotoStyle
-    }
-
-    /// The method and an initial for each option on: "DBS +L+C+S".
-    static func caption(_ style: PhotoStyle) -> String {
-        let options = style.optionNames.map { "+" + $0.prefix(1) }.joined()
-        return style.method.displayName + (options.isEmpty ? "" : " " + options)
-    }
-
-    /// The method and the options on, as the preview's switches name them.
-    static func spoken(_ style: PhotoStyle) -> String {
-        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil,
-                       style.standard ? "STANDARD MODE" : nil].compactMap { $0 }
-        return ([style.method.displayName] + options).joined(separator: ", ")
-    }
-
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(spacing: 4) {
-                Group {
-                    if let dithered {
-                        Image(uiImage: dithered).resizable().interpolation(.none).scaledToFill()
-                    } else {
-                        Color.white
-                    }
+    private var toRow: some View {
+        Button {
+            focus = nil
+            picking = true
+        } label: {
+            HStack {
+                Text("TO").foregroundStyle(.secondary)
+                Spacer()
+                if let label = composer.toLabel {
+                    Text(label).lineLimit(1)
+                } else {
+                    Text("CHOOSE").foregroundStyle(.tint)
                 }
-                .frame(width: 72, height: 72)
-                .clipped()
-                .border(Color.secondary.opacity(0.4), width: 0.5)
-                Text(Self.caption(photo.style))
-                    .font(.system(size: 8, design: .monospaced))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(width: 72)
-                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
+        .disabled(composer.state == .sending || composer.isFinished)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    /// Under the sheet, and above the keyboard: what happened, ADD PHOTOS,
+    /// the form shown, and a button that puts the keyboard away.
+    private var bar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let status {
+                HStack(spacing: 8) {
+                    if composer.state == .sending { ProgressView() }
+                    Text(status).font(.footnote.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 12) {
+                // The system picker runs outside the app, so it needs no
+                // photo library permission and sees only what is chosen.
+                PhotosPicker(
+                    selection: $pickedPhotos,
+                    maxSelectionCount: max(1, composer.photosLeft),
+                    selectionBehavior: .ordered,
+                    matching: .images
+                ) {
+                    Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
+                        .font(.footnote.monospaced().weight(.semibold))
+                }
+                .disabled(composer.photosLeft == 0 || composer.state == .sending || composer.isFinished)
+                .onChange(of: pickedPhotos) { _, items in
+                    guard !items.isEmpty else { return }
+                    Task {
+                        await composer.add(items)
+                        pickedPhotos = []
+                    }
+                }
+                Spacer(minLength: 0)
+                if !composer.isSelf {
+                    FormIndicator(composer: composer)
+                }
+                if focus != nil {
+                    Button { focus = nil } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                    }
+                    .accessibilityLabel("HIDE KEYBOARD")
+                }
+            }
         }
-        .accessibilityLabel("PHOTO \(index + 1)")
-        .accessibilityValue(Self.spoken(photo.style))
-        .task(id: Key(image: ObjectIdentifier(photo.image), style: photo.style)) {
-            let source = photo.image, style = photo.style
-            dithered = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style) }.value
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private var status: String? {
+        if composer.config?.isRegistered != true { return "THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST." }
+        switch composer.state {
+        case .editing: return nil
+        case .sending: return composer.device?.isLocal == true ? "PRINTING" : "SENDING"
+        case .sent(let ref): return ref.isEmpty ? "SENT" : "SENT. REF \(ref)"
+        case .printed(let text): return text
+        case .failed(let message): return message
         }
     }
 }

@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         if (!machine.needsSetup) {
             PollWorker.schedule(this)
             Push.register(this)
+            if (savedInstanceState == null) machine.publishShortcuts()
         }
         setContent {
             FacsimileTheme {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds the HTML fragment a fax carries (plan, "The payload"):
 ///
-///     <article data-form="stamp">
+///     <article data-form="stamp" data-checks="reply">
 ///       <h1>Noodles</h1>
 ///       <p>Thursday at 12:30?</p>
 ///       <img src="photo:0" data-dither="dbs" data-levels>
@@ -18,11 +18,15 @@ enum Payload {
         html(form: form, re: re, message: message, photos: Array(repeating: PhotoStyle(), count: max(0, photoCount)))
     }
 
-    /// One `img` per entry of `photos`, `photo:0` first.
-    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle]) -> String {
+    /// One `img` per entry of `photos`, `photo:0` first. `checks` are the
+    /// check boxes ticked; only those the form has are written, in the
+    /// form's order, as `data-checks="urgent reply"`.
+    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle], checks: Set<String> = []) -> String {
         var parts: [String] = []
         if let dataForm = form.dataForm {
-            parts.append("<article data-form=\"\(escape(dataForm))\">")
+            let on = form.checks.filter(checks.contains)
+            let ticked = on.isEmpty ? "" : " data-checks=\"\(escape(on.joined(separator: " ")))\""
+            parts.append("<article data-form=\"\(escape(dataForm))\"\(ticked)>")
         } else {
             parts.append("<article>")
         }

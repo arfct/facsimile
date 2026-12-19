@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
 object FaxRenderer {
     class Failure(message: String) : Exception(message)
 
-    class Result(val bitmap: Threshold.Bitmap, val png: ByteArray, val captureWidth: Int, val captureHeight: Int)
+    /** [probe] is the JSON the render's probe expression gave, when one was asked for. */
+    class Result(val bitmap: Threshold.Bitmap, val png: ByteArray, val captureWidth: Int, val captureHeight: Int, val probe: String? = null)
 
     private const val ORIGIN = "https://appassets.androidplatform.net"
     const val PAGE = "$ORIGIN/assets/public/render/index.html"
@@ -55,12 +56,19 @@ object FaxRenderer {
         hostRef = host?.let { WeakReference(it) }
     }
 
+    /**
+     * [probe] is a JavaScript expression run in the page once the sheet is
+     * laid out and before it is captured; its JSON value comes back in
+     * [Result.probe]. The FAX sheet measures a form's fields with it
+     * ([SheetFields.PROBE]).
+     */
     suspend fun render(
         context: Context,
         transmission: JSONObject,
         photos: List<String>,
         dots: Int = 384,
         timeoutMs: Long = 30_000,
+        probe: String? = null,
     ): Result = mutex.withLock {
         withContext(Dispatchers.Main) {
             val started = System.currentTimeMillis()
@@ -76,6 +84,7 @@ object FaxRenderer {
                     val height = size.optInt("height", 0)
                     if (width <= 0 || height <= 0) throw Failure("render() returned no usable size")
                     if (width != dots) logError(Tag.RENDER, "render() returned width $width, asked for $dots")
+                    val probed = probe?.let { page.callRaw(it) }
                     val capture = page.capture(height)
                     val argb = IntArray(capture.width * capture.height)
                     capture.getPixels(argb, 0, capture.width, 0, 0, capture.width, capture.height)
@@ -87,7 +96,7 @@ object FaxRenderer {
                     val png = withContext(Dispatchers.Default) { Threshold.png(bitmap) }
                     val ms = System.currentTimeMillis() - started
                     logInfo(Tag.RENDER, "Rendered ${width}x$height from a ${cw}x$ch capture in $ms ms")
-                    Result(bitmap, png, cw, ch)
+                    Result(bitmap, png, cw, ch, probed)
                 }
             } finally {
                 page.dispose()

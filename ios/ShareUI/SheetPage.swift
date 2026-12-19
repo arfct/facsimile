@@ -1,0 +1,370 @@
+import CoreText
+import SwiftUI
+import UIKit
+
+/// A field typed in on the sheet, on the page of one form. Each page has its
+/// own, so focus never lands on a page that is off screen.
+enum ComposeField: Hashable {
+    case re(FaxForm)
+    case message(FaxForm)
+}
+
+/// The renderer's two typefaces, for the fields set over a drawn sheet.
+@MainActor
+enum SheetFont {
+    /// Registers the bundled Roboto Mono and Roboto Flex once. False when
+    /// either is missing; the fields then use the system's faces.
+    static let registered: Bool = {
+        guard let folder = FaxRenderer.publicFolder?.appendingPathComponent("fonts") else { return false }
+        var all = true
+        for name in ["RobotoMono", "RobotoFlex"] {
+            let url = folder.appendingPathComponent("\(name).woff2") as CFURL
+            var error: Unmanaged<CFError>?
+            if !CTFontManagerRegisterFontsForURL(url, .process, &error) {
+                let code = error.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0
+                // Registered already, by an earlier sheet of this process.
+                if code != CTFontManagerError.alreadyRegistered.rawValue {
+                    Log.share.error("Font \(name, privacy: .public) not registered: \(code)")
+                    all = false
+                }
+            }
+        }
+        return all
+    }()
+
+    /// `style` at `scale` points a dot.
+    static func font(_ style: SheetFields.TextStyle, scale: CGFloat) -> UIFont {
+        let size = max(1, style.size * scale)
+        let weight = UIFont.Weight(css: style.weight)
+        guard registered else {
+            return style.mono ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+        }
+        // The `wght` axis of both variable faces.
+        let wght = 0x7767_6874
+        let descriptor = UIFontDescriptor(fontAttributes: [
+            .family: style.mono ? "Roboto Mono" : "Roboto Flex",
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: style.weight],
+        ])
+        return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+private extension UIFont.Weight {
+    init(css: Int) {
+        switch css {
+        case ..<350: self = .light
+        case ..<450: self = .regular
+        case ..<550: self = .medium
+        case ..<650: self = .semibold
+        case ..<750: self = .bold
+        case ..<850: self = .heavy
+        default: self = .black
+        }
+    }
+}
+
+/// One sheet as it prints, at the paper's width, with its fields in it: the
+/// drawn form above the message, the message typed in place, each photo
+/// under it in its printed dots, then the rest of the form. Typing and
+/// attaching lengthen the paper; the form under the message moves down.
+struct SheetPage: View {
+    @Bindable var composer: Composer
+    var previews: CoverPreviews
+    var form: FaxForm
+    var sheet: CoverSheet?
+    var failed = false
+    var paperWidth: CGFloat
+    var focus: FocusState<ComposeField?>.Binding
+    var onTo: () -> Void
+    var onOpenPhoto: (Int, SharedContent.Photo) -> Void
+
+    /// The typed and attached content's height, in points.
+    @State private var contentHeight: CGFloat = 0
+    @State private var scroll = ScrollPosition(edge: .top)
+
+    /// The paper's width in a page `width` wide: a margin either side, and
+    /// no wider than two points a dot.
+    static func paperWidth(in width: CGFloat) -> CGFloat {
+        max(160, min(width - 32, 768))
+    }
+
+    private var isCurrent: Bool { composer.isSelf || composer.form == form }
+    private var editable: Bool { composer.state == .editing || isFailed }
+    private var isFailed: Bool {
+        if case .failed = composer.state { return true }
+        return false
+    }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                if let sheet {
+                    paper(sheet)
+                } else {
+                    placeholder
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+        }
+        .scrollPosition($scroll)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(.systemGroupedBackground))
+        // Only the page shown is read out and reached by its labels.
+        .accessibilityHidden(!isCurrent)
+        #if DEBUG
+        .task { await debugScroll() }
+        #endif
+    }
+
+    #if DEBUG
+    /// `FACSIMILE_COMPOSE_SCROLL=bottom` scrolls the page shown to its end,
+    /// for a screenshot of what is appended.
+    private func debugScroll() async {
+        guard isCurrent, ProcessInfo.processInfo.environment["FACSIMILE_COMPOSE_SCROLL"] == "bottom" else { return }
+        try? await Task.sleep(for: .seconds(4))
+        scroll.scrollTo(edge: .bottom)
+    }
+    #endif
+
+    private var placeholder: some View {
+        ZStack {
+            Color.white
+            if failed {
+                Text("FORM NOT DRAWN").font(.footnote.monospaced()).foregroundStyle(.black)
+            } else {
+                ProgressView().tint(.black)
+            }
+        }
+        .frame(width: paperWidth, height: paperWidth * 1.1)
+    }
+
+    private func paper(_ sheet: CoverSheet) -> some View {
+        let fields = sheet.fields
+        let s = paperWidth / max(1, fields.width)
+        let content = Double(contentHeight / s)
+        let resume = fields.resume(content: content)
+        let below = fields.height - (fields.message?.box.maxY ?? fields.height)
+        return VStack(spacing: 0) {
+            if fields.cut > 0 {
+                drawn(sheet.top, height: fields.cut * s)
+                    .overlay(alignment: .topLeading) { overlays(fields, part: .top, scale: s) }
+            }
+            if let message = fields.message {
+                contentColumn(message, scale: s)
+                    .background { fill(sheet) }
+            }
+            if below > 0 {
+                drawn(sheet.bottom, height: below * s)
+                    .overlay(alignment: .topLeading) { overlays(fields, part: .bottom, scale: s) }
+                    .frame(height: max(0, (fields.height - resume) * s), alignment: .bottom)
+                    .clipped()
+            }
+        }
+        .frame(width: paperWidth)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+    }
+
+    @ViewBuilder private func drawn(_ image: UIImage?, height: CGFloat) -> some View {
+        if let image {
+            Image(uiImage: image).resizable().interpolation(.none)
+                .frame(width: paperWidth, height: height)
+                .accessibilityHidden(true)
+        } else {
+            Color.white.frame(width: paperWidth, height: height)
+        }
+    }
+
+    @ViewBuilder private func fill(_ sheet: CoverSheet) -> some View {
+        if let fill = sheet.fill {
+            Image(uiImage: fill).resizable().interpolation(.none).accessibilityHidden(true)
+        } else {
+            Color.white
+        }
+    }
+
+    // MARK: The message, and what is appended under it
+
+    private func contentColumn(_ message: SheetFields.Slot, scale s: CGFloat) -> some View {
+        let fields = sheet?.fields
+        // A sheet with no form prints the RE line as the message's heading.
+        let heading = fields?.re == nil && (form == .none || composer.isSelf)
+        let gap = SheetFields.photoGap * (fields?.width ?? 384) / 384 * s
+        return VStack(alignment: .leading, spacing: gap) {
+            if heading {
+                reField(SheetFields.headingStyle.scaled(by: (fields?.width ?? 384) / 384), scale: s)
+            }
+            SheetText(placeholder: "MESSAGE", text: $composer.typed, style: message.style, scale: s, multiline: true)
+                .focused(focus, equals: .message(form))
+                .disabled(!editable)
+                .accessibilityLabel("MESSAGE")
+            ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
+                SheetPhoto(photo: photo, index: index, dots: previews.dots(of: photo), scale: s,
+                           onOpen: { onOpenPhoto(index, photo) }, onRemove: { composer.removePhoto(at: index) })
+            }
+        }
+        .frame(width: message.box.w * s, alignment: .leading)
+        .clipped()
+        .padding(.leading, message.box.x * s)
+        .frame(width: paperWidth, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { if editable { focus.wrappedValue = .message(form) } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+    }
+
+    private func reField(_ style: SheetFields.TextStyle, scale s: CGFloat) -> some View {
+        SheetText(placeholder: "RE", text: $composer.re, style: style, scale: s, multiline: false)
+            .textInputAutocapitalization(.characters)
+            // A hardware keyboard and a paste ignore the capitals asked for.
+            // The line is set in capitals once typing in it ends: changing
+            // it under the keyboard loses keystrokes.
+            .onChange(of: focus.wrappedValue) { old, new in
+                if old == .re(form), new != old, composer.re != composer.re.uppercased() {
+                    composer.re = composer.re.uppercased()
+                }
+            }
+            .focused(focus, equals: .re(form))
+            .disabled(!editable)
+            .accessibilityLabel("RE")
+    }
+
+    // MARK: What is set over the drawn form
+
+    @ViewBuilder private func overlays(_ fields: SheetFields, part: SheetFields.Part, scale s: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Array(fields.to.enumerated()), id: \.offset) { i, box in
+                let at = fields.place(box)
+                if at.part == part {
+                    Button(action: onTo) {
+                        ZStack(alignment: .trailing) {
+                            Color.clear
+                            if composer.recipient == nil, i == 0 {
+                                Text("CHOOSE")
+                                    .font(.system(size: max(9, 11 * s), weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 4 * s)
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: box.w * s, height: max(box.h * s, 28))
+                    .offset(x: box.x * s, y: at.y * s - max(0, 28 - box.h * s) / 2)
+                    .disabled(!editable)
+                    // The TO row above the sheet is the one read out.
+                    .accessibilityHidden(true)
+                }
+            }
+            if let re = fields.re, fields.place(re.box).part == part {
+                let at = fields.place(re.box)
+                let height = max(re.box.h, re.style.line) * s
+                reField(re.style, scale: s)
+                    .frame(width: max(40, re.box.w * s), height: height)
+                    .offset(x: re.box.x * s, y: at.y * s)
+            }
+            ForEach(fields.checks, id: \.name) { check in
+                let at = fields.place(check.box)
+                if at.part == part {
+                    let on = composer.checks.contains(check.name)
+                    // The hit area is at least 30 points tall, around the printed box and its label.
+                    let height = max(check.box.h * s, 30)
+                    Button { composer.toggle(check: check.name) } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: check.box.w * s, height: height)
+                    .offset(x: check.box.x * s, y: at.y * s - (height - check.box.h * s) / 2)
+                    .disabled(!editable)
+                    .accessibilityLabel(check.label.isEmpty ? check.name.uppercased() : check.label)
+                    .accessibilityValue(on ? "TICKED" : "NOT TICKED")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+/// A text field set as the sheet prints it: the slot's face, size, weight
+/// and line height, black on the paper (white on a black band).
+private struct SheetText: View {
+    var placeholder: String
+    @Binding var text: String
+    var style: SheetFields.TextStyle
+    var scale: CGFloat
+    var multiline: Bool
+
+    var body: some View {
+        let font = SheetFont.font(style, scale: scale)
+        // A line box centres its text: half the leading goes above the first line.
+        let leading = max(0, style.line * scale - font.lineHeight)
+        let ink: Color = style.white ? .white : .black
+        Group {
+            if multiline {
+                TextField("", text: $text, prompt: prompt(ink), axis: .vertical)
+                    .lineSpacing(leading)
+                    .padding(.top, leading / 2)
+                    .padding(.bottom, leading / 2)
+            } else {
+                TextField("", text: $text, prompt: prompt(ink))
+            }
+        }
+        .font(Font(font))
+        .foregroundStyle(ink)
+        .tint(ink)
+        .multilineTextAlignment(style.align == "center" ? .center : style.align == "right" ? .trailing : .leading)
+        .autocorrectionDisabled(!multiline)
+    }
+
+    private func prompt(_ ink: Color) -> Text {
+        Text(placeholder).foregroundStyle(ink.opacity(0.35))
+    }
+}
+
+/// An attached photo in the sheet, in the dots it prints in, at its printed
+/// width. A tap opens it large; a long press removes it.
+struct SheetPhoto: View {
+    let photo: SharedContent.Photo
+    let index: Int
+    let dots: UIImage?
+    let scale: CGFloat
+    let onOpen: () -> Void
+    let onRemove: () -> Void
+
+    /// The method and the options on, as the preview's switches name them.
+    static func spoken(_ style: PhotoStyle) -> String {
+        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil,
+                       style.standard ? "STANDARD MODE" : nil].compactMap { $0 }
+        return ([style.method.displayName] + options).joined(separator: ", ")
+    }
+
+    /// The photo's printed size in dots: `Dither.previewDots` wide.
+    static func size(of image: UIImage, width: Int = Dither.previewDots) -> CGSize {
+        let w = max(1, image.size.width)
+        return CGSize(width: CGFloat(width), height: max(1, (image.size.height * CGFloat(width) / w).rounded()))
+    }
+
+    var body: some View {
+        let size = dots.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) } ?? Self.size(of: photo.image)
+        Button(action: onOpen) {
+            Group {
+                if let dots {
+                    Image(uiImage: dots).resizable().interpolation(.none)
+                } else {
+                    Color(white: 0.92).overlay { ProgressView().tint(.black) }
+                }
+            }
+            .frame(width: size.width * scale, height: size.height * scale)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("EDIT", systemImage: "circle.lefthalf.filled", action: onOpen)
+            Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
+        }
+        .accessibilityLabel("PHOTO \(index + 1)")
+        .accessibilityValue(Self.spoken(photo.style))
+    }
+}

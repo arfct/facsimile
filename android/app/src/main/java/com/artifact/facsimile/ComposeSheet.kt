@@ -100,20 +100,21 @@ data class AttachedPhoto(val image: Bitmap, val dither: Dither.Choice = Dither.C
  */
 class DitherCache {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val grays = ConcurrentHashMap<Bitmap, Deferred<Dither.Gray>>()
-    private val dots = ConcurrentHashMap<Pair<Bitmap, Dither.Choice>, Deferred<ImageBitmap>>()
+    private val grays = ConcurrentHashMap<Pair<Bitmap, Int>, Deferred<Dither.Gray>>()
+    private val dots = ConcurrentHashMap<Triple<Bitmap, Dither.Choice, Int>, Deferred<ImageBitmap>>()
 
-    suspend fun get(image: Bitmap, choice: Dither.Choice): ImageBitmap =
-        dots.computeIfAbsent(image to choice) {
+    /** [image] dithered [width] dots wide: the width it prints at on the sheet it is on. */
+    suspend fun get(image: Bitmap, choice: Dither.Choice, width: Int = Dither.PREVIEW_DOTS): ImageBitmap =
+        dots.computeIfAbsent(Triple(image, choice, width)) {
             scope.async {
-                val gray = grays.computeIfAbsent(image) { scope.async { Dither.gray(image) } }.await()
+                val gray = grays.computeIfAbsent(image to width) { scope.async { Dither.gray(image, width) } }.await()
                 Dither.bitmap(gray, choice).asImageBitmap()
             }
         }.await()
 
     /** Forgets every photo but [images] (Bitmap equality is identity). */
     fun keep(images: List<Bitmap>) {
-        grays.keys.retainAll { it in images }
+        grays.keys.retainAll { it.first in images }
         dots.keys.retainAll { it.first in images }
     }
 
@@ -125,6 +126,8 @@ sealed interface SendState {
     data object Editing : SendState
     data object Sending : SendState
     data class Sent(val ref: String) : SendState
+    /** A self send printed on this phone: no reference, as it went through no server. */
+    data object Printed : SendState
     data class Failed(val message: String) : SendState
 }
 
@@ -152,10 +155,14 @@ fun unclaimed(recipient: Recipient): String =
     if (recipient.handle != null) "NO MACHINE HAS THE HANDLE ${recipient.handle}." else "NO MACHINE HAS CLAIMED ${PhoneNumber.display(recipient.number)}."
 
 /**
- * The FAX sheet: TO, RE, FORM and the message. The in-app FAX button and the
- * share target both open it. FORM is a pager of cover previews drawn with the
- * bundled renderer ([CoverPager]); the fax itself is rendered by the
- * receiving machine.
+ * The FAX sheet. The in-app FAX button and the share target both open it.
+ * The sheet of paper is the form: a pager of cover sheets drawn with the
+ * bundled renderer ([CoverPager]), with RE, the message, the check boxes and
+ * the photos edited on the page itself, where they will print. A self send
+ * has no form and is written on the bare sheet ([BareSheet]). TO and the
+ * bars stay put above and below; the page between them shrinks for the
+ * keyboard and scrolls the field being typed in clear of it. The fax itself
+ * is rendered by the receiving machine.
  */
 @Composable
 fun ComposeSheet(
@@ -181,8 +188,16 @@ fun ComposeSheet(
     var form by remember { mutableStateOf(debug?.form ?: FaxForm.NONE) }
     var re by remember { mutableStateOf(debug?.re.orEmpty()) }
     var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
+    // The check boxes ticked, by name. A form sends only the ones it has.
+    var checks by remember { mutableStateOf(emptySet<String>()) }
+    var appended by remember { mutableStateOf(0) }
     var state by remember { mutableStateOf<SendState>(SendState.Editing) }
     var picking by remember { mutableStateOf(false) }
+    // The device MYSELF prints on (docs/plans/2026-12-19-print-to-myself.md, Decision 2).
+    var target by remember { mutableStateOf<SelfTarget?>(null) }
+    // Opened on MYSELF (the share sheet's MYSELF shortcut, or `show=myself`), the sheet opens
+    // on the device list rather than guessing a device: the person picks where it prints.
+    var choosingDevice by remember { mutableStateOf(recipient?.number?.let { it == machine.config.value?.number } == true) }
     var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, DebugHooks.composeDither) }) }
     var previewing by remember { mutableStateOf(DebugHooks.composePreview?.takeIf { it in photos.indices }) }
     val dithers = remember { DitherCache() }
@@ -199,13 +214,20 @@ fun ComposeSheet(
             val left = SharedContent.MAX_PHOTOS - photos.size
             val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }.map { AttachedPhoto(it) }
             photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
+            if (picked.isNotEmpty()) appended++
             logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
         }
     }
     // A message is typed unless another app shared text or a link.
     val typesMessage = content.message.isEmpty()
     val registered = config?.isRegistered == true
-    val canSend = recipient != null && registered && state != SendState.Sending
+    // To MYSELF, or another of the account's addresses: the fax prints the
+    // content alone, so no form is offered or sent.
+    val isSelf = recipient?.let { r -> config?.isOwn(r.number) } == true
+    // MYSELF is this machine's claimed number, and goes to the device picked. Another of the
+    // account's addresses typed in goes through the server to every machine, as before.
+    val isMyself = recipient != null && recipient?.number == config?.number
+    val canSend = recipient != null && registered && state != SendState.Sending && (!isMyself || target != null)
 
     if (picking) {
         RecipientPicker(
@@ -215,9 +237,28 @@ fun ComposeSheet(
             recents = recents,
             onPick = {
                 recipient = it
+                target = null
                 picking = false
+                // This machine's own number, typed in, also goes to a device picked.
+                if (it.number == config?.number) choosingDevice = true
+            },
+            onMyself = {
+                picking = false
+                choosingDevice = true
             },
             onBack = { picking = false },
+        )
+        return
+    }
+    if (choosingDevice) {
+        SelfDeviceList(
+            machine = machine,
+            onPick = { t ->
+                config?.number?.let { recipient = Recipient(Recipient.MYSELF_NAME, it) }
+                target = t
+                choosingDevice = false
+            },
+            onBack = { choosingDevice = false },
         )
         return
     }
@@ -225,7 +266,32 @@ fun ComposeSheet(
 
     fun send() {
         val r = recipient ?: return
+        val t = target?.takeIf { isMyself }
         state = SendState.Sending
+        if (t != null && t.isLocal) {
+            // Printed here: no server, no line sound, nothing kept in SENT.
+            val c = config ?: return
+            scope.launch {
+                state = try {
+                    val error = SelfPrint.print(
+                        context,
+                        c,
+                        t,
+                        re = re,
+                        message = if (typesMessage) typed else content.message,
+                        images = photos.map { it.image },
+                        dithers = photos.map { it.dither },
+                    )
+                    if (error == null) SendState.Printed else SendState.Failed("NOT PRINTED. ${error.uppercase()}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(Tag.SHARE, "Self print failed: ${e.message}")
+                    SendState.Failed("NOT PRINTED. ${(e.message ?: e.javaClass.simpleName).uppercase()}")
+                }
+            }
+            return
+        }
         // The number dialled as it reads; an email address has no number to
         // dial and gets the handshake alone.
         FaxLineSound.send(context, if (r.number.startsWith("+")) PhoneNumber.display(r.number) else "")
@@ -234,11 +300,14 @@ fun ComposeSheet(
                 val sent = Sender(config, machine.sentStore).send(
                     to = listOf(r.number),
                     names = listOf(r.name),
-                    form = form,
+                    form = if (isSelf) FaxForm.NONE else form,
                     re = re,
                     message = if (typesMessage) typed else content.message,
                     images = photos.map { it.image },
                     dithers = photos.map { it.dither },
+                    // Another machine of the account picked under MYSELF: it alone receives it.
+                    machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) },
+                    checks = checks,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
                 machine.reloadSent()
@@ -262,140 +331,114 @@ fun ComposeSheet(
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        val sent = state is SendState.Sent
+        val sent = state is SendState.Sent || state is SendState.Printed
         SheetBar(
             title = "FAX",
             leading = if (sent) null else "CANCEL" to onDone,
             trailing = if (sent) "DONE" to onDone else "SEND" to { send() },
             trailingEnabled = sent || canSend,
         )
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row(
-                Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("TO", color = MaterialTheme.colorScheme.secondary)
-                val r = recipient
-                if (r != null) {
-                    Text(r.name?.uppercase() ?: PhoneNumber.display(r.number), maxLines = 1)
-                } else {
-                    Text("CHOOSE", fontWeight = FontWeight.SemiBold)
-                }
+        Row(
+            Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("TO", color = MaterialTheme.colorScheme.secondary)
+            val r = recipient
+            val t = target
+            if (r != null && isMyself) {
+                val me = Recipient.MYSELF_NAME.uppercase()
+                Text(if (t != null) "$me: ${t.label}" else "$me: CHOOSE", maxLines = 1)
+            } else if (r != null) {
+                Text(r.name?.uppercase() ?: PhoneNumber.display(r.number), maxLines = 1)
+            } else {
+                Text("CHOOSE", fontWeight = FontWeight.SemiBold)
             }
-            HorizontalDivider()
-            OutlinedTextField(
-                value = re,
-                onValueChange = { re = it },
-                label = { Text("RE") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            )
-            SectionLabel("FORM")
+        }
+        HorizontalDivider()
+        val edit = SheetEdit(
+            re = re,
+            onRe = { re = it },
+            message = typed,
+            onMessage = { typed = it },
+            shared = content.message,
+            photos = photos,
+            dithers = dithers,
+            checks = checks,
+            onChecks = { checks = it },
+            onTo = { picking = true },
+            onPhoto = { previewing = it },
+            onRemovePhoto = { index ->
+                photos = photos.filterIndexed { i, _ -> i != index }
+                dithers.keep(photos.map { it.image })
+            },
+            appended = appended,
+            enabled = state == SendState.Editing || state is SendState.Failed,
+        )
+        // The sheet takes the room between the bars, and gives it up to the keyboard.
+        if (isSelf) {
+            BareSheet(edit, Modifier.weight(1f))
+        } else {
             CoverPager(
                 form = form,
                 onForm = { form = it },
-                input = CoverInput.of(recipient, config, re, if (typesMessage) typed else content.message, photos),
-                photos = photos.map { it.image },
+                input = CoverInput.of(recipient, config, checks),
+                edit = edit,
+                modifier = Modifier.weight(1f),
             )
-            SectionLabel("MESSAGE")
-            if (typesMessage) {
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it },
-                    minLines = 3,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
+        }
+        previewing?.let { index ->
+            photos.getOrNull(index)?.let { photo ->
+                PhotoPreview(
+                    photo,
+                    index,
+                    dithers,
+                    onChoice = { choice ->
+                        photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
+                    },
+                ) { previewing = null }
             }
-            if (content.message.isNotEmpty()) {
-                Text(
-                    content.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 8,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+        }
+        if (!registered) {
+            Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
+        }
+        when (val s = state) {
+            SendState.Editing -> Unit
+            SendState.Sending -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(12.dp))
+                Text(if (target?.takeIf { isMyself }?.isLocal == true) "PRINTING" else "SENDING")
             }
-            if (photos.isNotEmpty()) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    photos.forEachIndexed { index, photo ->
-                        PhotoThumb(photo, index, dithers, onOpen = { previewing = index }) {
-                            photos = photos.filterIndexed { i, _ -> i != index }
-                            dithers.keep(photos.map { it.image })
-                        }
-                    }
-                }
-            }
-            previewing?.let { index ->
-                photos.getOrNull(index)?.let { photo ->
-                    PhotoPreview(
-                        photo,
-                        index,
-                        dithers,
-                        onChoice = { choice ->
-                            photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
-                        },
-                    ) { previewing = null }
-                }
-            }
+            is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
+            SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
+            is SendState.Failed -> Notice(s.message)
+        }
+        HorizontalDivider()
+        // The bar under the sheet: photos on the left, the form shown on the right.
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             val photosLeft = SharedContent.MAX_PHOTOS - photos.size
-            val canPick = photosLeft > 0 && state != SendState.Sending
+            val canPick = photosLeft > 0 && edit.enabled
             Text(
                 if (photos.isEmpty()) "ADD PHOTOS" else "ADD MORE PHOTOS",
                 fontWeight = FontWeight.SemiBold,
                 color = if (canPick) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                modifier = Modifier
                     .clickable(enabled = canPick) {
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             )
-            if (!registered) {
-                Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
+            Spacer(Modifier.weight(1f))
+            if (!isSelf) {
+                Text(
+                    "${form.label} ${form.ordinal + 1}/${FaxForm.entries.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 16.dp).semantics {
+                        contentDescription = "FORM ${form.label}, PAGE ${form.ordinal + 1} OF ${FaxForm.entries.size}"
+                    },
+                )
             }
-            when (val s = state) {
-                SendState.Editing -> Unit
-                SendState.Sending -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.size(12.dp))
-                    Text("SENDING")
-                }
-                is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
-                is SendState.Failed -> Notice(s.message)
-            }
-        }
-    }
-}
-
-/**
- * An attached photo in black and white, as it prints by its chosen method. A
- * tap opens it large; a long press opens its menu, which removes it.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun PhotoThumb(photo: AttachedPhoto, index: Int, cache: DitherCache, onOpen: () -> Unit, onRemove: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val dithered by produceState<ImageBitmap?>(null, photo.image, photo.dither) {
-        value = cache.get(photo.image, photo.dither)
-    }
-    Box {
-        Box(
-            Modifier.size(72.dp).background(Color.White).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
-                .semantics { contentDescription = "PHOTO ${index + 1}, ${photo.dither.method.label}" },
-        ) {
-            dithered?.let {
-                Image(it, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
-            }
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
-                menu = false
-                onRemove()
-            })
         }
     }
 }
@@ -487,7 +530,8 @@ private fun Notice(text: String) {
 }
 
 /**
- * The TO sheet: a search over MYSELF (this machine's own number), the saved
+ * The TO sheet: a search over MYSELF (this machine's own number, which opens
+ * the device list through [onMyself]), the saved
  * people and the recent recipients, a row for a typed number, and CHOOSE A
  * CONTACT, which opens the system's contact picker. The app holds no contacts
  * permission; the picker returns the one number chosen.
@@ -499,6 +543,7 @@ fun RecipientPicker(
     people: List<Recipient>,
     recents: List<Recipient>,
     onPick: (Recipient) -> Unit,
+    onMyself: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -549,7 +594,8 @@ fun RecipientPicker(
                 item("typed") { RecipientRow(Recipient(null, typed)) { onPick(it) } }
             }
             if (me != null) {
-                item("myself") { RecipientRow(me) { onPick(it) } }
+                // MYSELF opens the device list, where one is given.
+                item("myself") { RecipientRow(me) { onMyself?.invoke() ?: onPick(it) } }
             }
             if (saved.isNotEmpty()) {
                 item("people-h") { SectionLabel("PEOPLE") }

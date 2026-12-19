@@ -164,8 +164,56 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   once a fax is sent. Numbers become E.164 using the region of the machine's
   own number. Only the number a fax is addressed to leaves the phone. Photos
   are scaled to 576 px wide. The app is a share target for text and images,
-  and publishes recent recipients as sharing shortcuts, so they appear by name
-  in Android's share sheet.
+  and publishes MYSELF first, then up to three recent recipients, as sharing
+  shortcuts, so they appear by name in Android's share sheet.
+- **The FAX sheet.** The sheet of paper is the compose surface
+  (`ComposeSheet.kt`, `CoverPager.kt`). TO and SEND stay in the bars above it
+  and ADD PHOTOS in the bar below; the paper between them is a pager of the
+  thirteen cover sheets, swiped sideways, and the page shown is the form
+  sent. Each page is the form drawn empty by the bundled renderer, with its
+  fields edited where they print: RE on the form's RE row, the message in the
+  form's message slot, the check boxes ticked by a tap (sent as
+  `data-checks`), and a tap where the recipient prints opens TO. The renderer
+  page reports where those slots are (`SheetFields.PROBE`), and the sheet is
+  cut at the message so the rest of the form moves down as the message
+  grows. What is typed, ticked and attached is the same on every page. A
+  form is drawn again only when the recipient or a check box changes, so
+  typing never waits on the renderer. Photos stack under the message in the
+  order they print, at the message's width, dithered by their chosen method
+  at the dots they print at; a photo just added scrolls into view, a tap
+  opens it large and a long press removes it. The paper takes the room the
+  keyboard leaves (`imePadding`), and the field being typed in scrolls clear
+  of the keyboard with SEND still in the bar above. The inline text is set
+  in the renderer's faces (`res/font`, Roboto Flex and Roboto Mono) and is a
+  close match to the print, not the print itself: the receiving machine
+  renders the fax.
+- **Myself.** A fax to one of the account's own addresses prints the content
+  alone: no TTI header and no form, so the FAX sheet shows one bare sheet,
+  written on in place like a form's page, and no pager
+  (`docs/plans/2026-12-19-print-to-myself.md`). MYSELF, picked in the TO sheet
+  or from the share sheet's MYSELF shortcut, opens a device list rather than
+  guessing a device. The TO row then reads `MYSELF: <DEVICE>`:
+  - THIS PHONE lists ON SCREEN and every printer in MACHINES, on or off. The
+    fax is drawn on the phone with the bundled renderer and kept on the roll.
+    It is then printed on that one printer, or on none for ON SCREEN. Nothing
+    goes to the server and nothing is kept in SENT. The sheet shows PRINTED,
+    or the printer's error.
+  - OTHER MACHINES are the account's other machines
+    (`GET /api/v1/account/machines`). The fax goes through the server to that
+    machine alone (`machines: [id]`) and is kept in SENT.
+  - NEARBY lists printers found while the list is open, as ADD MACHINE finds
+    them (Bluetooth and network, with the same permissions), that are not yet
+    in MACHINES. A Bluetooth device counts when it is a known model or
+    advertises a printer service; a name that only sounds like a printer
+    does not. A network host counts when it answered the status probe. A
+    printer picked from NEARBY joins MACHINES switched off and never becomes
+    the default. The scan stops when the list closes.
+
+  ```sh
+  adb shell am start -n com.artifact.facsimile/.MainActivity \
+    -e fake_machine 1 -e fake_printers 1 -e fake_machines 1 \
+    -e found '+GB03,M02 Pro,Office Printer,net:10.0.5.36' -e show myself
+  ```
 - **Links to a person.** `https://facsimile.fyi/to/<HANDLE>/<NAME>` (an App
   Link with `autoVerify`, which needs `/.well-known/assetlinks.json` live on
   facsimile.fyi) and `facsimile://to/<HANDLE>/<NAME>` open the add sheet over
@@ -252,7 +300,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `found=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service. |
 
 | `form=RAW` | Open the compose sheet on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
-| `re=…` `message=…` | Fill the compose sheet's RE and MESSAGE. |
+| `re=…` `message=…` | Fill the compose sheet's RE line and message. |
 | `to=NUMBER` `to_name=…` | Open the compose sheet to that recipient. |
 | `form_swipe=0.5` | Leave the compose sheet's FORM pager that far towards the next page, as if held mid-swipe. |
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |

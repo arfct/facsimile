@@ -48,7 +48,9 @@ import org.json.JSONObject
  *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
  *     net_test=1           then print a test sheet on it
  *     net_found=host:port  ADD MACHINE's network search, of that host only
- *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service)
+ *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service;
+ *                          `net:10.0.5.35` a network printer that answered); MYSELF's NEARBY shows it too, unscanned
+ *     fake_machines=1      MYSELF's OTHER MACHINES, made up (no server)
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
@@ -63,7 +65,8 @@ import org.json.JSONObject
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
  *     compose_standard=1   the sample photos' STANDARD MODE on
- *     show=setup|compose|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
+ *     show=setup|compose|myself|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
+ *                          (myself is the FAX sheet to MYSELF, on its device list)
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine;
  *                          number is the first address's page that is not the default; add_number is ADD NUMBER)
  *                          (widgets_short: the top 160 rows of the latest fax)
@@ -94,6 +97,15 @@ object DebugHooks {
     /** The photo the FAX sheet opens large, from 0 (`compose_preview`, from 1). */
     var composePreview: Int? = null
         private set
+
+    /** MYSELF's OTHER MACHINES, made up (`fake_machines`); null asks the server. */
+    var accountMachines: List<AccountMachine>? = null
+        private set
+
+    val FAKE_MACHINES = listOf(
+        AccountMachine("debug-desk", "Desk", "printer", null, "2026-12-19T09:12:00Z"),
+        AccountMachine("debug-ipad", "Kitchen iPad", "tablet", null, "2026-12-18T20:40:00Z"),
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -200,6 +212,7 @@ object DebugHooks {
             }
         }
         e("found")?.let { text -> Printer.get(context).debugFound(text.split(",")) }
+        accountMachines = if (e("fake_machines") == "1") FAKE_MACHINES else null
         e("net_found")?.let { text ->
             NetPrinter.parseAddress(text)?.let { (host, port) -> Printer.get(context).searchNetwork(listOf(host), port) }
         }
@@ -237,7 +250,15 @@ object DebugHooks {
                     .requestPinGlanceAppWidget(FaxWidgetReceiver::class.java)
                 logInfo(Tag.DEBUG, "Asked the launcher to pin the widget: $ok")
             }
-            e("show")?.let(show)
+            e("show")?.let { s ->
+                if (s == "myself") {
+                    // The FAX sheet to this machine's own number with no device picked opens on the device list.
+                    Compose.to = machine.config.value?.number?.let { Recipient(Recipient.MYSELF_NAME, it) }
+                    show("compose")
+                } else {
+                    show(s)
+                }
+            }
         }
     }
 

@@ -120,6 +120,7 @@ class Machine private constructor(private val app: Context) {
             prefs.save(next)
             _config.value = next
             logInfo(Tag.MACHINE, "Registered machine ${reg.id}")
+            publishShortcuts()
             stopPolling()
             startPolling()
             PollWorker.schedule(app)
@@ -473,7 +474,15 @@ class Machine private constructor(private val app: Context) {
     /** Remembers a recipient faxed and republishes the share shortcuts. */
     fun remember(recipient: Recipient) {
         val list = store.rememberRecipient(recipient)
-        Shortcuts.publish(app, list)
+        Shortcuts.publish(app, list, ownShortcut())
+    }
+
+    /** The address MYSELF stands for in the share sheet: this machine's number, once claimed. */
+    private fun ownShortcut(): String? = _config.value?.takeIf { it.isRegistered }?.number
+
+    /** Publishes the share shortcuts again: after a claim, and at launch for machines claimed before MYSELF was one. */
+    fun publishShortcuts() {
+        Shortcuts.publish(app, store.recentRecipients(), ownShortcut())
     }
 
     companion object {

@@ -3,7 +3,7 @@ package com.artifact.facsimile
 /**
  * Builds the HTML fragment a fax carries (plan, "The payload"):
  *
- *     <article data-form="stamp">
+ *     <article data-form="stamp" data-checks="reply">
  *       <h1>Noodles</h1>
  *       <p>Thursday at 12:30?</p>
  *       <img src="photo:0" data-dither="dbs" data-levels data-contrast data-standard>
@@ -14,17 +14,20 @@ package com.artifact.facsimile
  * Each photo names its dither method, then `data-levels`, `data-contrast` and
  * `data-standard` for the options that are on, in that order
  * (docs/plans/2026-12-13-photo-dithering.md, "Options" and "The payload").
- * The same as ios/Shared/Payload.swift.
+ * The check boxes ticked go in `data-checks`, in the form's order; one the
+ * form does not have is left out. The same as ios/Shared/Payload.swift.
  */
 object Payload {
     /** [photoCount] photos, each with the default choice (DBS, no options). */
     fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String =
         html(form, re, message, List(maxOf(0, photoCount)) { Dither.Choice() })
 
-    fun html(form: FaxForm, re: String?, message: String?, photos: List<Dither.Choice>): String {
+    fun html(form: FaxForm, re: String?, message: String?, photos: List<Dither.Choice>, checks: Set<String> = emptySet()): String {
         val parts = mutableListOf<String>()
         val dataForm = form.dataForm
-        parts += if (dataForm != null) "<article data-form=\"${escape(dataForm)}\">" else "<article>"
+        val on = form.checks.filter { it in checks }
+        val ticked = if (on.isEmpty()) "" else " data-checks=\"${escape(on.joinToString(" "))}\""
+        parts += if (dataForm != null) "<article data-form=\"${escape(dataForm)}\"$ticked>" else "<article>"
         val heading = re?.trim().orEmpty()
         if (heading.isNotEmpty()) parts += "<h1>${escape(heading)}</h1>"
         for (paragraph in paragraphs(message.orEmpty())) {

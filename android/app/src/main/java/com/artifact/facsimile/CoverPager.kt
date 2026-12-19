@@ -1,36 +1,50 @@
 package com.artifact.facsimile
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -38,12 +52,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,10 +87,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
+import kotlin.math.roundToInt
 
 /**
- * What a cover preview is drawn from: the FAX sheet's fields and this
- * machine, as the server would put them in the transmission. The same as
+ * What a form is drawn from: the FAX sheet's recipient, this machine and the
+ * check boxes ticked, as the server would put them in the transmission. The
+ * RE line, the message and the photos are not here: the sheet sets them
+ * itself, over and under the drawn form ([SheetPage]). The same as
  * `CoverInput` in ios/ShareUI/CoverPreview.swift.
  */
 data class CoverInput(
@@ -65,13 +102,7 @@ data class CoverInput(
     val fromName: String?,
     val fromNumber: String?,
     val fromHandle: String?,
-    val re: String,
-    val message: String,
-    val photoCount: Int,
-    /** The photos attached, by identity, so a photo swapped for another redraws. */
-    val photoIds: List<Int> = emptyList(),
-    /** Each photo's dithering, so the cover preview prints it as the fax will. */
-    val dithers: List<Dither.Choice> = emptyList(),
+    val checks: Set<String> = emptySet(),
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
     fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
@@ -80,9 +111,16 @@ data class CoverInput(
         put("from", party(fromName, fromNumber, fromHandle))
         put("to", party(toName, toNumber, null))
         put("date", date.toString())
-        put("html", Payload.html(form, re, message, List(photoCount) { dithers.getOrElse(it) { Dither.Choice() } }))
-        put("photos", photoCount)
+        put("html", html(form))
+        put("photos", 0)
     }
+
+    /**
+     * The payload a form is drawn from: the form and its ticked boxes, a
+     * blank RE line where the form prints one, and no message.
+     */
+    fun html(form: FaxForm): String =
+        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, null, emptyList(), checks)
 
     private fun party(name: String?, number: String?, handle: String?) = JSONObject().apply {
         name?.let { put("name", it) }
@@ -91,44 +129,46 @@ data class CoverInput(
     }
 
     companion object {
-        fun of(recipient: Recipient?, config: MachineConfig?, re: String, message: String, photos: List<AttachedPhoto>) = CoverInput(
+        /**
+         * Stands for the RE line while the form is drawn: a zero-width space,
+         * so the form keeps its RE row and leaves the value blank for the field.
+         */
+        const val BLANK_RE = "\u200B"
+
+        fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet()) = CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
             // The account's default when it is known (linked numbers), else the number claimed.
             fromNumber = config?.fromNumber?.let { SentStatus.mask(it) },
             fromHandle = config?.fromHandle,
-            re = re,
-            message = message,
-            photoCount = photos.size,
-            photoIds = photos.map { System.identityHashCode(it.image) },
-            dithers = photos.map { it.dither },
+            checks = checks,
         )
     }
 }
 
+/** A form drawn empty, 1-bit, one pixel per dot, and where its fields are. */
+class DrawnSheet(val image: ImageBitmap, val fields: SheetFields)
+
 /**
- * The cover previews of one FAX sheet. Only the forms asked for (the page
- * shown and its neighbours) are drawn, one at a time, the page shown first,
- * with [FaxRenderer] and the bundled renderer page; the rest are dropped.
+ * The drawn forms of one FAX sheet. Only the forms asked for (the page shown
+ * and its neighbours) are drawn, one at a time, the page shown first, with
+ * [FaxRenderer] and the bundled renderer page; the rest are dropped. A form
+ * is drawn again only when the recipient or a check box changes: typing and
+ * photos never wait on the renderer.
  */
 class CoverPreviews(private val context: Context, private val scope: CoroutineScope) {
-    /** The sheet for each drawn form, 1-bit, one pixel per dot. */
-    val sheets = mutableStateMapOf<FaxForm, ImageBitmap>()
+    val sheets = mutableStateMapOf<FaxForm, DrawnSheet>()
     val failed = mutableStateMapOf<FaxForm, Boolean>()
 
     private val drawnFrom = mutableMapOf<FaxForm, CoverInput>()
     private var input: CoverInput? = null
     private var wanted: List<FaxForm> = emptyList()
     private var running = false
-    /** The attached photos as the renderer takes them (JPEG data URLs, scaled as sent), kept with the bitmap. */
-    private var encoded: List<Pair<Bitmap, String?>> = emptyList()
-    private var attached: List<Bitmap> = emptyList()
     private val date = Instant.now()
 
-    /** Asks for [current] and its neighbours to be drawn from [input], with the [photos] attached. */
-    fun show(current: FaxForm, input: CoverInput, photos: List<Bitmap>) {
-        attached = photos
+    /** Asks for [current] and its neighbours to be drawn from [input]. */
+    fun show(current: FaxForm, input: CoverInput) {
         val all = FaxForm.entries
         val i = current.ordinal
         val order = mutableListOf(current)
@@ -166,20 +206,14 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     private suspend fun draw(form: FaxForm, input: CoverInput) {
         try {
-            val done = encoded
-            encoded = withContext(Dispatchers.Default) {
-                attached.map { image ->
-                    done.firstOrNull { it.first === image }
-                        ?: (image to ImageScaler.jpeg(image)?.let { FaxRenderer.dataUrl(it, "image/jpeg") })
-                }
-            }
-            val photos = encoded.mapNotNull { it.second }
-            val result = FaxRenderer.render(context, input.transmission(form, date), photos, DOTS)
+            val result = FaxRenderer.render(context, input.transmission(form, date), emptyList(), DOTS, probe = SheetFields.PROBE)
             drawnFrom[form] = input
             failed.remove(form)
             if (form !in wanted) return
-            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) }
-            if (bitmap != null) sheets[form] = bitmap.asImageBitmap()
+            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) } ?: return
+            // A sheet whose fields did not come back is shown whole, with the content under it.
+            val fields = SheetFields.decode(result.probe) ?: SheetFields(bitmap.width.toDouble(), bitmap.height.toDouble())
+            sheets[form] = DrawnSheet(bitmap.asImageBitmap(), fields)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -197,39 +231,55 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
     }
 }
 
-private val SHEET_HEIGHT = 420.dp
+/**
+ * What the sheet's inline fields edit. One is shared by every page of the
+ * pager, so what is typed, ticked and attached on one form is on the next.
+ */
+class SheetEdit(
+    val re: String,
+    val onRe: (String) -> Unit,
+    val message: String,
+    val onMessage: (String) -> Unit,
+    /** Text another app shared. It prints as it is, and no message is typed. */
+    val shared: String,
+    val photos: List<AttachedPhoto>,
+    val dithers: DitherCache,
+    val checks: Set<String>,
+    val onChecks: (Set<String>) -> Unit,
+    val onTo: () -> Unit,
+    val onPhoto: (Int) -> Unit,
+    val onRemovePhoto: (Int) -> Unit,
+    /** Counts the photos added since the sheet opened; a new count scrolls the last photo into view. */
+    val appended: Int,
+    val enabled: Boolean,
+)
 
 /**
- * The FORM pager: one page per cover sheet, swiped sideways; the page shown
- * is the form sent. Each page is the sheet as it will print, drawn at 384
- * dots and scaled to the page's width without smoothing, scrolled down for a
- * tall sheet, with the form's name under it. As iOS's `CoverPager`.
+ * The FORM pager, and the FAX sheet's compose surface: one page per cover
+ * sheet, swiped sideways; the page shown is the form sent. Each page is the
+ * form as it will print, with RE, the message, the check boxes and the photos
+ * edited in place ([SheetPage]). As iOS's `CoverPager`.
  */
 @Composable
-fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, photos: List<Bitmap>) {
+fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val previews = remember { CoverPreviews(context.applicationContext, scope) }
     val pager = rememberPagerState(initialPage = form.ordinal) { FaxForm.entries.size }
     val latestInput by rememberUpdatedState(input)
-    val latestPhotos by rememberUpdatedState(photos)
-    var started by remember { mutableStateOf(false) }
 
     // The page shown is the form; a page change draws it (and its neighbours) at once.
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage }.collect { page ->
             val f = FaxForm.entries[page]
             onForm(f)
-            previews.show(f, latestInput, latestPhotos)
-            started = true
+            previews.show(f, latestInput)
         }
     }
-    // Typing redraws after a pause.
+    // A new recipient or a ticked box draws the forms again.
     LaunchedEffect(input) {
-        if (started) delay(400)
-        previews.show(FaxForm.entries[pager.currentPage], input, latestPhotos)
+        previews.show(FaxForm.entries[pager.currentPage], input)
     }
-    // A tap on a dot.
     LaunchedEffect(form) {
         if (pager.currentPage != form.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(form.ordinal)
     }
@@ -241,59 +291,262 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, phot
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        HorizontalPager(state = pager, beyondViewportPageCount = 0, modifier = Modifier.fillMaxWidth()) { page ->
-            val f = FaxForm.entries[page]
-            Column(
-                Modifier.fillMaxWidth().semantics { contentDescription = "FORM ${f.label}" },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(SHEET_HEIGHT)
-                        .background(Color.White)
-                        .border(0.5.dp, Color.Black.copy(alpha = 0.15f))
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    val sheet = previews.sheets[f]
-                    when {
-                        sheet != null -> Image(
-                            sheet,
-                            contentDescription = null,
-                            contentScale = ContentScale.FillWidth,
-                            filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        previews.failed[f] == true -> Box(Modifier.fillMaxWidth().height(SHEET_HEIGHT), contentAlignment = Alignment.Center) {
-                            Text("NO PREVIEW", color = Color.Black, style = MaterialTheme.typography.bodySmall)
-                        }
-                        else -> Box(Modifier.fillMaxWidth().height(SHEET_HEIGHT), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), color = Color.Black, strokeWidth = 2.dp)
-                        }
-                    }
-                }
-                Text(
-                    f.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+    HorizontalPager(
+        state = pager,
+        beyondViewportPageCount = 0,
+        verticalAlignment = Alignment.Top,
+        key = { FaxForm.entries[it].raw },
+        modifier = modifier.fillMaxWidth(),
+    ) { page ->
+        val f = FaxForm.entries[page]
+        val drawn = previews.sheets[f]
+        Box(Modifier.fillMaxSize().semantics { contentDescription = "FORM ${f.label}" }) {
+            when {
+                drawn != null -> SheetPage(drawn.image, drawn.fields, headed = f == FaxForm.NONE, edit = edit, active = page == pager.currentPage)
+                // A form that could not be drawn is still written on, as the bare sheet.
+                previews.failed[f] == true -> SheetPage(null, SheetFields.bare(), headed = true, edit = edit, active = page == pager.currentPage, note = "NO PREVIEW")
+                else -> CircularProgressIndicator(Modifier.padding(top = 96.dp).size(24.dp).align(Alignment.TopCenter), color = Color.Black, strokeWidth = 2.dp)
             }
         }
-        Row(
-            Modifier.padding(top = 10.dp).semantics {
-                contentDescription = "PAGE ${form.ordinal + 1} OF ${FaxForm.entries.size}"
-            },
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            for (f in FaxForm.entries) {
-                Box(
-                    Modifier.size(7.dp).background(
-                        if (f == form) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-                        CircleShape,
-                    ).clickable { onForm(f) },
-                )
+    }
+}
+
+/**
+ * The sheet of a self send: no form, the content alone inside the sheet's
+ * padding, edited in place like a form's page.
+ */
+@Composable
+fun BareSheet(edit: SheetEdit, modifier: Modifier = Modifier) {
+    val fields = remember { SheetFields.bare() }
+    Box(modifier.fillMaxWidth().semantics { contentDescription = "SHEET" }) {
+        SheetPage(null, fields, headed = true, edit = edit, active = true)
+    }
+}
+
+/**
+ * One sheet, scrolled down when it is tall: the drawn form cut at its
+ * message, and between the two parts the content as it will print, at the
+ * message's width: the message typed in place, then each photo dithered at
+ * the dots it prints at. The RE line is typed on the form's RE row, or, on a
+ * sheet with no form ([headed]), as the heading over the message. A form's
+ * check boxes are ticked by a tap, and a tap where the recipient prints
+ * opens TO. With no [image] the sheet is blank paper around the content.
+ */
+@Composable
+private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean, edit: SheetEdit, active: Boolean, note: String? = null) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            // Screen pixels per dot.
+            val s = with(density) { maxWidth.toPx() } / fields.width.toFloat()
+            fun dp(dots: Double): Dp = with(density) { (dots * s).roundToInt().toDp() }
+            var contentPx by remember { mutableIntStateOf(0) }
+            val content = (contentPx / s).toDouble()
+            val message = fields.message
+            val slot = message?.box ?: SheetFields.Box(8.0, fields.height, fields.width - 16.0, 0.0)
+            val style = message?.style ?: SheetFields.messageStyle
+
+            Column(Modifier.fillMaxWidth().background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
+                Box(Modifier.fillMaxWidth().height(dp(fields.cut))) {
+                    if (image != null) SheetSlice(image, 0.0, fields.cut, Modifier.fillMaxSize())
+                    SheetOverlays(fields, SheetFields.Part.TOP, headed, edit, s)
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    // A box around the message keeps its sides: the row under the cut, drawn the content's height.
+                    if (image != null && fields.slack > 0) SheetSlice(image, fields.cut, fields.cut + 1, Modifier.matchParentSize())
+                    Column(Modifier.padding(start = dp(slot.x)).width(dp(slot.w)).onSizeChanged { contentPx = it.height }) {
+                        if (headed) {
+                            InlineField(edit.re, edit.onRe, SheetFields.headingStyle, s, hint = "RE", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(dp(SheetFields.HEADING_GAP)))
+                        }
+                        if (edit.shared.isEmpty()) {
+                            InlineField(edit.message, edit.onMessage, style, s, hint = "MESSAGE", label = "MESSAGE", singleLine = false, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            Text(edit.shared, style = style.compose(s))
+                        }
+                        edit.photos.forEachIndexed { index, photo ->
+                            Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
+                            SheetPhoto(photo, index, slot.w.roundToInt(), edit, reveal = active && index == edit.photos.lastIndex)
+                        }
+                        if (edit.photos.isNotEmpty()) Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
+                        note?.let { Text(it, color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp)) }
+                    }
+                }
+                val resume = fields.resume(content)
+                Box(Modifier.fillMaxWidth().height(dp(fields.height - resume))) {
+                    if (image != null) SheetSlice(image, resume, fields.height, Modifier.fillMaxSize())
+                    SheetOverlays(fields, SheetFields.Part.BOTTOM, headed, edit, s)
+                }
             }
+        }
+    }
+}
+
+/** The rows [from] to [to] of a drawn sheet, stretched to the space given without smoothing. */
+@Composable
+private fun SheetSlice(image: ImageBitmap, from: Double, to: Double, modifier: Modifier) {
+    val a = from.roundToInt().coerceIn(0, image.height)
+    val b = to.roundToInt().coerceIn(a, image.height)
+    Canvas(modifier) {
+        if (b > a) {
+            drawImage(
+                image,
+                srcOffset = IntOffset(0, a),
+                srcSize = IntSize(image.width, b - a),
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                filterQuality = FilterQuality.None,
+            )
+        }
+    }
+}
+
+/**
+ * The fields laid over one part of a drawn form: the RE line, typed in
+ * place; the check boxes; and each place the recipient prints, which opens TO.
+ */
+@Composable
+private fun SheetOverlays(fields: SheetFields, part: SheetFields.Part, headed: Boolean, edit: SheetEdit, s: Float) {
+    val density = LocalDensity.current
+    fun Modifier.at(box: SheetFields.Box, y: Double, minHeight: Double = 0.0): Modifier = with(density) {
+        offset { IntOffset((box.x * s).roundToInt(), (y * s).roundToInt()) }
+            .size((box.w * s).toFloat().toDp(), (maxOf(box.h, minHeight) * s).toFloat().toDp())
+    }
+    for (box in fields.to) {
+        val (p, y) = fields.place(box)
+        if (p != part) continue
+        Box(Modifier.at(box, y).clickable(enabled = edit.enabled, role = Role.Button, onClickLabel = "CHOOSE", onClick = edit.onTo).semantics { contentDescription = "TO" })
+    }
+    for (check in fields.checks) {
+        val (p, y) = fields.place(check.box)
+        if (p != part) continue
+        val on = check.name in edit.checks
+        Box(
+            Modifier.at(check.box, y)
+                .clickable(enabled = edit.enabled, role = Role.Checkbox) { edit.onChecks(if (on) edit.checks - check.name else edit.checks + check.name) }
+                .semantics { contentDescription = check.label + if (on) ", TICKED" else "" },
+        )
+    }
+    val re = fields.re
+    if (re != null && !headed) {
+        val (p, y) = fields.place(re.box)
+        if (p == part) {
+            InlineField(edit.re, edit.onRe, re.style, s, hint = "", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.at(re.box, y, re.style.line))
+        }
+    }
+}
+
+/** A slot's text style on screen, [s] pixels to the dot, in the faces the renderer prints with. */
+@OptIn(ExperimentalTextApi::class)
+@Composable
+private fun SheetFields.TextStyle.compose(s: Float): TextStyle {
+    val w = weight.coerceIn(100, if (mono) 700 else 1000)
+    val family = remember(mono, w) {
+        FontFamily(
+            Font(
+                if (mono) R.font.roboto_mono else R.font.roboto_flex,
+                FontWeight(w),
+                variationSettings = FontVariation.Settings(FontVariation.weight(w)),
+            ),
+        )
+    }
+    return with(LocalDensity.current) {
+        TextStyle(
+            color = if (white) Color.White else Color.Black,
+            fontFamily = family,
+            fontWeight = FontWeight(w),
+            fontSize = (size * s).toFloat().toSp(),
+            lineHeight = (line * s).toFloat().toSp(),
+            textAlign = when (align) {
+                "center" -> TextAlign.Center
+                "right" -> TextAlign.End
+                else -> TextAlign.Start
+            },
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        )
+    }
+}
+
+/** Shows a field's text in capitals, letter for letter, as the form prints it. */
+private val Capitals = VisualTransformation { text ->
+    TransformedText(AnnotatedString(String(CharArray(text.length) { text[it].uppercaseChar() })), OffsetMapping.Identity)
+}
+
+/**
+ * A field typed on the sheet itself, set as the sheet prints it. It has no
+ * box of its own: the form under it is the box. Focused, it scrolls itself
+ * clear of the keyboard, as any text field in a scrolling column does.
+ */
+@Composable
+private fun InlineField(
+    value: String,
+    onChange: (String) -> Unit,
+    style: SheetFields.TextStyle,
+    s: Float,
+    hint: String,
+    label: String,
+    singleLine: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+) {
+    val text = style.compose(s)
+    val minHeight = with(LocalDensity.current) { (style.line * s).toFloat().toDp() }
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        textStyle = text,
+        singleLine = singleLine,
+        keyboardOptions = KeyboardOptions(capitalization = if (style.upper) KeyboardCapitalization.Characters else KeyboardCapitalization.Sentences),
+        visualTransformation = if (style.upper) Capitals else VisualTransformation.None,
+        cursorBrush = SolidColor(text.color),
+        modifier = modifier.heightIn(min = minHeight).semantics { contentDescription = label },
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty() && hint.isNotEmpty()) Text(hint, style = text.copy(color = Color.Black.copy(alpha = 0.3f)), modifier = Modifier.fillMaxWidth())
+                inner()
+            }
+        },
+    )
+}
+
+/**
+ * An attached photo where it prints: under the message, the message's width,
+ * dithered at [dots] by its chosen method, each dot sharp. A tap opens it
+ * large; a long press opens its menu, which removes it. A photo just added
+ * scrolls into view.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetEdit, reveal: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    val dithered by produceState<ImageBitmap?>(null, photo.image, photo.dither, dots) {
+        value = edit.dithers.get(photo.image, photo.dither, dots)
+    }
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(edit.appended, reveal) {
+        if (reveal && edit.appended > 0) {
+            delay(100)
+            requester.bringIntoView()
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(photo.image.width.toFloat() / maxOf(1, photo.image.height))
+            .bringIntoViewRequester(requester)
+            .combinedClickable(enabled = edit.enabled, onClick = { edit.onPhoto(index) }, onLongClick = { menu = true })
+            .semantics { contentDescription = "PHOTO ${index + 1}, ${photo.dither.method.label}" },
+    ) {
+        val bitmap = dithered
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = null, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+        } else {
+            CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.Center), color = Color.Black, strokeWidth = 2.dp)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
+                menu = false
+                edit.onRemovePhoto(index)
+            })
         }
     }
 }

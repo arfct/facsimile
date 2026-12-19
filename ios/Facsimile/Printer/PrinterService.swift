@@ -259,6 +259,9 @@ final class PrinterService: NSObject {
     @ObservationIgnored var cutShort: Set<UUID> = []
     /// Each network printer's jobs, one after another.
     @ObservationIgnored private var netQueues: [UUID: Task<Void, Never>] = [:]
+    /// Called with the list whenever it is saved: the app copies it to the
+    /// app group for the share extension's MYSELF list.
+    @ObservationIgnored var onListChange: (([PrinterChoice]) -> Void)?
 
     /// Called each time a printer connects and answers, with its ID.
     @ObservationIgnored var onReady: (@MainActor (UUID) -> Void)?
@@ -354,6 +357,7 @@ final class PrinterService: NSObject {
 
     private func save() {
         if let data = PrinterBook.encode(printers) { defaults.set(data, forKey: PrinterBook.key) }
+        onListChange?(printers)
     }
 
     func update(_ id: UUID, _ change: (inout PrinterChoice) -> Void) {
@@ -422,6 +426,13 @@ final class PrinterService: NSObject {
         }.sorted(by: Self.listOrder)
     }
 
+    /// Fills the network search's results without a network: each address
+    /// answers the status probe as an ESC/POS printer.
+    func debugNetFound(_ addresses: [String]) {
+        netFound = addresses.compactMap { NetPrinter.parseAddress($0) }
+            .map { NetPrinter.Probe(host: $0.host, port: $0.port, status: .online, maker: "EPSON", model: "TM-m30III") }
+    }
+
     // MARK: Adding
 
     func scan() {
@@ -488,6 +499,78 @@ final class PrinterService: NSObject {
     func becameReady(_ id: UUID) {
         if !scanning, !bluetoothEnabled.contains(where: { links[$0.id] == nil }) { central?.stopScan() }
         onReady?(id)
+    }
+
+    // MARK: MYSELF
+
+    /// A found printer is clearly one: its name is a model the app knows or
+    /// it advertises a printer service. A network host is one when it
+    /// answered the ESC/POS status probe.
+    nonisolated static func isClearlyPrinter(_ f: Found) -> Bool { f.match.rank <= .service }
+    nonisolated static func isClearlyPrinter(_ p: NetPrinter.Probe) -> Bool { p.status != .none }
+
+    /// Adds a printer found nearby, switched off, so it prints the one fax
+    /// it is picked for and none received. A Bluetooth printer is added
+    /// once it connects and answers, as from ADD MACHINE.
+    func addNearby(_ n: NearbyPrinter) async throws -> UUID {
+        let id: UUID
+        switch n.source {
+        case .network(let address):
+            guard let probe = netFound.first(where: { $0.address == address }) else { throw PrinterError.noPrinterAtAddress }
+            id = addNetwork(probe)
+        case .bluetooth(let uuid):
+            if printer(uuid) == nil {
+                guard let f = found.first(where: { $0.id == uuid }) else { throw PrinterError.didNotConnect }
+                choose(f)
+                guard trying == uuid else { throw PrinterError.didNotConnect }
+                while trying == uuid { try await Task.sleep(for: .milliseconds(100)) }
+                guard printer(uuid) != nil else { throw PrinterError.didNotConnect }
+            }
+            id = uuid
+        }
+        // Off, not the default: received faxes do not print on it.
+        if !isDefault(id) { update(id) { $0.enabled = false } }
+        log.info("Added \(self.printer(id)?.name ?? "-", privacy: .public) from MYSELF, off")
+        return id
+    }
+
+    /// Prints one job on a printer whether it is on or off. A Bluetooth
+    /// printer that is off is connected for the job and let go after it.
+    func printOnce(_ rows: PrintRows, on id: UUID) async throws {
+        guard let choice = printer(id) else { throw PrinterError.notChosen }
+        if choice.isNetwork || links[id] != nil { return try await print(rows, on: id) }
+        try await connectOnce(id)
+        defer {
+            if printer(id)?.enabled == false {
+                links[id]?.drop()
+                links[id] = nil
+                statuses[id] = .idle
+            }
+        }
+        try await print(rows, on: id)
+    }
+
+    /// Connects to a printer that is off and waits until it answers, for
+    /// at most 15 s.
+    private func connectOnce(_ id: UUID) async throws {
+        activate()
+        for _ in 0..<50 where radio == .unknown { try await Task.sleep(for: .milliseconds(100)) }
+        guard let central, radio == .on else { throw PrinterError.noBluetooth }
+        guard let choice = printer(id),
+              let p = central.retrievePeripherals(withIdentifiers: [id]).first ?? seen[id] else { throw PrinterError.didNotConnect }
+        seen[id] = p
+        let link = PrinterLink(service: self, choice: choice, peripheral: p, central: central, pending: false)
+        links[id] = link
+        link.connect(timeout: 12)
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            guard links[id] === link else { throw PrinterError.didNotConnect }
+            if status(of: id) == .ready { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        link.drop()
+        links[id] = nil
+        throw PrinterError.didNotConnect
     }
 
     // MARK: Printing

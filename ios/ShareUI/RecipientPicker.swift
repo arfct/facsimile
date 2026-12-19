@@ -11,6 +11,8 @@ struct RecipientPicker: View {
     var recents: [Recipient]
     /// People saved from links (`people.json`), each with a handle.
     var people: [Recipient] = []
+    /// Set, MYSELF opens the device list instead of being picked itself.
+    var onMyself: (() -> Void)? = nil
     var onPick: (Recipient) -> Void
 
     @State private var access = ContactsAccess.current
@@ -28,7 +30,21 @@ struct RecipientPicker: View {
             }
             if let me = myself {
                 Section {
-                    row(me)
+                    if let onMyself {
+                        Button(action: onMyself) {
+                            HStack {
+                                RecipientRow(recipient: me)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .accessibilityHint("LISTS THE DEVICES TO PRINT ON")
+                    } else {
+                        row(me)
+                    }
                 }
             }
             let saved = filtered(people)

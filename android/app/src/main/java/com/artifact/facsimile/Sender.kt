@@ -21,7 +21,9 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
     /**
      * [names] are the names picked for [to], in order, for the SENT copy.
      * [dithers] are how each of [images] is dithered, in order; a photo
-     * without one gets the default (DBS, no options).
+     * without one gets the default (DBS, no options). [machines] limits a
+     * self send to those machines of the account. [checks] are the form's
+     * check boxes ticked.
      */
     suspend fun send(
         to: List<String>,
@@ -31,6 +33,8 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
         images: List<Bitmap>,
         names: List<String?> = emptyList(),
         dithers: List<Dither.Choice> = emptyList(),
+        machines: List<String>? = null,
+        checks: Set<String> = emptySet(),
     ): ApiClient.Sent {
         if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
@@ -45,9 +49,9 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
             id
         }
-        val html = Payload.html(form, re, message, photoIds.indices.map { dithers.getOrNull(it) ?: Dither.Choice() })
+        val html = Payload.html(form, re, message, photoIds.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
         val faxId = Machine.newId()
-        val sent = client.sendFax(faxId, numbers, html, photoIds)
+        val sent = client.sendFax(faxId, numbers, html, photoIds, machines)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")
         keep(faxId, sent, numbers, names, html, jpegs)
         return sent
@@ -64,6 +68,7 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             from = config.fromParty(),
             photos = jpegs.size,
             recipients = SentStatus.initial(to, names, sent.recipients),
+            isSelf = to.all(config::isOwn),
         )
         try {
             store.save(fax, html, jpegs)

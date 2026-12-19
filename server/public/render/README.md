@@ -163,6 +163,15 @@ and what it was mapped to or dropped
 `_plain.html` is the sheet for a payload with no `data-form`: the TTI line and
 the payload, drawn with the base stylesheet.
 
+### Self sends
+
+A transmission with `self: true` was sent to an address of the sender's own
+account (MYSELF, [print-to-myself](../../../docs/plans/2026-12-19-print-to-myself.md)).
+It is drawn on `_bare.html`, the payload alone: no TTI line, no rule, and no
+form, whatever `data-form` the payload names. The sheet's `data-form` is
+`bare`. Only the server sets `self` on a poll; a phone sets it on a sheet it
+draws itself for one of its own printers. `?sample=self` shows one.
+
 ## Development
 
 `demo.html` shows every sample in `samples.js` at 384, 576, 360 and 512 dots.

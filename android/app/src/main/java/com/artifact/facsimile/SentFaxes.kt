@@ -61,6 +61,8 @@ data class SentFax(
     val width: Int? = null,
     val height: Int? = null,
     val checkedAt: Long? = null,
+    /** Sent only to this account's own addresses: drawn as it prints, with no header. */
+    val isSelf: Boolean = false,
 ) {
     val isRendered: Boolean get() = width != null && height != null
     val isSettled: Boolean get() = recipients.all { it.status.isFinal }
@@ -78,6 +80,7 @@ data class SentFax(
         width?.let { put("width", it) }
         height?.let { put("height", it) }
         checkedAt?.let { put("checkedAt", it) }
+        if (isSelf) put("self", true)
     }
 
     companion object {
@@ -93,6 +96,7 @@ data class SentFax(
                 width = if (o.has("width")) o.getInt("width") else null,
                 height = if (o.has("height")) o.getInt("height") else null,
                 checkedAt = if (o.has("checkedAt")) o.getLong("checkedAt") else null,
+                isSelf = o.optBoolean("self", false),
             )
         }.getOrNull()
     }
@@ -179,6 +183,7 @@ object SentStatus {
             val number = if (r.to.startsWith("~")) r.to.uppercase() else mask(r.to)
             put("to", Party(r.name?.uppercase(), number).toJson())
         }
+        if (fax.isSelf) put("self", true)
     }
 }
 

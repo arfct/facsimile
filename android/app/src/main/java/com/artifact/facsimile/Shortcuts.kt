@@ -13,10 +13,11 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 
 /**
- * Publishes the recent recipients as dynamic sharing shortcuts, so the people
- * last faxed appear by name in Android's share sheet. Choosing one opens
- * [ShareActivity] with that recipient filled. The category matches the
- * share-target in res/xml/shortcuts.xml.
+ * Publishes MYSELF and the recent recipients as dynamic sharing shortcuts, so
+ * this machine and the people last faxed appear by name in Android's share
+ * sheet. Choosing one opens [ShareActivity] with that recipient filled. The
+ * category matches the share-target in res/xml/shortcuts.xml. MYSELF ranks
+ * first: a fax to it prints the content alone, on this account's machines.
  */
 object Shortcuts {
     const val CATEGORY = "com.artifact.facsimile.category.FAX_RECIPIENT"
@@ -25,15 +26,22 @@ object Shortcuts {
 
     fun id(number: String): String = PREFIX + number
 
-    /** The E.164 number a shortcut ID names, or null. */
+    /** The address a shortcut ID names (an E.164 number, an email address or `~HANDLE`), or null. */
     fun number(shortcutId: String?): String? =
-        shortcutId?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf { it.startsWith("+") || it.startsWith("~") }
+        shortcutId?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)
+            ?.takeIf { it.startsWith("+") || it.startsWith("~") || it.contains("@") }
 
     fun label(r: Recipient): String = r.name?.uppercase() ?: PhoneNumber.display(r.number)
 
-    fun publish(context: Context, recents: List<Recipient>) {
+    /** The shortcuts wanted, best first: MYSELF for [own], then [recents] without it. */
+    fun wanted(recents: List<Recipient>, own: String?): List<Recipient> {
+        val me = own?.takeIf { it.isNotEmpty() }?.let { Recipient(Recipient.MYSELF_NAME, it) }
+        return (listOfNotNull(me) + recents.filter { it.number != own }).take(MAX_SHARE)
+    }
+
+    fun publish(context: Context, recents: List<Recipient>, own: String? = null) {
         runCatching {
-            val wanted = recents.take(MAX_SHARE)
+            val wanted = wanted(recents, own)
             val keep = wanted.map { id(it.number) }.toSet()
             val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith(PREFIX) && it !in keep }
             if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)

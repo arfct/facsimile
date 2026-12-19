@@ -90,6 +90,23 @@ data class MachineConfig(
     /** The `from` party a fax is headed and kept with: the name, the default address masked, and its handle. */
     fun fromParty(): Party = Party(name.uppercase(), SentStatus.mask(fromNumber), fromHandle)
 
+    /** The account's addresses, or the claimed number alone while the account is not known. */
+    val ownNumbers: List<LinkedNumber> get() = account?.numbers ?: listOf(LinkedNumber(number, handle, true))
+
+    /**
+     * True when [address] (a number, an email address or `~HANDLE`) is one of this account's own:
+     * a fax to it is a self send, which prints the content alone (server/public/render/README.md, "Self sends").
+     */
+    fun isOwn(address: String): Boolean {
+        val a = address.trim()
+        if (a.isEmpty()) return false
+        if (a.startsWith("~")) {
+            val h = a.drop(1)
+            return ownNumbers.any { it.handle.equals(h, ignoreCase = true) }
+        }
+        return ownNumbers.any { it.number.equals(a, ignoreCase = true) }
+    }
+
     companion object {
         /**
          * The config as [MachinePrefs] saved it: [get] reads a saved string, [open] unseals the token.
@@ -239,6 +256,24 @@ enum class FaxForm(val dataForm: String?, val label: String) {
     ROUTING("routing", "ROUTING SLIP"),
     PHONE("phone", "WHILE YOU WERE OUT"),
     ;
+
+    /**
+     * The form's check boxes, in the order its template prints them
+     * (server/public/render/README.md, "Forms"). They go in the payload's
+     * `data-checks`.
+     */
+    val checks: List<String>
+        get() = when (this) {
+            STANDARD -> listOf("urgent", "reply", "review", "no-reply")
+            BANNER -> listOf("urgent", "reply", "review", "comment")
+            URGENT -> listOf("reply")
+            STAMP -> listOf("keep", "reply", "pass-on", "shred")
+            PHONE -> listOf("faxed", "reply", "again", "urgent")
+            else -> emptyList()
+        }
+
+    /** False for a form whose template has no RE line: an RE is not printed. */
+    val printsRe: Boolean get() = this != PHONE && this != ROUTING
 
     /** The raw value, as iOS's `FaxForm.rawValue`. */
     val raw: String get() = dataForm ?: "none"
