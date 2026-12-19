@@ -1,21 +1,26 @@
-/* 07 Inverse block. Kicker: Roboto Flex Bold, wide tracking, white. */
+/* 07 Inverse block. Kicker: FxTerm small Bold, half a cell of tracking, white. */
 #sheet[data-form="inverse"] .band-kicker {
-  font-family: var(--flex);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.3em;
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
+  letter-spacing: 0.5ch;
   line-height: round(calc(12 * var(--d)), 1px);
   white-space: pre;
 }
-/* The band's last line: sender on the left, page count on the right, mono Bold. */
+/* The band's last line: sender on the left, page count on the right, FxTerm small Bold. */
 #sheet[data-form="inverse"] .band-row {
   display: flex;
   justify-content: space-between;
   gap: round(calc(8 * var(--d)), 1px);
-  font-family: var(--mono);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(11 * var(--d));
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
   line-height: round(calc(15 * var(--d)), 1px);
   white-space: pre;
   overflow: hidden;

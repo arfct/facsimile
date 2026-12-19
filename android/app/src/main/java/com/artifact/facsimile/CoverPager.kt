@@ -440,7 +440,8 @@ private fun SheetOverlays(fields: SheetFields, part: SheetFields.Part, headed: B
 @Composable
 private fun SheetFields.TextStyle.compose(s: Float): TextStyle {
     val w = weight.coerceIn(100, if (mono) 700 else 1000)
-    val family = remember(mono, w) {
+    val family = remember(mono, w, pixel) {
+        pixel?.let { fxTerm(it, w >= 600) }?.let { return@remember FontFamily(Font(it, if (w >= 600) FontWeight.Bold else FontWeight.Normal)) }
         FontFamily(
             Font(
                 if (mono) R.font.roboto_mono else R.font.roboto_flex,
@@ -465,6 +466,16 @@ private fun SheetFields.TextStyle.compose(s: Float): TextStyle {
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
         )
     }
+}
+
+/** The bundled FxTerm strike [px], Regular or Bold. */
+private fun fxTerm(px: Int, bold: Boolean): Int? = when (px) {
+    12 -> if (bold) R.font.fxterm_12_bold else R.font.fxterm_12
+    14 -> if (bold) R.font.fxterm_14_bold else R.font.fxterm_14
+    18 -> if (bold) R.font.fxterm_18_bold else R.font.fxterm_18
+    20 -> if (bold) R.font.fxterm_20_bold else R.font.fxterm_20
+    24 -> if (bold) R.font.fxterm_24_bold else R.font.fxterm_24
+    else -> null
 }
 
 /** Shows a field's text in capitals, letter for letter, as the form prints it. */

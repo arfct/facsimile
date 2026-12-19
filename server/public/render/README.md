@@ -65,6 +65,33 @@ Not verified: the filter in a `WKWebView` on an iPhone. The machine
 thresholds its capture as well, so a web view that ignores the filter still
 prints 1-bit, with rougher letterforms.
 
+## Small type
+
+Small type is set in FxTerm, Terminus Font 4.49.1 with each bitmap pixel
+drawn as a square outline (`fonts/FxTerm-*.woff2`, built by
+`tools/terminus-webfont.py`, license in `fonts/OFL-FxTerm.txt`). Each strike is
+a family of its own: `FxTerm 12`, `14`, `18`, `20` and `24`, Regular and Bold,
+each covering Latin-1.
+
+A strike prints its exact bitmap when its font size is its pixel height times
+a whole number and its text starts on a whole dot. `render()` picks a strike
+and multiple per head for three roles and sets them as custom properties on
+the root: `--px-small` and `--px-small-size` (labels, check labels, kickers,
+notices, table rows, the caption, the link text, the TTI line), `--px-text`
+(the message, cell values) and `--px-value` (field values). The choice is the
+strike whose cap height is nearest the role's board cap times `dots / 384`;
+`window.facsimile.strikeFor(cap, dots)` returns it. After layout, `render()`
+moves each element whose text is FxTerm by the fraction of a dot its first
+character is off, across and down. `window.facsimile.last.pixel` holds the
+choice for the sheet just drawn and `.tti` the TTI line's strike and text.
+
+The rules for these roles turn off smoothing, kerning, synthetic bold and
+tracking other than whole cells (`ch`). Rendered through this page at 360,
+384, 512 and 576 dots, every FxTerm character of every form matches its
+Terminus bitmap dot for dot in Chromium, in WebKit, and in WebKit captured at
+3x and reduced 3 by 3 like `Threshold.bitmap` on iOS (2026-12-19). At 192 the
+TTI line and some cells are not exact; 192 is not a product head.
+
 ## Fitted lines
 
 Solved in the page as in `docs/design/cover-sheets.md`: bisect

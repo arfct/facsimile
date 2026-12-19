@@ -95,47 +95,83 @@ Box strokes are 2 dots, drawn inside the box. The stamp's inner stroke is 6.
 
 ## Type
 
-Two families, both from Google Fonts under the Open Font License:
+Two families, both under the SIL Open Font License 1.1:
 
-- **Roboto Flex** for fitted lines, labels and notices. It is a variable font; the fitted lines depend on its width axis.
-- **Roboto Mono** for anything a machine would have filled in: values, table rows, the message, the footer caption.
+- **Roboto Flex** (Google Fonts) for fitted lines and the message's headings. It is a variable font; the fitted lines depend on its width axis.
+- **FxTerm** for all small type: the TTI line, labels, values, check labels, kickers, notices, table rows, the message, the footer caption and the link's text line. FxTerm is Terminus Font 4.49.1 by Dimitar Zhekov, a hand-made bitmap face, with each bitmap pixel drawn as a square outline (`tools/terminus-webfont.py`). It is renamed because "Terminus Font" is a Reserved Font Name. Roboto Mono is no longer used on a sheet.
 
 All text is upper case except the message.
 
+FxTerm has five strikes, each a family of its own with a Regular and a Bold:
+
+| Strike | Cell | Cap height |
+|---|---|---|
+| `FxTerm 12` | 6 by 12 | 8 |
+| `FxTerm 14` | 8 by 14 | 10 |
+| `FxTerm 18` | 10 by 18 | 12 |
+| `FxTerm 20` | 10 by 20 | 13 |
+| `FxTerm 24` | 12 by 24 | 15 |
+
+A strike prints its exact bitmap when the font size is its height times a
+whole number `k` and its text starts on a whole dot; each bitmap pixel is then
+`k` by `k` dots. FxTerm type is not scaled by `--d`. For each head the
+renderer picks, per role, the strike and multiple whose cap height is nearest
+the role's cap on the board times `dots / 384`, the smaller on a tie. It sets
+no smoothing, no kerning, no synthetic bold and no tracking other than whole
+cells, and it moves each line of FxTerm text onto whole dots after layout.
+
+There are three FxTerm roles. The board cap is the cap height at 384 dots.
+
+| Role | Board cap | 360 | 384 | 512 | 576 | 192, reference only |
+|---|---|---|---|---|---|---|
+| Small | 8 | `FxTerm 12` at 12 | `FxTerm 12` at 12 | `FxTerm 14` at 14 | `FxTerm 18` at 18 | `FxTerm 12` at 12 |
+| Text | 10 | `FxTerm 14` at 14 | `FxTerm 14` at 14 | `FxTerm 20` at 20 | `FxTerm 24` at 24 | `FxTerm 12` at 12 |
+| Value | 11 | `FxTerm 14` at 14 | `FxTerm 14` at 14 | `FxTerm 24` at 24 | `FxTerm 12` at 24 (`k` 2) | `FxTerm 12` at 12 |
+
 | Role | Face | Size | Tracking | Use |
 |---|---|---|---|---|
-| Fitted line | Roboto Flex, any weight | Solved | Solved | Mastheads, names, slogans, the TTI line |
-| Label | Roboto Flex Bold | 9 | 8% | `TO`, `FROM`, `DATE`, `RE`, `MESSAGE` |
-| Cell label | Roboto Flex Bold | 8 | 10% | Labels stacked above a value (`02`, `08`) |
-| Check label | Roboto Flex Medium | 10 | 4% | Beside a check box |
-| Kicker | Roboto Flex Bold or Black | 10 to 12 | 20% to 60% | `A FAX FOR`, `ATTN`, `FAX FOR` |
-| Notice | Roboto Flex Bold | 9 | 6% | One line of instruction under the fields |
-| Value | Roboto Mono Medium | 15 | 0 | Beside a label |
-| Cell value | Roboto Mono Medium | 14 | 0 | Under a cell label |
-| Table row | Roboto Mono Regular, value in Bold | 11 | 0 | Key on the left, value on the right |
-| Message | Roboto Mono Regular | 13 on 20 | 0 | The sender's text, sentence case |
-| Footer caption | Roboto Mono Regular | 8 | 0 | Centred under the chart |
+| Fitted line | Roboto Flex, any weight | Solved | Solved | Mastheads, names, slogans |
+| TTI line | FxTerm small Regular, stepped down to fit | Small or less | 0 | The first line of every sheet |
+| Label | FxTerm small Bold | Small | 0 | `TO`, `FROM`, `DATE`, `RE`, `MESSAGE` |
+| Cell label | FxTerm small Bold | Small | 0 | Labels stacked above a value (`02`, `08`) |
+| Check label | FxTerm small Regular | Small | 0 | Beside a check box |
+| Kicker | FxTerm small Bold or Regular | Small | 0, half a cell or a cell | `A FAX FOR`, `ATTN`, `FAX FOR` |
+| Notice | FxTerm small Bold | Small | 0 | One line of instruction under the fields |
+| Value | FxTerm value Regular | Value | 0 | Beside a label |
+| Cell value | FxTerm text Regular | Text | 0 | Under a cell label |
+| Table row | FxTerm small Regular, value in Bold | Small | 0 | Key on the left, value on the right |
+| Message | FxTerm text Regular | Text on 20 | 0 | The sender's text, sentence case |
+| Footer caption | FxTerm small Regular | Small | 0 | Centred under the chart |
+| Link text line | FxTerm small Bold | Small | 0 | The sender's link under its QR code |
 
-`04 Light` sets its labels, values and message in Roboto Flex Light and Regular
-at 12 and 16. It is the one sheet with no Roboto Mono outside the caption, and
-the departure is the form.
+`04 Light` sets its fitted lines in Roboto Flex Light and its message in Roboto
+Flex Regular 16 on 24. Its kicker and rows are FxTerm small, as on every sheet.
+
+The TTI line was a fitted Roboto Flex line at 17. It is now FxTerm small,
+because it is the smallest and most read text on a sheet and a fitted line
+has no whole-dot size. When the line is wider than the sheet, the renderer
+sets it at the next smaller strike or multiple, down to `FxTerm 12` at 12; then
+it closes the three-space gaps to two; then it shortens the sender's name and
+ends it with a full stop. At 384 and 360 the sample line is `FxTerm 12` at 12,
+with two-space gaps at 360. At 512 and 576 it is `FxTerm 14` at 14, since 57
+cells of `FxTerm 18` are wider than 540 dots.
 
 ### Smallest size
 
-**Set no live text below 10.** Thresholded to 1-bit at 384 dots, the board's
-8 and 9 text loses letterforms: the footer caption reads `CND OF COVCR`, the
-label `RE` reads `RC`, and `PAGES` reads `PAGCS`. The check labels at 10 and
-everything at 11 and above read correctly.
+**Set no small type in a vector face.** Thresholded to 1-bit at 384 dots,
+Roboto at 8 and 9 loses letterforms: the footer caption reads `CND OF COVCR`,
+the label `RE` reads `RC`, and `PAGES` reads `PAGCS`. On iOS, captured at 3x
+and reduced, strokes thinner than a dot drop (issue #71). FxTerm at a whole
+multiple of a strike has no strokes thinner than a dot, so it prints every
+stroke at any size it is set at.
 
-The board predates this rule. Its label, cell label, notice and footer caption
-roles are at 8 and 9 and need to move to 10. Labels at 10 have not been drawn,
-so the widths of the label column are not known yet.
+The smallest size is `FxTerm 12` at 12: a 6 by 12 cell with a cap height of 8.
+No text is set smaller. `URGENT`, `READ AND KEEP`, `NO REPLY NEEDED`,
+`END OF COVER`, `RE` and `PAGES` print every stroke at 360, 384, 512 and 576
+dots in Chromium, in WebKit, and in WebKit captured at 3x and reduced 3 by 3 as
+iOS reduces it (2026-12-19).
 
-The test was a threshold at 50% of Figma's antialiased export. The product's
-renderer may draw small type better than that, by hinting or by drawing at the
-printer's own dot count. Until it is shown to, 10 is the floor. On a 576-dot
-head the same layout is drawn at 3x where this document is 2x, so a 10 there
-is 15 dots.
+Roboto Flex is used only where a line is fitted or set at 16 or more.
 
 ## Fitted lines
 
@@ -228,7 +264,7 @@ Every sheet is built from these. Layer names on the board match the names here.
 
 | Part | Build |
 |---|---|
-| **TTI line** | The header a fax machine prints on each page: `12 DEC 2026 09:14   FROM: MARGOT  +1 510 555 0188   P.01/03`. A fitted line at size 17, weight 560, `opsz` 30, 368 wide and 14 high. First on every sheet. |
+| **TTI line** | The header a fax machine prints on each page: `12 DEC 2026 09:14   FROM: MARGOT  +1 510 555 0188   P.01/03`. FxTerm small, 14 high, stepped down to fit (see [Type](#type)). First on every sheet. The board draws it as a fitted line at size 17, weight 560, `opsz` 30, 368 wide. |
 | **Masthead** | One to three fitted lines. A sheet has one. |
 | **Band** | A black block with 12 padding holding white text or a white fitted line (`02`, `07`, `11`). |
 | **Field** | A label and a value on one baseline, 9 above and 3 below, then a 1-dot rule. |
@@ -238,7 +274,7 @@ Every sheet is built from these. Layer names on the board match the names here.
 | **Check box** | An 11-dot square with a 2-dot stroke and a check label 5 to its right. On is solid black. No tick is drawn. Two to a row. |
 | **Stamp** | A 2-dot box with 4 padding around a 6-dot box with 12 padding around one fitted line (`10`). Strokes take layout space, so the line's target is 368 less both strokes and both paddings on each side: 320. |
 | **Pages box** | A 2-dot box holding `PAGE` and a fitted `1/3`, 120 wide (`08`). |
-| **Route row** | A 13-dot check box with a name in Roboto Mono 13, and `INITIAL ______` on the right. The addressee's row is on, in Bold, and reads `YOU ARE HERE` (`11`). |
+| **Route row** | A 13-dot check box with a name in FxTerm text, and `INITIAL ______` on the right. The addressee's row is on, in Bold, and reads `YOU ARE HERE` (`11`). |
 | **Hazard stripes** | 368 by 20, diagonal bars. Above and below a masthead (`03`). |
 | **Message** | The sender's text in the message style, full width. |
 | **Resolution chart** | 368 by 28: groups of vertical bars 8, 6, 4, 3, 2 and 1 dots wide. It shows on paper what the head resolved. Last but one on every sheet. |
@@ -254,7 +290,7 @@ One sheet is one form. The number is its place on the board.
 | `01 Standard` | Office cover sheet | `FAX` at 900, `TRANSMITTAL COVER SHEET` | Six fields, four check boxes, a notice |
 | `02 Banner and grid` | Ruled form | `FACSIMILE TRANSMISSION`, white on a band | Cell grid in place of fields |
 | `03 Urgent` | Warning | `URGENT` at 1000 between hazard stripes | A reply deadline row |
-| `04 Light` | Letterhead | `FACSIMILE` at 200, `MARGOT` at 300 | The sender is the masthead. No Roboto Mono. |
+| `04 Light` | Letterhead | `FACSIMILE` at 200, `MARGOT` at 300 | The sender is the masthead. The message in Roboto Flex. |
 | `05 Addressed` | Addressed | `A FAX FOR`, `NICHOLAS` at 700, `FROM MARGOT` | The recipient is the masthead |
 | `06 Page count` | Transmission report | `01/03` at 900 | The count is the masthead; a table of machine rows |
 | `07 Inverse block` | Addressed | `INES` at 800, white on a band | Sender and page count inside the band |
@@ -275,12 +311,12 @@ names, so where a sheet shows more, the form maps it to those or drops it:
 
 | Form | Mapped | Dropped or changed |
 |---|---|---|
-| `banner` | Cells TO/FAX, FROM/FAX, DATE/TIME, PAGES/REF, RE, COMMENTS. Check boxes `urgent`, `reply`, `review`, `comment` | Cell labels at 10, not 8 |
+| `banner` | Cells TO/FAX, FROM/FAX, DATE/TIME, PAGES/REF, RE, COMMENTS. Check boxes `urgent`, `reply`, `review`, `comment` | Cell labels in FxTerm small, not Roboto Flex 8 |
 | `urgent` | TO, FROM, PAGES, RE. The reply row is check box `reply`, REPLY REQUESTED | The deadline (`BY 18:00 TODAY`): a payload has none |
-| `light` | The sender is the fitted name. TO, DATE, PAGES, RE | PAGES prints two digits (`03`), not `3`. Kicker at 10, not 9 |
+| `light` | The sender is the fitted name. TO, DATE, PAGES, RE | PAGES prints two digits (`03`), not `3`. Kicker in FxTerm small, not Roboto Flex 9 |
 | `count` | `{page}/{pages}`, PAGE ONE OF THREE in words, the report head's number is `{ref}`. Rows REMOTE MACHINE (recipient), FAX NO., SENDER, START, PAGES | DURATION, MODE and RESULT. REMOTE STATION reads REMOTE MACHINE (wording.md) |
 | `inverse` | The recipient in the band; FROM and the page count on the band's last line; DATE, RE | |
-| `attention` | The recipient between the 6-dot rules; FROM, DATE, RE pairs; the pages box is `{page}/{pages}` without zeros | Cell labels at 10, not 8 |
+| `attention` | The recipient between the 6-dot rules; FROM, DATE, RE pairs; the pages box is `{page}/{pages}` without zeros | Cell labels in FxTerm small, not Roboto Flex 8 |
 | `poster` | The recipient as the middle line; `3 PAGES FOLLOW` from the page count (`1 PAGE FOLLOW` for one); FROM, DATE, RE rows | |
 | `routing` | The recipient as the fitted name and as the first route row (on, YOU ARE HERE); FROM and the page count in the notice | The other five names: their rows print a line to write a name on, and INITIAL ______. The addressee's row is first, not fourth |
 | `phone` | The recipient after TO; `<SENDER> SENT A FAX`; DATE and TIME. Check boxes `faxed`, `reply` (PLEASE FAX BACK), `again`, `urgent` | |
@@ -309,14 +345,13 @@ sheet is as before. Other forms print no link.
 | Quiet zone | 4 modules of white on every side, drawn as part of the code. It is the space around the code; no gap is added inside it. |
 | Size | Version 3 holds a link of up to 61 alphanumeric characters (an encoded name of up to 25) and is 29 modules: 174 dots, 222 with the quiet zone. Version 4 holds 90 (any 32-letter name) and is 33 modules: 198 dots, 246 with the quiet zone. |
 | Colour | Black modules on white, drawn in device dots with no smoothing. |
-| Text line | The link, Roboto Mono Bold 10, line height 12, centred, directly under the quiet zone. |
-| Wrapping | One line when it fits: 61 characters at 10. A longer link breaks after the handle's `/`, so the name starts the second line. A name too long for its own line breaks anywhere. |
+| Text line | The link, FxTerm small Bold, line height 12 at 384, centred, directly under the quiet zone. |
+| Wrapping | One line when it fits: 60 characters of `FxTerm 12` at 384. A longer link breaks after the handle's `/`, so the name starts the second line. A name too long for its own line breaks anywhere. |
 
-The text line is at the footer caption's size, raised to 10 by the
-[smallest-size rule](#smallest-size), and set in Bold where the caption is
-Regular. At Regular, thresholded at 384 dots, `H` reads `II`, `T` loses its
-bar and `E` reads `L`. At Bold every character of the sample link reads. A
-person types this line, so it is set to be read, not to match the caption.
+The text line is at the footer caption's size, set in Bold where the caption
+is Regular. A person types this line, so it is set to be read, not to match the
+caption. In Roboto Mono Regular, thresholded at 384 dots, `H` read `II`, `T`
+lost its bar and `E` read `L`; that was the reason for Bold.
 
 Placement, with gaps from the scale:
 
@@ -350,8 +385,8 @@ line can be, and how to word a new form are in [`wording.md`](wording.md).
 ## Not verified
 
 - **Nothing has been printed.** Every claim about legibility comes from thresholding Figma's export, not from paper.
-- **The smallest-size rule is from one test**, described under [Smallest size](#smallest-size). The board has not been redrawn to meet it.
-- **The TTI line with a long machine name.** With `MARGOT AND BARTHOLOMEW` as the sender, the fitter lands on size 12 at `wdth` 42.9, where the line was designed at 17 and the smallest-size rule asks for 10 on live text. The machine name needs a length limit, or the line needs a second layout. Neither is decided.
+- **The board is not redrawn in FxTerm.** The renderer sets small type in FxTerm; the Figma board still shows Roboto Flex and Roboto Mono at 8 to 15.
+- **The TTI line with a long machine name.** The renderer shortens the sender's name to fit (see [Type](#type)). A length limit on the machine name is not decided.
 - **Other scales.** No sheet has been drawn at 3x for a 576-dot head, or at the two scales that aren't whole numbers. Whether the 3-dot and 6-dot rules should scale or stay fixed is a guess until one is.
 - **The product's renderer.** The board is drawn in Figma. In the product the receiving machine draws the form in a browser or web view (issue #3). Whether a browser's text measurement solves a fitted line to the same `wdth` as `tools/fit.py`, and whether Safari and Chrome threshold to the same dots, is not tested.
 - **`tools/fit.py`** reproduces the board's settings for `MIKE`, `NICHOLAS`, `BARTHOLOMEW`, `A FAX FOR` and the TTI line. The other lines were not re-run after the tool was tidied for the repo.

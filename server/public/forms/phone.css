@@ -2,8 +2,11 @@
 #sheet[data-form="phone"] .split {
   display: flex;
   justify-content: space-between;
-  font-family: var(--mono);
-  font-size: calc(11 * var(--d));
+  font-family: var(--px-small);
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
   line-height: round(calc(15 * var(--d)), 1px);
   white-space: pre;
 }

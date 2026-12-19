@@ -1,46 +1,53 @@
-/* 04 Light: Roboto Flex Light and Regular at 12 and 16, no Roboto Mono outside
-   the caption. Gaps of 28 and 32 are this sheet's own. */
+/* 04 Light: Roboto Flex Light for the fitted lines and Regular 16 for the
+   message; the kicker and rows are FxTerm small, as on every sheet. Gaps of 28
+   and 32 are this sheet's own. */
 #sheet[data-form="light"] .g28 {
   height: round(calc(28 * var(--d)), 1px);
 }
 #sheet[data-form="light"] .g32 {
   height: round(calc(32 * var(--d)), 1px);
 }
-/* Kicker: board 9, set at 10 by the smallest-size rule. */
+/* Kicker: FxTerm small Regular, half a cell of tracking. */
 #sheet[data-form="light"] .kicker-light {
-  font-family: var(--flex);
-  font-weight: 500;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.2em;
+  font-family: var(--px-small);
+  font-weight: 400;
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
+  letter-spacing: 0.5ch;
   line-height: round(calc(11 * var(--d)), 1px);
   white-space: pre;
 }
-/* Rows: label Light 12 on the left, value Regular 12 on the right, 22 high. */
+/* Rows: label on the left, value on the right, FxTerm small Regular, 22 high. */
 #sheet[data-form="light"] .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: round(calc(8 * var(--d)), 1px);
   height: round(calc(22 * var(--d)), 1px);
-  font-family: var(--flex);
-  font-size: calc(12 * var(--d));
-  font-variation-settings: "opsz" 12;
+  font-family: var(--px-small);
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
 }
 #sheet[data-form="light"] .row > :first-child {
-  font-weight: 300;
-  letter-spacing: 0.1em;
+  font-weight: 400;
 }
 #sheet[data-form="light"] .row > :last-child {
   font-weight: 400;
   overflow: hidden;
 }
-/* Message: Roboto Flex Regular 16 on 24. */
+/* Message: Roboto Flex Regular 16 on 24, smoothed and kerned as vector type. */
 #sheet[data-form="light"] .message {
   font-family: var(--flex);
+  -webkit-font-smoothing: auto;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
   font-size: calc(16 * var(--d));
   font-variation-settings: "opsz" 16;
   line-height: round(calc(24 * var(--d)), 1px);

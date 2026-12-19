@@ -1,17 +1,20 @@
-/* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends. */
+/* 08 Attention slip. ATTN and FACSIMILE: kickers at the two ends, FxTerm
+   small Bold tracked half a cell. */
 #sheet[data-form="attention"] .attn-row {
   display: flex;
   justify-content: space-between;
-  font-family: var(--flex);
-  font-weight: 900;
-  font-size: calc(11 * var(--d));
-  font-variation-settings: "opsz" 11;
-  letter-spacing: 0.2em;
+  font-family: var(--px-small);
+  font-weight: 700;
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
+  letter-spacing: 0.5ch;
   line-height: round(calc(13 * var(--d)), 1px);
   white-space: pre;
 }
 #sheet[data-form="attention"] .attn-row > :last-child {
-  margin-right: -0.2em;
+  margin-right: -0.5ch;
 }
 #sheet[data-form="attention"] .details {
   display: flex;

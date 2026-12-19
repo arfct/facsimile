@@ -9,6 +9,16 @@
  * to whole device dots with round() so rules and boxes stay sharp when
  * dots / 192 is not a whole number.
  *
+ * Small type is set in FxTerm, Terminus Font's bitmaps as square-pixel
+ * outlines, one family per strike ("FxTerm 12" is the 6 by 12 strike). A
+ * strike prints its exact bitmap when the font size is the strike's height
+ * times a whole number and the text starts on a whole dot. render.js picks the
+ * strike and multiple for each head and sets them in --px-small (labels,
+ * captions, check labels, the TTI line), --px-text (the message, cell values)
+ * and --px-value (field values), each with a -size. It then moves each pixel
+ * text line onto whole dots. Tracking in these roles is 0 or half a cell
+ * (0.5ch), which is a whole number of dots. See cover-sheets.md, "Type".
+ *
  * Classes a payload may use (the published list, mirrored in
  * src/allow.json): .center, .right
  */
@@ -18,6 +28,76 @@
   src: url("../fonts/RobotoFlex.woff2") format("woff2");
   font-weight: 100 1000;
   font-stretch: 25% 151%;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 12";
+  src: url("../fonts/FxTerm-12.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 12";
+  src: url("../fonts/FxTerm-12-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 14";
+  src: url("../fonts/FxTerm-14.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 14";
+  src: url("../fonts/FxTerm-14-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 18";
+  src: url("../fonts/FxTerm-18.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 18";
+  src: url("../fonts/FxTerm-18-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 20";
+  src: url("../fonts/FxTerm-20.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 20";
+  src: url("../fonts/FxTerm-20-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 24";
+  src: url("../fonts/FxTerm-24.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "FxTerm 24";
+  src: url("../fonts/FxTerm-24-Bold.woff2") format("woff2");
+  font-weight: 700;
   font-display: block;
 }
 
@@ -33,6 +113,12 @@
   --dots: 384px;
   --flex: "Roboto Flex", sans-serif;
   --mono: "Roboto Mono", monospace;
+  --px-small: "FxTerm 12", monospace;
+  --px-small-size: 12px;
+  --px-text: "FxTerm 14", monospace;
+  --px-text-size: 14px;
+  --px-value: "FxTerm 14", monospace;
+  --px-value-size: 14px;
 }
 
 html,
@@ -64,7 +150,7 @@ body {
   padding: round(calc(12 * var(--d)), 1px) round(calc(8 * var(--d)), 1px) round(calc(20 * var(--d)), 1px);
   background: #fff;
   color: #000;
-  font-family: var(--mono);
+  font-family: var(--px-text);
   font-optical-sizing: none;
   font-kerning: normal;
   text-rendering: geometricPrecision;
@@ -124,6 +210,41 @@ body {
   background: #000;
 }
 
+/* Every role set in FxTerm: no smoothing, kerning, synthetic bold or
+   optical sizing, so the outlines print as their pixels. */
+.tti,
+.label,
+.value,
+.check > span,
+.kicker,
+.notice,
+.mono-line,
+.cell-label,
+.cell-value,
+.trow,
+.link-text,
+.caption,
+.message {
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: auto;
+  font-kerning: none;
+  font-synthesis: none;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+  text-rendering: optimizeSpeed;
+}
+
+/* TTI line: FxTerm small Regular, one line. render.js steps it down a strike
+   when it is too wide, and shortens the sender's name at the smallest. */
+.tti {
+  font-family: var(--px-small);
+  font-weight: 400;
+  font-size: var(--px-small-size);
+  line-height: max(round(calc(14 * var(--d)), 1px), 1em);
+  white-space: pre;
+  overflow: hidden;
+}
+
 /* Fitted line: a box of the solved height; render.js places the text. */
 .fit {
   position: relative;
@@ -151,23 +272,21 @@ body {
   overflow: hidden;
 }
 
-/* Label: Roboto Flex Bold, tracking 8%. Board 9, set at 10 by the smallest-size rule. */
+/* Label: FxTerm small Bold. */
 .label {
-  font-family: var(--flex);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.08em;
+  font-size: var(--px-small-size);
   text-transform: uppercase;
   white-space: pre;
   line-height: 1;
 }
 
-/* Value: Roboto Mono Medium 15. */
+/* Value: FxTerm value Regular. */
 .value {
-  font-family: var(--mono);
-  font-weight: 500;
-  font-size: calc(15 * var(--d));
+  font-family: var(--px-value);
+  font-weight: 400;
+  font-size: var(--px-value-size);
   line-height: round(calc(20 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
@@ -200,45 +319,40 @@ body {
   background: #000;
 }
 .check > span {
-  font-family: var(--flex);
-  font-weight: 500;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.04em;
+  font-family: var(--px-small);
+  font-weight: 400;
+  font-size: var(--px-small-size);
   line-height: 1;
   white-space: pre;
   text-transform: uppercase;
 }
 
-/* Kicker: Roboto Flex Bold, 12, wide tracking, centred. */
+/* Kicker: FxTerm small Bold, a cell of tracking, centred. */
 .kicker {
-  font-family: var(--flex);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(12 * var(--d));
-  font-variation-settings: "opsz" 12;
-  letter-spacing: 0.6em;
-  text-indent: 0.6em;
+  font-size: var(--px-small-size);
+  letter-spacing: 1ch;
+  text-indent: 1ch;
   text-align: center;
   line-height: round(calc(14 * var(--d)), 1px);
   white-space: pre;
 }
 
-/* Notice: Roboto Flex Bold, tracking 6%. Board 9, set at 10. */
+/* Notice: FxTerm small Bold. */
 .notice {
-  font-family: var(--flex);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.06em;
+  font-size: var(--px-small-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-transform: uppercase;
 }
 
-/* A line of mono text centred, as under the stamp. */
+/* A line of FxTerm small text centred, as under the stamp. */
 .mono-line {
-  font-family: var(--mono);
+  font-family: var(--px-small);
   font-weight: 400;
-  font-size: calc(10 * var(--d));
+  font-size: var(--px-small-size);
   line-height: round(calc(13 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
@@ -254,28 +368,26 @@ body {
 }
 
 /* Cell label and cell value: a label stacked over a value (02, 08). Cell label
-   Roboto Flex Bold, tracking 10%; board 8, set at 10. Value Roboto Mono Medium 14. */
+   FxTerm small Bold; value FxTerm text Regular. */
 .cell-label {
-  font-family: var(--flex);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.1em;
+  font-size: var(--px-small-size);
   line-height: round(calc(11 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
 }
 .cell-value {
-  font-family: var(--mono);
-  font-weight: 500;
-  font-size: calc(14 * var(--d));
+  font-family: var(--px-text);
+  font-weight: 400;
+  font-size: var(--px-text-size);
   line-height: round(calc(18 * var(--d)), 1px);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
 }
 
-/* Table row: a key on the left and a value on the right, Roboto Mono 11, the
+/* Table row: a key on the left and a value on the right, FxTerm small, the
    value in Bold, 21 high (06, 09). */
 .trow {
   display: flex;
@@ -283,9 +395,9 @@ body {
   align-items: center;
   gap: round(calc(8 * var(--d)), 1px);
   height: round(calc(21 * var(--d)), 1px);
-  font-family: var(--mono);
+  font-family: var(--px-small);
   font-weight: 400;
-  font-size: calc(11 * var(--d));
+  font-size: var(--px-small-size);
   text-transform: uppercase;
   white-space: pre;
   overflow: hidden;
@@ -311,30 +423,31 @@ body {
   image-rendering: pixelated;
 }
 .link-text {
-  font-family: var(--mono);
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
+  font-size: var(--px-small-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* Footer caption: Roboto Mono, centred. Board 8, set at 10. */
+/* Footer caption: FxTerm small Regular, centred. */
 .caption {
-  font-family: var(--mono);
+  font-family: var(--px-small);
   font-weight: 400;
-  font-size: calc(10 * var(--d));
+  font-size: var(--px-small-size);
   line-height: round(calc(12 * var(--d)), 1px);
   text-align: center;
   white-space: pre;
 }
 
-/* The message: Roboto Mono Regular 13 on 20, sentence case. */
+/* The message: FxTerm text Regular on 20, sentence case. Headings stay in
+   Roboto Flex. */
 .message {
-  font-family: var(--mono);
+  font-family: var(--px-text);
   font-weight: 400;
-  font-size: calc(13 * var(--d));
+  font-size: var(--px-text-size);
   line-height: round(calc(20 * var(--d)), 1px);
   overflow-wrap: anywhere;
 }
@@ -355,6 +468,9 @@ body {
 .message h2,
 .message h3 {
   font-family: var(--flex);
+  -webkit-font-smoothing: auto;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
   font-weight: 800;
   font-size: calc(15 * var(--d));
   font-variation-settings: "opsz" 15;
@@ -371,7 +487,8 @@ body {
   font-weight: 700;
 }
 .message small {
-  font-size: calc(11 * var(--d));
+  font-family: var(--px-small);
+  font-size: var(--px-small-size);
 }
 .message u {
   text-decoration-thickness: 1px;
@@ -391,7 +508,7 @@ body {
 }
 .message pre,
 .message code {
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: inherit;
   white-space: pre-wrap;
 }
@@ -431,6 +548,9 @@ body {
 }
 .message h1 {
   font-family: var(--flex);
+  -webkit-font-smoothing: auto;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
   font-weight: 800;
   font-size: calc(20 * var(--d));
   font-variation-settings: "opsz" 20;

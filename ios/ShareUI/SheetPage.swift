@@ -9,15 +9,16 @@ enum ComposeField: Hashable {
     case message(FaxForm)
 }
 
-/// The renderer's two typefaces, for the fields set over a drawn sheet.
+/// The renderer's typefaces, for the fields set over a drawn sheet.
 @MainActor
 enum SheetFont {
-    /// Registers the bundled Roboto Mono and Roboto Flex once. False when
-    /// either is missing; the fields then use the system's faces.
+    /// Registers the bundled Roboto Mono, Roboto Flex and FxTerm strikes once.
+    /// False when any is missing; the fields then use the system's faces.
     static let registered: Bool = {
         guard let folder = FaxRenderer.publicFolder?.appendingPathComponent("fonts") else { return false }
         var all = true
-        for name in ["RobotoMono", "RobotoFlex"] {
+        let strikes = SheetFields.strikes.flatMap { ["FxTerm-\($0.px)", "FxTerm-\($0.px)-Bold"] }
+        for name in ["RobotoMono", "RobotoFlex"] + strikes {
             let url = folder.appendingPathComponent("\(name).woff2") as CFURL
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url, .process, &error) {
@@ -38,6 +39,12 @@ enum SheetFont {
         let weight = UIFont.Weight(css: style.weight)
         guard registered else {
             return style.mono ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+        }
+        if let px = style.pixel {
+            // One family per strike, Regular and Bold; no variation axes.
+            var descriptor = UIFontDescriptor(fontAttributes: [.family: "FxTerm \(px)"])
+            if style.weight >= 600, let bold = descriptor.withSymbolicTraits(.traitBold) { descriptor = bold }
+            return UIFont(descriptor: descriptor, size: size)
         }
         // The `wght` axis of both variable faces.
         let wght = 0x7767_6874

@@ -9,17 +9,14 @@
   color: #fff;
   white-space: pre;
 }
-#sheet[data-form="count"] .report-head > :first-child {
-  font-family: var(--flex);
+/* Both ends in FxTerm small Bold. */
+#sheet[data-form="count"] .report-head > * {
+  font-family: var(--px-small);
   font-weight: 700;
-  font-size: calc(10 * var(--d));
-  font-variation-settings: "opsz" 10;
-  letter-spacing: 0.08em;
-}
-#sheet[data-form="count"] .report-head > :last-child {
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: calc(10 * var(--d));
+  font-size: var(--px-small-size);
+  -webkit-font-smoothing: none;
+  font-kerning: none;
+  font-synthesis: none;
 }
 #sheet[data-form="count"] .g2 {
   height: round(calc(2 * var(--d)), 1px);

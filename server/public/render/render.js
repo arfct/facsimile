@@ -165,6 +165,7 @@
     };
     v.link = formatLink(from.handle, from.name);
     v.tti = `${day} ${time}   FROM: ${v["from.name"]}  ${v["from.number"]}   P.${page}/${pages}`;
+    v.ttiParts = { day, time, name: v["from.name"], number: v["from.number"], page, pages };
     return v;
   }
 
@@ -192,6 +193,105 @@
   }
 
   const fill = (pattern, v) => pattern.replace(/\{([a-z.]+)\}/g, (_, k) => (k in v ? v[k] : ""));
+
+  // ---------------------------------------------------------------- pixel type
+
+  // FxTerm strikes (Terminus Font as square-pixel outlines): pixel height,
+  // cap height and cell width in font pixels. A strike set at its height
+  // times a whole number k prints its bitmap exactly, k dots to a pixel.
+  const STRIKES = [
+    [12, 8, 6],
+    [14, 10, 8],
+    [18, 12, 10],
+    [20, 13, 10],
+    [24, 15, 12],
+  ];
+  // Pixel roles and their cap height on the 384-dot board (cover-sheets.md,
+  // "Type"). A head takes, per role, the strike and multiple whose cap is
+  // nearest the board cap scaled to its width; on a tie, the smaller.
+  const PIXEL_ROLES = { small: 8, text: 10, value: 11 };
+
+  function strikeFor(cap, dots) {
+    const want = (cap * dots) / BOARD;
+    let best = null;
+    for (let k = 1; k <= 8; k++) {
+      for (const [px, c, cell] of STRIKES) {
+        const got = c * k;
+        const off = Math.abs(got - want);
+        if (!best || off < best.off - 1e-9 || (Math.abs(off - best.off) < 1e-9 && got < best.cap)) {
+          best = { px, k, size: px * k, cap: got, cell: cell * k, off };
+        }
+      }
+    }
+    return { px: best.px, k: best.k, size: best.size, cap: best.cap, cell: best.cell };
+  }
+
+  // Every strike and multiple at or below `top`'s cap, largest first: the
+  // steps the TTI line takes down when it is too wide.
+  function stepsBelow(top) {
+    const out = [];
+    for (let k = 1; k <= top.k; k++) {
+      for (const [px, c, cell] of STRIKES) {
+        if (c * k <= top.cap) out.push({ px, k, size: px * k, cap: c * k, cell: cell * k });
+      }
+    }
+    return out.sort((a, b) => b.cap - a.cap || b.size - a.size);
+  }
+
+  function pixelFamily(px) {
+    return `"FxTerm ${px}", monospace`;
+  }
+
+  function setPixel(el, st) {
+    el.style.fontFamily = pixelFamily(st.px);
+    el.style.fontSize = `${st.size}px`;
+  }
+
+  // The TTI line at the largest step that fits on one line. At the smallest
+  // step the gaps close to two spaces and then the sender's name is cut.
+  function fitTti(el, v, top) {
+    const steps = stepsBelow(top);
+    const fits = () => el.scrollWidth <= el.clientWidth;
+    for (const st of steps) {
+      setPixel(el, st);
+      if (fits()) return { ...st, text: el.textContent };
+    }
+    const p = v.ttiParts;
+    const line = (name, gap) =>
+      `${p.day} ${p.time}${gap}FROM: ${name}  ${p.number}${gap}P.${p.page}/${p.pages}`.replace(/\s+$/, "");
+    el.textContent = line(p.name, "  ");
+    let name = Array.from(p.name);
+    while (!fits() && name.length > 0) {
+      name = name.slice(0, -1);
+      el.textContent = line(name.length ? `${name.join("").trimEnd()}.` : "", "  ");
+    }
+    const st = steps[steps.length - 1];
+    return { ...st, text: el.textContent };
+  }
+
+  // Moves each element whose own text is set in FxTerm so its first line
+  // starts on a whole dot, across and down. Centred text, half-leading and
+  // flex centring can each leave half a dot.
+  function snapPixelText(sheet) {
+    const range = document.createRange();
+    for (const el of Array.from(sheet.querySelectorAll("*"))) {
+      if (!/FxTerm/.test(getComputedStyle(el).fontFamily)) continue;
+      const t = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.data.trim());
+      if (!t) continue;
+      const i = t.data.search(/\S/);
+      range.setStart(t, i);
+      range.setEnd(t, i + 1);
+      const r = range.getClientRects()[0];
+      if (!r) continue;
+      const dx = r.left - Math.round(r.left);
+      const dy = r.top - Math.round(r.top);
+      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === "static") el.style.position = "relative";
+      el.style.left = `${(Number.parseFloat(el.style.left) || 0) - dx}px`;
+      el.style.top = `${(Number.parseFloat(el.style.top) || 0) - dy}px`;
+    }
+  }
 
   // ---------------------------------------------------------------- fitted lines
 
@@ -589,8 +689,18 @@
     html.style.setProperty("--d", `${d}px`);
     html.style.setProperty("--dots", `${dots}px`);
 
-    await document.fonts.load('700 100px "Roboto Flex"');
-    await document.fonts.load('400 100px "Roboto Mono"');
+    const pixel = {};
+    for (const [role, cap] of Object.entries(PIXEL_ROLES)) {
+      const st = strikeFor(cap, dots);
+      pixel[role] = st;
+      html.style.setProperty(`--px-${role}`, pixelFamily(st.px));
+      html.style.setProperty(`--px-${role}-size`, `${st.size}px`);
+    }
+    const loads = [document.fonts.load('700 100px "Roboto Flex"')];
+    for (const [px] of STRIKES) {
+      for (const w of [400, 700]) loads.push(document.fonts.load(`${w} ${px}px "FxTerm ${px}"`));
+    }
+    await Promise.all(loads);
     await document.fonts.ready;
 
     const payload = sanitize(t.html, photos.length);
@@ -604,6 +714,8 @@
 
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
+    let tti = null;
+    for (const el of Array.from(sheet.querySelectorAll(".tti"))) tti = fitTti(el, v, pixel.small);
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
     let qr = null;
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
@@ -617,12 +729,14 @@
       }
     }
 
+    snapPixelText(sheet);
+
     const height = Math.ceil(sheet.getBoundingClientRect().height);
     sheet.style.height = `${height}px`;
     html.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
     const result = { width: dots, height };
-    window.facsimile.last = { result, fits: fits.filter(Boolean), qr };
+    window.facsimile.last = { result, fits: fits.filter(Boolean), qr, pixel, tti };
     const handler = window.webkit?.messageHandlers?.facsimile;
     if (handler) handler.postMessage(result);
     if (window.parent !== window)
@@ -630,7 +744,7 @@
     return result;
   }
 
-  window.facsimile = { render, sanitize, fit: solveFit, formatNumber, formatLink, version: 1 };
+  window.facsimile = { render, sanitize, fit: solveFit, strikeFor, formatNumber, formatLink, version: 1 };
 
   // Development: index.html?sample=standard&dots=576 renders a built-in sample.
   const q = new URLSearchParams(location.search);

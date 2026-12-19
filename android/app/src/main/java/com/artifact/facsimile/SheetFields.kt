@@ -43,6 +43,8 @@ data class SheetFields(
         /** `left`, `center` or `right`. */
         val align: String,
         val upper: Boolean,
+        /** The FxTerm strike (its pixel height) when the slot is set in FxTerm; then [size] is that height times a whole number. */
+        val pixel: Int? = null,
     )
 
     data class Slot(val box: Box, val style: TextStyle)
@@ -78,8 +80,29 @@ data class SheetFields(
     }
 
     companion object {
-        /** The message as every sheet's base stylesheet sets it: Roboto Mono 13 on 20. */
-        val messageStyle = TextStyle(size = 13.0, line = 20.0, weight = 400, mono = true, white = false, align = "left", upper = false)
+        /** FxTerm's strikes: pixel height to cap height, in font pixels. */
+        val strikes = linkedMapOf(12 to 8, 14 to 10, 18 to 12, 20 to 13, 24 to 15)
+
+        /** The strike and whole multiple whose cap is nearest [cap] board dots scaled to [dots]; on a tie, the smaller. As render.js `strikeFor`. */
+        fun strike(cap: Double, dots: Double): Pair<Int, Int> {
+            val want = cap * dots / 384
+            var best = Triple(12, 1, Double.MAX_VALUE)
+            var bestCap = 0
+            for (k in 1..8) {
+                for ((px, c) in strikes) {
+                    val got = c * k
+                    val off = kotlin.math.abs(got - want)
+                    if (off < best.third - 1e-9 || (kotlin.math.abs(off - best.third) < 1e-9 && got < bestCap)) {
+                        best = Triple(px, k, off)
+                        bestCap = got
+                    }
+                }
+            }
+            return best.first to best.second
+        }
+
+        /** The message as every sheet's base stylesheet sets it: FxTerm 14 on 20. */
+        val messageStyle = TextStyle(size = 14.0, line = 20.0, weight = 400, mono = true, white = false, align = "left", upper = false, pixel = 14)
 
         /** An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24. */
         val headingStyle = TextStyle(size = 20.0, line = 24.0, weight = 800, mono = false, white = false, align = "left", upper = true)
@@ -97,7 +120,8 @@ data class SheetFields(
             val top = (12 * d).roundToInt().toDouble()
             val side = (8 * d).roundToInt().toDouble()
             val bottom = (20 * d).roundToInt().toDouble()
-            val style = messageStyle.copy(size = messageStyle.size * d, line = (messageStyle.line * d).roundToInt().toDouble())
+            val (px, k) = strike(10.0, 384 * d)
+            val style = messageStyle.copy(size = (px * k).toDouble(), line = (messageStyle.line * d).roundToInt().toDouble(), pixel = px)
             return SheetFields(
                 width = dots.toDouble(),
                 height = top + bottom,
@@ -140,6 +164,7 @@ data class SheetFields(
                     white = s.optBoolean("white"),
                     align = s.optString("align", "left"),
                     upper = s.optBoolean("upper"),
+                    pixel = s.optInt("pixel", 0).takeIf { it > 0 },
                 ),
             )
         }
@@ -161,6 +186,7 @@ data class SheetFields(
                   size, line: parseFloat(s.lineHeight) || size * 1.2,
                   weight: parseInt(s.fontWeight, 10) || 400,
                   mono: /mono/i.test(s.fontFamily),
+                  pixel: Number((/FxTerm (\d+)/.exec(s.fontFamily) || [])[1]) || undefined,
                   white: /^rgba?\(\s*255,\s*255,\s*255/.test(s.color),
                   align: ["center", "right", "end"].includes(s.textAlign) ? (s.textAlign === "center" ? "center" : "right") : "left",
                   upper: s.textTransform === "uppercase",
