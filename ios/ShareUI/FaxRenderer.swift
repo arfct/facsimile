@@ -41,6 +41,8 @@ final class FaxRenderer: NSObject {
     struct Result: Sendable {
         var bitmap: Threshold.Bitmap
         var png: Data
+        /// Where the sheet's editable parts are, when asked for.
+        var fields: SheetFields?
     }
 
     /// The bundled `public` folder and its renderer page.
@@ -63,8 +65,10 @@ final class FaxRenderer: NSObject {
 
     /// Renders one transmission. Calls are served one at a time.
     /// `window`, when given, holds the web view instead of `windowProvider`'s.
+    /// With `fields`, the result says where the sheet's slots are, for the
+    /// compose sheet's inline fields.
     func render(transmission: [String: Any], photos: [String], dots: Int = 384, timeout: Duration = .seconds(20),
-                in window: UIWindow? = nil) async throws -> Result {
+                in window: UIWindow? = nil, fields wantsFields: Bool = false) async throws -> Result {
         await acquire()
         defer { release() }
         let started = Date()
@@ -88,6 +92,16 @@ final class FaxRenderer: NSObject {
         }
         if width != dots {
             Log.render.error("render() returned width \(width), asked for \(dots)")
+        }
+
+        var fields: SheetFields?
+        if wantsFields {
+            do {
+                let json = try await webView.callAsyncJavaScript(SheetFields.script, arguments: [:], in: nil, contentWorld: .page)
+                fields = (json as? String).flatMap(SheetFields.decode)
+            } catch {
+                Log.render.error("Sheet fields not read: \(Self.describe(error), privacy: .public)")
+            }
         }
 
         // Size the view to the sheet so the whole document is laid out, then
@@ -115,7 +129,7 @@ final class FaxRenderer: NSObject {
         else { throw Failure.encode }
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         Log.render.info("Rendered \(width)x\(height) from a \(cg.width)x\(cg.height) capture in \(ms) ms")
-        return Result(bitmap: bitmap, png: png)
+        return Result(bitmap: bitmap, png: png, fields: fields)
     }
 
     /// Runs `script` (an async function body) in the loaded renderer page.

@@ -15,9 +15,52 @@ committed.
 - `Shared/`: models, the API client, the app group store, the HTML payload
   builder, phone number conversion, the sheet view the widget draws.
 - `ShareUI/`: the compose sheet and the contact picker, used by the share
-  extension and by the app's own FAX sheet.
+  extension and by the app's own FAX sheet (see "The FAX sheet").
 - `../server/public` is copied into the app as a folder named `public`. The
   app loads `public/render/index.html` in an off-screen `WKWebView`.
+
+## The FAX sheet
+
+The sheet being sent is the compose surface (`ShareUI/ComposeView.swift`,
+`ShareUI/CoverPreview.swift`, `ShareUI/SheetPage.swift`,
+`ShareUI/SheetFields.swift`). It is the same in the app and in the share
+extension.
+
+- **Pages.** One page per form (`FaxForm`, NONE first), swiped sideways. The
+  page shown is the form sent; the dots under the sheet name it and jump to a
+  page. Each page scrolls on its own. What is typed, ticked and attached is the
+  same on every page.
+- **Drawing.** `CoverPreviews` draws the page shown and one either side with
+  `FaxRenderer` and the bundled renderer page, at 384 dots, with a blank RE
+  line and no message. The page then reports where its slots are
+  (`SheetFields.script`): the message, the RE line, each check box, each place
+  the recipient prints. The bitmap is cut at the message into what prints
+  above it and what prints under it.
+- **Fields.** RE and the message are text fields set over the drawn form in
+  the slot's own face, size and line height (the bundled Roboto Mono and
+  Roboto Flex, registered by `SheetFont`). A tap on a check box ticks it and
+  the page is drawn again; the boxes go in the payload's `data-checks`. A tap
+  where the recipient prints opens TO, as the TO row above the pages does. A
+  sheet with no form has its RE line as the message's heading. A form with no
+  RE line (ROUTING SLIP, WHILE YOU WERE OUT) has no RE field and prints no RE.
+- **Appending.** The message grows downwards and pushes the rest of the form
+  down. Each photo follows the message in print order, 20 dots apart, in the
+  dots it prints in (`Dither`, 368 wide). A box with a minimum height (BANNER's
+  COMMENTS) fills before the sheet grows. A tap on a photo opens its preview;
+  a long press removes it.
+- **Keyboard.** The bar under the pages (ADD PHOTOS, the form's name and
+  dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
+  field being typed in above it. SEND is in the navigation bar, which the
+  keyboard does not cover.
+- **MYSELF.** A self send prints the content alone: one bare sheet, no pages,
+  typed on in the same way.
+- Text or a link shared from another app starts the message and can be typed
+  over.
+
+What the sheet shows is the phone's own drawing. The receiving machine draws
+the fax again from the payload, so line breaks can differ on a machine of
+another width. A form's RE row shows while RE is empty, and is left out of the
+print.
 
 ## Build
 
@@ -115,7 +158,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
-| `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's FORM pager that far towards the next page, as if held mid-swipe |
+| `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's form pages that far towards the next page, as if held mid-swipe |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
@@ -129,6 +172,9 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_COMPOSE_LEVELS=1` | And AUTO LEVELS on |
 | `FACSIMILE_COMPOSE_CONTRAST=1` | And HIGH CONTRAST on |
 | `FACSIMILE_COMPOSE_STANDARD=1` | And STANDARD MODE on |
+| `FACSIMILE_CHECKS=urgent,reply` | Tick those check boxes on the FAX sheet |
+| `FACSIMILE_COMPOSE_FOCUS=message\|re` | Start typing in that field of the page shown, so the keyboard is up |
+| `FACSIMILE_COMPOSE_SCROLL=bottom` | Scroll the page shown to its end |
 | `FACSIMILE_COMPOSE_PREVIEW=1` | Open the first photo's black and white preview, where the methods swipe |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
@@ -200,8 +246,8 @@ grouping in `Shared/Myself.swift`), per
   Bluetooth name matching a known model or advertising a printer service, a
   network host that answered the ESC/POS status probe.
 
-The picked device is the TO, shown as `MYSELF: <DEVICE>`; FORM is hidden and
-the sheet is sent with no form.
+The picked device is the TO, shown as `MYSELF: <DEVICE>`; the form pages are
+gone and the FAX sheet shows the bare sheet, sent with no form.
 
 - **Another machine** is sent through the server to this machine's number with
   `machines: [id]`, kept in SENT marked as a self send.

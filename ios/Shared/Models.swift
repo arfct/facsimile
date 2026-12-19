@@ -174,6 +174,23 @@ enum FaxForm: String, CaseIterable, Sendable, Identifiable {
     /// The value for `data-form`, or nil for a sheet with no form.
     var dataForm: String? { self == .none ? nil : rawValue }
 
+    /// The form's check boxes, in the order its template prints them
+    /// (`server/public/render/README.md`, "Forms"). They go in the payload's
+    /// `data-checks`.
+    var checks: [String] {
+        switch self {
+        case .standard: ["urgent", "reply", "review", "no-reply"]
+        case .banner: ["urgent", "reply", "review", "comment"]
+        case .urgent: ["reply"]
+        case .stamp: ["keep", "reply", "pass-on", "shred"]
+        case .phone: ["faxed", "reply", "again", "urgent"]
+        default: []
+        }
+    }
+
+    /// False for a form whose template has no RE line: an RE is not printed.
+    var printsRE: Bool { self != .phone && self != .routing }
+
     var label: String {
         switch self {
         case .none: "NONE"

@@ -1,21 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// What a cover preview is drawn from: the compose sheet's fields and this
-/// machine, as the server would put them in the transmission.
+/// What a form page is drawn from: the recipient, this machine and the check
+/// boxes ticked, as the server would put them in the transmission. The RE
+/// line, the message and the photos are not here: the compose sheet sets
+/// them itself, over and inside the drawn form, so typing redraws nothing.
 struct CoverInput: Equatable, Sendable {
     var toName: String?
     var toNumber: String?
     var fromName: String?
     var fromNumber: String?
     var fromHandle: String?
-    var re: String
-    var message: String
-    var photoCount: Int
-    /// The photos attached, by identity, so a photo swapped for another redraws.
-    var photoIDs: [ObjectIdentifier]
-    /// Each photo's dithering, so the cover preview prints it as the fax will.
-    var styles: [PhotoStyle]
+    var checks: Set<String>
 
     @MainActor
     init(composer: Composer) {
@@ -29,11 +25,36 @@ struct CoverInput: Equatable, Sendable {
             fromNumber = SentStatus.mask(c.fromNumber)
             fromHandle = c.fromHandle
         }
-        re = composer.re
-        message = composer.message
-        photoCount = composer.content.images.count
-        photoIDs = composer.content.images.map(ObjectIdentifier.init)
-        styles = composer.content.photos.map(\.style)
+        checks = composer.checks
+    }
+
+    init(toName: String? = nil, toNumber: String? = nil, fromName: String? = nil, fromNumber: String? = nil,
+         fromHandle: String? = nil, checks: Set<String> = []) {
+        self.toName = toName
+        self.toNumber = toNumber
+        self.fromName = fromName
+        self.fromNumber = fromNumber
+        self.fromHandle = fromHandle
+        self.checks = checks
+    }
+
+    /// What `form`'s page depends on: the check boxes of other forms do not
+    /// redraw it.
+    func narrowed(to form: FaxForm) -> CoverInput {
+        var copy = self
+        copy.checks = checks.intersection(form.checks)
+        return copy
+    }
+
+    /// Stands for the RE line while the form is drawn: a word joiner, which
+    /// has no width and is not trimmed as a space, so the form keeps its RE
+    /// row and leaves the value blank for the field.
+    static let blankRE = "\u{2060}"
+
+    /// The payload the page is drawn from: the form, its ticked check boxes,
+    /// a blank RE line where the form prints one, and no message.
+    func html(form: FaxForm) -> String {
+        Payload.html(form: form, re: form != .none && form.printsRE ? Self.blankRE : nil, message: nil, photos: [], checks: checks)
     }
 
     /// The transmission `render()` takes, for `form`. The ref is empty: the
@@ -52,31 +73,72 @@ struct CoverInput: Equatable, Sendable {
             "from": party(fromName, fromNumber, fromHandle),
             "to": party(toName, toNumber),
             "date": ISO8601DateFormatter().string(from: date),
-            "html": Payload.html(form: form, re: re, message: message, photos: styles),
-            "photos": photoCount,
+            "html": html(form: form),
+            "photos": 0,
         ]
     }
 }
 
-/// The cover previews of one compose sheet. Only the forms asked for (the
-/// page shown and its neighbours) are drawn, one at a time, the page shown
-/// first, with the app's `FaxRenderer` and the bundled renderer page; others
-/// are dropped, so a share extension holds at most a few small bitmaps.
+/// A drawn form, cut at its message: what prints above the message, what
+/// prints under it, and one row of dots from beside the message (a box's
+/// side borders) to draw behind the typed message as it grows.
+struct CoverSheet {
+    var fields: SheetFields
+    var top: UIImage?
+    var bottom: UIImage?
+    var fill: UIImage?
+
+    init(fields: SheetFields, bitmap: Threshold.Bitmap) {
+        self.fields = fields
+        let width = bitmap.width, height = bitmap.height
+        guard let image = Threshold.cgImage(bitmap) else { return }
+        func rows(_ from: Int, _ to: Int) -> UIImage? {
+            let a = min(max(0, from), height), b = min(max(a, to), height)
+            guard b > a, let cut = image.cropping(to: CGRect(x: 0, y: a, width: width, height: b - a)) else { return nil }
+            return UIImage(cgImage: cut)
+        }
+        let cut = Int(fields.cut.rounded())
+        top = rows(0, cut)
+        bottom = rows(Int((fields.message?.box.maxY ?? fields.height).rounded()), height)
+        if let row = fields.fillRow(pixels: bitmap.pixels, width: width, height: height),
+           let image = Threshold.cgImage(Threshold.Bitmap(width: width, height: 1, pixels: row)) {
+            fill = UIImage(cgImage: image)
+        }
+    }
+
+    /// The bare sheet of a self send: white paper, the content alone.
+    init(bare dots: Int) {
+        fields = .bare(dots: dots)
+        top = nil
+        bottom = nil
+        fill = nil
+    }
+}
+
+/// The form pages of one compose sheet. Only the forms asked for (the page
+/// shown and its neighbours) are drawn, one at a time, the page shown first,
+/// with the app's `FaxRenderer` and the bundled renderer page; others are
+/// dropped, so a share extension holds at most a few small bitmaps. It also
+/// keeps each attached photo's dots, dithered once for every page.
 @MainActor
 @Observable
 final class CoverPreviews {
-    /// The sheet for each drawn form, 1-bit, one pixel per dot.
-    private(set) var images: [FaxForm: UIImage] = [:]
+    /// Each drawn form, 1-bit, one pixel per dot.
+    private(set) var sheets: [FaxForm: CoverSheet] = [:]
     private(set) var failed: Set<FaxForm> = []
+    /// Each photo as it prints, by the photo and its style.
+    private(set) var dithered: [PhotoKey: UIImage] = [:]
+
+    struct PhotoKey: Hashable {
+        let image: ObjectIdentifier
+        let style: PhotoStyle
+    }
 
     @ObservationIgnored private var drawnFrom: [FaxForm: CoverInput] = [:]
     @ObservationIgnored private var input: CoverInput?
     @ObservationIgnored private var wanted: [FaxForm] = []
     @ObservationIgnored private var running = false
-    /// The attached photos as the renderer takes them, JPEG data URLs as the
-    /// sender scales them, kept with the image so an identity is not reused.
-    @ObservationIgnored private var encoded: [(image: UIImage, url: String)] = []
-    @ObservationIgnored private var attached: [UIImage] = []
+    @ObservationIgnored private var dithering: Set<PhotoKey> = []
     @ObservationIgnored private let date = Date()
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
@@ -87,28 +149,32 @@ final class CoverPreviews {
 
     init() {}
 
-    /// Asks for `current` and its neighbours to be drawn from `input`, with
-    /// the photos attached (the transmission draws them after the cover).
-    func show(_ current: FaxForm, input: CoverInput, photos: [UIImage]) {
-        attached = photos
+    /// The forms within reach of `current`, `current` first.
+    static func near(_ current: FaxForm) -> [FaxForm] {
         let all = FaxForm.allCases
         let i = all.firstIndex(of: current) ?? 0
         var order = [current]
-        for d in 1...Self.reach {
+        for d in 1...max(1, reach) {
             if i + d < all.count { order.append(all[i + d]) }
             if i - d >= 0 { order.append(all[i - d]) }
         }
+        return order
+    }
+
+    /// Asks for `current` and its neighbours to be drawn from `input`.
+    func show(_ current: FaxForm, input: CoverInput) {
+        let order = Self.near(current)
         wanted = order
         self.input = input
         // Forget what is out of reach.
-        for f in images.keys where !order.contains(f) { images[f] = nil; drawnFrom[f] = nil }
+        for f in sheets.keys where !order.contains(f) { sheets[f] = nil; drawnFrom[f] = nil }
         failed.subtract(failed.filter { !order.contains($0) })
         pump()
     }
 
     private func next() -> FaxForm? {
         guard let input else { return nil }
-        return wanted.first { drawnFrom[$0] != input }
+        return wanted.first { drawnFrom[$0] != input.narrowed(to: $0) }
     }
 
     private func pump() {
@@ -116,19 +182,10 @@ final class CoverPreviews {
         running = true
         Task { [weak self] in
             while let self, let form = self.next(), let input = self.input {
-                await self.draw(form, input: input)
+                await self.draw(form, input: input.narrowed(to: form))
             }
             self?.running = false
         }
-    }
-
-    private func photoURLs() -> [String] {
-        encoded = attached.map { image in
-            if let done = encoded.first(where: { $0.image === image }) { return done }
-            let url = ImageScaler.jpeg(image).map { "data:image/jpeg;base64,\($0.base64EncodedString())" } ?? ""
-            return (image, url)
-        }
-        return encoded.map(\.url).filter { !$0.isEmpty }
     }
 
     private func draw(_ form: FaxForm, input: CoverInput) async {
@@ -140,141 +197,112 @@ final class CoverPreviews {
         }
         do {
             let result = try await FaxRenderer.shared.render(
-                transmission: input.transmission(form: form, date: date), photos: photoURLs(), dots: Self.dots,
-                in: window)
+                transmission: input.transmission(form: form, date: date), photos: [], dots: Self.dots,
+                in: window, fields: true)
             drawnFrom[form] = input
+            guard let fields = result.fields else {
+                Log.share.error("Page of \(form.rawValue, privacy: .public) has no fields")
+                failed.insert(form)
+                return
+            }
             failed.remove(form)
-            guard wanted.contains(form), let image = UIImage(data: result.png) else { return }
-            images[form] = image
+            guard wanted.contains(form) else { return }
+            sheets[form] = CoverSheet(fields: fields, bitmap: result.bitmap)
         } catch {
-            Log.share.error("Preview of \(form.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            Log.share.error("Page of \(form.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             drawnFrom[form] = input
             failed.insert(form)
         }
     }
+
+    /// The photo's dots, or nil while it is being dithered.
+    func dots(of photo: SharedContent.Photo) -> UIImage? {
+        let key = PhotoKey(image: ObjectIdentifier(photo.image), style: photo.style)
+        if let done = dithered[key] { return done }
+        guard !dithering.contains(key) else { return nil }
+        dithering.insert(key)
+        let source = photo.image, style = photo.style
+        Task { [weak self] in
+            let image = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style) }.value
+            guard let self else { return }
+            self.dithering.remove(key)
+            if let image { self.dithered[key] = image }
+        }
+        return nil
+    }
+
+    /// Drops the dots of photos no longer attached, or restyled.
+    func keep(_ photos: [SharedContent.Photo]) {
+        let live = Set(photos.map { PhotoKey(image: ObjectIdentifier($0.image), style: $0.style) })
+        for key in dithered.keys where !live.contains(key) { dithered[key] = nil }
+    }
 }
 
-/// The FORM pager: one page per cover sheet, swiped sideways; the page shown
-/// is the form sent. Each page is the sheet as it will print, drawn at 384
-/// dots and scaled to the page's width without smoothing, scrolled down for
-/// a tall sheet, with the form's name under it.
+/// The form pager, and the compose surface: one page per cover sheet, swiped
+/// sideways; the page shown is the form sent. Each page is the whole sheet
+/// with its fields in it, scrolled on its own; what is typed and attached is
+/// the same on every page.
 struct CoverPager: View {
     @Bindable var composer: Composer
     var previews: CoverPreviews
+    var focus: FocusState<ComposeField?>.Binding
+    var onTo: () -> Void
+    var onOpenPhoto: (Int, SharedContent.Photo) -> Void
 
     @State private var position: ScrollPosition
-    @State private var pageWidth: CGFloat = 0
     /// How far the pages are pushed sideways, a debug build's mid-swipe.
     @State private var held: CGFloat = 0
 
-    static let sheetHeight: CGFloat = 420
-
-    init(composer: Composer, previews: CoverPreviews) {
+    init(composer: Composer, previews: CoverPreviews, focus: FocusState<ComposeField?>.Binding,
+         onTo: @escaping () -> Void, onOpenPhoto: @escaping (Int, SharedContent.Photo) -> Void) {
         self.composer = composer
         self.previews = previews
+        self.focus = focus
+        self.onTo = onTo
+        self.onOpenPhoto = onOpenPhoto
         _position = State(initialValue: ScrollPosition(id: composer.form))
     }
 
     var body: some View {
         let input = CoverInput(composer: composer)
-        VStack(spacing: 10) {
+        GeometryReader { geo in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(FaxForm.allCases) { form in
-                        page(form)
-                            .containerRelativeFrame(.horizontal)
+                        SheetPage(composer: composer, previews: previews, form: form, sheet: previews.sheets[form],
+                                  failed: previews.failed.contains(form), paperWidth: SheetPage.paperWidth(in: geo.size.width),
+                                  focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto)
+                            .frame(width: geo.size.width, height: geo.size.height)
                             .id(form)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel("FORM \(form.label)")
                     }
                 }
                 .scrollTargetLayout()
-                .offset(x: -held * pageWidth)
+                .offset(x: -held * geo.size.width)
             }
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
             .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.width }) { _, width in
-                pageWidth = width
-            }
-            .frame(height: Self.sheetHeight + 34)
-            .onChange(of: position.viewID(type: FaxForm.self)) { _, id in
-                guard let id, id != composer.form else { return }
-                composer.form = id
-            }
-            indicator
         }
-        .background(WindowReader { previews.window = $0 })
-        // Typing redraws after a pause; the page shown is drawn at once.
-        .task(id: input) {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            previews.show(composer.form, input: input, photos: composer.content.images)
+        .accessibilityIdentifier("FORMS")
+        .onChange(of: position.viewID(type: FaxForm.self)) { _, id in
+            guard let id, id != composer.form else { return }
+            composer.form = id
         }
+        .onChange(of: input) { _, input in previews.show(composer.form, input: input) }
         .onChange(of: composer.form) { _, form in
-            previews.show(form, input: input, photos: composer.content.images)
+            // The field being typed in is on the page left behind.
+            focus.wrappedValue = nil
+            previews.show(form, input: input)
             if position.viewID(type: FaxForm.self) != form {
                 withAnimation { position.scrollTo(id: form) }
             }
         }
-        .onAppear { previews.show(composer.form, input: input, photos: composer.content.images) }
+        .onAppear { previews.show(composer.form, input: input) }
         #if DEBUG
         .task { await debugSwipe() }
         #endif
-    }
-
-    private func page(_ form: FaxForm) -> some View {
-        VStack(spacing: 8) {
-            GeometryReader { geo in
-                let width = geo.size.width
-                ScrollView(.vertical) {
-                    sheet(form, width: width)
-                }
-                .scrollIndicators(.hidden)
-                .background(Color.white)
-                .clipShape(Rectangle())
-                .overlay(Rectangle().stroke(Color.black.opacity(0.15), lineWidth: 0.5))
-            }
-            .frame(height: Self.sheetHeight)
-            .padding(.horizontal, 24)
-            Text(form.label)
-                .font(.footnote.monospaced().weight(.semibold))
-                .lineLimit(1)
-                .frame(height: 18)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("FORM \(form.label)")
-    }
-
-    @ViewBuilder private func sheet(_ form: FaxForm, width: CGFloat) -> some View {
-        if let image = previews.images[form] {
-            Image(uiImage: image)
-                .resizable()
-                .interpolation(.none)
-                .frame(width: width, height: width * image.size.height / max(1, image.size.width))
-        } else if previews.failed.contains(form) {
-            Text("NO PREVIEW")
-                .font(.footnote.monospaced())
-                .foregroundStyle(.black)
-                .frame(width: width, height: CoverPager.sheetHeight)
-        } else {
-            ProgressView()
-                .tint(.black)
-                .frame(width: width, height: CoverPager.sheetHeight)
-        }
-    }
-
-    /// A dot per form, the one shown filled; a tap on a dot goes to its page.
-    private var indicator: some View {
-        HStack(spacing: 7) {
-            ForEach(FaxForm.allCases) { form in
-                Circle()
-                    .fill(form == composer.form ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 7, height: 7)
-                    .contentShape(Rectangle().inset(by: -4))
-                    .onTapGesture { composer.form = form }
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("PAGE \((FaxForm.allCases.firstIndex(of: composer.form) ?? 0) + 1) OF \(FaxForm.allCases.count)")
     }
 
     #if DEBUG
@@ -288,6 +316,32 @@ struct CoverPager: View {
         held = CGFloat(min(max(fraction, -0.5), 0.5))
     }
     #endif
+}
+
+/// A dot per form, the one shown filled, after the form's name; a tap on a
+/// dot goes to its page.
+struct FormIndicator: View {
+    @Bindable var composer: Composer
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            Text(composer.form.label)
+                .font(.caption2.monospaced().weight(.semibold))
+                .lineLimit(1)
+                .accessibilityLabel("FORM \(composer.form.label)")
+            HStack(spacing: 6) {
+                ForEach(FaxForm.allCases) { form in
+                    Circle()
+                        .fill(form == composer.form ? Color.primary : Color.secondary.opacity(0.35))
+                        .frame(width: 6, height: 6)
+                        .contentShape(Rectangle().inset(by: -5))
+                        .onTapGesture { composer.form = form }
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("PAGE \((FaxForm.allCases.firstIndex(of: composer.form) ?? 0) + 1) OF \(FaxForm.allCases.count)")
+        }
+    }
 }
 
 /// Hands its window to `found` once it is in one.

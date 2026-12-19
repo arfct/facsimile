@@ -257,6 +257,24 @@ enum class FaxForm(val dataForm: String?, val label: String) {
     PHONE("phone", "WHILE YOU WERE OUT"),
     ;
 
+    /**
+     * The form's check boxes, in the order its template prints them
+     * (server/public/render/README.md, "Forms"). They go in the payload's
+     * `data-checks`.
+     */
+    val checks: List<String>
+        get() = when (this) {
+            STANDARD -> listOf("urgent", "reply", "review", "no-reply")
+            BANNER -> listOf("urgent", "reply", "review", "comment")
+            URGENT -> listOf("reply")
+            STAMP -> listOf("keep", "reply", "pass-on", "shred")
+            PHONE -> listOf("faxed", "reply", "again", "urgent")
+            else -> emptyList()
+        }
+
+    /** False for a form whose template has no RE line: an RE is not printed. */
+    val printsRe: Boolean get() = this != PHONE && this != ROUTING
+
     /** The raw value, as iOS's `FaxForm.rawValue`. */
     val raw: String get() = dataForm ?: "none"
 
