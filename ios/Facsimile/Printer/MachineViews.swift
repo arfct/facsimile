@@ -163,8 +163,10 @@ struct MachineView: View {
                 if p.profile.isReceipt {
                     Toggle("CUT", isOn: Binding(get: { p.cut }, set: { printer.setCut(p.id, $0) }))
                         .accessibilityIdentifier("machine-cut")
-                    Toggle("BEEP", isOn: Binding(get: { p.beep }, set: { printer.setBeep(p.id, $0) }))
-                        .accessibilityIdentifier("machine-beep")
+                    if p.profile.beeps {
+                        Toggle("BEEP", isOn: Binding(get: { p.beep }, set: { printer.setBeep(p.id, $0) }))
+                            .accessibilityIdentifier("machine-beep")
+                    }
                 }
                 if p.profile.storesBands {
                     Toggle("STORE THEN PRINT", isOn: Binding(get: { p.storeBands }, set: { printer.setStoreBands(p.id, $0) }))
@@ -252,7 +254,8 @@ struct MachineView: View {
     /// Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do.
     static func moreSettingsNote(_ profile: CatProtocol.Profile) -> String {
         var lines: [String] = []
-        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
+        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX.") }
+        if profile.beeps { lines.append("BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
         if profile.storesBands { lines.append("STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.") }
         return lines.joined(separator: " ")
     }

@@ -59,6 +59,10 @@ class Profile:
     stored_bands: bool
     cutter: bool
     rotates: bool = False
+    # Stored bands start on where the model takes them; the TM-m30III's start off.
+    bands_by_default: bool = True
+    # Takes ESC B after the job. Not the TM-m30III: no buzzer, and ESC B is not Epson's.
+    beeps: bool = True
 
     @property
     def row_bytes(self) -> int:
@@ -69,6 +73,9 @@ PROFILES = {
     # NETUM NT-861 (devices/netum-nt-861): 80 mm, 576 dots, stored bands, cutter.
     # It prints the fax rotated 180° by default, as the Android app does: the bottom comes out first.
     "nt861": Profile("NT-861", 576, True, True, rotates=True),
+    # Epson TM-m30III (docs/plans/2026-12-18-epson-tm-m30iii.md): 80 mm, 576 dots, cutter, no buzzer.
+    # Takes stored bands, off by default (GS v 0); rotated 180° by default, as the NT-861.
+    "tmm30iii": Profile("TM-M30III", 576, True, True, rotates=True, bands_by_default=False, beeps=False),
     # Any 80 mm ESC/POS printer: GS v 0, cut.
     "escpos80": Profile("ESC/POS 80MM", 576, False, True),
     # Any 58 mm ESC/POS printer: GS v 0, no cut.
@@ -140,7 +147,7 @@ class EscPos:
         else:
             body = EscPos.raster(rows, profile.row_bytes, height)
         footer = EscPos.RECEIPT_FOOTER if (cut and profile.cutter) else EscPos.RECEIPT_FOOTER_NO_CUT
-        return EscPos.RECEIPT_HEADER + body + footer + (EscPos.BEEP if beep else b"")
+        return EscPos.RECEIPT_HEADER + body + footer + (EscPos.BEEP if beep and profile.beeps else b"")
 
 
 STATUS_REQUEST = bytes([0x10, 0x04, 0x01])  # DLE EOT 1
@@ -337,8 +344,13 @@ def scan_network(port: int = 9100) -> list[tuple[str, str, str | None, str | Non
 
 
 def profile_for(maker: str | None, model: str | None) -> str:
+    """ZYWELL or P80 is the NT-861; EPSON with a TM-m30III model (the TM-m30III-H too) the TM-m30III; else generic."""
     m = f"{maker or ''} {model or ''}".upper()
-    return "nt861" if "ZYWELL" in m or "P80" in m else "escpos80"
+    if "ZYWELL" in m or "P80" in m:
+        return "nt861"
+    if "EPSON" in (maker or "").upper() and "TM-M30III" in (model or "").upper():
+        return "tmm30iii"
+    return "escpos80"
 
 
 # ------------------------------------------------------------------ server
@@ -539,7 +551,7 @@ def profile_of(cfg: dict) -> Profile:
 def job_for(rows: bytes, height: int, profile: Profile, p: dict) -> bytes:
     """The job with the printer's switches; rotate and bands default to the model's."""
     return EscPos.job(rows, height, profile, cut=p.get("cut", True), beep=p.get("beep", False),
-                      rotate=p.get("rotate", profile.rotates), bands=p.get("bands", True))
+                      rotate=p.get("rotate", profile.rotates), bands=p.get("bands", profile.bands_by_default))
 
 
 # ------------------------------------------------------------------ the station
@@ -619,7 +631,7 @@ class Station:
                     raise
             secs = time.time() - started
             log(f"Job {self.profile.name}: {len(job)} bytes, {height} rows, "
-                f"{'stored-bands' if self.profile.stored_bands else 'legacy'}, {str(self.printer).split()[0]}, {secs:.2f} s")
+                f"{'stored-bands' if self.profile.stored_bands and p.get('bands', self.profile.bands_by_default) else 'legacy'}, {str(self.printer).split()[0]}, {secs:.2f} s")
             self.remember(tid)
             self.api.request("POST", f"/v1/transmissions/{tid}/printed", expect=(200, 204))
             log(f"Confirmed {tid} printed")

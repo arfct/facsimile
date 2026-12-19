@@ -64,15 +64,15 @@ data class SavedPrinter(
     /** Prints received faxes. Off: kept, but nothing is queued for it. */
     val enabled: Boolean = true,
     /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
-    val storeBands: Boolean = profile.storesBands,
-    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family and the NT-861. */
+    val storeBands: Boolean = profile.storesBandsByDefault,
+    /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family, the NT-861 and the TM-m30III. */
     val rotate: Boolean = profile.rotatesByDefault,
     /** A receipt printer cuts the paper after each fax. */
     val cut: Boolean = true,
     /** A receipt printer beeps after each fax. */
     val beep: Boolean = false,
 ) {
-    /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861). */
+    /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON TM-M30III). */
     val displayName: String get() = PrinterProfile.modelName(name) ?: name
 }
 

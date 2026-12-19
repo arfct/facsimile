@@ -94,6 +94,25 @@ ESC/POS 80MM, `ZYWELL`/`P80-Serials` → NT-861); name → profile
 CUT on and BEEP set (no `1B 42`); the fake network printer answering
 `_EPSON\0` and `_TM-m30III\0` is added as TM-M30III.
 
+## As built
+
+- **Re-adding keeps the saved model.** `PrinterBook.add` (both apps) keeps
+  the saved profile when the same printer is added again; Android's also
+  keeps STORE THEN PRINT, as iOS's already did. Before this, Android's took
+  the new profile, which would have rewritten decision 7's old printers.
+- **Android's network rule** also took any identity matching a NETUM name
+  (`forName`) as the NT-861, so `EPSON`/`TM-m30II` was the NT-861 there.
+  Now any `EPSON` that is not a TM-m30III is ESC/POS 80MM, as on iOS and
+  the Pi.
+- `TM-m30III_` with nothing after the underscore is not an Epson serial: it
+  stays the NT-861.
+- The Pi has no Bluetooth, so the name rules are the apps' only; its tests
+  cover the identity rule, the job, and a fake printer on TCP.
+- The beep rule is a profile property (`beeps`): MORE SETTINGS hides BEEP
+  and its note line, and the job drops `ESC B` whatever the saved switch.
+  `storesBandsByDefault` (`bands_by_default` on the Pi) holds STORE THEN
+  PRINT's default apart from whether it is offered (`storesBands`).
+
 ## Not verified
 
 No TM-m30III is reachable from Magritte: on 10.0.1.0/24 and 10.0.5.0/24

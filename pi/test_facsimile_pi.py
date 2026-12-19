@@ -4,6 +4,8 @@ Each case is copied from android/app/src/test/java/com/artifact/facsimile:
 RasterJobsTest, FastPrintingTest and NetPrinterTest. Run: python3 -m unittest
 """
 
+import socket
+import threading
 import unittest
 
 import facsimile_pi as f
@@ -65,6 +67,21 @@ class Jobs(unittest.TestCase):
         self.assertEqual(b(0x01), job[2 + 15 + 71:2 + 15 + 72])
         self.assertFalse(f.PROFILES["escpos80"].rotates)
 
+    def test_tmm30iii_cuts_rotates_and_never_beeps(self):
+        # docs/plans/2026-12-18-epson-tm-m30iii.md: CUT on, BEEP set, no ESC B; GS v 0 unless STORE THEN PRINT.
+        p = f.PROFILES["tmm30iii"]
+        self.assertEqual((576, "TM-M30III"), (p.dots, p.name))
+        self.assertTrue(p.rotates)
+        rows = b(0x80) + bytes(71)
+        job = f.job_for(rows, 1, p, {"cut": True, "beep": True})
+        self.assertNotIn(b(0x1B, 0x42), job)
+        self.assertEqual(b(0x1B, 0x40, 0x1D, 0x76, 0x30), job[:5])
+        self.assertTrue(job.endswith(f.EscPos.RECEIPT_FOOTER))
+        self.assertNotIn(b(0x1B, 0x42), f.EscPos.job(rows, 1, p, beep=True))
+        self.assertEqual(b(0x1B, 0x40, 0x1D, 0x28, 0x4C), f.job_for(rows, 1, p, {"bands": True})[:5])
+        # The NT-861 still beeps.
+        self.assertTrue(f.job_for(rows, 1, f.PROFILES["nt861"], {"beep": True}).endswith(f.EscPos.BEEP))
+
     def test_58mm_does_not_cut(self):
         job = f.EscPos.job(bytes(48), 1, f.PROFILES["escpos58"])
         self.assertEqual(f.EscPos.RECEIPT_FOOTER_NO_CUT, job[-3:])
@@ -89,6 +106,40 @@ class Network(unittest.TestCase):
         self.assertEqual("nt861", f.profile_for(None, "P80-Serials"))
         self.assertEqual("escpos80", f.profile_for(None, None))
         self.assertEqual("escpos80", f.profile_for("EPSON", "TM-T20"))
+        self.assertEqual("tmm30iii", f.profile_for("EPSON", "TM-m30III"))
+        self.assertEqual("tmm30iii", f.profile_for("EPSON", "TM-m30III-H"))
+        self.assertEqual("nt861", f.profile_for("ZYWELL", "P80-Serials"))
+
+    def test_a_fake_epson_is_the_tmm30iii(self):
+        # A printer on TCP answering DLE EOT 1, GS I 66 and GS I 67 as a TM-m30III.
+        replies = {f.STATUS_REQUEST: b(0x16), f.MAKER_REQUEST: b"_EPSON\x00", f.MODEL_REQUEST: b"_TM-m30III\x00"}
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                buf = b""
+                while True:
+                    data = conn.recv(64)
+                    if not data:
+                        return
+                    buf += data
+                    for q, r in replies.items():
+                        if buf.startswith(q):
+                            conn.sendall(r)
+                            buf = buf[len(q):]
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        try:
+            status, maker, model = f.NetworkPrinter(f"127.0.0.1:{port}").identify()
+        finally:
+            server.close()
+        self.assertEqual(("ONLINE", "EPSON", "TM-m30III"), (status, maker, model))
+        self.assertEqual("tmm30iii", f.profile_for(maker, model))
 
     def test_addresses_parse(self):
         self.assertEqual(("10.0.5.35", 9100), f.parse_address("10.0.5.35"))

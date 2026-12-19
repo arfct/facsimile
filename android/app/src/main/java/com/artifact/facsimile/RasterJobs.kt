@@ -150,8 +150,8 @@ object RasterJobs {
 
     /**
      * The ESC/POS job for [profile] from 384-dot fax rows: Phomemo's for the M02 family, generic
-     * with a cut for the NT-861, scaled to the printer's width; the CTP500's for the CTP500 and P1.
-     * With [storeBands] the NT-861's rows go as stored bands. With [rotate] the image is turned
+     * with a cut for the NT-861 and the TM-m30III (which never beeps), scaled to the printer's width; the CTP500's for the CTP500 and P1.
+     * With [storeBands] the NT-861's or TM-m30III's rows go as stored bands. With [rotate] the image is turned
      * 180° after scaling and before encoding (the whole image, then the bands). [cut] and [beep]
      * end a receipt printer's job; other models ignore them.
      */
@@ -173,8 +173,8 @@ object RasterJobs {
             Encoding.LEGACY -> raster(image, profile.rowBytes, h)
         }
         return when (profile) {
-            PrinterProfile.NT861, PrinterProfile.ESCPOS80 ->
-                RECEIPT_HEADER + body + (if (cut) RECEIPT_FOOTER else RECEIPT_FOOTER_NO_CUT) + (if (beep) BEEP else ByteArray(0))
+            PrinterProfile.NT861, PrinterProfile.TM_M30III, PrinterProfile.ESCPOS80 ->
+                RECEIPT_HEADER + body + (if (cut) RECEIPT_FOOTER else RECEIPT_FOOTER_NO_CUT) + (if (beep && profile.beeps) BEEP else ByteArray(0))
             else -> PHOMEMO_HEADER + body + PHOMEMO_FOOTER
         }
     }

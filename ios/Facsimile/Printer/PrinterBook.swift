@@ -15,11 +15,14 @@ enum PrinterBook {
 
     static func encode(_ list: [PrinterChoice]) -> Data? { try? JSONEncoder().encode(list) }
 
-    /// Adds `p` at the end; the same printer again replaces it in place, keeping its switches.
+    /// Adds `p` at the end; the same printer again replaces it in place,
+    /// keeping its switches and its model (a saved profile is not rewritten,
+    /// docs/plans/2026-12-18-epson-tm-m30iii.md).
     static func add(_ list: [PrinterChoice], _ p: PrinterChoice) -> [PrinterChoice] {
         guard let i = list.firstIndex(where: { $0.id == p.id }) else { return list + [p] }
         var out = list
         var q = p
+        q.profile = list[i].profile
         q.enabled = list[i].enabled
         q.storeBands = list[i].storeBands
         q.rotate = list[i].rotate

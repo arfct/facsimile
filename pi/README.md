@@ -38,7 +38,8 @@ journalctl --user -u facsimile-pi -f
 
 Profiles:
 
-- `nt861`: NETUM NT-861 (ZYWELL P80, reports as an Epson TM-m30III). 576 dots, stored bands (`GS ( L`), cut, turned 180° so the bottom comes out first.
+- `nt861`: NETUM NT-861 (ZYWELL P80; its Bluetooth name is exactly `TM-m30III`, an Epson's is `TM-m30III_xxxxxx`). 576 dots, stored bands (`GS ( L`), cut, turned 180° so the bottom comes out first.
+- `tmm30iii`: Epson TM-m30III (answers `EPSON` and `TM-m30III`, or `TM-m30III-H`). 576 dots, `GS v 0` (`--bands on` sends stored bands), cut, no beep (no buzzer), turned 180°.
 - `escpos80`: any 80 mm ESC/POS printer. 576 dots, `GS v 0`, cut.
 - `escpos58`: any 58 mm ESC/POS printer. 384 dots, `GS v 0`, no cut.
 

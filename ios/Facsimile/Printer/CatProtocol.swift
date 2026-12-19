@@ -81,17 +81,24 @@ enum CatProtocol {
         case m02, m02s, m02pro
         /// The NETUM NT-861: generic ESC/POS, 576 dots, a cutter.
         case nt861
+        /// The Epson TM-m30III: ESC/POS, 576 dots, a cutter, no buzzer.
+        /// docs/plans/2026-12-18-epson-tm-m30iii.md.
+        case tmm30iii
         /// Any other ESC/POS receipt printer found on the network: 80 mm,
         /// 576 dots, GS v 0, a cutter.
         case escpos80
 
         /// By advertised name: `P1-` is the P1; `M02S`, `M02 Pro`, other
-        /// `M02` and `T02` the Phomemos; `NT-861`, `NT-H861`, `NETUM` or
-        /// `TM-m30` (the NT-861's default name) the NT-861; anything else the
-        /// CTP500.
+        /// `M02` and `T02` the Phomemos; `TM-m30III_xxxxxx` (or
+        /// `TM-m30III-H_xxxxxx`) the Epson TM-m30III; `NT-861`, `NT-H861`,
+        /// `NETUM` or `TM-m30` (exactly `TM-m30III` is the NT-861's default
+        /// name) the NT-861; anything else, the Epson's Low Energy name
+        /// (`…-L`) included, the CTP500.
         init(name: String) {
             let n = name.uppercased()
-            if n.hasPrefix("P1-") {
+            if let epson = Self.epsonBluetooth(n) {
+                self = epson ? .tmm30iii : .ctp500
+            } else if n.hasPrefix("P1-") {
                 self = .p1
             } else if n.contains("M02S") {
                 self = .m02s
@@ -113,6 +120,7 @@ enum CatProtocol {
         /// from devices/netum-nt-861/profile.json.
         static func modelName(advertised name: String) -> String? {
             let n = name.uppercased()
+            if let epson = Self.epsonBluetooth(n) { return epson ? "EPSON TM-M30III" : nil }
             if n.contains("M02S") { return "PHOMEMO M02S" }
             if n.contains("M02 PRO") || n.contains("M02PRO") || n.contains("M02_PRO") { return "PHOMEMO M02 PRO" }
             if n.contains("M02X") { return "PHOMEMO M02X" }
@@ -120,6 +128,16 @@ enum CatProtocol {
             if n.contains("T02") { return "PHOMEMO T02" }
             if ["NT-861", "NT-H861", "NT861", "NETUM", "TM-M30"].contains(where: n.contains) { return "NETUM NT-861" }
             return nil
+        }
+
+        /// An Epson TM-m30III's Bluetooth name, upper-cased: `TM-M30III_` or
+        /// `TM-M30III-H_` and its serial. True for its Classic name, false for
+        /// its Low Energy name (ending `-L`, which needs Epson's SDK), nil for
+        /// any other name (exactly `TM-M30III` is the NT-861).
+        static func epsonBluetooth(_ n: String) -> Bool? {
+            guard let prefix = ["TM-M30III_", "TM-M30III-H_"].first(where: n.hasPrefix),
+                  n.count > prefix.count else { return nil }
+            return !n.hasSuffix("-L")
         }
 
         /// The model, as shown on the Printer page.
@@ -131,34 +149,44 @@ enum CatProtocol {
             case .m02s: "M02S"
             case .m02pro: "M02 PRO"
             case .nt861: "NT-861"
+            case .tmm30iii: "TM-M30III"
             case .escpos80: "ESC/POS 80MM"
             }
         }
 
         /// Prints the fax upside down by default, so its bottom comes out
-        /// first: the Phomemo M02 family and the NT-861.
-        /// docs/plans/2026-12-13-fast-multi-printer.md.
+        /// first: the Phomemo M02 family, the NT-861 and the TM-m30III (the
+        /// NT-861's body). docs/plans/2026-12-13-fast-multi-printer.md.
         var rotatesByDefault: Bool {
             switch self {
-            case .m02, .m02s, .m02pro, .nt861: true
+            case .m02, .m02s, .m02pro, .nt861, .tmm30iii: true
             case .ctp500, .p1, .escpos80: false
             }
         }
 
-        /// A receipt printer with a cutter: MORE SETTINGS offers CUT and BEEP.
-        var isReceipt: Bool { self == .nt861 || self == .escpos80 }
+        /// A receipt printer with a cutter: MORE SETTINGS offers CUT.
+        var isReceipt: Bool { self == .nt861 || self == .tmm30iii || self == .escpos80 }
+
+        /// A receipt printer that takes `ESC B`: MORE SETTINGS offers BEEP.
+        /// Not the TM-m30III: it has no buzzer, and `ESC B` is not Epson's.
+        var beeps: Bool { isReceipt && self != .tmm30iii }
 
         /// Dots a row.
         var dots: Int {
             switch self {
             case .ctp500, .p1, .m02: 384
             case .m02s: 512
-            case .m02pro, .nt861, .escpos80: 576
+            case .m02pro, .nt861, .tmm30iii, .escpos80: 576
             }
         }
 
-        /// Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861.
-        var storesBands: Bool { self == .nt861 }
+        /// Takes GS ( L stored raster (the Epson TM-m30III command set): the
+        /// NT-861 and the TM-m30III. MORE SETTINGS offers STORE THEN PRINT.
+        var storesBands: Bool { self == .nt861 || self == .tmm30iii }
+
+        /// STORE THEN PRINT starts on: the NT-861 only. The TM-m30III's band
+        /// limit is not checked, so it starts with GS v 0.
+        var storesBandsByDefault: Bool { self == .nt861 }
 
         /// Signals a full buffer with XOFF and XON, as a serial receipt
         /// printer. Not the Phomemos: their replies are binary.
@@ -168,7 +196,7 @@ enum CatProtocol {
         var escPosOnly: Bool {
             switch self {
             case .ctp500, .p1: false
-            case .m02, .m02s, .m02pro, .nt861, .escpos80: true
+            case .m02, .m02s, .m02pro, .nt861, .tmm30iii, .escpos80: true
             }
         }
     }

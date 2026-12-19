@@ -43,7 +43,7 @@ internal object PrinterBook {
                 guessed = o.optBoolean("guessed", false),
                 profile = profile,
                 enabled = o.optBoolean("enabled", true),
-                storeBands = o.optBoolean("storeBands", profile.storesBands),
+                storeBands = o.optBoolean("storeBands", profile.storesBandsByDefault),
                 // Saved before CUT (no "cut"): the model's ROTATE, as the NT-861's default changed to on with it.
                 rotate = if (o.has("cut")) o.optBoolean("rotate", profile.rotatesByDefault) else profile.rotatesByDefault,
                 cut = o.optBoolean("cut", true),
@@ -52,10 +52,13 @@ internal object PrinterBook {
         }.distinctBy { it.address.uppercase() }
     }
 
-    /** Adds [p], or replaces the printer at its address keeping its place, its switch and its setting. */
+    /**
+     * Adds [p], or replaces the printer at its address keeping its place, its switches and its
+     * model: a printer saved as one profile keeps it (docs/plans/2026-12-18-epson-tm-m30iii.md).
+     */
     fun add(list: List<SavedPrinter>, p: SavedPrinter): List<SavedPrinter> {
         val i = list.indexOfFirst { BackgroundPrinting.sameAddress(it.address, p.address) }
-        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(enabled = list[i].enabled, rotate = list[i].rotate, cut = list[i].cut, beep = list[i].beep) }
+        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(profile = list[i].profile, enabled = list[i].enabled, storeBands = list[i].storeBands, rotate = list[i].rotate, cut = list[i].cut, beep = list[i].beep) }
     }
 
     /** The printer at [old] now at [new], in its place, with its switches. */

@@ -216,7 +216,7 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 SectionLabel("MORE SETTINGS", Modifier.testTag("machine-more"))
                 if (p.profile.isReceipt) {
                     Toggle("CUT", p.cut, Modifier.testTag("machine-cut")) { printer.setCut(p.address, it) }
-                    Toggle("BEEP", p.beep, Modifier.testTag("machine-beep")) { printer.setBeep(p.address, it) }
+                    if (p.profile.beeps) Toggle("BEEP", p.beep, Modifier.testTag("machine-beep")) { printer.setBeep(p.address, it) }
                 }
                 if (p.profile.storesBands) {
                     Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
@@ -525,7 +525,8 @@ private fun Field(label: String, value: String, modifier: Modifier = Modifier) {
 
 /** Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do. Same text as iOS's MachineView.moreSettingsNote. */
 internal fun moreSettingsNote(profile: PrinterProfile): String = listOfNotNull(
-    "CUT CUTS THE PAPER AFTER EACH FAX. BEEP SOUNDS THE PRINTER AFTER EACH FAX.".takeIf { profile.isReceipt },
+    "CUT CUTS THE PAPER AFTER EACH FAX.".takeIf { profile.isReceipt },
+    "BEEP SOUNDS THE PRINTER AFTER EACH FAX.".takeIf { profile.beeps },
     "STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.".takeIf { profile.storesBands },
 ).joinToString(" ")
 
