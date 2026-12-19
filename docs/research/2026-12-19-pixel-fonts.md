@@ -12,6 +12,10 @@ All images are in [`2026-12-19-pixel-fonts/`](2026-12-19-pixel-fonts/). Each pan
 - The fallback with no new font work is Terminus (OFL) at 384 and above with a 5 by 8 face at 192. It is monospaced only, so labels and the TTI line change character.
 - No font from a fax maker's firmware was found, and no open recreation of one. The two open fax header fonts found are GPL or LGPL and are drawn for a 1728-dot line.
 
+## Outcome
+
+Nicholas decided on 2026-12-19 to build the Roboto Flex trial out as Integer Roboto Flex and Integer Roboto Flex Compact in arfct/integer, with Regular, Medium and Bold at grids 7 to 26, and to set the renderer's small type in them. Terminus was applied first as an interim and then replaced. The roles that were Bold print in Regular until the Bold drawings are ready for print. The 192 head is a reference; sizes are chosen for 384 and 576.
+
 ## The current approach
 
 - The unit is 1/192 of the sheet's width. The board is drawn at 384 dots, 2 dots per unit. Heads are 192 (1x), 384 (2x), 576 (3x), and also 360 (1.875x) and 512 (2.667x).
