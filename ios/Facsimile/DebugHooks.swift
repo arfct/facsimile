@@ -33,7 +33,7 @@ import WidgetKit
 ///                                  as if they had arrived, no server needed
 ///     FACSIMILE_PRINT_FIXTURE=1    print a fixture a few seconds after launch
 ///     FACSIMILE_SEND_TEST=number   send a test fax as the share extension does
-///     FACSIMILE_UNPRINTED=1        mark every fax on the roll as not printed
+///     FACSIMILE_UNPRINTED=1        give the faxes on the roll made-up print jobs, one in each state
 ///     FACSIMILE_SENT_FIXTURES=1    keep three made-up sent faxes, as Sender keeps
 ///                                  them, with each status (no server)
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
@@ -203,8 +203,22 @@ enum DebugHooks {
             loadSentFixtures(into: machine)
         }
         if env["FACSIMILE_UNPRINTED"] == "1" {
-            for fax in machine.faxes { machine.mark(fax.id, unprinted: true) }
-            Log.debug.info("Marked \(machine.faxes.count) faxes unprinted")
+            // One print job in each state, newest fax first, for the roll's status lines.
+            let p = machine.printer.printers.first
+            let name = p?.displayName ?? "M02 Pro"
+            let states: [PrintJob] = [
+                PrintJob(state: .printed, printer: p?.id, printerName: name, at: Date(), tries: 1),
+                PrintJob(state: .waiting, printer: p?.id, printerName: name, reason: "NO PAPER OR LID OPEN", tries: 1),
+                PrintJob(state: .printing, printer: p?.id, printerName: name),
+                PrintJob(),
+                PrintJob(state: .waiting, printer: p?.id, printerName: name, held: true, reason: "DISCONNECTED", tries: 1),
+                PrintJob(state: .unconfirmed, printer: p?.id, printerName: name, reason: "NO ANSWER", at: Date().addingTimeInterval(-86_400), tries: 1),
+                PrintJob(state: .failed, reason: "FAX UNREADABLE", tries: 1),
+            ]
+            var jobs = PrintJobs()
+            for (i, fax) in machine.faxes.reversed().enumerated() { jobs.jobs[fax.id] = states[i % states.count] }
+            machine.debugSetJobs(jobs)
+            Log.debug.info("Made up print jobs for \(machine.faxes.count) faxes")
         }
         if env["FACSIMILE_RENDER_SAMPLES"] == "1" {
             await renderSamples(machine: machine)

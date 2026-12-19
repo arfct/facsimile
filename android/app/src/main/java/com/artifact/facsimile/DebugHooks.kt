@@ -42,7 +42,7 @@ import org.json.JSONObject
  *     print_fixture=1      print a fixture a few seconds after launch
  *     send_test=number     send a test fax with a photo through Sender
  *     pin_widget=1         ask the launcher to add the widget (system dialog)
- *     unprinted=1          mark the newest fax on the roll as not printed
+ *     unprinted=1          give the faxes on the roll made-up print jobs, one in each state
  *     fake_printers=1      add three made-up printers (none reachable), the first the default, for screens
  *     net_printer=host:port  add a network NT-861 at that address, first and the default
  *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
@@ -227,9 +227,24 @@ object DebugHooks {
                 printFixture(context, machine)
             }
             if (e("unprinted") == "1") {
-                machine.store.latest()?.let { machine.store.setUnprinted(it.id, true) }
+                // One print job in each state, newest fax first, for the roll's status lines.
                 machine.reload()
-                logInfo(Tag.DEBUG, "Marked the newest fax not printed")
+                val p = Printer.get(context)
+                val first = p.printers.value.firstOrNull()
+                val at = first?.address
+                val name = first?.displayName ?: "M02 Pro"
+                val states = listOf(
+                    PrintJob(PrintJob.State.PRINTED, at, name, at = System.currentTimeMillis(), tries = 1),
+                    PrintJob(PrintJob.State.WAITING, at, name, reason = "NO PAPER OR LID OPEN", tries = 1),
+                    PrintJob(PrintJob.State.PRINTING, at, name),
+                    PrintJob(),
+                    PrintJob(PrintJob.State.WAITING, at, name, held = true, reason = "DISCONNECTED", tries = 1),
+                    PrintJob(PrintJob.State.UNCONFIRMED, at, name, reason = "NO ANSWER", at = System.currentTimeMillis() - 86_400_000, tries = 1),
+                    PrintJob(PrintJob.State.FAILED, reason = "FAX UNREADABLE", tries = 1),
+                )
+                val faxes = machine.faxes.value.sortedByDescending { it.receivedAt }
+                p.debugSetJobs(PrintJobs(faxes.mapIndexed { i, f -> f.id to states[i % states.size] }.toMap()))
+                logInfo(Tag.DEBUG, "Made up print jobs for ${faxes.size} faxes")
             }
             e("send_test")?.let { sendTest(it, machine) }
             if (e("pin_widget") == "1") {

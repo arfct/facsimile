@@ -121,9 +121,11 @@ roll are dropped.
   | All of it, but the printer did not confirm (cat dialect) | `unconfirmed`: counted as printed, not sent again |
   | Nothing, and it can never work (the image cannot be read) | `failed`: not tried again, and the faxes behind it go on (finding 9) |
 
-- **Retries.** After a failure the list is looked at again 5 s and 15 s later
-  while the app runs, and on every printer becoming ready, the app coming to
-  the front, a push, and a background refresh. No limit on tries.
+- **Retries.** After a failure the list is looked at again 5 s and 15 s
+  later. iOS then looks every minute while the app runs. Both also look on
+  a printer becoming ready or connecting, the app coming to the front, a
+  push, and a background refresh (iOS) or the poll worker and the printer
+  appearing (Android). No limit on tries.
 - **PRINT in a fax's menu** is the person asking: a new job, free, whatever
   the old one's state. It still prints on one printer.
 

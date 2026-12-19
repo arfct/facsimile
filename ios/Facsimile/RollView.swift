@@ -55,6 +55,8 @@ struct RollView: View {
     static let headDots: CGFloat = 16
     /// The gap between two torn pieces, and the lip of paper above the slot.
     nonisolated static let tear: CGFloat = 28
+    /// Between a fax's paper and its print status under it.
+    static let statusGap: CGFloat = 8
     static let lip: CGFloat = 12
 
     var body: some View {
@@ -221,21 +223,13 @@ struct RollView: View {
         let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
-        let unprinted = !isPrinting && machine.isUnprinted(fax)
+        // Where its print job stands: under the paper, not on it.
+        let status = isPrinting ? nil : machine.printStatus(fax)
         let shape = TornPaper(top: true, bottom: !isPrinting)
+        VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
-                    .overlay(alignment: .trailing) {
-                        // A fax the receipt printer did not print.
-                        if unprinted {
-                            Text("NOT PRINTED")
-                                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Color(white: 0.45))
-                                .padding(.trailing, CGFloat(Self.marginDots) * pt)
-                                .accessibilityIdentifier("roll-unprinted")
-                        }
-                    }
                 Palette.paper
                     .frame(width: width, height: visibleRows * pt)
                     .overlay(alignment: .top) {
@@ -263,14 +257,24 @@ struct RollView: View {
             }
         }
         .modifier(PieceTop(id: "fax-\(fax.id)"))
-        .padding(.bottom, isPrinting ? 0 : Self.tear)
         .accessibilityElement()
-        .accessibilityLabel(Self.label(for: fax, unprinted: unprinted))
+        .accessibilityLabel(Self.label(for: fax))
         .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
+        if let status {
+            Text(status)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(width: width)
+                .padding(.top, Self.statusGap)
+                .accessibilityIdentifier("roll-print-status")
+        }
+        }
+        .padding(.bottom, isPrinting ? 0 : Self.tear)
     }
 
-    static func label(for fax: SavedFax, unprinted: Bool = false) -> String {
-        var parts = unprinted ? ["FAX NOT PRINTED"] : ["FAX"]
+    static func label(for fax: SavedFax) -> String {
+        var parts = ["FAX"]
         if let name = fax.from?.name { parts.append("FROM \(name)") }
         if let ref = fax.ref { parts.append(ref) }
         return parts.joined(separator: " ")

@@ -205,10 +205,11 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   dialect (service AE30 or AF30, MTU 247, the printer's pause and resume
   honoured). A Classic printer is paired in Bluetooth settings first, then
   listed; over RFCOMM it is asked the cat state request twice (1.5 s, 2.5 s)
-  and taken for ESC/POS if it stays silent. Each fax received is printed after
-  it is saved and confirmed; one that does not print says NOT PRINTED on the
-  roll and is printed, oldest first, the next time the printer connects (on
-  CONNECT, or on opening the app). A long press on a fax offers PRINT. The
+  and taken for ESC/POS if it stays silent. Each fax received is printed once,
+  on the nearest printer that prints faxes (`PrintOnce.kt`,
+  docs/plans/2026-12-19-print-once-nearest.md); a line under the fax on the
+  roll says where its print stands, and one that did not print is tried
+  again, oldest first. A long press on a fax offers PRINT. The
   encoders (`CatProtocol.kt`, `EscPos.kt`) are ported from
   [CTP500-Print-Server](https://github.com/jamesccupps/CTP500-Print-Server)
   (MIT) and tested byte for byte against `tools/printer-fixtures`. Bluetooth

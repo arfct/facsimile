@@ -308,11 +308,20 @@ class Machine private constructor(private val app: Context) {
             val result = FaxRenderer.render(app, t.raw, photos, config.width)
             val saved = store.saveFax(t.id, result.png, result.bitmap.width, result.bitmap.height, t.ref, t.from, t.date)
             logInfo(Tag.MACHINE, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
-            val status = client.confirmPrinted(t.id)
-            logInfo(Tag.MACHINE, "Confirmed ${t.id} printed: $status")
+            // Queued for its printer before the server is told: a confirmation that fails does not
+            // lose the print. The server offers the fax again and it is confirmed then.
+            Printer.get(app).received(saved, now = false)
+            try {
+                val status = client.confirmPrinted(t.id)
+                logInfo(Tag.MACHINE, "Confirmed ${t.id} printed: $status")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.MACHINE, "Could not confirm ${t.id}: ${e.message}")
+            }
             refreshWidgets()
             arrive(saved)
-            // On paper too, if a printer is attached; a fax that does not print is marked and tried again later.
+            // On paper too, once, on the nearest printer; one that does not print waits and is tried again.
             Printer.get(app).received(saved, now = printNow)
             // And on the e-reader's sleep screen, if one is set up. Never throws.
             Reader.get(app).received(t.raw, photos)

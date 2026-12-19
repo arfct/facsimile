@@ -162,12 +162,13 @@ struct MultiPrinterTests {
         defaults.set(try JSONEncoder().encode(stone), forKey: PrinterBook.legacyKey)
         let machine = Machine(store: store, printer: PrinterService(defaults: defaults))
         // No fax on the roll: nothing queued, and the old file is emptied.
-        #expect(machine.queues.of(stone.id).isEmpty)
+        #expect(machine.jobs.jobs.isEmpty)
+        #expect(store.hasJobs)
         #expect(store.hasQueues)
         #expect(store.loadUnprinted().isEmpty)
     }
 
-    @Test func aFaxFansOutToEveryPrinterThatIsOn() {
+    @Test func theOldQueuesHeldAFaxForEveryPrinterThatWasOn() {
         let printers = [netum, stone, m02]
         let q = PrintQueues().add("f1", to: printers).add("f2", to: printers)
         #expect(q.of(netum.id) == ["f1", "f2"])

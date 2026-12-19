@@ -10,12 +10,7 @@ struct PrintRetryTests {
         #expect(10 + RasterJobs.bandRows(rowBytes: 72) * 72 <= RasterJobs.finishCutShort.count)
     }
 
-    @Test func aDropOrAStallIsTriedAgainAndABadFaxIsNot() {
-        #expect(Machine.printRetries == [nil, 5, 15])
-        #expect(Machine.retriesPrint(after: PrinterError.disconnected))
-        #expect(Machine.retriesPrint(after: PrinterError.stalled))
-        #expect(Machine.retriesPrint(after: PrinterError.notConnected))
-        #expect(!Machine.retriesPrint(after: PrinterError.badImage))
-        #expect(!Machine.retriesPrint(after: PrinterError.notChosen))
+    @Test func aFaxThatDidNotPrintIsTriedAgainAfter5Then15SecondsThenEachMinute() {
+        #expect([0, 1, 2, 3, 9].map(PrintOnce.retryDelay) == [5, 5, 15, 60, 60])
     }
 }

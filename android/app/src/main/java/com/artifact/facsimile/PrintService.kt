@@ -53,7 +53,7 @@ class PrinterCompanionService : CompanionDeviceService() {
         val printer = Printer.get(this)
         val machine = Machine.get(this)
         val saved = BackgroundPrinting.appeared(address, printer.printers.value)
-        val waiting = saved?.let { printer.waitingFor(it.address).size } ?: 0
+        val waiting = saved?.let { printer.waitingFor(it.address) } ?: 0
         // The service polls the server first (decision 11), so it may start with nothing waiting yet.
         val pollFirst = BackgroundPrinting.shouldPollBeforePrint(!machine.needsSetup, machine.isPolling)
         logInfo(Tag.PRINTER, "Printer appeared: $address, $waiting waiting${if (pollFirst) ", polling first" else ""}")
