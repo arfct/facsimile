@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><style>
+@font-face{font-family:"Integer Flex";src:url("../integer-flex/build-flex/IntegerFlex-VF.woff2") format("woff2");font-weight:300 700;font-display:block}
+html,body{margin:0;background:#fff;color:#000}
+div{font-family:"Integer Flex";white-space:nowrap;position:absolute;left:4px;line-height:1;font-optical-sizing:auto;-webkit-font-smoothing:none;font-smooth:never;text-rendering:geometricPrecision;font-kerning:none;font-feature-settings:"kern" 0,"liga" 0}
+</style><body></body>
+<script>
+async function go(rows){let y=4;const out=[];
+ for(const [size,weight,text] of rows){const d=document.createElement("div");d.style.fontSize=size+"px";d.style.fontWeight=weight;d.style.top=y+"px";d.textContent=text;document.body.appendChild(d);y+=size*2;}
+ await document.fonts.load('400 10px "Integer Flex"');await document.fonts.load('700 10px "Integer Flex"');await document.fonts.ready;
+ for(const d of document.querySelectorAll("div")){const b=d.getBoundingClientRect();out.push({x:b.x,y:b.y,w:b.width,h:b.height})}
+ return {out,h:y}}
+</script>

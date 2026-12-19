@@ -1,0 +1,87 @@
+--- /Users/artifact/Code/integer/scripts/import-inter.py	2026-11-26 12:33:26
++++ /Users/artifact/.hermes/cache/scratch/integer-flex/scripts/import-flex.py	2026-12-19 08:16:58
+@@ -65,11 +65,13 @@
+ sys.path.insert(0, HERE)
+ import diagonals    # noqa: E402
+ 
+-INTER = os.path.join(HERE, '..', 'vendor', 'inter', 'InterVariable.ttf')
++INTER = os.environ['SOURCE']
+ UPM = 2048
+ 
+ args = argparse.ArgumentParser()
+ args.add_argument('--grids', default='7-48')
++args.add_argument('--wdth', type=float, default=100.0)
++args.add_argument('--opsz', type=float, default=0.0, help='fix the optical size; 0: follow the grid')
+ args.add_argument('--weights', default='light,regular,bold')
+ args.add_argument('--charset', default=os.path.join(HERE, '..', 'charset.txt'))
+ args.add_argument('--out', default=os.path.join(HERE, '..', 'glyphs'))
+@@ -115,8 +117,12 @@
+ 
+ def instance(opsz, wght):
+     f = TTFont(io.BytesIO(VF))
+-    return instantiateVariableFont(f, {'opsz': float(opsz), 'wght': float(wght)}, inplace=True,
+-                                   updateFontNames=False)
++    loc = {a.axisTag: a.defaultValue for a in f['fvar'].axes}
++    for tag, v in (('opsz', opt.opsz or opsz), ('wght', wght), ('wdth', opt.wdth)):
++        if tag in loc:
++            a = next(a for a in f['fvar'].axes if a.axisTag == tag)
++            loc[tag] = min(a.maxValue, max(a.minValue, float(v)))
++    return instantiateVariableFont(f, loc, inplace=True, updateFontNames=False)
+ 
+ 
+ # --- Design-space measurements (unhinted) ----------------------------------
+@@ -133,9 +139,9 @@
+ 
+ 
+ def stem_of(font):
+-    g = font['glyf']['I']
+-    g.recalcBounds(font['glyf'])
+-    return g.xMax - g.xMin
++    g = font['glyf']['H']               # the H's left stem: a serifed I (the mono) has no stem to read from its box
++    xs = sorted({x for x, y in g.getCoordinates(font['glyf'])[0]})
++    return xs[1] - xs[0]
+ 
+ 
+ def measure(opsz):
+@@ -147,17 +153,18 @@
+ 
+ 
+ stems = {}
+-for w in range(100, 901, 20):
++WMAX = float(next(a.maxValue for a in TTFont(io.BytesIO(VF))['fvar'].axes if a.axisTag == 'wght'))
++for w in range(100, int(WMAX) + 1, 20):
+     stems[w] = stem_of(instance(28, w))
+ ratio = {k: stems[v] / UPM for k, v in (('light', 300), ('regular', 400), ('bold', 700))}
+-print('stem/em: light %.4f regular %.4f bold %.4f black %.4f' % (ratio['light'], ratio['regular'], ratio['bold'], stems[900] / UPM))
++print('stem/em: light %.4f regular %.4f bold %.4f black %.4f' % (ratio['light'], ratio['regular'], ratio['bold'], stems[max(stems)] / UPM))
+ 
+ 
+ def weight_for_stem(units, opsz):
+     """The Inter weight whose I stem is `units` wide, by bisection on the design axis."""
+-    if units >= stem_of(instance(opsz, 900)):
+-        return 900.0
+-    lo, hi = 100.0, 900.0
++    if units >= stem_of(instance(opsz, WMAX)):
++        return WMAX
++    lo, hi = 100.0, WMAX
+     for _ in range(14):
+         mid = (lo + hi) / 2
+         if stem_of(instance(opsz, mid)) < units:
+@@ -1159,7 +1166,7 @@
+ tmp = tempfile.mkdtemp()
+ started = time.time()
+ for grid in grids:
+-    opsz = min(32, max(14, grid))
++    opsz = min(32, max(8, grid))
+     d = measure(opsz)
+     m = grid_metrics(grid, d)
+     pts = warp_map(grid, m, d)
+@@ -1171,7 +1178,7 @@
+     for weight in weights:
+         px = targets[weight]
+         wght = weight_for_stem(px * unit, opsz)
+-        smear = max(0, px - round(stem_of(instance(opsz, 900)) / unit)) if wght == 900.0 else 0
++        smear = max(0, px - round(stem_of(instance(opsz, WMAX)) / unit)) if wght == WMAX else 0
+         font = instance(opsz, wght)
+         warp_font(font, pts)
+         path = os.path.join(tmp, f'inter-{grid}-{weight}.ttf')
