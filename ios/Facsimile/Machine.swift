@@ -320,15 +320,18 @@ final class Machine {
             return
         }
         do {
-            var photos: [String] = []
+            var kept: [FaxSource.Photo] = []
             for n in 0..<(transmission.photos ?? 0) {
                 let (bytes, type) = try await client.photo(transmission: tid, index: n)
-                photos.append("data:\(type ?? "image/jpeg");base64,\(bytes.base64EncodedString())")
+                kept.append(FaxSource.Photo(data: bytes, type: type ?? "image/jpeg"))
             }
+            // Kept with the fax, so a wider printer draws it again at its own width.
+            let source = FaxSource(transmission: raw, photos: kept)
+            let photos = source.dataURLs
             let result = try await FaxRenderer.shared.render(transmission: raw, photos: photos, dots: config?.width ?? 384)
             let saved = try store.saveFax(
                 id: tid, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
-                ref: transmission.ref, from: transmission.from, date: transmission.date)
+                ref: transmission.ref, from: transmission.from, date: transmission.date, source: source)
             Log.machine.info("Saved \(tid, privacy: .public) as \(saved.width)x\(saved.height) PNG")
             // Saved: it is on the roll and queued to print, once, whatever
             // becomes of the confirmation. One that fails is made again when
@@ -577,7 +580,7 @@ final class Machine {
     /// Sends a claimed fax to its printer and records how it ended.
     private func printClaimed(_ fax: SavedFax, on id: UUID) async {
         let name = printer.printer(id)?.name ?? "-"
-        guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else {
+        guard let rows = await printRows(fax, on: id) else {
             Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(PrinterError.badImage.localizedDescription, privacy: .public)")
             changeJobs { $0.settle(fax.id, sent: .nothing, error: PrintOnce.reason(PrinterError.badImage), permanent: true) }
             return
@@ -594,6 +597,12 @@ final class Machine {
             // Held for a printer turned off or removed meanwhile: free.
             releaseJobs()
         }
+    }
+
+    /// A fax's rows for one printer, drawn at its width (`PrintWidth`).
+    private func printRows(_ fax: SavedFax, on id: UUID) async -> PrintRows? {
+        let dots = printer.printer(id)?.printDots ?? PrintRows.dots
+        return await PrintWidth.rows(for: fax, dots: dots, store: store)
     }
 
     /// A printer has connected and answered: it takes what waits. Out of
@@ -695,7 +704,7 @@ final class Machine {
         case .nearby(let n): id = try await printer.addNearby(n)
         }
         guard let choice = printer.printer(id) else { throw PrinterError.notChosen }
-        guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
+        guard let rows = await printRows(fax, on: id) else { throw PrinterError.badImage }
         guard let claimed = jobs.claimOnly(fax.id, on: id, name: choice.displayName) else { return }
         let work = BackgroundWork("Print \(fax.id) for MYSELF")
         work.begin()

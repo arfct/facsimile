@@ -239,7 +239,8 @@ struct MachineView: View {
         message = nil
         defer { testing = false }
         do {
-            guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
+            let dots = machine.printer.printer(id)?.printDots ?? PrintRows.dots
+            guard let rows = TestSheet.rows(machine: machine.config, dots: dots) else { throw PrinterError.badImage }
             try await machine.printer.print(rows, on: id)
         } catch {
             message = error.localizedDescription
@@ -541,11 +542,12 @@ private struct AddressView: View {
 }
 
 /// The test sheet: the machine, the date, and a few patterns that show
-/// whether every dot of the head prints.
+/// whether every dot of the head prints. Drawn `dots` wide, the printer's
+/// own width, so every dot of a wider head is drawn, not scaled.
 enum TestSheet {
     @MainActor
-    static func rows(machine: MachineConfig?) -> PrintRows? {
-        let width = CGFloat(PrintRows.dots)
+    static func rows(machine: MachineConfig?, dots: Int = PrintRows.dots) -> PrintRows? {
+        let width = CGFloat(dots)
         let height: CGFloat = 232
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -581,6 +583,6 @@ enum TestSheet {
             c.fill(CGRect(x: 0, y: height - 8, width: width, height: 8))
         }
         guard let cg = image.cgImage else { return nil }
-        return PrintRows(image: cg)
+        return PrintRows(image: cg, width: dots)
     }
 }

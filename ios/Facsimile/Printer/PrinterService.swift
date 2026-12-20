@@ -72,6 +72,11 @@ struct PrinterChoice: Codable, Equatable, Sendable {
 
     var isNetwork: Bool { transport == .network }
 
+    /// The dots a row its jobs take: the model's width, 384 for one that
+    /// speaks the cat dialect. A fax is drawn this wide to print on it
+    /// (`PrintWidth`).
+    var printDots: Int { dialect == .cat ? PrintRows.dots : profile.dots }
+
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
          enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil,
          cut: Bool = true, beep: Bool = false,

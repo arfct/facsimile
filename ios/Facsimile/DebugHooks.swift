@@ -172,7 +172,7 @@ enum DebugHooks {
                 if env["FACSIMILE_NET_TEST"] == "1" {
                     Task {
                         do {
-                            guard let rows = TestSheet.rows(machine: machine.config) else { throw PrinterError.badImage }
+                            guard let rows = TestSheet.rows(machine: machine.config, dots: CatProtocol.Profile.nt861.dots) else { throw PrinterError.badImage }
                             try await machine.printer.print(rows, on: id)
                             Log.debug.info("Net test sheet printed")
                         } catch {
@@ -190,7 +190,8 @@ enum DebugHooks {
                 let id = machine.printer.addNetwork(probe)
                 machine.printer.setDefault(id)
                 Log.debug.info("Added \(probe.maker ?? "-", privacy: .public) \(probe.model ?? "-", privacy: .public) at \(probe.address, privacy: .public)")
-                if env["FACSIMILE_NET_TEST"] == "1", let rows = TestSheet.rows(machine: machine.config) {
+                if env["FACSIMILE_NET_TEST"] == "1",
+                   let rows = TestSheet.rows(machine: machine.config, dots: machine.printer.printer(id)?.printDots ?? PrintRows.dots) {
                     try await machine.printer.print(rows, on: id)
                     Log.debug.info("Net test sheet printed")
                 }
@@ -352,7 +353,7 @@ enum DebugHooks {
                 let photos = sample["photos"] as? [String] ?? []
                 do {
                     let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos)
-                    try? FileManager.default.removeItem(at: machine.store.faxesDirectory.appendingPathComponent("\(id).json"))
+                    machine.store.removeFax(id: id)
                     let saved = try machine.store.saveFax(id: id, png: result.png, width: result.bitmap.width,
                                                           height: result.bitmap.height, ref: transmission["ref"] as? String,
                                                           from: Party(name: name.uppercased(), number: nil), date: nil)

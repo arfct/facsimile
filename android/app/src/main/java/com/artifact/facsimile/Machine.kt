@@ -302,12 +302,15 @@ class Machine private constructor(private val app: Context) {
             return
         }
         try {
-            val photos = (0 until t.photos).map { n ->
+            val kept = (0 until t.photos).map { n ->
                 val (bytes, type) = client.photo(t.id, n)
-                FaxRenderer.dataUrl(bytes, type)
+                FaxSource.Photo(bytes, type ?: "image/jpeg")
             }
+            // Kept with the fax, so a wider printer draws it again at its own width.
+            val source = FaxSource(t.raw, kept)
+            val photos = source.dataUrls
             val result = FaxRenderer.render(app, t.raw, photos, config.width)
-            val saved = store.saveFax(t.id, result.png, result.bitmap.width, result.bitmap.height, t.ref, t.from, t.date)
+            val saved = store.saveFax(t.id, result.png, result.bitmap.width, result.bitmap.height, t.ref, t.from, t.date, source = source)
             logInfo(Tag.MACHINE, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
             // Queued for its printer before the server is told: a confirmation that fails does not
             // lose the print. The server offers the fax again and it is confirmed then.

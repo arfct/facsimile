@@ -144,7 +144,10 @@ object SelfPrint {
         val photos = jpegs.map { FaxRenderer.dataUrl(it, "image/jpeg") }
         val result = FaxRenderer.render(app, t, photos, config.width)
         val saved = withContext(Dispatchers.IO) {
-            machine.store.saveFax(id, result.png, result.bitmap.width, result.bitmap.height, SelfDevices.REF, from, now.toString())
+            machine.store.saveFax(
+                id, result.png, result.bitmap.width, result.bitmap.height, SelfDevices.REF, from, now.toString(),
+                source = FaxSource(t, jpegs.map { FaxSource.Photo(it, "image/jpeg") }),
+            )
         }
         logInfo(Tag.SHARE, "Drew self send $id as ${saved.width}x${saved.height} for ${if (address == null) "ON SCREEN" else "one printer"}")
         machine.refreshWidgets()

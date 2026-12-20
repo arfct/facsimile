@@ -149,20 +149,23 @@ object RasterJobs {
         if (storeBands && profile.storesBands) Encoding.STORED_BANDS else Encoding.LEGACY
 
     /**
-     * The ESC/POS job for [profile] from 384-dot fax rows: Phomemo's for the M02 family, generic
-     * with a cut for the NT-861 and the TM-m30III (which never beeps), scaled to the printer's width; the CTP500's for the CTP500 and P1.
+     * The ESC/POS job for [profile] from fax rows [fromDots] wide (384 unless drawn at the printer's
+     * width, [PrintWidth]): Phomemo's for the M02 family, generic with a cut for the NT-861 and the
+     * TM-m30III (which never beeps), scaled to the printer's width unless drawn at it; the CTP500's
+     * for the CTP500 and P1, at 384.
      * With [storeBands] the NT-861's or TM-m30III's rows go as stored bands. With [rotate] the image is turned
      * 180° after scaling and before encoding (the whole image, then the bands). [cut] and [beep]
      * end a receipt printer's job; other models ignore them.
      */
     fun buildJob(
         rows: ByteArray, height: Int, profile: PrinterProfile, storeBands: Boolean = false, rotate: Boolean = false,
-        cut: Boolean = true, beep: Boolean = false,
+        cut: Boolean = true, beep: Boolean = false, fromDots: Int = PrinterRaster.WIDTH,
     ): ByteArray {
         if (!profile.escPosOnly) {
-            return EscPos.buildJob(if (rotate) rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows, height)
+            val (narrow, nh) = scale(rows, height, PrinterRaster.WIDTH, fromDots)
+            return EscPos.buildJob(if (rotate) rotate180(narrow, PrinterRaster.ROW_BYTES, nh, PrinterRaster.WIDTH) else narrow, nh)
         }
-        val (scaled, h) = scale(rows, height, profile.dots)
+        val (scaled, h) = scale(rows, height, profile.dots, fromDots)
         return encode(if (rotate) rotate180(scaled, profile.rowBytes, h, profile.dots) else scaled, h, profile, storeBands, cut, beep)
     }
 

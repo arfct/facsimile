@@ -9,6 +9,8 @@ import java.io.File
  *
  *     faxes/<id>.png         a rendered fax, 1-bit, `width` pixels wide
  *     faxes/<id>.json        its SavedFax record
+ *     faxes/source/<id>/     what it was drawn from, to draw it again at a printer's
+ *                            width ([FaxSource]), and those drawings (`print-<dots>.rows`)
  *     recents.json           the last recipients faxed, newest first
  *     people.json            people saved from links: handle and name
  *
@@ -31,10 +33,21 @@ class FaxStore(val root: File) {
         from: Party?,
         date: String?,
         receivedAt: Long = System.currentTimeMillis(),
+        source: FaxSource? = null,
     ): SavedFax {
         faxesDirectory.mkdirs()
         val safe = fileSafe(id)
         val record = SavedFax(id, ref, from, date, width, height, receivedAt, "$safe.png")
+        // Kept before the record, so a fax listed always has its source; [source] prints it from
+        // a drawing at each printer's own width ([PrintWidth]).
+        if (source != null) {
+            try {
+                saveSource(source, id)
+            } catch (e: Exception) {
+                logError(Tag.MACHINE, "Source of $id not kept: ${e.message}")
+                removeSource(id)
+            }
+        }
         writeAtomic(File(faxesDirectory, record.file), png)
         writeAtomic(File(faxesDirectory, "$safe.json"), record.toJson().toString(2).toByteArray())
         return record
@@ -62,9 +75,54 @@ class FaxStore(val root: File) {
 
     fun contains(id: String): Boolean = File(faxesDirectory, "${fileSafe(id)}.json").exists()
 
+    /** Takes a fax off the roll: its picture, record, source and drawings. */
     fun remove(id: String) {
         File(faxesDirectory, "${fileSafe(id)}.json").delete()
         File(faxesDirectory, "${fileSafe(id)}.png").delete()
+        removeSource(id)
+    }
+
+    // Sources
+
+    val sourcesDirectory: File get() = File(faxesDirectory, "source")
+
+    fun sourceFolder(id: String): File = File(sourcesDirectory, fileSafe(id))
+
+    private fun sourceFile(id: String) = File(sourceFolder(id), "source.json")
+
+    private fun photoFile(id: String, index: Int) = File(sourceFolder(id), "photo-$index")
+
+    /** The fax's rows drawn [dots] wide, once drawn ([PrintWidth]). */
+    fun printRowsFile(id: String, dots: Int): File = File(sourceFolder(id), "print-$dots.rows")
+
+    fun saveSource(source: FaxSource, id: String) {
+        val folder = sourceFolder(id)
+        folder.mkdirs()
+        source.photos.forEachIndexed { n, photo -> writeAtomic(photoFile(id, n), photo.data) }
+        val record = JSONObject()
+            .put("transmission", source.transmission)
+            .put("photoTypes", JSONArray(source.photos.map { it.type }))
+        writeAtomic(sourceFile(id), record.toString().toByteArray())
+    }
+
+    fun hasSource(id: String): Boolean = sourceFile(id).exists()
+
+    /** What the fax was drawn from, if it was kept: faxes saved before sources were kept have none. */
+    fun source(id: String): FaxSource? = runCatching {
+        val record = JSONObject(sourceFile(id).readText())
+        val types = record.optJSONArray("photoTypes") ?: JSONArray()
+        val photos = (0 until types.length()).map { n -> FaxSource.Photo(photoFile(id, n).readBytes(), types.getString(n)) }
+        FaxSource(record.getJSONObject("transmission"), photos)
+    }.getOrNull()
+
+    fun removeSource(id: String) {
+        sourceFolder(id).deleteRecursively()
+    }
+
+    /** Writes [bytes] to [file] whole or not at all. */
+    fun writeWhole(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        writeAtomic(file, bytes)
     }
 
     fun removeAllFaxes() {
@@ -144,4 +202,16 @@ class FaxStore(val root: File) {
             return mapped.ifEmpty { "fax" }
         }
     }
+}
+
+/**
+ * What a fax was drawn from: the transmission as the renderer takes it and its photos as they
+ * came. Kept with a received fax so it can be drawn again at a printer's own width.
+ */
+class FaxSource(val transmission: JSONObject, val photos: List<Photo>) {
+    /** A photo's bytes and MIME type. */
+    class Photo(val data: ByteArray, val type: String)
+
+    /** The photos as the renderer takes them. */
+    val dataUrls: List<String> get() = photos.map { FaxRenderer.dataUrl(it.data, it.type) }
 }
