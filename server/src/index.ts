@@ -2,6 +2,21 @@
 // receiving machines. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
+import {
+  base64,
+  cleanReason,
+  EPSON_ID,
+  type Bitmap as EpsonBitmap,
+  isTooBig,
+  jobId,
+  newEpsonId,
+  parseForm,
+  parseResponseFile,
+  printRequest,
+  rowBytes,
+  transmissionId,
+} from "./epson";
+import { epsonRenderer } from "./epson-render";
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
 import {
   APPLE_APP_SITE_ASSOCIATION,
@@ -16,7 +31,7 @@ import { MAX_WAIT_SECONDS } from "./machine";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
-import { deleteFaxIfDone, type Env, ensureNumber, HOLD_MS, htmlKey, log, photoKey } from "./store";
+import { deleteFaxIfDone, type Env, ensureNumber, epsonKey, HOLD_MS, htmlKey, log, photoKey } from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
@@ -224,6 +239,12 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (typeof width !== "number" || !Number.isInteger(width) || width < 96 || width > 4096) {
     throw new HttpError(400, "bad-width");
   }
+  // An Epson printer that fetches its own faxes (POST /v1/epson): a bridge
+  // 576 dots wide, the TM-m30III's head.
+  const transport = b.transport ?? null;
+  if (transport !== null && transport !== EPSON_SDP) throw new HttpError(400, "bad-transport");
+  if (transport === EPSON_SDP && kind !== "bridge") throw new HttpError(400, "bad-kind");
+  if (transport === EPSON_SDP && width !== EPSON_DOTS) throw new HttpError(400, "bad-width");
   const now = Date.now();
 
   let verified: number | null;
@@ -257,19 +278,47 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   await ensureNumber(env, number, now);
   const id = crypto.randomUUID();
   const token = newToken();
+  // The printer's own credential, for Web Config's ID field; only its hash
+  // is kept, and it is shown this once.
+  const epsonId = transport === EPSON_SDP ? newEpsonId() : null;
   await env.DB.prepare(
-    "INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    `INSERT INTO machines (id, number, name, kind, width, token_hash, created, verified, transport, epson_key_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, number, name, kind, width, await hashToken(token), now, verified)
+    .bind(
+      id,
+      number,
+      name,
+      kind,
+      width,
+      await hashToken(token),
+      now,
+      verified,
+      transport,
+      epsonId === null ? null : await hashToken(epsonId),
+    )
     .run();
   const handle = await ensureHandle(env, number);
   const account = (await accountOf(env, number)) as string;
-  log("machine-created", { machine: id, account, by, verified: verified === null ? 0 : 1 });
+  log("machine-created", { machine: id, account, by, verified: verified === null ? 0 : 1, transport });
   // The review account starts every machine on the same sample faxes, and
   // nothing held from another reviewer's device.
   if (review) await deliverSamples(env, { id, number }, now);
   else await deliverHeld(env, ctx, account, [id], now);
-  return json({ id, token, number, name, kind, width, handle, ...(await accountJson(env, account)) }, 201);
+  return json(
+    {
+      id,
+      token,
+      number,
+      name,
+      kind,
+      width,
+      handle,
+      ...(await accountJson(env, account)),
+      ...(epsonId !== null ? { transport, epson_id: epsonId } : {}),
+    },
+    201,
+  );
 }
 
 // Checks a code sent to the address by POST /api/v1/verifications: by Twilio
@@ -354,12 +403,12 @@ async function getAccountMachines(req: Request, env: Env): Promise<Response> {
   const me = await requireMachine(req, env);
   const since = Date.now() - LISTED_MS;
   const rows = await env.DB.prepare(
-    `SELECT m.id, m.name, m.kind, m.number, m.seen FROM machines m JOIN numbers n ON n.number = m.number
+    `SELECT m.id, m.name, m.kind, m.number, m.seen, m.transport FROM machines m JOIN numbers n ON n.number = m.number
      WHERE n.account = ? AND m.id != ? AND (m.seen >= ? OR m.created >= ?)
      ORDER BY COALESCE(m.seen, m.created) DESC`,
   )
     .bind(me.account, me.id, since, since)
-    .all<{ id: string; name: string; kind: string; number: string; seen: number | null }>();
+    .all<{ id: string; name: string; kind: string; number: string; seen: number | null; transport: string | null }>();
   return json({
     machines: rows.results.map((r) => ({
       id: r.id,
@@ -367,6 +416,7 @@ async function getAccountMachines(req: Request, env: Env): Promise<Response> {
       kind: r.kind,
       number: r.number,
       ...(r.seen !== null ? { seen: new Date(r.seen).toISOString() } : {}),
+      ...(r.transport !== null ? { transport: r.transport } : {}),
     })),
   });
 }
@@ -566,6 +616,8 @@ async function deliverHeld(
       .first<{ handle: string | null }>();
     ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.handle ?? null }));
   }
+  const queued = deliveries.flatMap((d) => d.tids);
+  if (queued.length > 0) ctx.waitUntil(drawForEpsonAll(env, queued));
 }
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
@@ -786,6 +838,8 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     unclaimed: recipients.filter((r) => r.status === 404).length,
   });
   const result = await sendResult(env, id);
+  // Drawn now for an Epson printer among them, so its next request is quick.
+  if (tids.length > 0) ctx.waitUntil(drawForEpsonAll(env, tids));
   // One push per machine that received it, after the response.
   if (targets.length > 0) {
     ctx.waitUntil(
@@ -912,13 +966,38 @@ async function transmissionRow(env: Env, tid: string): Promise<TransmissionRow |
 // machine claimed before handles existed gets one.
 const HANDLE_HEADER = "facsimile-handle";
 
+// Notes that the machine asked for faxes, at most once every SEEN_MS.
+async function markSeen(env: Env, machineId: string): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare("UPDATE machines SET seen = ? WHERE id = ? AND (seen IS NULL OR seen < ?)")
+    .bind(now, machineId, now - SEEN_MS)
+    .run();
+}
+
+// A transmission as a poll answers it, and as the renderer draws it.
+// `handle` is the receiving machine's own.
+async function transmissionJson(env: Env, t: TransmissionRow, handle: string) {
+  const obj = await env.CONTENT.get(htmlKey(t.fax_id));
+  return {
+    id: t.id,
+    ref: ref(t.seq),
+    from: { name: t.from_name.toUpperCase(), number: mask(t.from_number), handle: t.from_handle },
+    to: { name: t.to_name.toUpperCase(), number: mask(t.to_number), handle: t.to_handle ?? handle },
+    date: new Date(t.created).toISOString(),
+    html: obj ? await obj.text() : "",
+    photos: t.photos,
+    // Sent to an address of the sender's own account: the machine prints
+    // the content alone, with no header or form (render/README.md, "Self
+    // sends"). Only the server can say so, so no one else's fax can print
+    // without the line that names its sender.
+    ...(t.self ? { self: true } : {}),
+  };
+}
+
 async function poll(req: Request, env: Env, machineId: string, url: URL): Promise<Response> {
   const me = await ownMachine(req, env, machineId);
   const handle = await ensureHandle(env, me.number);
-  const now = Date.now();
-  await env.DB.prepare("UPDATE machines SET seen = ? WHERE id = ? AND (seen IS NULL OR seen < ?)")
-    .bind(now, me.id, now - SEEN_MS)
-    .run();
+  await markSeen(env, me.id);
   const withHandle = (r: Response) => {
     r.headers.set(HANDLE_HEADER, handle);
     return r;
@@ -928,23 +1007,7 @@ async function poll(req: Request, env: Env, machineId: string, url: URL): Promis
   if (!tid) return withHandle(empty(204));
   const t = await transmissionRow(env, tid);
   if (!t) return withHandle(empty(204));
-  const obj = await env.CONTENT.get(htmlKey(t.fax_id));
-  return withHandle(
-    json({
-      id: t.id,
-      ref: ref(t.seq),
-      from: { name: t.from_name.toUpperCase(), number: mask(t.from_number), handle: t.from_handle },
-      to: { name: t.to_name.toUpperCase(), number: mask(t.to_number), handle: t.to_handle ?? handle },
-      date: new Date(t.created).toISOString(),
-      html: obj ? await obj.text() : "",
-      photos: t.photos,
-      // Sent to an address of the sender's own account: the machine prints
-      // the content alone, with no header or form (render/README.md, "Self
-      // sends"). Only the server can say so, so no one else's fax can print
-      // without the line that names its sender.
-      ...(t.self ? { self: true } : {}),
-    }),
-  );
+  return withHandle(json(await transmissionJson(env, t, handle)));
 }
 
 async function photo(req: Request, env: Env, tid: string, n: number): Promise<Response> {
@@ -984,10 +1047,161 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
   return empty(204);
 }
 
+// ---------------------------------------------------------------- Epson Server Direct Print
+
+// An Epson printer that fetches its own faxes (docs/plans/2026-12-20-epson-server-direct-print.md).
+const EPSON_SDP = "epson-sdp";
+// The TM-m30III's head, in dots.
+const EPSON_DOTS = 576;
+// Failed attempts to draw one transmission before it ends as FAIL `render`.
+const EPSON_RENDER_TRIES = 3;
+// The settled state of a job the printer had but never confirmed (the
+// plan's decision 8): OK, with this reason, and not offered again.
+const SENT_UNCONFIRMED = "sent-unconfirmed";
+// The largest form the printer sends: a ResponseFile for one job is small.
+const MAX_EPSON_FORM = 64 * 1024;
+
+const xml = (s: string) =>
+  new Response(s, { status: 200, headers: { "content-type": "text/xml; charset=utf-8", "cache-control": "no-store" } });
+
+// The machine whose Epson ID this is, or null.
+async function epsonMachine(env: Env, id: string): Promise<MachineRow | null> {
+  if (!EPSON_ID.test(id)) return null;
+  return env.DB.prepare("SELECT * FROM machines WHERE epson_key_hash = ? AND transport = ?")
+    .bind(await hashToken(id), EPSON_SDP)
+    .first<MachineRow>();
+}
+
+// Draws transmission `tid` and keeps the bitmap in R2, unless it is kept
+// already. On failure, counts it; at EPSON_RENDER_TRIES the transmission
+// ends as FAIL `render`. Returns the bitmap, or null.
+async function drawForEpson(env: Env, tid: string): Promise<EpsonBitmap | null> {
+  const key = epsonKey(tid);
+  const kept = await env.CONTENT.get(key);
+  if (kept) {
+    const width = Number(kept.customMetadata?.width);
+    const height = Number(kept.customMetadata?.height);
+    const rows = new Uint8Array(await kept.arrayBuffer());
+    if (width > 0 && height > 0 && rows.length === rowBytes(width) * height) return { width, height, rows };
+  }
+  const t = await transmissionRow(env, tid);
+  if (!t || t.state === "done") return null;
+  try {
+    const handle = await ensureHandle(env, t.to_number);
+    const transmission = await transmissionJson(env, t, handle);
+    const photos: string[] = [];
+    if (t.photos > 0) {
+      const ids = await env.DB.prepare("SELECT n, photo_id FROM fax_photos WHERE fax_id = ? ORDER BY n")
+        .bind(t.fax_id)
+        .all<{ n: number; photo_id: string }>();
+      for (const p of ids.results) {
+        const obj = await env.CONTENT.get(photoKey(p.photo_id));
+        if (!obj) throw new Error("photo missing");
+        const type = obj.httpMetadata?.contentType ?? "application/octet-stream";
+        photos.push(`data:${type};base64,${base64(new Uint8Array(await obj.arrayBuffer()))}`);
+      }
+    }
+    const bitmap = await epsonRenderer.current.render(env, transmission, photos, EPSON_DOTS);
+    await env.CONTENT.put(key, bitmap.rows, {
+      customMetadata: { width: String(bitmap.width), height: String(bitmap.height) },
+    });
+    log("epson-drawn", { transmission: tid });
+    return bitmap;
+  } catch {
+    // Only IDs are logged: a message from the browser could hold fax text.
+    const row = await env.DB.prepare(
+      "UPDATE transmissions SET render_failures = render_failures + 1 WHERE id = ? RETURNING render_failures, machine",
+    )
+      .bind(tid)
+      .first<{ render_failures: number; machine: string }>();
+    log("error", { name: "epson-render", transmission: tid, failures: row?.render_failures ?? 0 });
+    if (row && row.render_failures >= EPSON_RENDER_TRIES) await stub(env, row.machine).drop(tid, "render");
+    return null;
+  }
+}
+
+// After a send: draws each of `tids` that went to an Epson printer.
+async function drawForEpsonAll(env: Env, tids: string[]): Promise<void> {
+  if (tids.length === 0) return;
+  const rows = await env.DB.prepare(
+    `SELECT t.id FROM transmissions t JOIN machines m ON m.id = t.machine
+     WHERE m.transport = ? AND t.id IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(EPSON_SDP, JSON.stringify(tids))
+    .all<{ id: string }>();
+  for (const r of rows.results) await drawForEpson(env, r.id);
+}
+
+// POST /v1/epson: Server Direct Print. The printer posts a form, with its
+// Epson ID as `ID`. `GetRequest` is answered with one fax as ePOS-Print XML,
+// or nothing; `SetResponse` carries the result of the last one. Every
+// answer to a known printer is 200, which is what the printer expects.
+async function epson(req: Request, env: Env): Promise<Response> {
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_EPSON_FORM) throw new HttpError(413, "too-large");
+  const raw = await req.text();
+  if (raw.length > MAX_EPSON_FORM) throw new HttpError(413, "too-large");
+  const form = parseForm(raw);
+  const me = await epsonMachine(env, form.id);
+  if (!me) return empty(401);
+  await markSeen(env, me.id);
+  if (form.connectionType === "GetRequest") return epsonGet(env, me);
+  if (form.connectionType === "SetResponse") {
+    await epsonSet(env, me, form.responseFile);
+    return empty(200);
+  }
+  log("epson-unknown", { machine: me.id });
+  return empty(200);
+}
+
+async function epsonGet(env: Env, me: MachineRow): Promise<Response> {
+  const machine = stub(env, me.id);
+  // One still out was never confirmed: settled, not offered again.
+  await machine.settleOut(SENT_UNCONFIRMED);
+  // The next one, drawn before it is taken: a job that cannot be drawn
+  // stays queued (or ends after EPSON_RENDER_TRIES), and the printer is
+  // told nothing this time.
+  for (let i = 0; i < 4; i++) {
+    const tid = await machine.peek();
+    if (!tid) return empty(200);
+    const bitmap = await drawForEpson(env, tid);
+    if (!bitmap) {
+      // Ended by the failure limit: the next one, if any, may draw.
+      const next = await machine.peek();
+      if (next !== null && next !== tid) continue;
+      return empty(200);
+    }
+    if (!(await machine.take(tid))) continue;
+    return xml(printRequest(jobId(tid), bitmap));
+  }
+  return empty(200);
+}
+
+async function epsonSet(env: Env, me: MachineRow, responseFile: string): Promise<void> {
+  const r = parseResponseFile(responseFile);
+  const machine = stub(env, me.id);
+  const out = await machine.out();
+  if (r.rejected !== null) {
+    // The whole print request refused; it holds the job out, if any.
+    if (!out) return;
+    const reason = cleanReason(`epson:${r.rejected}`);
+    if (isTooBig(r.rejected)) await machine.drop(out, reason);
+    else await machine.failed(out, reason);
+    log("epson-rejected", { machine: me.id, transmission: out });
+    return;
+  }
+  for (const j of r.jobs) {
+    const tid = transmissionId(j.job);
+    // Not out to this machine (settled already, or someone else's): ignored.
+    if (!tid || tid !== out) continue;
+    if (j.success) await machine.printed(tid);
+    else await machine.failed(tid, cleanReason(`epson:${j.code || "failed"}`));
+  }
+}
+
 async function journal(req: Request, env: Env, machineId: string): Promise<Response> {
   await ownMachine(req, env, machineId);
   const rows = await env.DB.prepare(
-    `SELECT t.id, f.seq, s.name, f.sender_number AS number, h.handle, t.start, t.result
+    `SELECT t.id, f.seq, s.name, f.sender_number AS number, h.handle, t.start, t.result, t.reason
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN machines s ON s.id = f.sender
      LEFT JOIN handles h ON h.number = f.sender_number
      WHERE t.machine = ? ORDER BY t.created DESC LIMIT 100`,
@@ -1001,6 +1215,7 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
       handle: string | null;
       start: number | null;
       result: string | null;
+      reason: string | null;
     }>();
   return json({
     transmissions: rows.results.map((r) => ({
@@ -1009,6 +1224,8 @@ async function journal(req: Request, env: Env, machineId: string): Promise<Respo
       from: { name: r.name.toUpperCase(), number: mask(r.number), handle: r.handle },
       start: iso(r.start),
       result: r.result,
+      // An Epson printer's job that went out but was never confirmed.
+      ...(r.result === "OK" && r.reason === SENT_UNCONFIRMED ? { unconfirmed: true } : {}),
     })),
   });
 }
@@ -1293,6 +1510,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/printed$/, (q, e, [id]) => confirm(q, e, id as string, "printed")],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
+  ["POST", /^\/v1\/epson$/, (q, e) => epson(q, e)],
   ["POST", /^\/v1\/reader\/pair$/, (_q, e) => startPairing(e)],
   ["POST", /^\/v1\/reader\/pair\/poll$/, (q, e) => pollPairing(q, e)],
   ["POST", /^\/v1\/machines\/([^/]+)\/reader\/pair$/, (q, e, [id]) => approvePairing(q, e, id as string)],

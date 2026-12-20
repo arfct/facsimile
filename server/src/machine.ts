@@ -115,6 +115,53 @@ export class Machine extends DurableObject<Env> {
     return true;
   }
 
+  // ---- Epson Server Direct Print (src/epson.ts). The printer cannot be
+  // offered a job it may not get: the Worker draws first, then takes.
+
+  // The transmission out to the machine, if any.
+  async out(): Promise<string | null> {
+    return this.item("state = 'sent'")?.tid ?? null;
+  }
+
+  // Settles the transmission still out, if any, as sent and not confirmed:
+  // OK with `reason`, never offered again (the plan's decision 8: the
+  // printer posts its result before asking again, so a result missing means
+  // it was lost after the printer had the job). Returns its ID.
+  async settleOut(reason: string): Promise<string | null> {
+    const out = this.item("state = 'sent'");
+    if (!out) return null;
+    this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", out.tid);
+    await finish(this.env, out.tid, "OK", reason);
+    log("unconfirmed", { transmission: out.tid, attempt: out.attempts });
+    return out.tid;
+  }
+
+  // The next queued transmission, left queued.
+  async peek(): Promise<string | null> {
+    return this.item("state = 'queued'")?.tid ?? null;
+  }
+
+  // Hands out `tid` if it is still queued, as `offer` does.
+  async take(tid: string): Promise<boolean> {
+    const it = this.item("tid = ? AND state = 'queued'", tid);
+    if (!it) return false;
+    const attempts = it.attempts + 1;
+    this.ctx.storage.sql.exec("UPDATE queue SET state = 'sent', attempts = ? WHERE tid = ?", attempts, tid);
+    await markSent(this.env, tid, attempts);
+    log("offered", { transmission: tid, attempt: attempts });
+    return true;
+  }
+
+  // Ends a transmission as FAIL with `reason`, queued or out, without
+  // offering it again. True if it was in the queue.
+  async drop(tid: string, reason: string): Promise<boolean> {
+    const it = this.item("tid = ?", tid);
+    if (!it) return false;
+    this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);
+    await finish(this.env, tid, "FAIL", reason);
+    return true;
+  }
+
   // Ends a transmission held too long as FAIL, whether queued or out.
   async expire(tid: string): Promise<void> {
     this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);

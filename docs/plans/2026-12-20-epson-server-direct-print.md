@@ -171,3 +171,49 @@ Made by the agent, open to change.
 
 - Whether Browser Rendering is on the Artifact Cloudflare plan, and its cost
   at Facsimile's volume. Checked in step 1 before the binding is added.
+
+## As built
+
+Step 1, the server, on branch `epson-server-direct-print`. Step 0 has not
+been run: nothing here has met a real TM-m30III.
+
+- **Decision 3 changed.** The ID field does not hold the machine's token. The
+  claim issues a credential of the printer's own, `ep_` and 24 base64url
+  characters (18 random bytes), 27 in all, because Web Config's ID limit is
+  unknown and Epson's other ID fields stop at 30. Only its SHA-256 is kept,
+  in `machines.epson_key_hash` (unique). It is returned once, as `epson_id`.
+- **Claim contract.** `POST /api/v1/machines` with a phone's bearer token and
+  `{ name, number, kind: "bridge", width: 576, transport: "epson-sdp" }`;
+  `201` is the usual claim plus `transport` and `epson_id`. Another
+  `transport` is `400` `bad-transport`; `epson-sdp` with another kind is
+  `400` `bad-kind`, with another width `400` `bad-width`. A claim by code
+  works too.
+- **`printjobid`.** Epson allows 1 to 30 characters of `A-Z a-z 0-9 _ - .`;
+  a transmission ID is 36. The job ID is the UUID's 16 bytes in base64url,
+  22 characters, mapped back on `SetResponse`.
+- **Settling (decision 8).** A transmission still out at `GetRequest` ends
+  `OK` with reason `sent-unconfirmed` (the result column has no third value);
+  the journal adds `unconfirmed: true` for it. Only for `epson-sdp`; the poll
+  keeps re-queuing. Not re-queued, not printed twice.
+- **Rejections (decisions 6 and 7).** `Data size is exceeded` ends the job
+  `FAIL`, reason `epson:Data size is exceeded`; any other
+  `ServerDirectPrint` rejection re-queues with `epson:<summary>`. A job
+  failure re-queues with `epson:<code>`.
+- **Drawing (decisions 4 and 5).** `@cloudflare/puppeteer` 3.0.0 with the
+  `browser` binding `BROWSER`, and the `nodejs_compat` compatibility flag,
+  which it needs. The threshold and packing run in the page, on a canvas, so
+  the Worker has no PNG decoder. Luminance is PIL's `L` (ITU-R 601), black
+  below 128, as the Pi. A draw that fails leaves the job queued and the
+  request empty; the third failure (`transmissions.render_failures`) ends it
+  `FAIL`, reason `render`. The draw at send time and the one at
+  `GetRequest` can run at once for the same job; both store the same bitmap.
+- **Feed.** `<feed line="3"/>` before `<cut type="feed"/>`, as the apps'
+  footer (`ESC d 3`, then feed and cut).
+- **Migration** `0011_epson.sql`: `machines.transport`,
+  `machines.epson_key_hash` with a unique index, and
+  `transmissions.render_failures`.
+- **Checked.** Vitest with the renderer stubbed. Locally, `wrangler dev`'s
+  local Browser Run drew a real stamp fax from `https://facsimile.fyi/render/`
+  at 576 by 603 dots, handed out as XML, and a `SetResponse` settled it `OK`.
+  Not compared bit for bit with the Pi; not run on Cloudflare; Browser
+  Rendering's plan and cost are still open.
