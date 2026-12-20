@@ -27,8 +27,9 @@ enum NetPrinter {
     static let connectTimeout = 4.0
     /// Connect timeout for each host in the subnet search.
     static let searchConnectTimeout = 0.6
-    /// Hosts tried at once in the search.
-    static let searchParallel = 32
+    /// Hosts tried at once in the search (each is asked IPP on 631 first, so
+    /// 64 keep it near 5 s).
+    static let searchParallel = 64
     /// How long a status reply is waited for.
     static let statusTimeout = 1.5
     /// How long each `GS I` reply is waited for.
@@ -147,14 +148,27 @@ enum NetPrinter {
         var status: Status
         var maker: String?
         var model: String?
+        /// Its make and model when it said over IPP it is a standard printer:
+        /// nothing was asked on 9100.
+        var standard: String?
         var profile: CatProtocol.Profile { NetPrinter.profile(maker: maker, model: model) }
         var address: String { NetPrinter.formatAddress(host: host, port: port) }
         var id: String { address }
+        /// It answered the status or a `GS I` question, so it speaks
+        /// ESC/POS. A standard printer's raw port (9100 on most office laser
+        /// and inkjet printers) answers neither, and prints ESC/POS as text.
+        var answers: Bool { standard == nil && (status != .none || maker != nil || model != nil) }
     }
 
-    /// Connects, asks status and `GS I 66`/`67`, closes. Throws when it does
-    /// not take a connection. Nothing but those three questions is sent.
-    static func probe(host: String, port: UInt16 = port, connectTimeout: Double = connectTimeout) async throws -> Probe {
+    /// Asks `host` over IPP (`Ipp.standardPrinter`, on `ippPort`) first: a
+    /// standard printer is returned as one (`Probe.standard`) and nothing is
+    /// sent to `port`. Otherwise connects, asks status and `GS I 66`/`67`,
+    /// closes. Throws when it does not take a connection. Nothing but those
+    /// three questions is sent.
+    static func probe(host: String, port: UInt16 = port, connectTimeout: Double = connectTimeout, ippPort: UInt16 = Ipp.port) async throws -> Probe {
+        if let standard = await Ipp.standardPrinter(host: host, port: ippPort, connectTimeout: connectTimeout) {
+            return Probe(host: host, port: port, status: .none, standard: standard)
+        }
         let link = TCPLink(host: host, port: port)
         defer { link.close() }
         try await link.open(timeout: connectTimeout)
@@ -164,18 +178,29 @@ enum NetPrinter {
         return Probe(host: host, port: port, status: status, maker: maker, model: model)
     }
 
-    /// One job on one connection: DLE EOT 1 first (OFFLINE throws, nothing
-    /// more is sent; no reply goes ahead), every byte of `job`, then close.
+    /// A host that says over IPP it is a standard printer throws
+    /// `notReceiptPrinter` with nothing sent to `port`. Otherwise one job on
+    /// one connection: DLE EOT 1 first (OFFLINE throws, nothing
+    /// more is sent). With no reply, `GS I 66` is asked: no reply to that
+    /// either throws `notReceiptPrinter` and the job is not sent, because a
+    /// standard printer on 9100 would print it as text. Then every byte of
+    /// `job`, then close.
     /// `onJob` runs just before the job's first byte: until then nothing has
     /// reached the printer.
     static func sendJob(host: String, port: UInt16, job: [UInt8], xon: Bool,
-                        connectTimeout: Double = connectTimeout,
+                        connectTimeout: Double = connectTimeout, ippPort: UInt16 = Ipp.port,
                         onJob: (@Sendable () async -> Void)? = nil) async throws -> Status {
+        if await Ipp.standardPrinter(host: host, port: ippPort, connectTimeout: connectTimeout) != nil {
+            throw PrinterError.notReceiptPrinter
+        }
         let link = TCPLink(host: host, port: port)
         try await link.open(timeout: connectTimeout)
         do {
             let status = parseStatus(try await link.request(Self.status, timeout: statusTimeout))
             if status == .offline { throw PrinterError.notReady }
+            if status == .none, parseIdentity(try await link.request(Self.maker, timeout: identityTimeout)) == nil {
+                throw PrinterError.notReceiptPrinter
+            }
             await onJob?()
             try await link.write(job, xon: xon)
             await link.finish()
@@ -186,10 +211,12 @@ enum NetPrinter {
         }
     }
 
-    /// TCP 9100 on each of `hosts`, `searchParallel` at a time; each that
-    /// connects is asked what it is. Throws only when the local network is
-    /// not allowed.
-    static func search(_ hosts: [String], port: UInt16 = port, onFound: @escaping @Sendable (Probe) async -> Void) async throws -> [Probe] {
+    /// Each of `hosts`, `searchParallel` at a time: IPP on `ippPort` first,
+    /// and a standard printer is left out with nothing sent to `port`; then
+    /// TCP 9100, and each that connects is asked what it is, and only those
+    /// that answer are found. Throws only when the local network is not
+    /// allowed.
+    static func search(_ hosts: [String], port: UInt16 = port, ippPort: UInt16 = Ipp.port, onFound: @escaping @Sendable (Probe) async -> Void) async throws -> [Probe] {
         try await withThrowingTaskGroup(of: Probe?.self) { group in
             var found: [Probe] = []
             var next = 0
@@ -199,7 +226,7 @@ enum NetPrinter {
                 next += 1
                 group.addTask {
                     do {
-                        return try await probe(host: h, port: port, connectTimeout: searchConnectTimeout)
+                        return try await probe(host: h, port: port, connectTimeout: searchConnectTimeout, ippPort: ippPort)
                     } catch PrinterError.localNetworkDenied {
                         throw PrinterError.localNetworkDenied
                     } catch {
@@ -209,7 +236,7 @@ enum NetPrinter {
             }
             for _ in 0..<searchParallel { add() }
             while let r = try await group.next() {
-                if let r {
+                if let r, r.answers {
                     found.append(r)
                     await onFound(r)
                 }
@@ -380,6 +407,22 @@ final class TCPLink: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(10))
         }
         return reply
+    }
+
+    /// Reads until `complete` makes something of what came (told whether the
+    /// peer has closed), the peer closes, or `deadline`; nil with nothing
+    /// complete by then.
+    func read<T>(until deadline: Date, _ complete: ([UInt8], Bool) -> T?) async throws -> T? {
+        var got: [UInt8] = []
+        while Date() < deadline {
+            got += take()
+            let closed = isPeerClosed
+            if closed { got += take() }
+            if let done = complete(got, closed) { return done }
+            if closed { return nil }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return nil
     }
 
     /// The whole job in `NetPrinter.chunk` writes; TCP paces them. With

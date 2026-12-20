@@ -25,8 +25,8 @@ object NetPrinter {
     const val CONNECT_MS = 4_000
     /** Connect timeout for each host in the subnet search. */
     const val SEARCH_CONNECT_MS = 600
-    /** Hosts tried at once in the search. */
-    const val SEARCH_PARALLEL = 32
+    /** Hosts tried at once in the search (each is asked IPP on 631 first, so 64 keep it near 5 s). */
+    const val SEARCH_PARALLEL = 64
     /** How long a status reply is waited for. */
     const val STATUS_MS = 1_500L
     /** How long each `GS I` reply is waited for. */
@@ -120,16 +120,35 @@ object NetPrinter {
         host.split('.').mapNotNull { it.toLongOrNull() }.takeIf { it.size == 4 }?.fold(0L) { acc, n -> acc * 256 + n } ?: Long.MAX_VALUE
 
     /** What answered at an address. */
-    data class Probe(val host: String, val port: Int, val status: Status, val maker: String?, val model: String?) {
+    data class Probe(val host: String, val port: Int, val status: Status, val maker: String?, val model: String?, val standard: String? = null) {
         val profile: PrinterProfile get() = profileFor(maker, model)
         val address: String get() = formatAddress(host, port)
+
+        /**
+         * It answered the status or a `GS I` question, so it speaks ESC/POS. A standard printer's
+         * raw port (9100 on most office laser and inkjet printers) answers neither, and prints
+         * ESC/POS as text. One that said over IPP it is a standard printer ([standard], its make and
+         * model) was asked nothing on 9100.
+         */
+        val answers: Boolean get() = standard == null && (status != Status.NONE || maker != null || model != null)
     }
 
+    /** Why a job was not sent to a printer that answers nothing. */
+    const val NOT_RECEIPT_PRINTER = "not a receipt printer: it answered neither the status nor GS I"
+
     /**
-     * Connects to [host]:[port], asks status and `GS I 66`/`67`, closes. Null when it does not
-     * take a connection. Nothing but those three questions is sent.
+     * Asks [host] over IPP ([Ipp.standardPrinter], on [ippPort]) first: a standard printer is
+     * returned as one ([Probe.standard]) and nothing is sent to [port]. Otherwise connects to
+     * [host]:[port], asks status and `GS I 66`/`67`, closes. Null when it does not take a
+     * connection. Nothing but those three questions is sent.
      */
-    suspend fun probe(host: String, port: Int = PORT, connectMs: Int = CONNECT_MS): Probe? {
+    suspend fun probe(host: String, port: Int = PORT, connectMs: Int = CONNECT_MS, ippPort: Int = Ipp.PORT): Probe? {
+        Ipp.standardPrinter(host, ippPort, connectMs)?.let { return Probe(host, port, Status.NONE, null, null, standard = it) }
+        return ask(host, port, connectMs)
+    }
+
+    /** Status and `GS I 66`/`67` on [host]:[port], with no IPP question first. */
+    private suspend fun ask(host: String, port: Int, connectMs: Int): Probe? {
         val l = TcpLink(host, port, connectMs)
         return try {
             l.open()
@@ -145,15 +164,20 @@ object NetPrinter {
     }
 
     /**
-     * One job on one connection: DLE EOT 1 first (OFFLINE throws and sends nothing more; no reply
-     * goes ahead), then every byte of [job], then close. Returns the status.
+     * A host that says over IPP it is a standard printer throws [NOT_RECEIPT_PRINTER] with nothing
+     * sent to [port]. Otherwise one job on one connection: DLE EOT 1 first (OFFLINE throws and sends nothing more). With no
+     * reply, `GS I 66` is asked; no reply to that either throws [NOT_RECEIPT_PRINTER] and the job
+     * is not sent, because a standard printer on 9100 would print it as text. Then every byte of
+     * [job], then close. Returns the status.
      */
-    suspend fun sendJob(host: String, port: Int, job: ByteArray, xon: Boolean, connectMs: Int = CONNECT_MS, progress: (PrintSent) -> Unit = {}): Status {
+    suspend fun sendJob(host: String, port: Int, job: ByteArray, xon: Boolean, connectMs: Int = CONNECT_MS, ippPort: Int = Ipp.PORT, progress: (PrintSent) -> Unit = {}): Status {
+        if (Ipp.standardPrinter(host, ippPort, connectMs) != null) throw PrinterException(NOT_RECEIPT_PRINTER)
         val l = TcpLink(host, port, connectMs)
         try {
             l.open()
             val status = parseStatus(l.request(STATUS, STATUS_MS))
             if (status == Status.OFFLINE) throw PrinterException("the printer is offline (out of paper or the lid is open?)")
+            if (status == Status.NONE && parseIdentity(l.request(MAKER, IDENTITY_MS)) == null) throw PrinterException(NOT_RECEIPT_PRINTER)
             l.writeJob(job, progress, flow = false, xon = xon)
             return status
         } finally {
@@ -161,14 +185,19 @@ object NetPrinter {
         }
     }
 
-    /** TCP 9100 on each of [hosts], [SEARCH_PARALLEL] at a time; each that connects is probed. */
-    suspend fun search(hosts: List<String>, port: Int = PORT, onFound: (Probe) -> Unit = {}): List<Probe> = coroutineScope {
+    /**
+     * Each of [hosts], [SEARCH_PARALLEL] at a time: IPP on [ippPort] first, and a standard printer
+     * is left out with nothing sent to [port]; then TCP 9100, and each that connects is probed, and
+     * only those that answer are found.
+     */
+    suspend fun search(hosts: List<String>, port: Int = PORT, ippPort: Int = Ipp.PORT, onFound: (Probe) -> Unit = {}): List<Probe> = coroutineScope {
         val gate = Semaphore(SEARCH_PARALLEL)
         hosts.map { h ->
             async {
                 gate.withPermit {
-                    if (!reachable(h, port, SEARCH_CONNECT_MS)) null
-                    else probe(h, port, CONNECT_MS)?.also(onFound)
+                    if (Ipp.standardPrinter(h, ippPort, SEARCH_CONNECT_MS) != null) null
+                    else if (!reachable(h, port, SEARCH_CONNECT_MS)) null
+                    else ask(h, port, CONNECT_MS)?.takeIf { it.answers }?.also(onFound)
                 }
             }
         }.awaitAll().filterNotNull()

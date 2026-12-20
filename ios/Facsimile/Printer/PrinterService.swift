@@ -135,6 +135,9 @@ enum PrinterError: LocalizedError, Equatable {
     case noPrinterAtAddress
     case localNetworkDenied
     case notAnAddress
+    case notReceiptPrinter
+    /// It said over IPP it is a standard printer: its make and model.
+    case standardPrinter(String)
 
     var errorDescription: String? {
         switch self {
@@ -152,6 +155,8 @@ enum PrinterError: LocalizedError, Equatable {
         case .noPrinterAtAddress: "NO PRINTER AT THAT ADDRESS. IS IT ON, AND ON THIS PHONE'S NETWORK?"
         case .localNetworkDenied: "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS."
         case .notAnAddress: "NOT AN ADDRESS."
+        case .notReceiptPrinter: "THIS PRINTER DID NOT ANSWER AS A RECEIPT PRINTER. FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
+        case .standardPrinter(let m): "THIS IS A STANDARD PRINTER (\(m.uppercased())). FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
         }
     }
 }
@@ -523,9 +528,9 @@ final class PrinterService: NSObject {
 
     /// A found printer is clearly one: its name is a model the app knows or
     /// it advertises a printer service. A network host is one when it
-    /// answered the ESC/POS status probe.
+    /// answered the ESC/POS status probe or a `GS I` question.
     nonisolated static func isClearlyPrinter(_ f: Found) -> Bool { f.match.rank <= .service }
-    nonisolated static func isClearlyPrinter(_ p: NetPrinter.Probe) -> Bool { p.status != .none }
+    nonisolated static func isClearlyPrinter(_ p: NetPrinter.Probe) -> Bool { p.answers }
 
     /// Adds a printer found nearby, switched off, so it prints the one fax
     /// it is picked for and none received. A Bluetooth printer is added
@@ -670,7 +675,8 @@ final class PrinterService: NSObject {
     }
 
     /// DLE EOT 1 on its own connection: ONLINE is ready (and its unprinted
-    /// faxes go), OFFLINE failed, no connection waiting.
+    /// faxes go), OFFLINE failed, no answer to anything not a receipt
+    /// printer (its faxes wait), no connection waiting.
     func checkNetwork(_ id: UUID) {
         guard let p = printer(id), p.isNetwork, let a = p.address.flatMap(NetPrinter.parseAddress) else { return }
         if case .printing = status(of: id) { return }
@@ -682,6 +688,8 @@ final class PrinterService: NSObject {
                 self.localNetworkDenied = false
                 if probe.status == .offline {
                     self.statuses[id] = .failed("OFFLINE")
+                } else if !probe.answers {
+                    self.statuses[id] = .failed(Self.notReceiptPrinterStatus)
                 } else {
                     self.statuses[id] = .ready
                     self.onReady?(id)
@@ -732,7 +740,12 @@ final class PrinterService: NSObject {
         } catch {
             let e = (error as? PrinterError) ?? .disconnected
             if e == .localNetworkDenied { localNetworkDenied = true }
-            statuses[id] = e == .notReady ? .failed("OFFLINE") : (e == .localNetworkDenied ? .failed("LOCAL NETWORK NOT ALLOWED") : .waiting)
+            statuses[id] = switch e {
+            case .notReady: .failed("OFFLINE")
+            case .localNetworkDenied: .failed("LOCAL NETWORK NOT ALLOWED")
+            case .notReceiptPrinter: .failed(Self.notReceiptPrinterStatus)
+            default: .waiting
+            }
             log.error("Network job on \(choice.name, privacy: .public) failed: \(String(describing: e), privacy: .public)")
             throw e
         }
@@ -783,12 +796,19 @@ final class PrinterService: NSObject {
         netSearching = false
     }
 
-    /// Asks what is at an address typed in.
-    func probe(_ text: String) async throws -> NetPrinter.Probe {
+    /// The status of a network printer that answers nothing.
+    nonisolated static let notReceiptPrinterStatus = "NOT A RECEIPT PRINTER"
+
+    /// Asks what is at an address typed in. Throws `standardPrinter` when it
+    /// says over IPP it is one, `notReceiptPrinter` when it connects but
+    /// answers nothing.
+    func probe(_ text: String, ippPort: UInt16 = Ipp.port) async throws -> NetPrinter.Probe {
         guard let a = NetPrinter.parseAddress(text) else { throw PrinterError.notAnAddress }
         do {
-            let p = try await NetPrinter.probe(host: a.host, port: a.port)
+            let p = try await NetPrinter.probe(host: a.host, port: a.port, ippPort: ippPort)
             localNetworkDenied = false
+            if let standard = p.standard { throw PrinterError.standardPrinter(standard) }
+            guard p.answers else { throw PrinterError.notReceiptPrinter }
             return p
         } catch {
             if (error as? PrinterError) == .localNetworkDenied { localNetworkDenied = true }

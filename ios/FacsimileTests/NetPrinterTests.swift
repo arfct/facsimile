@@ -15,6 +15,9 @@ struct NetPrinterTests {
         let queue = DispatchQueue(label: "fake-printer")
         private let lock = NSLock()
         private var done: [[UInt8]] = []
+        private var acceptedCount = 0
+        /// Connections taken, finished or not.
+        var accepted: Int { lock.lock(); defer { lock.unlock() }; return acceptedCount }
         let status: UInt8?
         let maker: [UInt8]
         let model: [UInt8]
@@ -40,6 +43,7 @@ struct NetPrinterTests {
         private func serve(_ c: NWConnection) {
             final class Box: @unchecked Sendable { var got: [UInt8] = []; var answered = 0 }
             let box = Box()
+            lock.lock(); acceptedCount += 1; lock.unlock()
             func next() {
                 c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
                     guard let self else { return }
@@ -120,12 +124,55 @@ struct NetPrinterTests {
         #expect(await fake.received(1).first == NetPrinter.status)
     }
 
-    @Test func noStatusReplyStillPrints() async throws {
+    @Test func noStatusReplyStillPrintsWhenTheMakerAnswers() async throws {
         let fake = try await FakePrinter(status: nil)
         defer { fake.stop() }
         let job = job(storeBands: false)
         #expect(try await NetPrinter.sendJob(host: "127.0.0.1", port: fake.port, job: job, xon: false) == .none)
-        #expect(await fake.received(1).first == NetPrinter.status + job)
+        #expect(await fake.received(1).first == NetPrinter.status + NetPrinter.maker + job)
+    }
+
+    /// A standard printer's raw port: takes the connection, answers nothing.
+    func standardPrinter() async throws -> FakePrinter {
+        try await FakePrinter(status: nil, maker: "", model: "")
+    }
+
+    @Test func aPrinterThatAnswersNothingGetsNoJob() async throws {
+        let fake = try await standardPrinter()
+        defer { fake.stop() }
+        await #expect(throws: PrinterError.notReceiptPrinter) {
+            try await NetPrinter.sendJob(host: "127.0.0.1", port: fake.port, job: job(storeBands: false), xon: false)
+        }
+        #expect(await fake.received(1).first == NetPrinter.status + NetPrinter.maker)
+    }
+
+    @Test func theSearchSkipsAPrinterThatAnswersNothing() async throws {
+        let silent = try await standardPrinter()
+        defer { silent.stop() }
+        #expect(try await NetPrinter.search(["127.0.0.1"], port: silent.port) { _ in }.isEmpty)
+        let real = try await FakePrinter()
+        defer { real.stop() }
+        #expect(try await NetPrinter.search(["127.0.0.1"], port: real.port) { _ in }.map(\.profile) == [.nt861])
+    }
+
+    @Test func anAnswerToAnyQuestionIsAReceiptPrinter() {
+        #expect(!NetPrinter.Probe(host: "h", port: 9100, status: .none).answers)
+        #expect(NetPrinter.Probe(host: "h", port: 9100, status: .online).answers)
+        #expect(NetPrinter.Probe(host: "h", port: 9100, status: .offline).answers)
+        #expect(NetPrinter.Probe(host: "h", port: 9100, status: .none, maker: "ZYWELL").answers)
+        #expect(NetPrinter.Probe(host: "h", port: 9100, status: .none, model: "P80-Serials").answers)
+    }
+
+    @MainActor
+    @Test func anAddressThatAnswersNothingIsNotAdded() async throws {
+        let fake = try await standardPrinter()
+        defer { fake.stop() }
+        let defaults = try #require(UserDefaults(suiteName: "net-\(UUID().uuidString)"))
+        let service = PrinterService(defaults: defaults)
+        await #expect(throws: PrinterError.notReceiptPrinter) {
+            try await service.probe("127.0.0.1:\(fake.port)")
+        }
+        #expect(service.printers.isEmpty)
     }
 
     @Test func eachJobHasItsOwnConnection() async throws {

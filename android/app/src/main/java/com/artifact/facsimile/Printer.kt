@@ -522,7 +522,10 @@ class Printer private constructor(private val app: Context) {
         _netSearching.value = false
     }
 
-    /** Asks the printer at [text] (`host` or `host:port`) what it is; null when nothing answers. */
+    /**
+     * Asks the printer at [text] (`host` or `host:port`) what it is; null when nothing takes the
+     * connection. A probe that does not [NetPrinter.Probe.answers] is not a receipt printer.
+     */
     suspend fun probe(text: String): NetPrinter.Probe? {
         val (host, port) = NetPrinter.parseAddress(text) ?: return null
         return NetPrinter.probe(host, port)
@@ -649,6 +652,11 @@ class Printer private constructor(private val app: Context) {
         }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.CONNECTING))
         val probe = NetPrinter.probe(host, port)
+        if (probe != null && !probe.answers) {
+            setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, "not a receipt printer"))
+            logError(Tag.PRINTER, "Network printer $address " + (probe.standard?.let { "is a standard printer over IPP ($it)" } ?: "answered nothing") + ": not a receipt printer")
+            return false
+        }
         val phase = when (probe?.status) {
             null -> {
                 setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, "no printer at $address"))
@@ -847,6 +855,7 @@ class Printer private constructor(private val app: Context) {
             NetPrinter.sendJob(host, port, bytes, xon = p.profile.xonXoff, progress = progress).also { u.cutShort = false }
         } catch (e: PrinterException) {
             if (e.message?.contains("offline") == true) setStatus(address, PrinterStatus(PrinterStatus.Phase.OFFLINE))
+            if (e.message == NetPrinter.NOT_RECEIPT_PRINTER) setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, "not a receipt printer"))
             throw e
         }
         logInfo(Tag.PRINTER, jobLine(p.name, job.size, height, encoding.label, WritePacing.Mode.NETWORK.label, SystemClock.elapsedRealtime() - started))

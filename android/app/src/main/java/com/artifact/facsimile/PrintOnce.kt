@@ -290,6 +290,7 @@ object PrintOnce {
             "paper" in m || "lid" in m || "offline" in m -> "NO PAPER OR LID OPEN"
             "did not say" in m -> "NO ANSWER"
             "no image" in m || "unreadable" in m -> "FAX UNREADABLE"
+            "not a receipt printer" in m -> "NOT A RECEIPT PRINTER"
             "no printer at" in m || "not an address" in m -> "NOT ON NETWORK"
             "connect" in m || "timed out" in m || "timeout" in m -> "NOT CONNECTED"
             else -> "PRINTER ERROR"
