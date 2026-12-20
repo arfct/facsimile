@@ -88,6 +88,7 @@ struct SheetPage: View {
     var focus: FocusState<ComposeField?>.Binding
     var onTo: () -> Void
     var onOpenPhoto: (Int, SharedContent.Photo) -> Void
+    var onCropPhoto: (Int, SharedContent.Photo) -> Void = { _, _ in }
 
     /// The typed and attached content's height, in points.
     @State private var contentHeight: CGFloat = 0
@@ -216,7 +217,8 @@ struct SheetPage: View {
             ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
                 // A photo prints the sheet's full width, outside the message's indent.
                 SheetPhoto(photo: photo, index: index, dots: previews.dots(of: photo), scale: s,
-                           onOpen: { onOpenPhoto(index, photo) }, onRemove: { composer.removePhoto(at: index) })
+                           onOpen: { onOpenPhoto(index, photo) }, onCrop: { onCropPhoto(index, photo) },
+                           onRemove: { composer.removePhoto(at: index) })
                     .padding(.leading, -message.box.x * s)
             }
         }
@@ -338,13 +340,14 @@ private struct SheetText: View {
 }
 
 /// An attached photo in the sheet, in the dots it prints in, at its printed
-/// width. A tap opens it large; a long press removes it.
+/// width. A tap opens it large; a long press offers EDIT, CROP and REMOVE.
 struct SheetPhoto: View {
     let photo: SharedContent.Photo
     let index: Int
     let dots: UIImage?
     let scale: CGFloat
     let onOpen: () -> Void
+    let onCrop: () -> Void
     let onRemove: () -> Void
 
     /// The method and the options on, as the preview's switches name them.
@@ -374,6 +377,7 @@ struct SheetPhoto: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("EDIT", systemImage: "circle.lefthalf.filled", action: onOpen)
+            Button("CROP", systemImage: "crop", action: onCrop)
             Button("REMOVE", systemImage: "trash", role: .destructive, action: onRemove)
         }
         .accessibilityLabel("PHOTO \(index + 1)")

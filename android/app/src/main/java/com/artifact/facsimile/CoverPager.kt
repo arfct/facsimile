@@ -250,6 +250,8 @@ class SheetEdit(
     val onChecks: (Set<String>) -> Unit,
     val onTo: () -> Unit,
     val onPhoto: (Int) -> Unit,
+    /** Opens the CROP screen on a photo, from its long-press menu. */
+    val onCropPhoto: (Int) -> Unit,
     val onRemovePhoto: (Int) -> Unit,
     /** Counts the photos added since the sheet opened; a new count scrolls the last photo into view. */
     val appended: Int,
@@ -533,8 +535,8 @@ private fun InlineField(
 
 /**
  * An attached photo where it prints: under the message, the sheet's full width,
- * dithered at [dots] by its chosen method, each dot sharp. A tap opens it
- * large; a long press opens its menu, which removes it. A photo just added
+ * cropped, dithered at [dots] by its chosen method, each dot sharp. A tap opens
+ * it large; a long press opens its menu, which crops or removes it. A photo just added
  * scrolls into view.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -564,6 +566,10 @@ private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetE
             CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.Center), color = Color.Black, strokeWidth = 2.dp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("CROP") }, onClick = {
+                menu = false
+                edit.onCropPhoto(index)
+            })
             DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
                 menu = false
                 edit.onRemovePhoto(index)

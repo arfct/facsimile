@@ -59,6 +59,10 @@ import WidgetKit
 ///     FACSIMILE_COMPOSE_LEVELS=1       and AUTO LEVELS on
 ///     FACSIMILE_COMPOSE_CONTRAST=1     and HIGH CONTRAST on
 ///     FACSIMILE_COMPOSE_PREVIEW=1      the first photo's black and white preview opens
+///     FACSIMILE_COMPOSE_CROP=1         the first photo's crop screen opens
+///     FACSIMILE_CROP_RATIO=1:1         each attached photo cropped to that ratio (original, 1:1, 4:3, …)
+///     FACSIMILE_CROP_ZOOM=2            and zoomed in that far (1 to 3)
+///     FACSIMILE_CROP_CENTER=0.4,0.5    and centred there, in fractions of the photo
 @MainActor
 enum DebugHooks {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -272,7 +276,7 @@ enum DebugHooks {
         var content = SharedContent(images: images)
         if let path = env["FACSIMILE_COMPOSE_PHOTO_FILE"] {
             if let image = UIImage(contentsOfFile: path) {
-                content.photos.insert(.init(image: image), at: 0)
+                content.photos.insert(.init(source: image), at: 0)
                 content.photos = Array(content.photos.prefix(SharedContent.maxPhotos))
             } else {
                 Log.debug.error("FACSIMILE_COMPOSE_PHOTO_FILE: no image at \(path, privacy: .public)")
@@ -282,6 +286,18 @@ enum DebugHooks {
         let style = PhotoStyle(method: method, levels: env["FACSIMILE_COMPOSE_LEVELS"] == "1",
                                contrast: env["FACSIMILE_COMPOSE_CONTRAST"] == "1")
         for i in content.photos.indices { content.photos[i].style = style }
+        // FACSIMILE_CROP_RATIO=1:1, FACSIMILE_CROP_ZOOM=2 and
+        // FACSIMILE_CROP_CENTER=0.4,0.5 crop every attached photo.
+        let ratio = env["FACSIMILE_CROP_RATIO"].flatMap(PhotoCrop.Ratio.init(rawValue:))
+        let zoom = env["FACSIMILE_CROP_ZOOM"].flatMap(Double.init)
+        let center = env["FACSIMILE_CROP_CENTER"].map { $0.split(separator: ",").compactMap { Double($0) } }
+        if ratio != nil || zoom != nil || center != nil {
+            for i in content.photos.indices {
+                let c = center.flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } ?? CGPoint(x: 0.5, y: 0.5)
+                content.photos[i].setCrop(.make(ratio ?? .original, zoom: zoom ?? 1, center: c,
+                                                source: content.photos[i].aspect))
+            }
+        }
         return content
     }
 

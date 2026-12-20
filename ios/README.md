@@ -47,7 +47,17 @@ extension.
   down. Each photo follows the message in print order, 20 dots apart, in the
   dots it prints in (`Dither`, 384 wide, the whole sheet). A box with a minimum height (BANNER's
   COMMENTS) fills before the sheet grows. A tap on a photo opens its preview;
-  a long press removes it.
+  a long press offers EDIT, CROP and REMOVE.
+- **Crop.** `docs/plans/2026-12-19-photo-crop.md`. A photo is decoded at up to
+  1728 pixels wide (`ImageScaler.source`; fewer for a photo taller than 3:4,
+  never under 576) and keeps that source, its crop (`Shared/PhotoCrop.swift`:
+  a ratio and a rectangle in fractions of the source) and the cropped image,
+  576 wide at most, which is what is dithered, previewed, sent and printed.
+  CROP (`ShareUI/PhotoCropView.swift`) is pushed from the preview's toolbar,
+  or opens in a sheet of its own with CANCEL from the photo's menu: pinch to
+  zoom (1 to 3), drag to move, the ratios in a row, RESET and DONE.
+  `FacsimileUITests/PhotoCropUITests` drives it
+  (`TEST_RUNNER_FACSIMILE_CROP_SHOTS=/dir` keeps its screenshots).
 - **Keyboard.** The bar under the pages (ADD PHOTOS, the form's name and
   dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
   field being typed in above it. SEND is in the navigation bar, which the
@@ -175,6 +185,10 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_COMPOSE_FOCUS=message\|re` | Start typing in that field of the page shown, so the keyboard is up |
 | `FACSIMILE_COMPOSE_SCROLL=bottom` | Scroll the page shown to its end |
 | `FACSIMILE_COMPOSE_PREVIEW=1` | Open the first photo's black and white preview, where the methods swipe |
+| `FACSIMILE_COMPOSE_CROP=1` | Open the first photo's CROP screen, as the sheet photo's menu does |
+| `FACSIMILE_CROP_RATIO=1:1` | Crop each attached photo to that ratio (`original`, `1:1`, `4:3`, `3:4`, `16:9`, `9:16`) |
+| `FACSIMILE_CROP_ZOOM=2` | And zoom it in that far (1 to 3) |
+| `FACSIMILE_CROP_CENTER=0.4,0.5` | And centre it there, in fractions of the photo's width and height |
 
 Against a local server, `server/.dev.vars` needs `VERIFY_DEV_CODE=000000`
 (copy `server/.dev.vars.example`); with it no text is sent and that code
