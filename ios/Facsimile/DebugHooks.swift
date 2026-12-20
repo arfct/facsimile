@@ -49,6 +49,8 @@ import WidgetKit
 ///     FACSIMILE_SERVER_PRINTER=1   keep a made-up printer by server (ADD BY SERVER),
 ///                                  ID ep_EXAMPLEexample0123456789, no server;
 ///                                  =connected marks it seen
+///     FACSIMILE_DEFAULT=screen|name  make ON SCREEN or that printer the default machine
+///                                  (with FACSIMILE_FAKE_PRINTERS=1: the M02 Pro, 576 dots)
 ///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
 ///                                  (`+`: advertises a printer service)
 ///     FACSIMILE_SHOW=setup|machine|add-machine|add-by-server|server-printer|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
@@ -170,6 +172,15 @@ enum DebugHooks {
                                      server: "https://facsimile.fyi", added: Date())
             machine.serverPrinters.debugReplace([fake], seen: mode == "connected" ? [fake.id: "2026-12-20T12:00:00Z"] : [:])
             Log.debug.info("Kept a made-up printer by server")
+        }
+        if let name = env["FACSIMILE_DEFAULT"] {
+            // ON SCREEN for `screen`, else the printer of that name.
+            if name == "screen" {
+                machine.printer.setDefault(nil)
+            } else if let p = machine.printer.printers.first(where: { $0.name == name || $0.displayName == name.uppercased() }) {
+                machine.printer.setDefault(p.id)
+            }
+            Log.debug.info("Default machine \(name, privacy: .public): previews \(store.previewDots()) dots")
         }
         if let text = env["FACSIMILE_FOUND"] {
             machine.printer.debugFound(text.split(separator: ",").map(String.init))

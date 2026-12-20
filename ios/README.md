@@ -31,8 +31,15 @@ extension.
   page. Each page scrolls on its own. What is typed, ticked and attached is the
   same on every page.
 - **Drawing.** `CoverPreviews` draws the page shown and one either side with
-  `FaxRenderer` and the bundled renderer page, at 384 dots, with a blank RE
-  line and no message. The page then reports where its slots are
+  `FaxRenderer` and the bundled renderer page, with a blank RE line and no
+  message, at the default machine's width (`Shared/PreviewDots.swift`): the
+  default printer's dots (576 for an NT-861, TM-m30III or 80 mm ESC/POS
+  printer, 512 for an M02S, 384 for one that speaks the cat dialect), or the
+  machine's own width (384) when the default is ON SCREEN or there is no
+  printer. The app writes the default printer to `default-printer.json` in the
+  app group at launch and whenever the list or the default changes, since the
+  share extension cannot read the app's settings; the sheet takes the width
+  when it opens. The roll, print jobs and what is sent do not follow it. The page then reports where its slots are
   (`SheetFields.script`): the message, the RE line, each check box, each place
   the recipient prints. The bitmap is cut at the message into what prints
   above it and what prints under it.
@@ -45,7 +52,7 @@ extension.
   RE line (ROUTING SLIP, WHILE YOU WERE OUT) has no RE field and prints no RE.
 - **Appending.** The message grows downwards and pushes the rest of the form
   down. Each photo follows the message in print order, 20 dots apart, in the
-  dots it prints in (`Dither`, 384 wide, the whole sheet). A box with a minimum height (BANNER's
+  dots it prints in (`Dither`, the previews' width, the whole sheet). A box with a minimum height (BANNER's
   COMMENTS) fills before the sheet grows. A tap on a photo opens its preview;
   a long press offers EDIT, CROP and REMOVE.
 - **Crop.** `docs/plans/2026-12-19-photo-crop.md`. A photo is decoded at up to
@@ -165,6 +172,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_TEST=1` | With either of those, print a test sheet on it |
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
 | `FACSIMILE_FOUND=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service |
+| `FACSIMILE_DEFAULT=screen\|name` | Make ON SCREEN or the saved printer of that name the default machine, which sets the FAX sheet's preview width (with `FACSIMILE_FAKE_PRINTERS=1`, `M02 Pro` is 576 dots) |
 | `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |

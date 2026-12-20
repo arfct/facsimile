@@ -49,8 +49,12 @@ final class Machine {
         self.sent = store.listSent()
         self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes)
         printer.onReady = { [weak self] id in self?.printerReady(id) }
-        printer.onListChange = { [store] list in store.saveLocalPrinters(list.map(\.local)) }
+        printer.onListChange = { [store] list, d in
+            store.saveLocalPrinters(list.map(\.local))
+            store.saveDefaultPrinter(PrinterBook.defaultPrinter(list, d))
+        }
         store.saveLocalPrinters(printer.printers.map(\.local))
+        store.saveDefaultPrinter(PrinterBook.defaultPrinter(printer.printers, printer.defaultMachine))
         printer.start()
     }
 

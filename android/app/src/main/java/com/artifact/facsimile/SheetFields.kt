@@ -103,9 +103,24 @@ data class SheetFields(
         /** An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24. */
         val headingStyle = TextStyle(size = 20.0, line = 24.0, weight = 800, mono = false, white = false, align = "left", upper = true)
 
-        /** The gap under that `h1`, and around each photo, in dots. */
+        /** The gap under that `h1`, and around each photo, in dots on the 384-dot board. */
         const val HEADING_GAP = 12.0
         const val PHOTO_GAP = 20.0
+
+        /**
+         * The `h1` at a head [dots] wide: its size scaled, its line rounded to a whole dot, as
+         * base.css sets `.message h1`.
+         */
+        fun heading(dots: Int): TextStyle {
+            val d = dots / 384.0
+            return headingStyle.copy(size = headingStyle.size * d, line = (headingStyle.line * d).roundToInt().toDouble())
+        }
+
+        /** The gap under the `h1` at a head [dots] wide, a whole number of dots. */
+        fun headingGap(dots: Int): Double = (HEADING_GAP * dots / 384.0).roundToInt().toDouble()
+
+        /** The gap around each photo at a head [dots] wide, a whole number of dots. */
+        fun photoGap(dots: Int): Double = (PHOTO_GAP * dots / 384.0).roundToInt().toDouble()
 
         /**
          * The bare sheet of a self send: the content alone inside the sheet's

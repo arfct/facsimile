@@ -14,11 +14,6 @@ import UIKit
 /// The photo itself is scaled by UIKit, not the renderer's canvas, so the
 /// preview and the print can differ by a dot here and there.
 extension Dither {
-    /// The width the renderer gives a photo on a 384-dot machine: the whole
-    /// sheet, edge to edge. The recipient's machine may be wider; most are
-    /// 384.
-    static let previewDots = 384
-
     /// A photo's luminance, 0 to 255 per pixel, row by row.
     struct Luminance: Sendable {
         var lum: [Double]
@@ -26,8 +21,10 @@ extension Dither {
         var height: Int
     }
 
-    /// `image` drawn `width` pixels wide on white, then dithered.
-    static func image(_ image: UIImage, style: PhotoStyle, width: Int = previewDots) -> UIImage? {
+    /// `image` drawn `width` pixels wide on white, then dithered. The
+    /// renderer gives a photo the whole sheet, edge to edge, so the FAX sheet
+    /// passes the dots its previews are drawn at (`CoverPreviews.dots`).
+    static func image(_ image: UIImage, style: PhotoStyle, width: Int) -> UIImage? {
         guard let l = luminance(image, width: width) else { return nil }
         return self.image(l, style: style)
     }
@@ -40,7 +37,7 @@ extension Dither {
     }
 
     /// `image` drawn `width` pixels wide on white, as luminance.
-    static func luminance(_ image: UIImage, width: Int = previewDots) -> Luminance? {
+    static func luminance(_ image: UIImage, width: Int) -> Luminance? {
         guard let cg = image.cgImage ?? image.preparingForDisplay()?.cgImage else { return nil }
         let size = image.size
         guard size.width > 0, size.height > 0, width > 0 else { return nil }

@@ -122,11 +122,11 @@ struct PhotoCropTests {
         // The right quarter: all white.
         let right = PhotoCrop(ratio: .square, x: 0.75, y: 0.25, width: 0.25, height: 0.5)
         let out = ImageScaler.cropped(source, to: right)
-        let lum = Dither.luminance(out)
+        let lum = Dither.luminance(out, width: 384)
         let values = try #require(lum).lum
         #expect(values.allSatisfy { $0 > 250 })
         let left = PhotoCrop(ratio: .square, x: 0, y: 0.25, width: 0.25, height: 0.5)
-        let dark = try #require(Dither.luminance(ImageScaler.cropped(source, to: left))).lum
+        let dark = try #require(Dither.luminance(ImageScaler.cropped(source, to: left), width: 384)).lum
         #expect(dark.allSatisfy { $0 < 5 })
     }
 

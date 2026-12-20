@@ -117,8 +117,8 @@ class DitherCache {
     private val grays = ConcurrentHashMap<Pair<Bitmap, Int>, Deferred<Dither.Gray>>()
     private val dots = ConcurrentHashMap<Triple<Bitmap, Dither.Choice, Int>, Deferred<ImageBitmap>>()
 
-    /** [image] dithered [width] dots wide: the width it prints at on the sheet it is on. */
-    suspend fun get(image: Bitmap, choice: Dither.Choice, width: Int = Dither.PREVIEW_DOTS): ImageBitmap =
+    /** [image] dithered [width] dots wide: the sheet's width, the default printer's ([PreviewDots]). */
+    suspend fun get(image: Bitmap, choice: Dither.Choice, width: Int): ImageBitmap =
         dots.computeIfAbsent(Triple(image, choice, width)) {
             scope.async {
                 val gray = grays.computeIfAbsent(image to width) { scope.async { Dither.gray(image, width) } }.await()
@@ -221,6 +221,11 @@ fun ComposeSheet(
     val dithers = remember { DitherCache() }
     DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
+    // The dots the sheet and its photos are drawn at: the default printer's width, taken when the sheet opens.
+    val dots = remember {
+        val printer = Printer.get(context)
+        PreviewDots.of(printer.defaultMachine.value, printer.printers.value, machine.config.value?.width)
+    }
     // The system photo picker: no storage permission, and it returns only
     // what is chosen. The limit is fixed when the launcher is made, so what
     // comes back is cut to the photos left.
@@ -395,13 +400,14 @@ fun ComposeSheet(
         )
         // The sheet takes the room between the bars, and gives it up to the keyboard.
         if (isSelf) {
-            BareSheet(edit, Modifier.weight(1f))
+            BareSheet(edit, dots, Modifier.weight(1f))
         } else {
             CoverPager(
                 form = form,
                 onForm = { form = it },
                 input = CoverInput.of(recipient, config, checks),
                 edit = edit,
+                dots = dots,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -411,6 +417,7 @@ fun ComposeSheet(
                     photo,
                     index,
                     dithers,
+                    dots,
                     onChoice = { choice ->
                         photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
                     },
@@ -481,13 +488,13 @@ fun ComposeSheet(
 }
 
 /**
- * One photo full width, dithered at the dots it prints at, each dot sharp.
+ * One photo full width, dithered [dots] wide as the sheet shows it, each dot sharp.
  * Swiping sideways goes through the methods; the page shown is the photo's
  * method. AUTO LEVELS and HIGH CONTRAST under it apply to
  * this photo, on every page.
  */
 @Composable
-private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, onChoice: (Dither.Choice) -> Unit, onCrop: () -> Unit, onDone: () -> Unit) {
+private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, dots: Int, onChoice: (Dither.Choice) -> Unit, onCrop: () -> Unit, onDone: () -> Unit) {
     val methods = Dither.Method.entries
     val pager = rememberPagerState(initialPage = photo.dither.method.ordinal) { methods.size }
     val current by rememberUpdatedState(photo)
@@ -508,8 +515,8 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, o
             HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, key = { methods[it].wire }) { page ->
                 val method = methods[page]
                 val choice = photo.dither.copy(method = method)
-                val dithered by produceState<ImageBitmap?>(null, photo.image, choice) {
-                    value = cache.get(photo.image, choice)
+                val dithered by produceState<ImageBitmap?>(null, photo.image, choice, dots) {
+                    value = cache.get(photo.image, choice, dots)
                 }
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

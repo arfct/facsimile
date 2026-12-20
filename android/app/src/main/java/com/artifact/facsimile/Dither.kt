@@ -23,9 +23,13 @@ import kotlin.math.sqrt
 object Dither {
     /**
      * The width the renderer gives a photo on a 384-dot machine: the whole
-     * sheet, edge to edge. The recipient's machine may be wider; most are 384.
+     * sheet, edge to edge. The FAX sheet draws its photos at the default
+     * printer's width instead ([PreviewDots]); this is the width when none is given.
      */
     const val PREVIEW_DOTS = 384
+
+    /** The rows of an image [width] by [height] drawn [dots] wide, at least one. */
+    fun rows(width: Int, height: Int, dots: Int): Int = maxOf(1, Math.round(height.toDouble() * dots / maxOf(1, width)).toInt())
 
     /** The order the FAX sheet's preview swipes through; the first is the default. */
     enum class Method(val wire: String, val label: String) {
@@ -807,7 +811,7 @@ object Dither {
 
     /** [image] drawn [width] pixels wide on white, as luminance. */
     fun gray(image: Bitmap, width: Int = PREVIEW_DOTS): Gray {
-        val height = maxOf(1, Math.round(image.height.toDouble() * width / image.width).toInt())
+        val height = rows(image.width, image.height, width)
         val drawn = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val src = if (image.config == Bitmap.Config.HARDWARE) image.copy(Bitmap.Config.ARGB_8888, false) else image
         Canvas(drawn).apply {

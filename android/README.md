@@ -170,8 +170,11 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   (`ComposeSheet.kt`, `CoverPager.kt`). TO and SEND stay in the bars above it
   and ADD PHOTOS in the bar below; the paper between them is a pager of the
   thirteen cover sheets, swiped sideways, and the page shown is the form
-  sent. Each page is the form drawn empty by the bundled renderer, with its
-  fields edited where they print: RE on the form's RE row, the message in the
+  sent. Each page is the form drawn empty by the bundled renderer at the
+  default machine's width (`PreviewDots.kt`): the default printer's print
+  dots, 576 for an NT-861, a TM-m30III or an M02 Pro, 384 for a cat printer;
+  ON SCREEN, or no printer, the machine's own 384. The width is taken when the
+  sheet opens. The fields are edited where they print: RE on the form's RE row, the message in the
   form's message slot, the check boxes ticked by a tap (sent as
   `data-checks`), and a tap where the recipient prints opens TO. The renderer
   page reports where those slots are (`SheetFields.PROBE`), and the sheet is
@@ -179,8 +182,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   grows. What is typed, ticked and attached is the same on every page. A
   form is drawn again only when the recipient or a check box changes, so
   typing never waits on the renderer. Photos stack under the message in the
-  order they print, at the message's width, dithered by their chosen method
-  at the dots they print at; a photo just added scrolls into view, a tap
+  order they print, the sheet's full width, dithered by their chosen method
+  at the sheet's width; a photo just added scrolls into view, a tap
   opens it large and a long press offers CROP and REMOVE. CROP (also in the
   large photo's bar) picks a ratio (ORIGINAL, 1:1, 4:3, 3:4, 16:9, 9:16),
   pinch zooms 1 to 3 and drags the photo under the frame; the crop is cut
@@ -304,6 +307,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `unprinted=1` | Mark the newest fax not printed. |
 | `net_printer=HOST:PORT` | Add a network NT-861 at that address, first and the default. For a stand-in printer on this Mac: `adb reverse tcp:PORT tcp:PORT`, then `127.0.0.1:PORT`. |
 | `net_test=1` | With `net_printer`, print a test sheet on it. |
+| `on_screen=1` | Make ON SCREEN the default machine (after `fake_printers` or `net_printer`). |
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
 | `found=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service. |
 
