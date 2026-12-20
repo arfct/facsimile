@@ -63,13 +63,16 @@ struct RollView: View {
         GeometryReader { geo in
             let pt = DotScale.pointsPerDot(width: geo.size.width - 24, dots: Self.paperDots, displayScale: displayScale)
                 ?? (geo.size.width / CGFloat(Self.paperDots))
+            // The paper centred on a whole device pixel, so each dot falls on whole pixels.
+            let inset = DotScale.inset(centring: CGFloat(Self.paperDots) * pt, in: geo.size.width, displayScale: displayScale)
             ZStack(alignment: .bottom) {
                 Palette.ground.ignoresSafeArea()
                 ScrollView(.vertical) {
                     Group {
                         if mode == .sent { sentPaper(pt: pt) } else { paper(pt: pt) }
                     }
-                        .frame(maxWidth: .infinity)
+                        .padding(.leading, inset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(minHeight: geo.size.height - Self.slotHeight - Self.lip, alignment: .bottom)
                         .coordinateSpace(.named(Self.rollSpace))
                         .onPreferenceChange(PieceTops.self) { tops = $0 }
@@ -85,6 +88,8 @@ struct RollView: View {
                 .padding(.bottom, Self.slotHeight)
                 VStack(spacing: 0) {
                     lip(width: CGFloat(Self.paperDots) * pt)
+                        .padding(.leading, inset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     slot(paperWidth: CGFloat(Self.paperDots) * pt)
                 }
             }

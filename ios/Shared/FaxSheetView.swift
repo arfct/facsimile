@@ -12,18 +12,6 @@ enum Palette {
     static let housing = Color(white: 0.07)
 }
 
-/// Whole device pixels per dot, so a 1-bit sheet stays hard.
-enum DotScale {
-    /// The largest whole number of device pixels per dot with `dots` fitting
-    /// in `width` points, as points per dot; nil when not even one fits.
-    static func pointsPerDot(width: CGFloat, dots: Int, displayScale: CGFloat) -> CGFloat? {
-        guard width > 0, dots > 0, displayScale > 0 else { return nil }
-        let pixels = (width * displayScale / CGFloat(dots)).rounded(.down)
-        guard pixels >= 1 else { return nil }
-        return pixels / displayScale
-    }
-}
-
 /// A piece of paper torn off the roll on the printer's tear bar: even teeth
 /// along the top, the bottom, or both. The teeth of a bottom edge fit those
 /// of the top edge of the piece below it.

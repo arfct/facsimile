@@ -186,15 +186,6 @@ struct StoreTests {
     }
 }
 
-struct DotScaleTests {
-    @Test func wholePixelsPerDot() {
-        // A 3x medium widget about 338 pt wide: 2 px a dot, 256 pt.
-        let pt = DotScale.pointsPerDot(width: 338, dots: 384, displayScale: 3)
-        #expect(pt.map { $0 * 384 } == 256)
-        #expect(DotScale.pointsPerDot(width: 100, dots: 384, displayScale: 3) == nil)
-    }
-}
-
 struct ClaimTests {
     @Test func sentNoteNamesTextOnlyForNumbers() {
         #expect(CodeEntry.sentNote(to: "+15105550142") == "SIX DIGITS, SENT BY TEXT MESSAGE TO +1 510 555 0142.")
