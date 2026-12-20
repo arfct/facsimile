@@ -15,6 +15,9 @@ struct NetPrinterTests {
         let queue = DispatchQueue(label: "fake-printer")
         private let lock = NSLock()
         private var done: [[UInt8]] = []
+        private var acceptedCount = 0
+        /// Connections taken, finished or not.
+        var accepted: Int { lock.lock(); defer { lock.unlock() }; return acceptedCount }
         let status: UInt8?
         let maker: [UInt8]
         let model: [UInt8]
@@ -40,6 +43,7 @@ struct NetPrinterTests {
         private func serve(_ c: NWConnection) {
             final class Box: @unchecked Sendable { var got: [UInt8] = []; var answered = 0 }
             let box = Box()
+            lock.lock(); acceptedCount += 1; lock.unlock()
             func next() {
                 c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
                     guard let self else { return }

@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
@@ -73,6 +74,8 @@ class NetPrinterTest {
 
         override fun close() = server.close()
     }
+
+    @Before fun forgetIpp() = Ipp.forget()
 
     private fun job(storeBands: Boolean): ByteArray {
         val height = 40
@@ -281,5 +284,39 @@ class NetPrinterTest {
         assertEquals('@'.code, j[1].toInt())
         assertEquals(576, PrinterProfile.ESCPOS80.dots)
         assertEquals("network", WritePacing.network().mode.label)
+    }
+
+    @Test fun aReceiptPrinterThatAnswersIppWithAnErrorStillPrints() = runBlocking {
+        IppTest.FakeIpp(IppTest.EPSON_RESPONSE).use { ipp ->
+            FakePrinter(maker = "_EPSON\u0000", model = "_TM-m30III\u0000").use { fake ->
+                val p = NetPrinter.probe("127.0.0.1", fake.port, ippPort = ipp.port)!!
+                assertNull(p.standard)
+                assertEquals(PrinterProfile.TM_M30III, p.profile)
+                assertEquals(listOf(PrinterProfile.TM_M30III), NetPrinter.search(listOf("127.0.0.1"), fake.port, ippPort = ipp.port).map { it.profile })
+                val job = job(false)
+                assertEquals(NetPrinter.Status.ONLINE, NetPrinter.sendJob("127.0.0.1", fake.port, job, xon = false, ippPort = ipp.port))
+                assertTrue(fake.awaitConnections(4).any { it.contentEquals(NetPrinter.STATUS + job) })
+            }
+            assertTrue(ipp.requests.isNotEmpty())
+        }
+    }
+
+    @Test fun aReceiptPrinterWithNoIppStillPrints() = runBlocking {
+        val closed = ServerSocket(0).use { it.localPort }
+        FakePrinter().use { fake ->
+            assertEquals(PrinterProfile.NT861, NetPrinter.probe("127.0.0.1", fake.port, ippPort = closed)!!.profile)
+            assertEquals(1, NetPrinter.search(listOf("127.0.0.1"), fake.port, ippPort = closed).size)
+            val job = job(true)
+            assertEquals(NetPrinter.Status.ONLINE, NetPrinter.sendJob("127.0.0.1", fake.port, job, xon = false, ippPort = closed))
+            assertTrue(fake.awaitConnections(4).any { it.contentEquals(NetPrinter.STATUS + job) })
+        }
+    }
+
+    @Test fun anEpsonTmThatSaysItPrintsPdfIsStillAReceiptPrinter() = runBlocking {
+        IppTest.FakeIpp(IppTest.reply(0, "EPSON TM-m30III", listOf("application/pdf", "image/urf"))).use { ipp ->
+            FakePrinter(maker = "_EPSON\u0000", model = "_TM-m30III\u0000").use { fake ->
+                assertTrue(NetPrinter.probe("127.0.0.1", fake.port, ippPort = ipp.port)!!.answers)
+            }
+        }
     }
 }

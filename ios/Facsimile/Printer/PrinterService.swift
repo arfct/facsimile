@@ -136,6 +136,8 @@ enum PrinterError: LocalizedError, Equatable {
     case localNetworkDenied
     case notAnAddress
     case notReceiptPrinter
+    /// It said over IPP it is a standard printer: its make and model.
+    case standardPrinter(String)
 
     var errorDescription: String? {
         switch self {
@@ -154,6 +156,7 @@ enum PrinterError: LocalizedError, Equatable {
         case .localNetworkDenied: "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS."
         case .notAnAddress: "NOT AN ADDRESS."
         case .notReceiptPrinter: "THIS PRINTER DID NOT ANSWER AS A RECEIPT PRINTER. FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
+        case .standardPrinter(let m): "THIS IS A STANDARD PRINTER (\(m.uppercased())). FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
         }
     }
 }
@@ -796,13 +799,15 @@ final class PrinterService: NSObject {
     /// The status of a network printer that answers nothing.
     nonisolated static let notReceiptPrinterStatus = "NOT A RECEIPT PRINTER"
 
-    /// Asks what is at an address typed in. Throws `notReceiptPrinter` when
-    /// it connects but answers nothing.
-    func probe(_ text: String) async throws -> NetPrinter.Probe {
+    /// Asks what is at an address typed in. Throws `standardPrinter` when it
+    /// says over IPP it is one, `notReceiptPrinter` when it connects but
+    /// answers nothing.
+    func probe(_ text: String, ippPort: UInt16 = Ipp.port) async throws -> NetPrinter.Probe {
         guard let a = NetPrinter.parseAddress(text) else { throw PrinterError.notAnAddress }
         do {
-            let p = try await NetPrinter.probe(host: a.host, port: a.port)
+            let p = try await NetPrinter.probe(host: a.host, port: a.port, ippPort: ippPort)
             localNetworkDenied = false
+            if let standard = p.standard { throw PrinterError.standardPrinter(standard) }
             guard p.answers else { throw PrinterError.notReceiptPrinter }
             return p
         } catch {

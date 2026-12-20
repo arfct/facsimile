@@ -309,7 +309,7 @@ enum PrintOnce {
         case .badImage?: "FAX UNREADABLE"
         case .noPrinterAtAddress?, .notAnAddress?: "NOT ON NETWORK"
         case .localNetworkDenied?: "LOCAL NETWORK NOT ALLOWED"
-        case .notReceiptPrinter?: "NOT A RECEIPT PRINTER"
+        case .notReceiptPrinter?, .standardPrinter?: "NOT A RECEIPT PRINTER"
         default: "PRINTER ERROR"
         }
     }

@@ -519,7 +519,13 @@ private struct NetworkSection: View {
             let probe = try await printer.probe(address)
             printer.addNetwork(probe)
         } catch {
-            problem = (error as? PrinterError).map { $0 == .noPrinterAtAddress ? "NO PRINTER AT \(full.uppercased())." : $0.localizedDescription }
+            problem = (error as? PrinterError).map {
+                switch $0 {
+                case .noPrinterAtAddress: "NO PRINTER AT \(full.uppercased())."
+                case .standardPrinter(let m): "\(full.uppercased()) IS A STANDARD PRINTER (\(m.uppercased())). FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
+                default: $0.localizedDescription
+                }
+            }
                 ?? error.localizedDescription
         }
     }

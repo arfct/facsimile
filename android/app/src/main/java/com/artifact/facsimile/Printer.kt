@@ -654,7 +654,7 @@ class Printer private constructor(private val app: Context) {
         val probe = NetPrinter.probe(host, port)
         if (probe != null && !probe.answers) {
             setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, "not a receipt printer"))
-            logError(Tag.PRINTER, "Network printer $address answered nothing: not a receipt printer")
+            logError(Tag.PRINTER, "Network printer $address " + (probe.standard?.let { "is a standard printer over IPP ($it)" } ?: "answered nothing") + ": not a receipt printer")
             return false
         }
         val phase = when (probe?.status) {

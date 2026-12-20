@@ -21,6 +21,28 @@ A third transport beside Low Energy and Classic: **NETWORK**, an address
   connection after any error. The printer restarts after a settings command
   and a held socket would go stale; a fresh one costs a round trip.
 - **Connect timeout** 4 s for a job, 0.6 s a host in the search.
+- **IPP before 9100** (#140): the status question itself, `10 04 01`, prints
+  as a page of garbage on a standard laser or inkjet printer's 9100, so
+  before any byte goes to 9100 (search, ADD, check, job) the host is asked
+  over IPP: an IPP/1.1 Get-Printer-Attributes POST to
+  `http://HOST:631/ipp/print` for `printer-make-and-model` and
+  `document-format-supported`, encoded and decoded by hand (`Ipp.kt`,
+  `Ipp.swift`), 1 s for connect and reply. **successful-ok** with any of
+  `application/pdf`, `application/postscript`, `application/vnd.hp-PCL`,
+  `application/vnd.hp-PCLXL`, `image/pwg-raster`, `image/urf` or
+  `application/PCLm` is a **standard printer**: nothing is sent to (nor
+  connected on) 9100; the search leaves it out, ADD refuses it, a job throws
+  **NOT A RECEIPT PRINTER** and the fax stays queued. A make and model with
+  both `EPSON` and `TM-` is a receipt printer whatever it answers. Anything
+  else (631 closed, no reply in time, an HTTP or IPP error, a reply that does
+  not parse) goes on to 9100 as before. A host that answered is remembered
+  for the app's run, so a job does not ask again; one that did not is asked
+  each time (a refused 631 costs a round trip). Measured 2026-12-20: an HP
+  Color LaserJet M553 answers successful-ok, `HP Color LaserJet M553`,
+  PCL/PCLXL/PostScript/PDF/URF/PWG raster/PCLm (chunked HTTP; the reply is a
+  test fixture); the Epson TM-m30III has 631 open but answers
+  server-error-version-not-supported to every IPP version; the NT-861 has no
+  631.
 - **Status before a job**: `10 04 01`, read for 1,500 ms. The reply byte is
   Epson's printer status (`0xx1xx10`): bit 3 (`08`) set is **OFFLINE** (cover
   open, paper out, error) and the job is not sent; clear is **ONLINE**. No
@@ -66,16 +88,21 @@ ADD MACHINE has two sections: **NEARBY** (the Bluetooth search, unchanged)
 and **NETWORK**:
 
 - **SEARCH NETWORK**: the phone's Wi-Fi IPv4 address and its /24 (every
-  `a.b.c.1`–`a.b.c.254` but the phone's own), TCP 9100 on each, 32 at a time,
-  0.6 s each (about 5 s for the subnet). Each host that connects is asked
+  `a.b.c.1`–`a.b.c.254` but the phone's own), 64 at a time: IPP on 631
+  first (0.6 s to connect) and a standard printer is left out with nothing
+  sent to its 9100 (#140), then TCP 9100, 0.6 s (about 5 s for the subnet).
+  Each host that connects is asked
   `GS I 66`/`67`; one that answers neither that nor the status is left out
   (#140), the rest are listed as `NT-861 · 10.0.5.35` or
-  `ESC/POS PRINTER · 10.0.5.40`. Nothing is sent to any other port. No Wi-Fi:
+  `ESC/POS PRINTER · 10.0.5.40`. Nothing but the IPP question goes to any other port. No Wi-Fi:
   `CONNECT TO WI-FI TO SEARCH.`
 - **ADDRESS**: a field for a host or IP with an optional `:port`, then
   **ADD**. The address is asked as the search asks; a printer that does not
   connect is not added (`NO PRINTER AT 10.0.5.35:9100.`), nor one that
-  connects but answers nothing (`… DID NOT ANSWER AS A RECEIPT PRINTER.`).
+  connects but answers nothing (`… DID NOT ANSWER AS A RECEIPT PRINTER.`),
+  nor one that says over IPP it is a standard printer (`10.0.1.120:9100 IS A
+  STANDARD PRINTER (HP COLOR LASERJET M553). FACSIMILE PRINTS ON RECEIPT
+  PRINTERS ONLY.`), which gets nothing on 9100.
 
 ## The machine page
 
