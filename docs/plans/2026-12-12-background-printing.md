@@ -23,6 +23,9 @@ printer takes one connection at a time and stops advertising while connected
 need iOS to release the link after each job and find the printer by a
 background scan, which needs the printer to advertise a service UUID.
 
+Sender-drawn sheets (`2026-12-20-sender-drawn-sheets.md`) propose printing
+received rows without drawing the fax first.
+
 ## How it works
 
 - **iOS:** a standing Bluetooth Low Energy connect to the saved printer that

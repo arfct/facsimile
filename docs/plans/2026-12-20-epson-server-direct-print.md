@@ -169,6 +169,10 @@ Made by the agent, open to change.
 
 ## Not decided here
 
+- Sender-drawn sheets (`2026-12-20-sender-drawn-sheets.md`) would give this
+  path a 576-dot bitmap from the sender and leave Browser Rendering as the
+  fallback.
+
 - Whether Browser Rendering is on the Artifact Cloudflare plan, and its cost
   at Facsimile's volume. Checked in step 1 before the binding is added.
 
