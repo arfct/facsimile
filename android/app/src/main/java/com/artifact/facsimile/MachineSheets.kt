@@ -50,9 +50,12 @@ import kotlinx.coroutines.launch
  * searches for a printer ([AddMachineSheet]). docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
  */
 @Composable
-fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Unit) {
+fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Unit, onServer: (String?) -> Unit = {}) {
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
+    val serverPrinters = remember { ServerPrinters.get(context) }
+    val byServer by serverPrinters.list.collectAsState()
+    val seen by serverPrinters.seen.collectAsState()
     val printers by printer.printers.collectAsState()
     val statuses by printer.statuses.collectAsState()
     val default by printer.defaultMachine.collectAsState()
@@ -71,9 +74,17 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
             Modifier.testTag("machine-$i"),
         ) { onOpen(p.address) }
     }
+    // Printers by server: the server prints on them, not this phone (ServerPrinters.kt).
+    byServer.forEachIndexed { i, p ->
+        MachineRow(p.name.uppercase(), "BY SERVER", false, enabled, Modifier.testTag("server-printer-$i"), status = ServerPrinterSetup.status(seen[p.id])) { onServer(p.id) }
+    }
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onAdd).padding(horizontal = 16.dp, vertical = 14.dp).testTag("machine-add"),
     ) { Text("ADD MACHINE", color = MaterialTheme.colorScheme.primary) }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onServer(null) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("machine-add-by-server"),
+    ) { Text("ADD BY SERVER", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     Note(
         if (default == null) "EVERY FAX SHOWS ON $self. IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
@@ -82,7 +93,7 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
 }
 
 @Composable
-private fun MachineRow(name: String, brief: String, isDefault: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun MachineRow(name: String, brief: String, isDefault: Boolean, enabled: Boolean, modifier: Modifier, status: String? = null, onClick: () -> Unit) {
     Row(
         modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -91,6 +102,7 @@ private fun MachineRow(name: String, brief: String, isDefault: Boolean, enabled:
         Column(Modifier.weight(1f)) {
             Text(name)
             Text(brief, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
         }
         if (isDefault) Text("DEFAULT", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         Text("  ›", color = MaterialTheme.colorScheme.secondary)

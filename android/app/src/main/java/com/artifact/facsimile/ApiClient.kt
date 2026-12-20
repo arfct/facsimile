@@ -47,6 +47,14 @@ class ApiClient(server: String, private val token: String? = null) {
         return Registration(o.getString("id"), o.getString("token"), DeepLink.handle(o.optStringOrNull("handle")), Account.fromJson(o))
     }
 
+    /**
+     * ADD BY SERVER: claims an Epson printer by Server Direct Print on [number], this machine's
+     * address, with this machine's token and no code. The answer's text, with `epson_id`
+     * ([ServerPrinterSetup.parse]). `400 bad-transport` from a server without it.
+     */
+    suspend fun claimServerPrinter(number: String): String =
+        request("POST", ServerPrinterSetup.PATH, ServerPrinterSetup.body(number).toString().toByteArray(), JSON, auth = true, expect = setOf(200, 201)).text
+
     // Linked numbers (docs/plans/2026-12-14-linked-numbers.md, "API"). Each answers the account.
 
     /** `GET /api/v1/account`. */

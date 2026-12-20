@@ -99,6 +99,8 @@ and posts to FCM HTTP v1. Tests generate throwaway keys; no key is committed.
 | `src/store.ts`              | Finishing a transmission and deleting R2 content                                                        |
 | `src/sanitize.ts`           | Payload filter with HTMLRewriter, to `src/allow.json`                                                   |
 | `src/handle.ts`             | Handles: made, read and resolved                                                                        |
+| `src/epson.ts`              | Epson Server Direct Print: the form, the print request XML, the response file, 1-bit rows               |
+| `src/epson-render.ts`       | Draws a fax for an Epson printer with Browser Rendering (`@cloudflare/puppeteer`)                       |
 | `src/links.ts`              | The page for a link to a person, and the two `.well-known` files                                        |
 | `migrations/`               | D1 schema                                                                                               |
 | `public/render/`            | The renderer; see its README                                                                            |
@@ -196,6 +198,12 @@ limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
   the digits texted to the number.
 - `201` `{ id, token, number, name, kind, width, handle }`. The token is shown
   once and stored as a SHA-256 hash. `handle` is the address's handle (below).
+- Optional `transport`: absent or `null` for a machine that polls, or
+  `"epson-sdp"` for an Epson printer that fetches its own faxes (Receiving,
+  [Epson Server Direct Print](#epson-server-direct-print)). `epson-sdp` needs
+  `kind` `bridge` (else `400` `bad-kind`) and `width` 576 (else `400`
+  `bad-width`); any other value is `400` `bad-transport`. Its `201` adds
+  `transport` and `epson_id`, shown once.
 - `403` `phone-disabled` for a number while `ENABLE_PHONE` is off, by code or
   by token.
 - `403` `code-rejected` for a wrong, used or expired code. A code dies at
@@ -338,6 +346,7 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 | `POST /v1/transmissions/{id}/printed`                           | `204`                                                                |
 | `POST /v1/transmissions/{id}/failed`, optional `{ reason }`     | `204`                                                                |
 | `GET /v1/machines/{id}/journal`                                 | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
+| `POST /v1/epson`, a form                                        | Epson Server Direct Print, below                                     |
 | `PUT /v1/machines/{id}/push` `{ platform, token, environment }` | `204`; `400` `bad-platform`, `bad-token` or `bad-environment`        |
 | `DELETE /v1/machines/{id}/push`                                 | `204`                                                                |
 
@@ -394,3 +403,72 @@ and the journal show only faxes still held.
 
 Logs are JSON lines with IDs and counts only: never a number, a name, a
 code or a token.
+
+#### Epson Server Direct Print
+
+An Epson TM-m30III can be a machine of its own, with no phone or Pi awake on
+its network: it asks the Worker for faxes over HTTPS on an interval, prints
+what it gets, and posts the result (Epson's Server Direct Print;
+`docs/plans/2026-12-20-epson-server-direct-print.md`).
+
+**Claim.** A phone on the address claims it with its own token:
+`POST /api/v1/machines`, `Authorization: Bearer <phone token>`,
+`{ name, number, kind: "bridge", width: 576, transport: "epson-sdp" }`. The
+`201` is the usual claim plus `transport: "epson-sdp"` and `epson_id`, `ep_`
+and 24 base64url characters (18 random bytes), 27 in all. The printer never
+sees the machine's own token: Web Config's ID field may be short, and
+Epson's other ID fields stop at 30 characters. Only the Epson ID's SHA-256
+is kept (`machines.epson_key_hash`, unique; `migrations/0011_epson.sql`).
+The machine shows in the account's machine list like a bridge, with
+`transport: "epson-sdp"`, and `seen` from its requests. It receives what any
+machine on the address receives.
+
+**Web Config.** On the printer's page (`http://<printer address>/`, signed
+in), TM-Intelligent, Server Direct Print, Server 1: URL
+`https://print.facsimile.fyi/v1/epson`, interval 5 seconds, ID the
+`epson_id`, Server Authentication on, password empty. URL Encode may be on
+or off.
+
+**`POST /v1/epson`**, `application/x-www-form-urlencoded`, fields
+`ConnectionType`, `ID`, `Name` and, for `SetResponse`, `ResponseFile`. Both
+hosts answer it. An `ID` that is not a printer's Epson ID (a machine token
+included) is `401` with no body, and touches no queue. Every answer to a
+printer is `200`.
+
+- `GetRequest`: first, a transmission still out to the printer, with no
+  result, is settled `OK` with reason `sent-unconfirmed` and not offered
+  again. The printer posts the result of a job before it asks again, so a
+  missing result was lost after the printer had the job; at most once wins.
+  The journal marks it `unconfirmed: true`. Then at most one transmission is
+  handed out: `text/xml; charset=utf-8`,
+  `<PrintRequestInfo Version="3.00">` with one `<ePOSPrint>`: `devid`
+  `local_printer`, `timeout` 60000, `printjobid` the transmission ID as its
+  16 bytes in base64url (22 characters; Epson allows 1 to 30 of `A-Z a-z 0-9
+  _ - .`), and `<epos-print>` holding the fax as `<image mode="mono">` bands
+  of up to 1024 rows, 576 dots wide, then `<feed line="3"/>` and
+  `<cut type="feed"/>`, as the apps feed and cut on this printer. Nothing
+  queued is `200` with no body. Phones and the Pi keep the poll's rule:
+  one still out goes back in the queue.
+- `SetResponse`: the `PrintResponseInfo` names each job by `printjobid`.
+  `success="true"` is `printed`; `success="false"` is `failed` with reason
+  `epson:<code>`, back in the queue. A rejection of the whole request,
+  `<ServerDirectPrint><Response Success="false">`, fails the job out with
+  `epson:<ErrorSummary>`: back in the queue, except `Data size is exceeded`,
+  which ends it `FAIL` (it would be rejected every time). A result for a job
+  not out to this printer is ignored. The form is read either way URL Encode
+  is set: the response file may come raw, encoded once, or encoded twice.
+
+**Drawing.** The printer cannot run the renderer, so the Worker draws each
+fax for it with Cloudflare Browser Rendering (the `BROWSER` binding,
+`@cloudflare/puppeteer`, `src/epson-render.ts`), the way the Pi does:
+`https://facsimile.fyi/render/` at 576 pixels, `window.facsimile.render`
+with the poll's transmission JSON and the photos as data URLs, a screenshot
+at one pixel per dot clipped to the size it returns, then in the page a
+canvas that thresholds each dot's luminance at 128 (as `Threshold.swift`
+and the Pi) and packs the rows. The bitmap is kept in R2 at
+`epson/<transmission id>.bin`, `width` and `height` in its custom metadata,
+drawn with `ctx.waitUntil` when the transmission is queued and, if missing,
+at `GetRequest`. It is deleted with the fax's HTML and photos. A
+transmission that cannot be drawn is not handed out: the request gets no
+body and the transmission stays queued; at the third failure
+(`transmissions.render_failures`) it ends `FAIL`, reason `render`.

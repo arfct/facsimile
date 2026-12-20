@@ -28,6 +28,9 @@ declare global {
       APNS_KEY_ID?: string;
       APNS_TEAM_ID?: string;
       FCM_SERVICE_ACCOUNT?: string;
+      // Cloudflare Browser Rendering, which draws faxes for Epson Server
+      // Direct Print machines (src/epson-render.ts).
+      BROWSER?: BrowserRun;
     }
   }
 }
@@ -60,6 +63,9 @@ export async function ensureNumber(env: Env, number: string, now = Date.now()): 
 
 export const htmlKey = (faxId: string) => `faxes/${faxId}.html`;
 export const photoKey = (photoId: string) => `photos/${photoId}`;
+// A transmission drawn for an Epson Server Direct Print machine: its packed
+// 1-bit rows, with `width` and `height` in the object's custom metadata.
+export const epsonKey = (tid: string) => `epson/${tid}.bin`;
 
 export async function markSent(env: Env, tid: string, attempts: number): Promise<void> {
   await env.DB.prepare(
@@ -71,7 +77,8 @@ export async function markSent(env: Env, tid: string, attempts: number): Promise
 
 // Ends a transmission as OK or FAIL. When no transmission of the fax is still
 // queued or sent, and it is held for no unclaimed address, the fax is
-// deleted: its HTML and photos from R2, and every row about it from D1.
+// deleted: its HTML, photos and Epson drawings from R2, and every row about
+// it from D1.
 export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reason: string | null): Promise<void> {
   const now = Date.now();
   const row = await env.DB.prepare(
@@ -97,7 +104,16 @@ export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
   const photos = await env.DB.prepare("SELECT photo_id FROM fax_photos WHERE fax_id = ?")
     .bind(faxId)
     .all<{ photo_id: string }>();
-  const keys = [htmlKey(faxId), ...photos.results.map((p) => photoKey(p.photo_id))];
+  const tids = await env.DB.prepare(
+    "SELECT t.id FROM transmissions t JOIN machines m ON m.id = t.machine WHERE t.fax_id = ? AND m.transport = 'epson-sdp'",
+  )
+    .bind(faxId)
+    .all<{ id: string }>();
+  const keys = [
+    htmlKey(faxId),
+    ...photos.results.map((p) => photoKey(p.photo_id)),
+    ...tids.results.map((t) => epsonKey(t.id)),
+  ];
   await env.CONTENT.delete(keys);
   await env.DB.batch([
     env.DB.prepare(

@@ -22,11 +22,13 @@ import androidx.compose.runtime.setValue
  * PAIR THIS E-READER?
  */
 class MainActivity : ComponentActivity() {
-    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER, PAIR_READER, NUMBER, ADD_NUMBER }
+    enum class Sheet { NONE, SETUP, COMPOSE, ADD, WIDGETS, WIDGETS_SHORT, MACHINE, ADD_MACHINE, READER, PAIR_READER, NUMBER, ADD_NUMBER, SERVER_PRINTER }
 
     private var sheet by mutableStateOf(Sheet.NONE)
     /** The machine whose page is open: a printer's address, or null for ON SCREEN. */
     private var machineShown by mutableStateOf<String?>(null)
+    /** The printer by server shown; null is ADD BY SERVER. */
+    private var serverPrinterShown by mutableStateOf<String?>(null)
     /** The address whose page is open (linked numbers). */
     private var numberShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity() {
                         onReader = { sheet = Sheet.READER },
                         onNumber = { numberShown = it; sheet = Sheet.NUMBER },
                         onAddNumber = { sheet = Sheet.ADD_NUMBER },
+                        onServerPrinter = { serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
@@ -116,6 +119,7 @@ class MainActivity : ComponentActivity() {
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
                     Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
                     Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
+                    Sheet.SERVER_PRINTER -> ServerPrinterSheet(machine, serverPrinterShown) { sheet = Sheet.SETUP }
                     Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
                     Sheet.PAIR_READER -> pairing?.let { code ->
                         ReaderPairSheet(code) {
@@ -178,6 +182,11 @@ class MainActivity : ComponentActivity() {
                     Sheet.MACHINE
                 }
                 "add_machine" -> Sheet.ADD_MACHINE
+                "add_by_server" -> { serverPrinterShown = null; Sheet.SERVER_PRINTER }
+                "server_printer" -> {
+                    serverPrinterShown = ServerPrinters.get(this).list.value.firstOrNull()?.id
+                    Sheet.SERVER_PRINTER
+                }
                 "reader" -> Sheet.READER
                 "number" -> {
                     // The first address that is not the default, or the only one.

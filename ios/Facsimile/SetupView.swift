@@ -43,6 +43,9 @@ struct SetupView: View {
         /// A machine's page: a printer, or ON SCREEN with nil.
         case machine(UUID?)
         case addMachine
+        /// ADD BY SERVER, and a printer added that way by its machine ID.
+        case addByServer
+        case serverPrinter(String)
         case reader
         /// An address of the account's page.
         case number(String)
@@ -82,6 +85,8 @@ struct SetupView: View {
                 switch page {
                 case .machine(let id): MachineView(id: id)
                 case .addMachine: AddMachineView()
+                case .addByServer: AddByServerView()
+                case .serverPrinter(let id): ServerPrinterView(id: id)
                 case .reader: ReaderView()
                 case .number(let n): NumberView(number: n)
                 case .addNumber: AddNumberView()

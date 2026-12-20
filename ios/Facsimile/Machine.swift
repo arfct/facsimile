@@ -20,6 +20,9 @@ final class Machine {
 
     /// The receipt printers added.
     let printer: PrinterService
+    /// The printers added by server (`ADD BY SERVER`), which the server
+    /// prints on, not this phone.
+    let serverPrinters = ServerPrinters()
     /// Each fax's print job: one per fax, on one printer.
     /// docs/plans/2026-12-19-print-once-nearest.md.
     private(set) var jobs = PrintJobs()

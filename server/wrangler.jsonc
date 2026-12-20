@@ -15,6 +15,9 @@
   ],
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // @cloudflare/puppeteer, which draws faxes for Epson printers, needs Node's
+  // built-ins (buffer, events, stream).
+  "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/15 * * * *"] },
   // Static files are served from .assets: public/ with the product site from
@@ -72,6 +75,9 @@
     "SEND_FROM_EMAIL": "hello@facsimile.fyi",
     "ENABLE_PHONE": "false"
   },
+  // Cloudflare Browser Rendering: draws each fax for an Epson printer that
+  // fetches its own (POST /v1/epson, src/epson-render.ts).
+  "browser": { "binding": "BROWSER" },
   "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "facsimile-content" }],
   "durable_objects": {
     "bindings": [{ "name": "MACHINE", "class_name": "Machine" }]
