@@ -45,8 +45,8 @@ struct DitherTests {
     }
 
     @Test func methodsAreTheRenderers() {
-        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"])
-        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"])
+        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold", "von-b"])
+        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD", "VON B"])
     }
 
     /// Every case of the fixtures, dot for dot: the guarantee that the
@@ -69,7 +69,7 @@ struct DitherTests {
                 cases += 1
             }
         }
-        #expect(cases == 72)
+        #expect(cases == 84)
     }
 
     /// High contrast: black below 64, white above 192, smoothstep between.
@@ -129,5 +129,17 @@ struct DitherTests {
         let took = clock.measure { _ = Dither.dither(lum, width: w, height: h, method: .dbs, levels: true) }
         print("DBS \(w)x\(h): \(took)")
         #expect(took < .seconds(2))
+    }
+
+    /// Von B at the preview's size and at 576 dots, timed; it is far slower
+    /// than DBS, so the bound only catches a runaway.
+    @Test func vonBTiming() {
+        for (w, h) in [(384, 533), (576, 800)] {
+            let lum = (0..<w * h).map { i in Double((i % w + i / w) % 256) }
+            let clock = ContinuousClock()
+            let took = clock.measure { _ = Dither.dither(lum, width: w, height: h, method: .vonB) }
+            print("Von B \(w)x\(h): \(took)")
+            #expect(took < .seconds(60))
+        }
     }
 }
