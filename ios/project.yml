@@ -219,6 +219,10 @@ targets:
       - path: ../tools/dither-fixtures
         type: folder
         buildPhase: resources
+      # A photo for the print-width tests (PrintWidthTests).
+      - path: ../tools/photos
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Facsimile
     settings:

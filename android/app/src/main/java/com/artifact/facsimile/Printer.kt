@@ -75,6 +75,12 @@ data class SavedPrinter(
 ) {
     /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON TM-M30III). */
     val displayName: String get() = PrinterProfile.modelName(name) ?: name
+
+    /**
+     * The dots a row its jobs take: the model's width, 384 for one that speaks the cat dialect.
+     * A fax is drawn this wide to print on it ([PrintWidth]). The same rule as iOS.
+     */
+    val printDots: Int get() = if (dialect == PrinterDialect.CAT) PrinterRaster.WIDTH else profile.dots
 }
 
 /**
@@ -769,9 +775,10 @@ class Printer private constructor(private val app: Context) {
     // Printing
 
     /** Prints packed rows on [address]. Throws on failure. Call holding its unit's lock. */
-    private suspend fun send(address: String, u: Conn, rows: ByteArray, height: Int, progress: (PrintSent) -> Unit = {}) {
+    /** [rows] are [width] dots wide: 384, or the printer's own width when drawn at it ([PrintWidth]). */
+    private suspend fun send(address: String, u: Conn, rows: ByteArray, height: Int, width: Int = PrinterRaster.WIDTH, progress: (PrintSent) -> Unit = {}) {
         u.idleClose?.cancel()
-        printer(address)?.takeIf { it.transport == PrinterTransport.NETWORK }?.let { return sendNetwork(address, u, it, rows, height, progress) }
+        printer(address)?.takeIf { it.transport == PrinterTransport.NETWORK }?.let { return sendNetwork(address, u, it, rows, height, width, progress) }
         val (l, dialect) = ensureLink(address, u)
         val p = printer(address) ?: throw PrinterException("no printer")
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
@@ -785,8 +792,10 @@ class Printer private constructor(private val app: Context) {
                 val flags = CatProtocol.stateFlags(l.request(CatProtocol.stateRequest(), 1_500))
                 if (flags != null && flags and 0x01 != 0) throw PrinterException("out of paper or the lid is open")
                 job = withContext(Dispatchers.Default) {
-                    val image = if (p.rotate) RasterJobs.rotate180(rows, PrinterRaster.ROW_BYTES, height, PrinterRaster.WIDTH) else rows
-                    CatProtocol.buildJob(image, height, profile)
+                    // The cat dialect takes 384 dots: wider rows (drawn before the dialect was known) are scaled down.
+                    val (narrow, nh) = RasterJobs.scale(rows, height, PrinterRaster.WIDTH, width)
+                    val image = if (p.rotate) RasterJobs.rotate180(narrow, PrinterRaster.ROW_BYTES, nh, PrinterRaster.WIDTH) else narrow
+                    CatProtocol.buildJob(image, nh, profile)
                 }
                 encoding = RasterJobs.Encoding.LEGACY
                 val mark = l.stateMark()
@@ -801,7 +810,7 @@ class Printer private constructor(private val app: Context) {
             }
             PrinterDialect.ESCPOS -> {
                 encoding = RasterJobs.encodingFor(profile, p.storeBands)
-                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate, p.cut, p.beep) }
+                job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, profile, p.storeBands, p.rotate, p.cut, p.beep, width) }
                 started = SystemClock.elapsedRealtime()
                 if (u.cutShort) logInfo(Tag.PRINTER, "Finishing a job cut short on ${p.name}")
                 val bytes = if (u.cutShort) RasterJobs.FINISH_CUT_SHORT + job else job
@@ -820,7 +829,7 @@ class Printer private constructor(private val app: Context) {
      * A network printer: one connection for the job, status asked first, the profile's ESC/POS
      * job as over Bluetooth, closed after. docs/plans/2026-12-13-network-printers.md.
      */
-    private suspend fun sendNetwork(address: String, u: Conn, p: SavedPrinter, rows: ByteArray, height: Int, progress: (PrintSent) -> Unit = {}) {
+    private suspend fun sendNetwork(address: String, u: Conn, p: SavedPrinter, rows: ByteArray, height: Int, width: Int, progress: (PrintSent) -> Unit = {}) {
         val (host, port) = NetPrinter.parseAddress(address) ?: throw PrinterException("not an address: $address")
         if (!LocalNetwork.isGranted(app) && !LocalNetwork.isLoopback(host)) {
             setStatus(address, PrinterStatus(PrinterStatus.Phase.FAILED, NO_LOCAL_NETWORK))
@@ -828,7 +837,7 @@ class Printer private constructor(private val app: Context) {
         }
         setStatus(address, PrinterStatus(PrinterStatus.Phase.PRINTING))
         val encoding = RasterJobs.encodingFor(p.profile, p.storeBands)
-        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate, p.cut, p.beep) }
+        val job = withContext(Dispatchers.Default) { RasterJobs.buildJob(rows, height, p.profile, p.storeBands, p.rotate, p.cut, p.beep, width) }
         val started = SystemClock.elapsedRealtime()
         val status = try {
             val bytes = if (u.cutShort) RasterJobs.FINISH_CUT_SHORT + job else job
@@ -866,7 +875,7 @@ class Printer private constructor(private val app: Context) {
         var ended: Ended? = null
         try {
             val image = try {
-                withContext(Dispatchers.Default) { rowsOf(machine.store.imageFile(fax).path) }
+                PrintWidth.rows(app, fax, printDots(address), machine.store)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -875,10 +884,10 @@ class Printer private constructor(private val app: Context) {
                 null
             }
             if (image != null) {
-                val (rows, height) = image
+                val (rows, height, width) = image
                 ended = u.jobs.withLock {
                     try {
-                        send(address, u, rows, height) { sent = it }
+                        send(address, u, rows, height, width) { sent = it }
                         logInfo(Tag.PRINTER, "Printed ${fax.id} on $name, $height rows")
                         Ended(PrintSent.ALL, null)
                     } catch (e: CancellationException) {
@@ -1003,13 +1012,15 @@ class Printer private constructor(private val app: Context) {
         return u.jobs.withLock {
             try {
                 val p = printer(address) ?: return@withLock false
+                // Drawn at the printer's own width, so every dot of a wider head is drawn, not scaled.
+                val dots = printDots(address)
                 val (rows, height) = withContext(Dispatchers.Default) {
-                    val sheet = testSheet(Machine.get(app).config.value?.name, p)
+                    val sheet = testSheet(Machine.get(app).config.value?.name, p, dots)
                     val pixels = IntArray(sheet.width * sheet.height)
                     sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
-                    PrinterRaster.pack(pixels, sheet.width, sheet.height) to sheet.height
+                    PrinterRaster.pack(pixels, sheet.width, sheet.height, dots = dots) to sheet.height
                 }
-                send(address, u, rows, height)
+                send(address, u, rows, height, dots)
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -1031,20 +1042,11 @@ class Printer private constructor(private val app: Context) {
         setDefault(default)
     }
 
-    private fun rowsOf(path: String): Pair<ByteArray, Int> {
-        val decoded = BitmapFactory.decodeFile(path) ?: throw PrinterException("the fax's picture is missing")
-        val bitmap = if (decoded.width == PrinterRaster.WIDTH) decoded else {
-            val h = maxOf(1, decoded.height * PrinterRaster.WIDTH / decoded.width)
-            Bitmap.createScaledBitmap(decoded, PrinterRaster.WIDTH, h, false)
-        }
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return PrinterRaster.pack(pixels, bitmap.width, bitmap.height) to bitmap.height
-    }
+    /** The dots a row of [address]'s jobs: see [SavedPrinter.printDots]. */
+    private fun printDots(address: String): Int = printer(address)?.printDots ?: PrinterRaster.WIDTH
 
-    /** A test sheet: what the printer is and how it is reached, and solid, striped and fine patterns. */
-    private fun testSheet(machine: String?, p: SavedPrinter): Bitmap {
-        val w = PrinterRaster.WIDTH
+    /** A test sheet [w] dots wide: what the printer is and how it is reached, and solid, striped and fine patterns. */
+    private fun testSheet(machine: String?, p: SavedPrinter, w: Int = PrinterRaster.WIDTH): Bitmap {
         val h = 300
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

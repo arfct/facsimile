@@ -222,11 +222,12 @@ final class Composer {
         state = .sending
         do {
             let html = Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
-            var photos: [String] = []
+            var jpegs: [FaxSource.Photo] = []
             for image in content.images {
                 guard let jpeg = ImageScaler.jpeg(image) else { throw Sender.Failure.photoTooLarge }
-                photos.append("data:image/jpeg;base64,\(jpeg.base64EncodedString())")
+                jpegs.append(FaxSource.Photo(data: jpeg, type: "image/jpeg"))
             }
+            let photos = jpegs.map { "data:\($0.type);base64,\($0.data.base64EncodedString())" }
             let id = UUID().uuidString.lowercased()
             let now = Date()
             let from = Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle)
@@ -234,7 +235,8 @@ final class Composer {
             let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos,
                                                              dots: config.width, in: previews.window)
             let saved = try store.saveFax(id: id, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
-                                          ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now)
+                                          ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now,
+                                          source: FaxSource(transmission: transmission, photos: jpegs))
             Log.share.info("Drew \(id, privacy: .public) for MYSELF, \(saved.width)x\(saved.height)")
             if let phone {
                 phone.keep(saved)
