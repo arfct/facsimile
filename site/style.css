@@ -682,6 +682,14 @@ figure.wide .sheet.strip {
   font-weight: 700;
 }
 
+.table .note {
+  display: block;
+  margin-top: 4px;
+  max-width: 28em;
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+
 .plain {
   max-width: 40em;
   margin: 28px 0 0;
@@ -841,6 +849,51 @@ footer .copyright {
 
   .claims {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The printers table stacks: one block per printer, each value labelled. */
+  .table table {
+    min-width: 0;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: block;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--ink);
+  }
+
+  .table th,
+  .table td {
+    display: block;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .table tbody th {
+    margin-bottom: 6px;
+  }
+
+  .table td {
+    display: grid;
+    grid-template-columns: 9.5em minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    padding-top: 3px;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .table .note {
+    grid-column: 2;
   }
 
   .sheet::before {
