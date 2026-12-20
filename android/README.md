@@ -174,7 +174,13 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   default machine's width (`PreviewDots.kt`): the default printer's print
   dots, 576 for an NT-861, a TM-m30III or an M02 Pro, 384 for a cat printer;
   ON SCREEN, or no printer, the machine's own 384. The width is taken when the
-  sheet opens. The fields are edited where they print: RE on the form's RE row, the message in the
+  sheet opens. The sheet, its photos and the large photo are drawn at a whole
+  number of screen pixels per dot, the largest that fits, centred on a whole
+  pixel, without smoothing (`DotScale.fit`, `DotLayout.kt`), so the paper is
+  narrower than the screen where the dots do not divide it: on a 1080 px phone
+  576 dots are 576 px wide (1 px a dot) and 384 dots 768 px (2 px a dot). The
+  fields laid over the form scale with it. Only a screen narrower than the
+  dots scales the sheet down to fit. The fields are edited where they print: RE on the form's RE row, the message in the
   form's message slot, the check boxes ticked by a tap (sent as
   `data-checks`), and a tap where the recipient prints opens TO. The renderer
   page reports where those slots are (`SheetFields.PROBE`), and the sheet is
