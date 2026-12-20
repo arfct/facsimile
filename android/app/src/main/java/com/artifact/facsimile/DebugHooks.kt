@@ -65,7 +65,7 @@ import org.json.JSONObject
  *                          the next page, as if held mid-swipe
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
  *     compose_preview=n    and with photo n (from 1) open large, on its method's page
- *     compose_dither=name  the sample photos' dither method (atkinson, dbs, halftone, von-b, …; default atkinson)
+ *     compose_dither=name  the sample photos' dither method (atkinson, dbs, halftone, von-b, …; default von-b)
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
  *     compose_ratio=1:1    the sample photos' crop ratio (original, 1:1, 4:3, 3:4, 16:9, 9:16), centred

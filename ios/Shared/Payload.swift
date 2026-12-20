@@ -13,7 +13,7 @@ import Foundation
 /// Text is escaped. Blank lines split paragraphs; a single line break is a
 /// `<br>`. A link goes in as text, since a payload may hold no URL attribute.
 enum Payload {
-    /// `photoCount` photos, each in the default style (Atkinson, levels off).
+    /// `photoCount` photos, each in the default style (Von B, options off).
     static func html(form: FaxForm, re: String?, message: String?, photoCount: Int) -> String {
         html(form: form, re: re, message: message, photos: Array(repeating: PhotoStyle(), count: max(0, photoCount)))
     }

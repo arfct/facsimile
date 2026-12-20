@@ -72,10 +72,10 @@ class DitherTest {
 
     @Test
     fun methodsInTheRenderersOrder() {
-        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold", "von-b"), Dither.Method.entries.map { it.wire })
-        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD", "VON B"), Dither.Method.entries.map { it.label })
-        assertEquals(Dither.Method.ATKINSON, Dither.Choice().method)
-        assertEquals(Dither.Choice(Dither.Method.ATKINSON, levels = false, contrast = false), Dither.Choice())
+        assertEquals(listOf("von-b", "atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"), Dither.Method.entries.map { it.wire })
+        assertEquals(listOf("VON B", "ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"), Dither.Method.entries.map { it.label })
+        assertEquals(Dither.Method.VON_B, Dither.Choice().method)
+        assertEquals(Dither.Choice(Dither.Method.VON_B, levels = false, contrast = false), Dither.Choice())
     }
 
     @Test

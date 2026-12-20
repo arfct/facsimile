@@ -336,7 +336,7 @@ enum DebugHooks {
                 Log.debug.error("FACSIMILE_COMPOSE_PHOTO_FILE: no image at \(path, privacy: .public)")
             }
         }
-        let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? .atkinson
+        let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? PhotoStyle().method
         let style = PhotoStyle(method: method, levels: env["FACSIMILE_COMPOSE_LEVELS"] == "1",
                                contrast: env["FACSIMILE_COMPOSE_CONTRAST"] == "1")
         for i in content.photos.indices { content.photos[i].style = style }
