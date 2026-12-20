@@ -60,6 +60,13 @@ enum PrinterBook {
         list.filter { $0.enabled || $0.id == defaultMachine }
     }
 
+    /// The default printer and the dots a row it prints, as the FAX sheet's
+    /// previews are drawn (`PreviewDots`); nil for ON SCREEN.
+    static func defaultPrinter(_ list: [PrinterChoice], _ defaultMachine: UUID?) -> DefaultPrinter? {
+        guard let id = defaultMachine, let p = list.first(where: { $0.id == id }) else { return nil }
+        return DefaultPrinter(id: id, dots: p.printDots)
+    }
+
     static func remove(_ list: [PrinterChoice], _ id: UUID) -> [PrinterChoice] { list.filter { $0.id != id } }
 
     /// The one saved printer becomes the list, on; the faxes marked unprinted wait for it.

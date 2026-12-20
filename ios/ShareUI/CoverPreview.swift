@@ -152,11 +152,15 @@ final class CoverPreviews {
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
 
-    static let dots = 384
+    /// The dots across every page and photo: the default machine's width,
+    /// taken when the sheet opens (`PreviewDots`).
+    let dots: Int
     /// How many pages either side of the one shown are drawn ahead.
     static let reach = 1
 
-    init() {}
+    init(dots: Int = 384) {
+        self.dots = dots
+    }
 
     /// The forms within reach of `current`, `current` first.
     static func near(_ current: FaxForm) -> [FaxForm] {
@@ -206,7 +210,7 @@ final class CoverPreviews {
         }
         do {
             let result = try await FaxRenderer.shared.render(
-                transmission: input.transmission(form: form, date: date), photos: [], dots: Self.dots,
+                transmission: input.transmission(form: form, date: date), photos: [], dots: dots,
                 in: window, fields: true)
             drawnFrom[form] = input
             guard let fields = result.fields else {
@@ -230,9 +234,9 @@ final class CoverPreviews {
         if let done = dithered[key] { return done }
         guard !dithering.contains(key) else { return nil }
         dithering.insert(key)
-        let source = photo.image, style = photo.style
+        let source = photo.image, style = photo.style, width = dots
         Task { [weak self] in
-            let image = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style) }.value
+            let image = await Task.detached(priority: .userInitiated) { Dither.image(source, style: style, width: width) }.value
             guard let self else { return }
             self.dithering.remove(key)
             if let image { self.dithered[key] = image }

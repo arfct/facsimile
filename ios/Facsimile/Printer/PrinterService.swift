@@ -264,9 +264,10 @@ final class PrinterService: NSObject {
     @ObservationIgnored var cutShort: Set<UUID> = []
     /// Each network printer's jobs, one after another.
     @ObservationIgnored private var netQueues: [UUID: Task<Void, Never>] = [:]
-    /// Called with the list whenever it is saved: the app copies it to the
-    /// app group for the share extension's MYSELF list.
-    @ObservationIgnored var onListChange: (([PrinterChoice]) -> Void)?
+    /// Called with the list and the default whenever either is saved: the
+    /// app copies them to the app group for the share extension's MYSELF
+    /// list and the FAX sheet's preview width.
+    @ObservationIgnored var onListChange: (([PrinterChoice], UUID?) -> Void)?
 
     /// How much of each printer's last job reached it: nothing until the
     /// first byte of the job goes, all once the last has.
@@ -343,6 +344,7 @@ final class PrinterService: NSObject {
         }
         defaultMachine = id
         defaults.set(PrinterBook.encodeDefault(id), forKey: PrinterBook.defaultKey)
+        onListChange?(printers, defaultMachine)
         log.info("Default machine: \(id.flatMap { self.printer($0)?.name } ?? "ON SCREEN", privacy: .public)")
     }
 
@@ -373,7 +375,7 @@ final class PrinterService: NSObject {
 
     private func save() {
         if let data = PrinterBook.encode(printers) { defaults.set(data, forKey: PrinterBook.key) }
-        onListChange?(printers)
+        onListChange?(printers, defaultMachine)
     }
 
     func update(_ id: UUID, _ change: (inout PrinterChoice) -> Void) {

@@ -116,9 +116,13 @@ struct DitherTests {
             UIColor.gray.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 576, height: 432))
         }
-        let preview = try #require(Dither.image(photo, style: PhotoStyle()))
+        // ON SCREEN or a 384-dot printer, and a 576-dot printer.
+        let preview = try #require(Dither.image(photo, style: PhotoStyle(), width: 384))
         #expect(preview.cgImage?.width == 384)
         #expect(preview.cgImage?.height == 288)
+        let wide = try #require(Dither.image(photo, style: PhotoStyle(), width: 576))
+        #expect(wide.cgImage?.width == 576)
+        #expect(wide.cgImage?.height == 432)
     }
 
     /// DBS on a photo at the preview's size is quick enough to swipe to.

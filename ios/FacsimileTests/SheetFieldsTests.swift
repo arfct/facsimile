@@ -138,7 +138,8 @@ struct SheetFieldsTests {
 
     @Test func photoPrintsAtThePreviewsWidth() {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { _ in }
-        #expect(SheetPhoto.size(of: image) == CGSize(width: 384, height: 256))
+        #expect(SheetPhoto.size(of: image, width: 384) == CGSize(width: 384, height: 256))
+        #expect(SheetPhoto.size(of: image, width: 576) == CGSize(width: 576, height: 384))
     }
 
     /// What another app shared is the message to start with, and can be typed over.

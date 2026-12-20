@@ -96,7 +96,7 @@ final class Composer {
         self.phone = phone
         self.config = store.loadConfig()
         self.recipient = recipient ?? store.recentRecipients().first
-        self.previews = CoverPreviews()
+        self.previews = CoverPreviews(dots: store.previewDots())
         self.typed = content.message
         #if DEBUG
         // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
@@ -367,7 +367,7 @@ struct ComposeView: View {
                     // A self send prints the content alone: one bare sheet, no forms.
                     GeometryReader { geo in
                         SheetPage(composer: composer, previews: composer.previews, form: .none,
-                                  sheet: CoverSheet(bare: CoverPreviews.dots),
+                                  sheet: CoverSheet(bare: composer.previews.dots),
                                   paperWidth: SheetPage.paperWidth(in: geo.size.width),
                                   focus: $focus, onTo: { picking = true }, onOpenPhoto: open, onCropPhoto: crop)
                     }
@@ -427,7 +427,7 @@ struct ComposeView: View {
                 }
             }
             .sheet(item: $previewing) { item in
-                PhotoPreview(item: item, onChange: { composer.setStyle($0, of: item.photo.id) },
+                PhotoPreview(item: item, dots: composer.previews.dots, onChange: { composer.setStyle($0, of: item.photo.id) },
                              onCrop: { composer.setCrop($0, of: item.photo.id) })
             }
             .background {
@@ -572,6 +572,8 @@ struct PhotoPreview: View {
     }
 
     let item: Item
+    /// The dots across, as the sheet's previews (`CoverPreviews.dots`).
+    let dots: Int
     /// Called with the photo's new style on every swipe and toggle.
     let onChange: (PhotoStyle) -> Void
     /// Called with the crop kept by the crop screen's DONE; returns the photo
@@ -588,9 +590,10 @@ struct PhotoPreview: View {
     /// Each method and set of options, dithered once.
     @State private var cache: [PhotoStyle: UIImage] = [:]
 
-    init(item: Item, onChange: @escaping (PhotoStyle) -> Void,
+    init(item: Item, dots: Int, onChange: @escaping (PhotoStyle) -> Void,
          onCrop: @escaping (PhotoCrop) -> SharedContent.Photo? = { _ in nil }) {
         self.item = item
+        self.dots = dots
         self.onChange = onChange
         self.onCrop = onCrop
         _photo = State(initialValue: item.photo)
@@ -653,8 +656,8 @@ struct PhotoPreview: View {
         .task(id: photo.crop) {
             luminance = nil
             cache = [:]
-            let source = photo.image
-            luminance = await Task.detached(priority: .userInitiated) { Dither.luminance(source) }.value
+            let source = photo.image, width = dots
+            luminance = await Task.detached(priority: .userInitiated) { Dither.luminance(source, width: width) }.value
         }
     }
 

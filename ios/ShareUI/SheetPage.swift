@@ -204,10 +204,11 @@ struct SheetPage: View {
         let fields = sheet?.fields
         // A sheet with no form prints the RE line as the message's heading.
         let heading = fields?.re == nil && (form == .none || composer.isSelf)
-        let gap = SheetFields.photoGap * (fields?.width ?? 384) / 384 * s
+        let width = fields?.width ?? Double(previews.dots)
+        let gap = SheetFields.photoGap * width / 384 * s
         return VStack(alignment: .leading, spacing: gap) {
             if heading {
-                reField(SheetFields.headingStyle.scaled(by: (fields?.width ?? 384) / 384), scale: s)
+                reField(SheetFields.headingStyle.scaled(by: width / 384), scale: s)
             }
             SheetText(placeholder: "MESSAGE", text: $composer.typed, style: message.style, scale: s, multiline: true)
                 .focused(focus, equals: .message(form))
@@ -216,7 +217,7 @@ struct SheetPage: View {
                 .clipped()
             ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
                 // A photo prints the sheet's full width, outside the message's indent.
-                SheetPhoto(photo: photo, index: index, dots: previews.dots(of: photo), scale: s,
+                SheetPhoto(photo: photo, index: index, dots: previews.dots(of: photo), width: Int(width.rounded()), scale: s,
                            onOpen: { onOpenPhoto(index, photo) }, onCrop: { onCropPhoto(index, photo) },
                            onRemove: { composer.removePhoto(at: index) })
                     .padding(.leading, -message.box.x * s)
@@ -345,6 +346,8 @@ struct SheetPhoto: View {
     let photo: SharedContent.Photo
     let index: Int
     let dots: UIImage?
+    /// The sheet's width in dots: the photo's printed width.
+    let width: Int
     let scale: CGFloat
     let onOpen: () -> Void
     let onCrop: () -> Void
@@ -356,14 +359,14 @@ struct SheetPhoto: View {
         return ([style.method.displayName] + options).joined(separator: ", ")
     }
 
-    /// The photo's printed size in dots: `Dither.previewDots` wide, the whole sheet.
-    static func size(of image: UIImage, width: Int = Dither.previewDots) -> CGSize {
+    /// The photo's printed size in dots: `width` wide, the whole sheet.
+    static func size(of image: UIImage, width: Int) -> CGSize {
         let w = max(1, image.size.width)
         return CGSize(width: CGFloat(width), height: max(1, (image.size.height * CGFloat(width) / w).rounded()))
     }
 
     var body: some View {
-        let size = dots.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) } ?? Self.size(of: photo.image)
+        let size = dots.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) } ?? Self.size(of: photo.image, width: width)
         Button(action: onOpen) {
             Group {
                 if let dots {
