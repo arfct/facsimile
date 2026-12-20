@@ -446,7 +446,7 @@ fun ComposeSheet(
 /**
  * One photo full width, dithered at the dots it prints at, each dot sharp.
  * Swiping sideways goes through the methods; the page shown is the photo's
- * method. AUTO LEVELS, HIGH CONTRAST and STANDARD MODE under it apply to
+ * method. AUTO LEVELS and HIGH CONTRAST under it apply to
  * this photo, on every page.
  */
 @Composable
@@ -497,7 +497,6 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, o
             val d = photo.dither
             OptionSwitch("AUTO LEVELS", d.levels) { onChoice(d.copy(levels = it)) }
             OptionSwitch("HIGH CONTRAST", d.contrast) { onChoice(d.copy(contrast = it)) }
-            OptionSwitch("STANDARD MODE", d.standard) { onChoice(d.copy(standard = it)) }
         }
     }
 }

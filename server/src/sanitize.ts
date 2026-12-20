@@ -5,7 +5,7 @@
 // data-form and data-checks on the first article, class names from the
 // published list, img src of the form photo:N with N below the photo count,
 // and on an img, data-dither naming a method in the list and the empty flags
-// data-levels, data-contrast and data-standard.
+// data-levels and data-contrast.
 // Comments, doctypes and processing instructions are removed.
 //
 // The renderer filters again with DOMParser and rebuilds the nodes it keeps,
@@ -20,7 +20,7 @@ const NAME = new RegExp(allow.namePattern);
 const PHOTO = new RegExp(allow.photoPattern);
 const DITHER = new Set(allow.dither);
 // A photo's dithering options, each present or absent.
-const FLAGS = ["data-levels", "data-contrast", "data-standard"];
+const FLAGS = ["data-levels", "data-contrast"];
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 export const MAX_BYTES = allow.maxBytes;

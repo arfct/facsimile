@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -337,6 +339,7 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val density = LocalDensity.current
+            val sheetWidth = maxWidth
             // Screen pixels per dot.
             val s = with(density) { maxWidth.toPx() } / fields.width.toFloat()
             fun dp(dots: Double): Dp = with(density) { (dots * s).roundToInt().toDp() }
@@ -366,7 +369,14 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                         }
                         edit.photos.forEachIndexed { index, photo ->
                             Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
-                            SheetPhoto(photo, index, slot.w.roundToInt(), edit, reveal = active && index == edit.photos.lastIndex)
+                            // A photo prints the sheet's full width, outside the message's indent.
+                            val fullPx = with(density) { sheetWidth.roundToPx() }
+                            val indentPx = with(density) { dp(slot.x).roundToPx() }
+                            SheetPhoto(photo, index, fields.width.roundToInt(), edit, reveal = active && index == edit.photos.lastIndex,
+                                modifier = Modifier.layout { measurable, constraints ->
+                                    val placeable = measurable.measure(Constraints(minWidth = fullPx, maxWidth = fullPx, minHeight = 0, maxHeight = Constraints.Infinity))
+                                    layout(constraints.maxWidth, placeable.height) { placeable.place(-indentPx, 0) }
+                                })
                         }
                         if (edit.photos.isNotEmpty()) Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
                         note?.let { Text(it, color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp)) }
@@ -522,14 +532,14 @@ private fun InlineField(
 }
 
 /**
- * An attached photo where it prints: under the message, the message's width,
+ * An attached photo where it prints: under the message, the sheet's full width,
  * dithered at [dots] by its chosen method, each dot sharp. A tap opens it
  * large; a long press opens its menu, which removes it. A photo just added
  * scrolls into view.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetEdit, reveal: Boolean) {
+private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetEdit, reveal: Boolean, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     val dithered by produceState<ImageBitmap?>(null, photo.image, photo.dither, dots) {
         value = edit.dithers.get(photo.image, photo.dither, dots)
@@ -542,7 +552,7 @@ private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetE
         }
     }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(photo.image.width.toFloat() / maxOf(1, photo.image.height))
+        modifier.fillMaxWidth().aspectRatio(photo.image.width.toFloat() / maxOf(1, photo.image.height))
             .bringIntoViewRequester(requester)
             .combinedClickable(enabled = edit.enabled, onClick = { edit.onPhoto(index) }, onLongClick = { menu = true })
             .semantics { contentDescription = "PHOTO ${index + 1}, ${photo.dither.method.label}" },

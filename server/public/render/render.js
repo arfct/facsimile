@@ -73,7 +73,7 @@
           el.setAttribute("data-photo", m[1]);
           const dither = node.getAttribute("data-dither");
           if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
-          for (const flag of ["data-levels", "data-contrast", "data-standard"]) {
+          for (const flag of ["data-levels", "data-contrast"]) {
             if (node.hasAttribute(flag)) el.setAttribute(flag, "");
           }
         } else {
@@ -581,7 +581,7 @@
 
   // A photo in 1-bit at the machine's own dots, dithered by the method the
   // sender chose (dither.js), Atkinson when none is named.
-  async function drawPhoto(el, url, width) {
+  async function drawPhoto(el, url, width, sheet) {
     const img = await loadImage(url);
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round((img.naturalHeight * w) / img.naturalWidth));
@@ -600,7 +600,6 @@
     const dots = window.facsimileDither.dither(lum, w, h, method, {
       levels: el.hasAttribute("data-levels"),
       contrast: el.hasAttribute("data-contrast"),
-      standard: el.hasAttribute("data-standard"),
     });
     for (let i = 0; i < w * h; i++) {
       d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = dots[i] ? 0 : 255;
@@ -612,6 +611,13 @@
     c.style.width = `${w}px`;
     c.style.height = `${h}px`;
     el.replaceWith(c);
+    // Full width: the photo spans the sheet edge to edge, whatever the form
+    // nests the message in. Measured with no margin, then pulled left by
+    // however far its box sits from the sheet's left edge.
+    if (sheet) {
+      const inset = c.getBoundingClientRect().left - sheet.getBoundingClientRect().left;
+      c.style.marginLeft = `${-inset}px`;
+    }
   }
 
   // ---------------------------------------------------------------- render
@@ -695,14 +701,12 @@
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
     let qr = null;
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
-    const live = sheet.clientWidth - Number.parseFloat(getComputedStyle(sheet).paddingLeft) * 2;
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
-      // A photo is the message's width, which is less than the live width
-      // where the message starts at content x or sits in a cell.
-      const width = Math.min(live, img.closest(".message")?.clientWidth || live);
+      // A photo is as wide as the sheet: one dot of the photo per dot of the
+      // machine, edge to edge, outside the sheet's side padding.
       try {
-        await drawPhoto(img, url, width);
+        await drawPhoto(img, url, dots, sheet);
       } catch {
         img.remove();
       }

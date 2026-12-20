@@ -16,27 +16,27 @@ struct PayloadTests {
         #expect(html.hasPrefix("<article>\n"))
         #expect(!html.contains("<h1>"))
         #expect(html.contains("<p>one</p>\n<p>two</p>"))
-        #expect(html.contains("<img src=\"photo:0\" data-dither=\"dbs\">\n<img src=\"photo:1\" data-dither=\"dbs\">"))
+        #expect(html.contains("<img src=\"photo:0\" data-dither=\"atkinson\">\n<img src=\"photo:1\" data-dither=\"atkinson\">"))
         #expect(html.hasSuffix("</article>"))
     }
 
-    /// Each photo names its method, then data-levels, data-contrast and
-    /// data-standard, in that order, for each option on.
+    /// Each photo names its method, then data-levels and data-contrast, in
+    /// that order, for each option on.
     @Test func photosCarryTheirDithering() {
         let html = Payload.html(form: .none, re: nil, message: nil, photos: [
             PhotoStyle(method: .halftone, levels: true),
             PhotoStyle(),
             PhotoStyle(method: .floydSteinberg, levels: false),
-            PhotoStyle(method: .dbs, levels: true, contrast: true, standard: true),
-            PhotoStyle(method: .bayer, standard: true),
+            PhotoStyle(method: .dbs, levels: true, contrast: true),
+            PhotoStyle(method: .bayer),
             PhotoStyle(method: .atkinson, contrast: true),
         ])
         let images = """
             <img src="photo:0" data-dither="halftone" data-levels>
-            <img src="photo:1" data-dither="dbs">
+            <img src="photo:1" data-dither="atkinson">
             <img src="photo:2" data-dither="floyd-steinberg">
-            <img src="photo:3" data-dither="dbs" data-levels data-contrast data-standard>
-            <img src="photo:4" data-dither="bayer" data-standard>
+            <img src="photo:3" data-dither="dbs" data-levels data-contrast>
+            <img src="photo:4" data-dither="bayer">
             <img src="photo:5" data-dither="atkinson" data-contrast>
             """
         #expect(html.contains(images))

@@ -77,15 +77,14 @@ function pack(dots, w, h) {
   return Buffer.from(bytes).toString("hex");
 }
 
-// Each method with no options, each option alone, and all three.
+// Each method with no options, each option alone, and both.
 const OPTIONS = [
-  { levels: false, contrast: false, standard: false },
-  { levels: true, contrast: false, standard: false },
-  { levels: false, contrast: true, standard: false },
-  { levels: false, contrast: false, standard: true },
-  { levels: true, contrast: true, standard: true },
+  { levels: false, contrast: false },
+  { levels: true, contrast: false },
+  { levels: false, contrast: true },
+  { levels: true, contrast: true },
 ];
-const name = (r) => [r.method, ...["levels", "contrast", "standard"].filter((k) => r[k])].join(" ");
+const name = (r) => [r.method, ...["levels", "contrast"].filter((k) => r[k])].join(" ");
 
 const cases = [];
 for (const input of inputs()) {

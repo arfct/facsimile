@@ -61,10 +61,9 @@ import org.json.JSONObject
  *                          the next page, as if held mid-swipe
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
  *     compose_preview=n    and with photo n (from 1) open large, on its method's page
- *     compose_dither=name  the sample photos' dither method (dbs, halftone, …; default dbs)
+ *     compose_dither=name  the sample photos' dither method (atkinson, dbs, halftone, …; default atkinson)
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
- *     compose_standard=1   the sample photos' STANDARD MODE on
  *     show=setup|compose|myself|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
  *                          (myself is the FAX sheet to MYSELF, on its device list)
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine;
@@ -90,7 +89,7 @@ object DebugHooks {
     var composePhotos: List<Bitmap> = emptyList()
         private set
 
-    /** The sample photos' dither method and options (`compose_dither`, `compose_levels`, `compose_contrast`, `compose_standard`). */
+    /** The sample photos' dither method and options (`compose_dither`, `compose_levels`, `compose_contrast`). */
     var composeDither: Dither.Choice = Dither.Choice()
         private set
 
@@ -168,7 +167,6 @@ object DebugHooks {
             Dither.Method.fromWire(e("compose_dither")) ?: Dither.Method.DEFAULT,
             levels = e("compose_levels") == "1",
             contrast = e("compose_contrast") == "1",
-            standard = e("compose_standard") == "1",
         )
         composePreview = e("compose_preview")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT

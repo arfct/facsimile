@@ -55,10 +55,9 @@ import WidgetKit
 ///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
 ///     FACSIMILE_COMPOSE_PHOTO_FILE=path  and with this image file first (a path on the Mac works
 ///                                  in the simulator)
-///     FACSIMILE_COMPOSE_DITHER=method  each attached photo's method (dbs, halftone, …)
+///     FACSIMILE_COMPOSE_DITHER=method  each attached photo's method (atkinson, halftone, …)
 ///     FACSIMILE_COMPOSE_LEVELS=1       and AUTO LEVELS on
 ///     FACSIMILE_COMPOSE_CONTRAST=1     and HIGH CONTRAST on
-///     FACSIMILE_COMPOSE_STANDARD=1     and STANDARD MODE on
 ///     FACSIMILE_COMPOSE_PREVIEW=1      the first photo's black and white preview opens
 @MainActor
 enum DebugHooks {
@@ -278,10 +277,9 @@ enum DebugHooks {
                 Log.debug.error("FACSIMILE_COMPOSE_PHOTO_FILE: no image at \(path, privacy: .public)")
             }
         }
-        let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? .dbs
+        let method = env["FACSIMILE_COMPOSE_DITHER"].flatMap(Dither.Method.init(rawValue:)) ?? .atkinson
         let style = PhotoStyle(method: method, levels: env["FACSIMILE_COMPOSE_LEVELS"] == "1",
-                               contrast: env["FACSIMILE_COMPOSE_CONTRAST"] == "1",
-                               standard: env["FACSIMILE_COMPOSE_STANDARD"] == "1")
+                               contrast: env["FACSIMILE_COMPOSE_CONTRAST"] == "1")
         for i in content.photos.indices { content.photos[i].style = style }
         return content
     }

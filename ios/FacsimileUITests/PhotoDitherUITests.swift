@@ -1,7 +1,7 @@
 import XCTest
 
-/// The photo preview's method picker: it opens on DBS, swipes through the
-/// methods in order, the three option switches turn on, and DONE leaves the
+/// The photo preview's method picker: it opens on ATKINSON, swipes through the
+/// methods in order, the two option switches turn on, and DONE leaves the
 /// page shown and the switches as the photo's style, which the thumbnail names. Uses the debug hooks'
 /// sample photo, so it needs nothing in the library.
 final class PhotoDitherUITests: XCTestCase {
@@ -18,10 +18,10 @@ final class PhotoDitherUITests: XCTestCase {
         app.launch()
 
         let label = { (name: String) in app.staticTexts["METHOD \(name)"] }
-        XCTAssertTrue(label("DBS").waitForExistence(timeout: 10), "the preview did not open on DBS")
+        XCTAssertTrue(label("ATKINSON").waitForExistence(timeout: 10), "the preview did not open on ATKINSON")
         // The preview's pager, not the cover pager on the sheet behind it.
         let pages = app.descendants(matching: .any)["METHODS"].firstMatch
-        for name in ["FLOYD–STEINBERG", "ATKINSON", "BAYER", "HALFTONE"] {
+        for name in ["DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"] {
             // A swipe that lands while the page is still dithering can be
             // dropped; the page name says whether it moved, so try again.
             for _ in 0..<3 where !label(name).waitForExistence(timeout: 3) {
@@ -34,7 +34,7 @@ final class PhotoDitherUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
 
-        for name in ["AUTO LEVELS", "HIGH CONTRAST", "STANDARD MODE"] {
+        for name in ["AUTO LEVELS", "HIGH CONTRAST"] {
             let toggle = app.switches[name]
             XCTAssertTrue(toggle.exists, "no \(name)")
             toggle.switches.firstMatch.tap()
@@ -51,6 +51,6 @@ final class PhotoDitherUITests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
         }
         XCTAssertTrue(thumb.exists, "DONE did not return to the FAX sheet")
-        XCTAssertEqual(thumb.value as? String, "HALFTONE, AUTO LEVELS, HIGH CONTRAST, STANDARD MODE")
+        XCTAssertEqual(thumb.value as? String, "HALFTONE, AUTO LEVELS, HIGH CONTRAST")
     }
 }
