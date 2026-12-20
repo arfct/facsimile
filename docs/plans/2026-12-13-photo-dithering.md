@@ -12,6 +12,7 @@ In the order the preview swipes through them. The first is the default for a new
 4. `bayer`: ordered dithering with the 8 × 8 Bayer matrix.
 5. `halftone`: a clustered-dot screen at 45°, two dots per 8 × 8 tile, 5.7 dots apart. On a 203 dpi head that is 36 lines per inch.
 6. `threshold`: black below mid-grey (luminance 128), with no dithering, for line art, text and other black-and-white images. Added 2026-12-19.
+7. `von-b` (Von B): direct binary search tuned for a thermal head. The eye is Näsänen's at 203 dpi and 30 cm. The error is scored on two models of the printer, square dots (0.8) and dots that darken each white edge-neighbour by 0.05 (0.2), against a photo sharpened by an unsharp mask (0.5, sigma 0.7) whose ends are eased so a few dots stay in near-white and a few holes in near-black. Floyd–Steinberg seeds it; six passes take toggles and swaps that cost up to a falling, hashed bar, then greedy passes run until nothing pays, searching again only near a change. It is the CPU port of the prototype in `tools/gpu-dither/` (first called Lattice) and was judged with `tools/dither-eval`. On Magritte a 576 × 800 photo takes 1.34 s in Node (best of seven), against 144 ms for DBS in the same run. At 50% grey it draws a maze of one-dot lines where DBS draws a checkerboard. Added 2026-12-20.
 
 The comparison sheets that led here, with the blue-noise and electrostatic methods that were left out, are at `https://magritte.blue-sun.ts.net/previewer/2026-12-13/facsimile-dithers/` (tailnet only).
 
@@ -38,7 +39,7 @@ Standard mode (half the rows, printed twice) was removed on 2026-12-19, and Atki
 
 ## One implementation, three copies
 
-`server/public/render/dither.js` is the reference. The apps port it for the preview: `ios/ShareUI/Dither.swift` and `android/app/src/main/java/com/artifact/facsimile/Dither.kt`. Given the same luminance, the three must give the same dots. `tools/dither-fixtures/dither.json` holds 72 cases (three inputs, six methods, four combinations of options), luminance in and dots out, written by `server/scripts/dither-fixtures.mjs`; `npm run check` and both apps' unit tests compare against it.
+`server/public/render/dither.js` is the reference. The apps port it for the preview: `ios/ShareUI/Dither.swift` and `android/app/src/main/java/com/artifact/facsimile/Dither.kt`. Given the same luminance, the three must give the same dots. `tools/dither-fixtures/dither.json` holds 84 cases (three inputs, seven methods, four combinations of options), luminance in and dots out, written by `server/scripts/dither-fixtures.mjs`; `npm run check` and both apps' unit tests compare against it.
 
 What can still differ is the scaling. Each platform scales the photo with its own drawing code, so the preview and the print can disagree by a dot here and there. Photos print the full width of the sheet, with no side padding, so the preview is 384 dots wide, a 384-dot machine's whole width; a wider machine dithers at its own width.
 
