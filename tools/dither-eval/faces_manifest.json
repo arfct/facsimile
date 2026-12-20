@@ -1,0 +1,27 @@
+{
+ "about": "Held-out portrait set for the low-resolution face tests. All files are on Wikimedia Commons under the licence given (checked against the file page's machine-readable licence at fetch time). Images are downloaded by fetch_faces.py into corpus/faces/ (git-ignored); only this list is committed. 'notes' is the curator's description (age band, skin tone, lighting) used to check the set is varied; it is not used by any metric.",
+ "faces": [
+  {"id": "gambia-elder", "title": "File:Elderly Gambian woman face portrait.jpg", "licence": "CC BY-SA 2.0", "notes": "elderly woman, dark skin, soft daylight, very tight crop"},
+  {"id": "wayuu-woman", "title": "File:Sad face of a Wayuu Woman.jpg", "licence": "CC0", "notes": "adult woman, medium-dark skin, outdoor shade"},
+  {"id": "girl-glasses", "title": "File:Happy Girl in Glasses Smiling.jpg", "licence": "CC BY 2.0", "notes": "young woman, light skin, glasses, high-key monochrome"},
+  {"id": "imagicity-girl", "title": "File:Smiling Girl (Imagicity 837).jpg", "licence": "CC BY-SA 3.0", "notes": "child, dark skin, outdoor, busy green background"},
+  {"id": "bangladesh-girl", "title": "File:Bangladeshi four years old girl smiling (01).jpg", "licence": "CC BY-SA 4.0", "notes": "child (4), medium skin, flash/indoor"},
+  {"id": "lao-girl-teeth", "title": "File:Smiling young girl with deciduous teeth.jpg", "licence": "CC BY-SA 4.0", "notes": "child, medium skin, golden-hour side light"},
+  {"id": "beach-girl", "title": "File:Young girl smiling at the beach her skin covered of sand.jpg", "licence": "CC BY-SA 4.0", "notes": "child, medium skin, hard sun"},
+  {"id": "laos-teen", "title": "File:Smiling girl in sunshine with blue shirt at golden hour in Si Phan Don Laos.jpg", "licence": "CC BY-SA 4.0", "notes": "teenager, medium skin, warm low sun"},
+  {"id": "obama", "title": "File:Official portrait of Barack Obama.jpg", "licence": "CC BY 3.0", "notes": "adult man, dark skin, studio, flags behind"},
+  {"id": "zhaparov", "title": "File:Official Photo of the President of the Kyrgyz Republic H.E. Mr. Sadyr Zhaparov.jpg", "licence": "CC BY-SA 4.0", "notes": "adult man, light-medium skin (Central Asian), studio, patterned flag"},
+  {"id": "rivera", "title": "File:Official Portrait of Vice Mayor Amos Rivera 2025.jpg", "licence": "Public domain", "notes": "young adult man, medium skin, glasses, studio"},
+  {"id": "russia-elder", "title": "File:Russia - elderly man in a gray sweater.jpg", "licence": "CC BY-SA 4.0", "notes": "elderly man, light skin, even indoor light, bald"},
+  {"id": "kaiowa-elder", "title": "File:Portrait of an elderly Guarani-Kaiowa woman - 2015 (22757770845).jpg", "licence": "CC BY 2.0", "notes": "elderly woman, medium-dark skin, low-key monochrome"},
+  {"id": "moco-elder", "title": "File:Sítio Povoado Mocó (8002843752).jpg", "licence": "CC BY 2.0", "notes": "elderly woman, medium skin, deep wrinkles, dark background"},
+  {"id": "lao-elder", "title": "File:Old lao woman gray hair.jpg", "licence": "CC BY-SA 4.0", "notes": "elderly woman, medium-dark skin, outdoor, teal wall"},
+  {"id": "don-puay-elder", "title": "File:Old woman of Don Puay white shirt grey hair wrinkled skin.jpg", "licence": "CC BY-SA 4.0", "notes": "elderly woman, light-medium skin, white hair, outdoor"},
+  {"id": "old-woman-closeup", "title": "File:Close-up portrait of an old woman.jpg", "licence": "CC0", "notes": "elderly woman, light skin, warm side light, tight crop"},
+  {"id": "baby-hat", "title": "File:Baby portrait 1-year-old.jpg", "licence": "CC BY-SA 3.0", "notes": "infant, light skin, outdoor, striped hat"},
+  {"id": "baby-dandan", "title": "File:Baby Dandan (Imagicity 80).jpg", "licence": "CC BY-SA 3.0", "notes": "infant, dark skin, monochrome"},
+  {"id": "peru-child", "title": "File:Portrait Peru 46 (cropped).jpg", "licence": "CC BY-SA 4.0", "notes": "child, medium skin, red hat shading the face"},
+  {"id": "pipe-man", "title": "File:Bearded man smoking pipe-3013924.jpg", "licence": "CC0", "notes": "elderly man, light skin, low-key side light, monochrome, pipe"},
+  {"id": "bearded-man", "title": "File:Bearded man with long hair-3052641.jpg", "licence": "CC0", "notes": "elderly man, light skin, monochrome, long beard covering the mouth"}
+ ]
+}
