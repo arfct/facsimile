@@ -48,7 +48,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import dev  # noqa: E402
-import dither as lattice  # noqa: E402
+import dither as von_b  # noqa: E402
 
 SRC = dev.DEV / "extremes"
 UA = {"User-Agent": "facsimile-dither-research/0.1 (https://github.com/arfct/facsimile)"}
@@ -87,7 +87,7 @@ def fetch() -> None:
 
 def texture(n: int, seed: int) -> np.ndarray:
     """Soft blobs, mean 0, peak 1: hashed noise blurred at sigma 4."""
-    a = torch.tensor(lattice.hash_noise(n + 32, n + 32, seed), dtype=torch.float64) - 0.5
+    a = torch.tensor(von_b.hash_noise(n + 32, n + 32, seed), dtype=torch.float64) - 0.5
     b = dev.blur(a, 4.0)[16:-16, 16:-16].numpy()
     b -= b.mean()
     return b / np.abs(b).max()
@@ -244,12 +244,12 @@ def main() -> None:
         groups.append(cur)
     runs = {m: (lambda lum, m=m: dev.baseline(m, lum)[0]) for m in ("atkinson", "dbs")}
     for g in groups:
-        params = lattice.Params()
+        params = von_b.Params()
         for kv in g[1:]:
             k, v = kv.split("=", 1)
             assert hasattr(params, k), k
             setattr(params, k, ast.literal_eval(v))
-        engine = lattice.Lattice(params)
+        engine = von_b.VonB(params)
         runs[g[0]] = lambda lum, e=engine: e.run(lum.astype(np.float32))
     names = sorted(p.stem for p in dev.DEV.glob("x-*.png")) + ["bath-384", "astronaut-576", "camera-384"]
     table = {m: {} for m in runs}

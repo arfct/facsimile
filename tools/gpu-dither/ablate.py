@@ -1,4 +1,4 @@
-"""Ablation: the same measures for several settings of Lattice, on the six
+"""Ablation: the same measures for several settings of Von B, on the six
 development photos and the three face frames (frames and close crops).
 
   uv run --with torch --with numpy --with pillow --with scikit-image \
@@ -29,7 +29,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import dev  # noqa: E402
-import dither as lattice  # noqa: E402
+import dither as von_b  # noqa: E402
 import faces  # noqa: E402
 
 PHOTOS = ["astronaut-576", "bath-384", "bath-576", "camera-384", "cat-384", "coffee-576"]
@@ -139,13 +139,13 @@ def main() -> None:
         for m in ("atkinson", "dbs"):
             table[m] = evaluate(lambda lum, boxes, m=m: dev.baseline(m, lum)[0])
     for g in groups:
-        params = lattice.Params()
+        params = von_b.Params()
         use_boxes = "+boxes" in g
         for kv in [a for a in g[1:] if a != "+boxes"]:
             k, v = kv.split("=", 1)
             assert hasattr(params, k), k
             setattr(params, k, ast.literal_eval(v))
-        engine = lattice.Lattice(params)
+        engine = von_b.VonB(params)
         table[g[0]] = evaluate(lambda lum, boxes: engine.run(lum.astype(np.float32), faces=boxes if use_boxes else None))
     keys = list(next(iter(table.values())))
     print(f"{'':22s}" + " ".join(f"{k:>9s}" for k in keys))

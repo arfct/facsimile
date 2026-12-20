@@ -1,5 +1,5 @@
-"""Development harness for Lattice: builds the dev images, runs the repo's
-Atkinson and DBS (through baseline.mjs, the shipped code) and Lattice, measures
+"""Development harness for Von B: builds the dev images, runs the repo's
+Atkinson and DBS (through baseline.mjs, the shipped code) and Von B, measures
 them, and writes side-by-side sheets.
 
     uv run --with torch --with numpy --with pillow --with scikit-image \
@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import dither as lattice  # noqa: E402
+import dither as von_b  # noqa: E402
 
 DEV = HERE / "dev"
 OUT = HERE / "out"
@@ -300,7 +300,7 @@ def main() -> None:
     OUT.mkdir(exist_ok=True)
     if not a.no_inputs:
         make_inputs()
-    engine = lattice.Lattice()
+    engine = von_b.VonB()
     engine.run(np.full((32, 32), 128, dtype=np.float32))
     table = {}
     for path in sorted(DEV.glob("*.png")):
@@ -311,12 +311,12 @@ def main() -> None:
         results, times = {}, {}
         for m in ("atkinson", "dbs"):
             results[m], times[m] = baseline(m, lum)
-        lattice.sync(engine.dev)
+        von_b.sync(engine.dev)
         t0 = time.perf_counter()
         stats = {}
-        results["lattice"] = engine.run(lum.astype(np.float32), stats)
-        lattice.sync(engine.dev)
-        times["lattice"] = 1000 * (time.perf_counter() - t0)
+        results["von-b"] = engine.run(lum.astype(np.float32), stats)
+        von_b.sync(engine.dev)
+        times["von-b"] = 1000 * (time.perf_counter() - t0)
         table[name] = {}
         for m, dots in results.items():
             row = measure(lum, dots)
@@ -324,12 +324,12 @@ def main() -> None:
                 row.update(texture(dots))
             row["ms"] = times[m]
             table[name][m] = row
-        table[name]["lattice"].update({f"opt_{k}": v for k, v in stats.items()})
+        table[name]["von-b"].update({f"opt_{k}": v for k, v in stats.items()})
         r = table[name]
         print(
-            f"{name:14s} {lum.shape[1]}x{lum.shape[0]}  lattice {times['lattice']:.0f} ms  "
+            f"{name:14s} {lum.shape[1]}x{lum.shape[0]}  von-b {times['von-b']:.0f} ms  "
             + "  ".join(
-                f"{k}: " + "/".join(f"{r[m][k]:.3f}" for m in ("atkinson", "dbs", "lattice"))
+                f"{k}: " + "/".join(f"{r[m][k]:.3f}" for m in ("atkinson", "dbs", "von-b"))
                 for k in ("hvs1.5_ideal", "hvs1.5_gain60", "tone_gain60", "ssim_gain60", "edge_corr_gain60")
             )
         )

@@ -7,9 +7,9 @@ Fetches ten public-domain portraits from Wikimedia Commons, finds each face on
 the full-size photo with YuNet (OpenCV Zoo, MIT licence), and builds three
 384-wide frames, dev/faces-24.png, faces-40.png and faces-64.png: the ten
 portraits tiled with the face 24, 40 and 64 dots wide. Then dithers each with
-Atkinson, DBS and Lattice, measures the face regions, and writes sheets.
+Atkinson, DBS and Von B, measures the face regions, and writes sheets.
 
-key=value pairs override Lattice's Params, for experiments.
+key=value pairs override Von B's Params, for experiments.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import dev  # noqa: E402
-import dither as lattice  # noqa: E402
+import dither as von_b  # noqa: E402
 
 SRC = dev.DEV / "portraits"
 UA = {"User-Agent": "facsimile-dither-research/0.1 (https://github.com/arfct/facsimile)"}
@@ -248,8 +248,8 @@ def mean_rows(rows: list) -> dict:
 
 def main() -> None:
     args = sys.argv[1:]
-    params = lattice.Params()
-    tag = "lattice"
+    params = von_b.Params()
+    tag = "von-b"
     for i, a in enumerate(args):
         if a == "--tag":
             tag = args[i + 1]
@@ -263,18 +263,18 @@ def main() -> None:
         fetch()
         make_inputs()
     truth = json.loads((dev.DEV / "faces.json").read_text())
-    engine = lattice.Lattice(params)
+    engine = von_b.VonB(params)
     engine.run(np.full((32, 32), 128, dtype=np.float32))
 
     def run_all(lum: np.ndarray, boxes: list) -> tuple[dict, int]:
-        """Every method on one image. Lattice twice: on the photo alone, and
+        """Every method on one image. Von B twice: on the photo alone, and
         with the boxes YuNet finds on this image, as dither.py would get."""
         res = {}
         if not quick:
             for m in ("atkinson", "dbs"):
                 res[m], _ = dev.baseline(m, lum)
         res[tag] = engine.run(lum.astype(np.float32))
-        found, _ = lattice.find_faces(lum, None, "auto")
+        found, _ = von_b.find_faces(lum, None, "auto")
         res[tag + "+faces"] = engine.run(lum.astype(np.float32), faces=found)
         hits = 0
         for b in boxes:

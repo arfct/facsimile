@@ -1,4 +1,4 @@
-"""Lattice: a multi-pass, data-parallel 1-bit halftone for thermal print heads.
+"""Von B: a multi-pass, data-parallel 1-bit halftone for thermal print heads.
 
     uv run --with torch --with numpy --with pillow python tools/gpu-dither/dither.py IN.png OUT.png
     uv run --with torch --with numpy --with pillow python tools/gpu-dither/dither.py --batch IN_DIR OUT_DIR
@@ -90,14 +90,14 @@ class Params:
     flow_pre: float = 0.7
     flow_rho: float = 1.5
     flow_knee: float = 0.1
-    # Feature lift (see Lattice.lift). face_lift applies inside face boxes,
+    # Feature lift (see VonB.lift). face_lift applies inside face boxes,
     # when the caller has them, for faces up to face_max dots wide.
     lift: float = 0.0
     lift_sigma: float = 3.0
     lift_knee: float = 0.05
     face_lift: float = 0.5
     face_max: float = 160.0
-    # The extremes (see Lattice.extremes). Where the photo is not pure paper
+    # The extremes (see VonB.extremes). Where the photo is not pure paper
     # white or solid black, the target is held between the tones of
     # floor_density dots and floor_density holes by a soft knee, with
     # triangular noise of peak `dither` under it.
@@ -286,7 +286,7 @@ def shift(v: torch.Tensor, dy: int, dx: int) -> torch.Tensor:
     return pad[..., n + dy : n + dy + h, n + dx : n + dx + w]
 
 
-class Lattice:
+class VonB:
     def __init__(self, params: Params | None = None, device: torch.device | None = None):
         self.p = params or Params()
         self.dev = device or pick_device()
@@ -333,7 +333,7 @@ class Lattice:
         densities are dithered as placed (no gain), then printed through the
         model. Returns the printed darkness of each density, rising."""
         n, side, cols = 33, 48, 6
-        ideal = Lattice(replace(self.p, gain=0.0, knee=False, dither=0.0), self.dev)
+        ideal = VonB(replace(self.p, gain=0.0, knee=False, dither=0.0), self.dev)
         img = np.zeros((side * cols, side * cols), dtype=np.float32)
         for i in range(n):
             y, x = divmod(i, cols)
@@ -770,7 +770,7 @@ def find_faces(lum: np.ndarray, src: Path | None, mode: str) -> tuple[list, str]
         return json.loads(Path(mode).read_text()), "file"
     if src is not None and src.with_suffix(".faces.json").exists():
         return json.loads(src.with_suffix(".faces.json").read_text()), "sidecar"
-    model = Path(os.environ.get("LATTICE_YUNET", YUNET))
+    model = Path(os.environ.get("VON_B_YUNET", YUNET))
     if not model.exists():
         return [], "none"
     try:
@@ -787,7 +787,7 @@ def find_faces(lum: np.ndarray, src: Path | None, mode: str) -> tuple[list, str]
     return boxes, "yunet"
 
 
-def dither_file(engine: Lattice, src: Path, dst: Path, face_mode: str = "auto") -> float:
+def dither_file(engine: VonB, src: Path, dst: Path, face_mode: str = "auto") -> float:
     lum = np.asarray(Image.open(src).convert("L"), dtype=np.float32)
     t0 = time.perf_counter()
     faces, origin = find_faces(lum, src, face_mode)
@@ -818,16 +818,16 @@ def main() -> None:
     params = Params()
     if a.gain is not None:
         params.gain = a.gain
-    # Development: LATTICE_SET="name=value;name=value" overrides parameters.
+    # Development: VON_B_SET="name=value;name=value" overrides parameters.
     import ast
     import os
 
-    for kv in filter(None, os.environ.get("LATTICE_SET", "").split(";")):
+    for kv in filter(None, os.environ.get("VON_B_SET", "").split(";")):
         k, v = kv.split("=", 1)
         assert hasattr(params, k), k
         setattr(params, k, ast.literal_eval(v))
     torch.manual_seed(0)
-    engine = Lattice(params, pick_device(a.device))
+    engine = VonB(params, pick_device(a.device))
     # One small run first, so the first image's time is not the GPU's start-up.
     engine.run(np.full((32, 32), 128, dtype=np.float32))
     if a.batch:

@@ -1,4 +1,4 @@
-# Lattice: a GPU halftone for thermal heads
+# Von B: a GPU halftone for thermal heads
 
 19 December 2026. Prototype: `tools/gpu-dither/dither.py`. Not wired into the renderer.
 
@@ -6,9 +6,9 @@
 
 This document was written for version 1 and revised on 20 December for version 11, the current `dither.py`. The sections from "The method as first written" to "Other things tried and dropped" describe version 1 and its measurements on my own six photos. They are kept as the record of why terms were added and then turned off. `tools/gpu-dither/ITERATIONS.md` has every step between.
 
-Lattice is a 1-bit halftone computed as whole-image passes with no raster order. On the dev half of the independent evaluator's corpus (12 photos, 9 faces), under the evaluator's pre-registered rule, version 11 is better than Atkinson on 20 of 20 photo metrics, each significant, and worse on none. Against the repo's DBS the rule returns "not proven": 11 of 20 better, with ideal-printer RMSE and edge F1 worse. The sealed half was not run.
+Von B is a 1-bit halftone computed as whole-image passes with no raster order. On the dev half of the independent evaluator's corpus (12 photos, 9 faces), under the evaluator's pre-registered rule, version 11 is better than Atkinson on 20 of 20 photo metrics, each significant, and worse on none. Against the repo's DBS the rule returns "not proven": 11 of 20 better, with ideal-printer RMSE and edge F1 worse. The sealed half was not run.
 
-| Dev split, mean of 12 photos | Lattice v11 | Atkinson | DBS |
+| Dev split, mean of 12 photos | Von B v11 | Atkinson | DBS |
 | --- | --- | --- | --- |
 | RMSE, Näsänen eye, ideal dots | 0.0188 | 0.0484 | 0.0163 |
 | RMSE, mild dot gain | 0.0384 | 0.0640 | 0.0555 |
@@ -35,16 +35,16 @@ Nothing was printed. Every figure is from a simulated dot.
 **Passes.**
 
 1. Seed. One pass: target density against a 64 x 64 void-and-cluster threshold table, tiled with each row and column of tiles shifted by a hashed amount.
-2. Anneal. 200 passes. Every pixel scores its toggle and its eight swaps as in version 1, plus `T * ln(u)`, `u` a hashed uniform number per pixel and pass. The lowest negative score in each 5 x 5 neighbourhood is applied. `T` falls linearly from 0.07 times the eye filter's autocorrelation at zero to zero. Reason: greedy descent from the seed stopped at a higher value of Lattice's own energy than the repo's DBS output had (0.02152 against 0.02106 RMS on `bath-576`, gain off). With annealing it reached 0.01911 at 300 passes.
+2. Anneal. 200 passes. Every pixel scores its toggle and its eight swaps as in version 1, plus `T * ln(u)`, `u` a hashed uniform number per pixel and pass. The lowest negative score in each 5 x 5 neighbourhood is applied. `T` falls linearly from 0.07 times the eye filter's autocorrelation at zero to zero. Reason: greedy descent from the seed stopped at a higher value of Von B's own energy than the repo's DBS output had (0.02152 against 0.02106 RMS on `bath-576`, gain off). With annealing it reached 0.01911 at 300 passes.
 3. Search. The greedy search of version 1, to convergence, at most 200 passes.
 
 **Cost.** Method only, MPS, GPU synchronised: 576 x 800 in 713 to 721 ms (four runs), 832 x 1156 in 1137 ms (one run). Two runs were byte-identical on five inputs, including all-white, all-black and 7 x 5.
 
 **Known costs of version 11.**
 
-- Midtones between 40 % and 60 % are a maze of one-dot horizontal and vertical lines. Version 10 (one printer at gain 0.025, 300 annealing passes) draws checkerboard patches joined by short lines, as DBS does, and scores SSIM 0.8761 and mild-gain RMSE 0.0324, both better than version 11, with strong-gain RMSE 0.1520, level with Atkinson. `LATTICE_SET="robust=();anneal_passes=300"` selects it.
+- Midtones between 40 % and 60 % are a maze of one-dot horizontal and vertical lines. Version 10 (one printer at gain 0.025, 300 annealing passes) draws checkerboard patches joined by short lines, as DBS does, and scores SSIM 0.8761 and mild-gain RMSE 0.0324, both better than version 11, with strong-gain RMSE 0.1520, level with Atkinson. `VON_B_SET="robust=();anneal_passes=300"` selects it.
 - My ramp script counts 49 tone reversals against 24 for DBS and 7 for Atkinson.
-- On the evaluator's synthetic shadow patches the mild-gain RMSE is 0.0255 against Atkinson's 0.0192 and DBS's 0.0216. Atkinson prints those patches solid and scores 0.00 on the texture correlation beside it, where Lattice scores 0.51.
+- On the evaluator's synthetic shadow patches the mild-gain RMSE is 0.0255 against Atkinson's 0.0192 and DBS's 0.0216. Atkinson prints those patches solid and scores 0.00 on the texture correlation beside it, where Von B scores 0.51.
 
 ## What exists
 
@@ -53,10 +53,10 @@ Every entry below is a paper I located on the web during this work. I read the P
 **Search against an eye model.**
 
 - Analoui and Allebach, "Model-based halftoning using direct binary search", SPIE 1666, 1992. https://ui.adsabs.harvard.edu/abs/1992SPIE.1666...96A/abstract. Toggle and swap trials against an eye-filtered squared error. The repo's `dbs` is this, seeded from Floyd-Steinberg, visited in raster order.
-- Lieberman and Allebach, "A dual interpretation for direct binary search and its implications for tone reproduction and texture quality", IEEE Trans. Image Processing 9(11), 2000. https://ieeexplore.ieee.org/document/877215. The cost of a trial move from the filter's autocorrelation. Lattice scores moves this way.
+- Lieberman and Allebach, "A dual interpretation for direct binary search and its implications for tone reproduction and texture quality", IEEE Trans. Image Processing 9(11), 2000. https://ieeexplore.ieee.org/document/877215. The cost of a trial move from the filter's autocorrelation. Von B scores moves this way.
 - Kim and Allebach, "Impact of HVS models on model-based halftoning", IEEE Trans. Image Processing 11(3), 2002. https://doi.org/10.1109/83.988959. Compares four eye models inside DBS. As summarised by Mao et al. below, Näsänen's gave the best halftones.
 - Näsänen, "Visibility of halftone dot textures", IEEE Trans. Systems, Man, and Cybernetics 14(6), 1984. https://doi.org/10.1109/TSMC.1984.6313320.
-- Mao, Sarkar, Ulichney and Allebach, "3D Halftoning", IS&T Electronic Imaging 2017. http://cv.ulichney.com/papers/2017-3D-halftoning-via-DBS.pdf. Gives the Näsänen filter in closed form with its constants and the taper at the cut-off. Lattice's eye filter is taken from here.
+- Mao, Sarkar, Ulichney and Allebach, "3D Halftoning", IS&T Electronic Imaging 2017. http://cv.ulichney.com/papers/2017-3D-halftoning-via-DBS.pdf. Gives the Näsänen filter in closed form with its constants and the taper at the cut-off. Von B's eye filter is taken from here.
 
 **Parallel and GPU search.**
 
@@ -65,7 +65,7 @@ Every entry below is a paper I located on the web during this work. I read the P
 - Zhang and Allebach, "Quad-interleaved Block Level Parallel Direct Binary Search Algorithm", IS&T Electronic Imaging 2016. https://dblp.org/rec/conf/clrimg/ZhangA16.
 - Luci, Wijaya and Babaei, "Differentiable Search Based Halftoning", Computer Graphics Forum 44(4), 2025. https://doi.org/10.1111/cgf.70173. The newest work I found. I read the listing only.
 
-These partition the image so that moves applied together do not interact. Lattice does not use a fixed partition: it picks the best move in each neighbourhood and checks the result.
+These partition the image so that moves applied together do not interact. Von B does not use a fixed partition: it picks the best move in each neighbourhood and checks the result.
 
 **Structure.**
 
@@ -84,13 +84,13 @@ These partition the image so that moves applied together do not interact. Lattic
 
 **Printer models.**
 
-- Pappas and Neuhoff, "Printer models and error diffusion", IEEE Trans. Image Processing 4(1), 1995. http://www.eecs.northwestern.edu/~pappas/papers/pappas_tip95.pdf. The circular dot-overlap model: a round dot larger than the pitch covers part of each neighbouring site. Lattice's print model is a form of this.
+- Pappas and Neuhoff, "Printer models and error diffusion", IEEE Trans. Image Processing 4(1), 1995. http://www.eecs.northwestern.edu/~pappas/papers/pappas_tip95.pdf. The circular dot-overlap model: a round dot larger than the pitch covers part of each neighbouring site. Von B's print model is a form of this.
 
 **Features and faces.**
 
 - Streit and Buchanan, "Importance Driven Halftoning", Computer Graphics Forum (Eurographics), 1998. https://diglib.eg.org/items/b89d7e85-657c-4c5d-bf37-788c244cd7bb. Ink is placed through a band-pass pyramid by an importance function, and line segments can replace dots as the mark. Read as an abstract.
-- Kang, Lee and Chui, "Coherent line drawing", NPAR 2007. https://doi.org/10.1145/1274871.1274878. A smoothed edge-tangent field, and a difference of Gaussians taken across the tangent and averaged along it. Lattice's contour filters are a fixed-direction form of this.
-- Winnemöller, Kyprianidis and Olsen, "XDoG: An eXtended difference-of-Gaussians compendium including advanced image stylization", Computers & Graphics 36(6), 2012. https://www.kyprianidis.com/p/cag2012/. A difference of Gaussians with a soft threshold gives black-and-white portraits whose features are solid shapes. Lattice's feature lift is the mild end of this.
+- Kang, Lee and Chui, "Coherent line drawing", NPAR 2007. https://doi.org/10.1145/1274871.1274878. A smoothed edge-tangent field, and a difference of Gaussians taken across the tangent and averaged along it. Von B's contour filters are a fixed-direction form of this.
+- Winnemöller, Kyprianidis and Olsen, "XDoG: An eXtended difference-of-Gaussians compendium including advanced image stylization", Computers & Graphics 36(6), 2012. https://www.kyprianidis.com/p/cag2012/. A difference of Gaussians with a soft threshold gives black-and-white portraits whose features are solid shapes. Von B's feature lift is the mild end of this.
 - Mould and Grant, "Stylized black and white images from photographs", NPAR 2008. http://dl.acm.org/doi/10.1145/1377980.1377991. Listing only.
 - Javid, Lord and Mould, "Graph-based Black and White Stylization", Computer Graphics Forum, 2026. https://onlinelibrary.wiley.com/doi/10.1111/cgf.70364. Stipples placed on an importance map, then labelled black or white by error diffusion on their graph. Abstract only.
 - Wu, Peng and Yu, "YuNet: A Tiny Millisecond-level Face Detector", Machine Intelligence Research 20(5), 2023. https://doi.org/10.1007/s11633-023-1423-y. Model file from OpenCV Zoo, https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet, MIT licence, 232589 bytes.
@@ -108,7 +108,7 @@ I did not use a learned method. It would add model weights to a web view, and it
 
 ## The method as first written (version 1)
 
-Lattice minimises one energy over the dots `b` (1 = black):
+Von B minimises one energy over the dots `b` (1 = black):
 
 ```
 E(b) = sum over views g, filters c, pixels x of
@@ -179,7 +179,7 @@ Face detection is outside those times. YuNet on the CPU, on a copy enlarged thre
 
 Before the contour filters and the lift the 576 x 800 image took 269 ms. On the six photos the mean time was 291 ms with the contour filters and 173 ms with them removed.
 
-On the thirteen development images the repo's methods, run in Node from `server/public/render/dither.js`, took 8 to 16 ms (Atkinson) and 49 to 231 ms (DBS). Lattice took 183 to 529 ms in the same run.
+On the thirteen development images the repo's methods, run in Node from `server/public/render/dither.js`, took 8 to 16 ms (Atkinson) and 49 to 231 ms (DBS). Von B took 183 to 529 ms in the same run.
 
 ## Measurements
 
@@ -197,9 +197,9 @@ The measuring filter is a Gaussian, not the Näsänen filter the method optimise
 
 ### Six photos, mean
 
-Lattice here runs without face boxes.
+Von B here runs without face boxes.
 
-| Measure | Dot | Atkinson | DBS | Lattice |
+| Measure | Dot | Atkinson | DBS | Von B |
 | --- | --- | --- | --- | --- |
 | Eye error % | ideal | 5.082 | 0.939 | 4.332 |
 | Eye error % | 0.60 | 7.229 | 7.187 | 4.037 |
@@ -216,19 +216,19 @@ Lattice here runs without face boxes.
 | Lone white dots % | | 0.815 | 1.851 | 1.457 |
 | Lone black dots % | | 1.633 | 1.905 | 2.236 |
 
-Per photo at radius 0.60: Lattice has lower eye error and tone error than both others on 6 of 6, and higher edge correlation than both on 6 of 6. Its SSIM is higher than Atkinson's on 4 of 6 and lower than DBS's on 6 of 6.
+Per photo at radius 0.60: Von B has lower eye error and tone error than both others on 6 of 6, and higher edge correlation than both on 6 of 6. Its SSIM is higher than Atkinson's on 4 of 6 and lower than DBS's on 6 of 6.
 
-At radius 0.72 Atkinson has the lower eye error and tone error on 4 of 6. Atkinson discards a quarter of its error, which lightens the image, and that happens to offset heavy gain. Lattice set for that gain was not measured.
+At radius 0.72 Atkinson has the lower eye error and tone error on 4 of 6. Atkinson discards a quarter of its error, which lightens the image, and that happens to offset heavy gain. Von B set for that gain was not measured.
 
 On the text and line-art image at radius 0.60, Atkinson has the lower eye error (2.612 against 2.949) and the higher SSIM (0.948 against 0.939). Edge correlation is 0.966 and 0.967.
 
-Lattice beats Atkinson when its gain setting is near the printer's. Before the contour filters and the lift were added, Lattice with `gain = 0` measured 7.757 % eye error at radius 0.60 against Atkinson's 7.229. That run was not repeated with the current parts.
+Von B beats Atkinson when its gain setting is near the printer's. Before the contour filters and the lift were added, Von B with `gain = 0` measured 7.757 % eye error at radius 0.60 against Atkinson's 7.229. That run was not repeated with the current parts.
 
 ### The parts, on the six photos at radius 0.60
 
 | Configuration | Eye error % | Tone error % | SSIM | Edge correlation | Faces found at 24 dots |
 | --- | --- | --- | --- | --- | --- |
-| Lattice | 4.037 | 3.134 | 0.794 | 0.787 | 9 of 9 |
+| Von B | 4.037 | 3.134 | 0.794 | 0.787 | 9 of 9 |
 | without contour filters | 4.078 | 3.267 | 0.809 | 0.794 | 7 of 9 |
 | without feature lift | 3.728 | 3.100 | 0.805 | 0.747 | 8 of 9 |
 | without either | 3.820 | 3.270 | 0.821 | 0.757 | 7 of 9 |
@@ -245,11 +245,11 @@ Measures, over the face boxes:
 - **Faces found**: the simulated print (radius 0.60, blurred at sigma 1 dot) is enlarged and given to YuNet. The count is the faces it finds.
 - **Landmark error**: mean distance of the five landmarks it reports from those found on the full-size photo, as % of face width, over the faces found.
 
-"Lattice + boxes" uses the boxes YuNet finds on the dithering input itself, as `dither.py` does. It found 9, 8 and 9 of the nine faces on the three frames, and 9, 9 and 9 on the close crops.
+"Von B + boxes" uses the boxes YuNet finds on the dithering input itself, as `dither.py` does. It found 9, 8 and 9 of the nine faces on the three frames, and 9, 9 and 9 on the close crops.
 
 In the 384-wide frames, at radius 0.60:
 
-| Face width | Measure | Atkinson | DBS | Lattice | Lattice + boxes |
+| Face width | Measure | Atkinson | DBS | Von B | Von B + boxes |
 | --- | --- | --- | --- | --- | --- |
 | 24 | Faces found | 7 of 9 | 6 of 9 | 9 of 9 | 9 of 9 |
 | 24 | Landmark error % | 7.361 | 10.104 | 8.049 | 7.828 |
@@ -263,7 +263,7 @@ In the 384-wide frames, at radius 0.60:
 
 As close crops:
 
-| Face width | Measure | Atkinson | DBS | Lattice | Lattice + boxes |
+| Face width | Measure | Atkinson | DBS | Von B | Von B + boxes |
 | --- | --- | --- | --- | --- | --- |
 | 24 | Faces found | 6 of 9 | 6 of 9 | 8 of 9 | 8 of 9 |
 | 24 | Landmark error % | 7.497 | 9.119 | 6.409 | 5.910 |
@@ -275,22 +275,22 @@ As close crops:
 | 64 | Landmark error % | 4.824 | 4.971 | 4.712 | 4.616 |
 | 64 | Feature correlation | 0.985 | 0.994 | 0.992 | 0.978 |
 
-What the tables support: at 24 dots a detector reads more Lattice faces than Atkinson or DBS faces. At 40 and 64 dots the three are within one face of each other. DBS has the highest feature correlation at every size, which is fidelity to the photo and is not the same thing as a legible face: DBS also has the fewest faces found at 24 dots. The face boxes lower feature correlation at every size and change the faces found by nothing, so the numbers give no reason to use them. The landmark errors are means over at most nine faces, and I draw nothing from them.
+What the tables support: at 24 dots a detector reads more Von B faces than Atkinson or DBS faces. At 40 and 64 dots the three are within one face of each other. DBS has the highest feature correlation at every size, which is fidelity to the photo and is not the same thing as a legible face: DBS also has the fewest faces found at 24 dots. The face boxes lower feature correlation at every size and change the faces found by nothing, so the numbers give no reason to use them. The landmark errors are means over at most nine faces, and I draw nothing from them.
 
-What I see in the enlarged sheets (`faces-24-closeup.png`, `faces-40-closeup.png`): at 24 dots Atkinson and DBS render eyes and mouths as a few scattered dots in a checkered field. Lattice renders eye sockets, brows and mouths as solid dark clusters with a clear outline of the face against the hair. With boxes the features are heavier and closer to a stencil, and on the darkest-skinned face at 24 dots the cheeks break into blotches. At 40 dots Lattice draws spectacle frames and jaw lines as continuous dot chains. This is my reading of screen enlargements, not of prints.
+What I see in the enlarged sheets (`faces-24-closeup.png`, `faces-40-closeup.png`): at 24 dots Atkinson and DBS render eyes and mouths as a few scattered dots in a checkered field. Von B renders eye sockets, brows and mouths as solid dark clusters with a clear outline of the face against the hair. With boxes the features are heavier and closer to a stencil, and on the darkest-skinned face at 24 dots the cheeks break into blotches. At 40 dots Von B draws spectacle frames and jaw lines as continuous dot chains. This is my reading of screen enlargements, not of prints.
 
 A contour-filter weight of 6 in place of 2 drew stripes in smooth skin. A feature lift of 1.0 in place of 0.5 raised the feature RMS error at 24 dots from 6.3 to 8.0 % and found the same 9 of 9.
 
 ### Flat patches
 
-| Measure | Atkinson | DBS | Lattice |
+| Measure | Atkinson | DBS | Von B |
 | --- | --- | --- | --- |
 | Anisotropy, mean | 0.412 | 0.486 | 0.071 |
 | Anisotropy, worst patch | 1.317 | 1.127 | 0.141 |
 | Low-frequency share, mean | 0.000 | 0.001 | 0.002 |
 | Low-frequency share, worst patch | 0.001 | 0.003 | 0.008 |
 
-Lattice's flat tints have no preferred direction. They have more low-frequency power than the other two, which is grain.
+Von B's flat tints have no preferred direction. They have more low-frequency power than the other two, which is grain.
 
 ### What the round structure term does
 

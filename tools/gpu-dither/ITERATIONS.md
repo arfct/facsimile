@@ -1,4 +1,4 @@
-# Lattice iterations
+# Von B iterations
 
 Each entry: the change, the numbers, the time. Until the judge's dev split
 exists the numbers are from my own scripts:
@@ -73,7 +73,7 @@ Time: 308 ms (was 413-435 ms with the contour filters).
 From here the numbers are the judge's: `tools/dither-eval/run.sh --split dev
 --quick --new "uv run --with torch --with numpy --with pillow python
 tools/gpu-dither/dither.py"`, 12 photos and 9 faces, means. One setting was
-changed per run through the `LATTICE_SET` environment variable. The raw output
+changed per run through the `VON_B_SET` environment variable. The raw output
 of each run is in the scratch directory as `judge-TAG.txt`; `out/judge-dev-v9.txt`
 and `out/judge-dev-v10.txt` are copies of two. I did not log the runs as I made
 them. The rows below are read back from those files, and the setting for each
@@ -131,19 +131,19 @@ v9 time: 305 ms for 576 x 800.
 
 ## 4. Why the search stopped short of DBS (23:14 to 23:18)
 
-With gain, sharpen, knee and conserve all off, Lattice minimises the same kind
+With gain, sharpen, knee and conserve all off, Von B minimises the same kind
 of energy as the repo's DBS, and scored worse than it on SSIM (0.8479 against
 0.8582). I measured my own energy (RMS of the eye-filtered error, Nasanen at
 30 cm) on three dev images for both outputs.
 
-| image | DBS output | Lattice search from its seed | Lattice search started from the DBS output |
+| image | DBS output | Von B search from its seed | Von B search started from the DBS output |
 |---|---|---|---|
 | bath-576 | 0.02106 | 0.02152 | 0.02032 |
 | camera-384 | 0.02129 | 0.02135 | 0.02065 |
 | coffee-576 | 0.02122 | 0.02158 | 0.02054 |
 
-DBS, which optimises a different filter, reached a lower value of Lattice's own
-energy than Lattice did. The search was stopping in a worse local minimum, and
+DBS, which optimises a different filter, reached a lower value of Von B's own
+energy than Von B did. The search was stopping in a worse local minimum, and
 the starting point decided where. Tried on the same three images:
 
 | change | bath-576 | time |
@@ -199,7 +199,7 @@ Findings.
   0.1521 (5 photos better, 7 worse at v10; it was 11 to 1). An annealed
   texture is more even, and even textures gain more ink under heavy dot gain.
   The judge still returns BETTER.
-- With gain compensation off (an150p) Lattice beats DBS on the ideal printer
+- With gain compensation off (an150p) Von B beats DBS on the ideal printer
   too (0.0146 against 0.0163, 12 of 12) and reaches edge F1 0.9605 against
   0.9637, but loses the strong-gain column to Atkinson on 11 of 12. The ideal
   column and the gain columns cannot both be won with one bitmap.
@@ -207,7 +207,7 @@ Findings.
 - 300 passes against 150: SSIM +0.0031, MS-SSIM +0.0006, own energy on
   bath-576 0.01932 to 0.01904, time 370 to 645 ms.
 - `sh`, the one extremes row the judge marks worse than DBS: on flat 94, 96
-  and 98 % patches the judge's mild model prints Lattice at 0.922, 0.938 and
+  and 98 % patches the judge's mild model prints Von B at 0.922, 0.938 and
   0.953 mean darkness. In that model a disc of radius 0.62 pitches does not
   fill the corners of its cell, so solid black prints below 1.0 and every hole
   moves the patch further from its target. Atkinson prints these patches
@@ -221,7 +221,7 @@ real. Two batch runs gave byte-identical files for five inputs (576 x 800,
 black all black.
 
 Checked by eye at 4x and 6x: bath-576 crop, Katherine Johnson face crop, ramp
-at light, middle and dark tones. Lattice's tints have no checkerboard patches
+at light, middle and dark tones. Von B's tints have no checkerboard patches
 of the kind DBS shows at 25 % and 75 %, and no worms.
 
 ## 6. Version 11: two-printer score (23:40 to 00:05), the current dither.py
@@ -261,7 +261,7 @@ Findings.
   either on paper.
 - My ramp script counts 49 tone reversals for v11 against 21 for v10 and 24
   for DBS (7 for Atkinson), and a largest drop of 0.761 % against 0.395 %.
-- v10 is one setting away: `LATTICE_SET="robust=();anneal_passes=300"`.
+- v10 is one setting away: `VON_B_SET="robust=();anneal_passes=300"`.
 
 v11 times, method only, MPS: 576 x 800 in 713 to 721 ms over four runs,
 832 x 1156 in 1137 ms, one run. Two batch runs gave byte-identical files for
