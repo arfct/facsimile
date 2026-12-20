@@ -48,6 +48,104 @@ class Machine private constructor(private val app: Context) {
 
     val needsSetup: Boolean get() = _config.value?.isRegistered != true
 
+    // Receipts: VIEWED and PRINTED for the senders (docs/plans/2026-12-20-viewed-printed.md)
+
+    private val receiptPrefs = app.getSharedPreferences("receipts", Context.MODE_PRIVATE)
+    private val outboxLock = Any()
+    private var outbox = ReceiptOutbox.decode(receiptPrefs.getString("outbox", null)).pruned()
+    /** The RECEIPTS setting (decision 9): on unless turned off. */
+    private val _receiptsOn = MutableStateFlow(receiptPrefs.getBoolean("on", true))
+    val receiptsOn: StateFlow<Boolean> = _receiptsOn.asStateFlow()
+    private var receiptJob: Job? = null
+    private val onScreen = HashSet<String>()
+    private var isActive = false
+    private val viewing = HashMap<String, Job>()
+
+    private fun changeReceipts(change: (ReceiptOutbox) -> ReceiptOutbox): Boolean = synchronized(outboxLock) {
+        val next = change(outbox)
+        if (next == outbox) return false
+        outbox = next
+        receiptPrefs.edit().putString("outbox", next.encode()).apply()
+        true
+    }
+
+    /** Off, what waits is dropped and nothing more is recorded. */
+    fun setReceipts(on: Boolean) {
+        receiptPrefs.edit().putBoolean("on", on).apply()
+        _receiptsOn.value = on
+        if (!on) changeReceipts { it.cleared() }
+    }
+
+    /** The print jobs changed (`Printer.changeJobs`): a job now printed or unconfirmed is PRINTED (decision 2). */
+    fun jobsChanged(before: PrintJobs, after: PrintJobs) {
+        val printed = ReceiptOutbox.newlyPrinted(before, after)
+        if (printed.isEmpty()) return
+        val on = _receiptsOn.value
+        if (changeReceipts { o -> printed.fold(o) { acc, id -> acc.record(id, ReceiptOutbox.Event.PRINTED, on) } }) sendReceipts()
+    }
+
+    /** The roll drew a received fax's sheet on screen, or scrolled it off. */
+    fun sheet(id: String, shown: Boolean) {
+        if (shown) onScreen.add(id) else onScreen.remove(id)
+        updateViewing()
+    }
+
+    /** The app came to the front or left it. In front, what waits is sent. */
+    fun setActive(active: Boolean) {
+        isActive = active
+        updateViewing()
+        if (active) {
+            changeReceipts { it.pruned() }
+            sendReceipts()
+        }
+    }
+
+    /** A sheet on screen with the app in front for a second is VIEWED (decision 3). */
+    private fun updateViewing() {
+        val watching = if (isActive) onScreen.toSet() else emptySet()
+        viewing.keys.filter { it !in watching }.forEach { viewing.remove(it)?.cancel() }
+        for (id in watching) if (id !in viewing) {
+            viewing[id] = scope.launch {
+                delay(1000)
+                viewing.remove(id)
+                if (isActive && id in onScreen &&
+                    changeReceipts { it.record(id, ReceiptOutbox.Event.VIEWED, _receiptsOn.value) }
+                ) sendReceipts()
+            }
+        }
+    }
+
+    private fun confirmedReceipt(tid: String) {
+        changeReceipts { it.confirmed(tid) }
+        sendReceipts()
+    }
+
+    /** Sends what waits, one at a time. A `204` or `404` is done; anything else waits for the next time. */
+    fun sendReceipts() {
+        if (receiptJob?.isActive == true) return
+        val config = _config.value?.takeIf { it.isRegistered } ?: return
+        if (synchronized(outboxLock) { outbox.sendable.isEmpty() }) return
+        val client = ApiClient(config.server, config.token)
+        receiptJob = scope.launch {
+            val failed = HashSet<ReceiptOutbox.Report>()
+            while (_receiptsOn.value) {
+                val report = synchronized(outboxLock) { outbox.sendable.firstOrNull { it !in failed } } ?: break
+                try {
+                    val kept = withContext(Dispatchers.IO) { client.postReceipt(report.transmission, report.event.wire) }
+                    logInfo(Tag.MACHINE, "Receipt ${report.event.wire} for ${report.transmission}: ${if (kept) "recorded" else "none"}")
+                    changeReceipts { it.answered(report) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(Tag.MACHINE, "Receipt for ${report.transmission} failed: ${e.message}")
+                    failed.add(report)
+                }
+            }
+        }
+    }
+
+    internal fun debugOutbox(): ReceiptOutbox = synchronized(outboxLock) { outbox }
+
     // Setup
 
     /** Checks what the sheet holds: the number (or address) made E.164, and the server. */
@@ -297,7 +395,7 @@ class Machine private constructor(private val app: Context) {
         logInfo(Tag.MACHINE, "Transmission ${t.id} ref ${t.ref ?: "-"}, ${t.photos} photos")
         if (store.contains(t.id)) {
             // Rendered before but the confirmation was lost: confirm again.
-            runCatching { client.confirmPrinted(t.id) }
+            if (runCatching { client.confirmPrinted(t.id) }.isSuccess) confirmedReceipt(t.id)
             logInfo(Tag.MACHINE, "Transmission ${t.id} already saved; confirmed printed again")
             return
         }
@@ -314,10 +412,13 @@ class Machine private constructor(private val app: Context) {
             logInfo(Tag.MACHINE, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
             // Queued for its printer before the server is told: a confirmation that fails does not
             // lose the print. The server offers the fax again and it is confirmed then.
+            // A MYSELF fax tells nobody (viewed-printed plan, decision 3).
+            if (!t.raw.optBoolean("self", false)) changeReceipts { it.receivedFax(t.id) }
             Printer.get(app).received(saved, now = false)
             try {
                 val status = client.confirmPrinted(t.id)
                 logInfo(Tag.MACHINE, "Confirmed ${t.id} printed: $status")
+                confirmedReceipt(t.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -422,7 +523,16 @@ class Machine private constructor(private val app: Context) {
         for (fax in _sent.value.filter { !it.isSettled }) {
             val next = SentStatus.expired(fax) ?: if (client != null && SentStatus.worthAsking(fax)) {
                 try {
-                    client.report(fax.id)?.let { SentStatus.applying(it, fax) } ?: SentStatus.applyingGone(fax)
+                    // Every transmission done: only the receipts say more.
+                    var got = fax
+                    var gone = fax.isDelivered
+                    if (!gone) {
+                        val report = client.report(fax.id)
+                        if (report != null) got = SentStatus.applying(report, fax) else gone = true
+                    }
+                    if (SentStatus.wantsReceipts(got, gone)) client.receipts(fax.id)?.let { got = SentStatus.applyingReceipts(it, got) }
+                    // Gone with no receipt (sent before receipts, or their 404): DELIVERED as before.
+                    if (gone) SentStatus.applyingGone(got) else got
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

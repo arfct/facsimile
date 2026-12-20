@@ -72,7 +72,8 @@ Made by the agent, open to change.
    machine (never delivered, someone else's, or older than 99 hours). The
    first time of each event is kept. A report that fails is retried when the
    app next comes to the front, until the 99 hours are up; pending reports
-   are kept in a small file beside the roll (`receipts.json`).
+   are kept in a small file beside the roll (`receipts.json`; on Android, the
+   `receipts` shared preferences).
 6. **The sender reads them with `GET /api/v1/faxes/{id}/receipts`**, any
    machine of the sending account, answered whether or not the fax itself
    still exists: `{ id, receipts: [{ to, delivered, viewed, printed }] }`,

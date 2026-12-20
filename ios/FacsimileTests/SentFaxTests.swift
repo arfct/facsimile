@@ -38,7 +38,9 @@ struct SentFaxTests {
         let list = store.listSent()
         #expect(list.count == 1)
         #expect(list[0].isRendered)
-        #expect(list[0].isSettled)
+        // DELIVERED: every transmission done, the receipts still to ask.
+        #expect(list[0].isDelivered)
+        #expect(!list[0].isSettled)
     }
 
     @Test func prunesOldestPastTheLimit() throws {
@@ -143,7 +145,7 @@ struct SentFaxTests {
 
     @Test func statusLabelsAreCapsAndFinality() {
         #expect(DeliveryStatus.allCases.allSatisfy { $0.label == $0.label.uppercased() })
-        #expect(DeliveryStatus.allCases.filter(\.isFinal) == [.unclaimed, .ok, .fail, .ended])
+        #expect(DeliveryStatus.allCases.filter(\.isFinal) == [.unclaimed, .ok, .viewed, .printed, .fail, .ended])
         #expect(SentRecipient(to: "~7k3m9qxa2f", name: nil, status: .ok).display == "~7K3M9QXA2F")
         #expect(SentRecipient(to: "+14155550188", name: "Dan", status: .ok).display == "DAN")
     }

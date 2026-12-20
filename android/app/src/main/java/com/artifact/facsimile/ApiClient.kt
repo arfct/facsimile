@@ -110,6 +110,12 @@ class ApiClient(server: String, private val token: String? = null) {
         return if (r.status == 404) null else r.text
     }
 
+    /** `GET /api/v1/faxes/{id}/receipts`: the body, or null for `404`. docs/plans/2026-12-20-viewed-printed.md. */
+    suspend fun receipts(faxId: String): String? {
+        val r = request("GET", "/api/v1/faxes/$faxId/receipts", null, null, auth = true, expect = setOf(200, 404), readTimeoutMs = 15_000)
+        return if (r.status == 404) null else r.text
+    }
+
     // Receiving
 
     /** A poll's transmission JSON (null for `204`) and this machine's handle from the `Facsimile-Handle` header. */
@@ -127,6 +133,12 @@ class ApiClient(server: String, private val token: String? = null) {
 
     suspend fun confirmPrinted(transmission: String): Int =
         request("POST", "/v1/transmissions/$transmission/printed", null, null, auth = true, expect = setOf(200, 204)).status
+
+    /** Tells the sender the fax was `viewed` or `printed`. False for `404`: no receipt for it here, ever. */
+    suspend fun postReceipt(transmission: String, event: String): Boolean {
+        val body = JSONObject().put("event", event)
+        return request("POST", "/v1/transmissions/$transmission/receipt", body.toString().toByteArray(), JSON, auth = true, expect = setOf(204, 404)).status == 204
+    }
 
     suspend fun reportFailed(transmission: String, reason: String): Int {
         val body = JSONObject().put("reason", reason.take(500))

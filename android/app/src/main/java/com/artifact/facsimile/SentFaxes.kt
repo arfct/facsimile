@@ -6,6 +6,7 @@ import java.io.File
 import java.time.Instant
 
 /** How far one recipient's copy of a sent fax got (docs/plans/2026-12-13-sent-faxes.md, "Status"). */
+/** docs/plans/2026-12-13-sent-faxes.md, "Status"; docs/plans/2026-12-20-viewed-printed.md for DELIVERED, VIEWED, PRINTED. */
 enum class DeliveryStatus(val label: String, val isFinal: Boolean) {
     /** The send response said no machine has claimed the address. */
     UNCLAIMED("UNCLAIMED", true),
@@ -13,13 +14,23 @@ enum class DeliveryStatus(val label: String, val isFinal: Boolean) {
     WAITING("WAITING", false),
     /** Handed to a machine, not yet confirmed. */
     SENDING("SENDING", false),
-    /** Printed at every machine. */
-    OK("OK", true),
+    /** DELIVERED: every machine has it. Stored as `ok`, as before; the receipts may move it on. */
+    OK("DELIVERED", true),
+    /** The sheet was on screen in a recipient's app. */
+    VIEWED("VIEWED", true),
+    /** A receipt printer printed it. */
+    PRINTED("PRINTED", true),
     /** Expired after 99 hours at a machine. */
     FAIL("FAIL", true),
     /** Gone from the server with no known outcome. */
     ENDED("ENDED", true),
     ;
+
+    /** Delivered and not yet printed: the receipts may say more. */
+    val awaitsReceipt: Boolean get() = this == OK || this == VIEWED
+
+    /** The order of the steps after the send; a receipt never moves a recipient back. */
+    val step: Int get() = when (this) { OK -> 1; VIEWED -> 2; PRINTED -> 3; else -> 0 }
 
     companion object {
         fun parse(s: String?): DeliveryStatus = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: WAITING
@@ -27,7 +38,22 @@ enum class DeliveryStatus(val label: String, val isFinal: Boolean) {
 }
 
 /** One recipient of a sent fax: the address as sent (number, email address or `~HANDLE`) and the name picked. */
-data class SentRecipient(val to: String, val name: String?, val status: DeliveryStatus) {
+data class SentRecipient(
+    val to: String,
+    val name: String?,
+    val status: DeliveryStatus,
+    /** When it was first viewed and printed, from the receipts (milliseconds). */
+    val viewedAt: Long? = null,
+    val printedAt: Long? = null,
+) {
+    /** The time the line gives after its status: VIEWED and PRINTED have one. */
+    val statusTime: Long?
+        get() = when (status) {
+            DeliveryStatus.VIEWED -> viewedAt
+            DeliveryStatus.PRINTED -> printedAt
+            else -> null
+        }
+
     /** What the roll prints after TO. */
     val display: String
         get() = name?.takeIf { it.isNotBlank() }?.uppercase()
@@ -37,12 +63,18 @@ data class SentRecipient(val to: String, val name: String?, val status: Delivery
         put("to", to)
         name?.let { put("name", it) }
         put("status", status.name.lowercase())
+        viewedAt?.let { put("viewedAt", it) }
+        printedAt?.let { put("printedAt", it) }
     }
 
     companion object {
         fun fromJson(o: JSONObject): SentRecipient? {
             val to = o.optStringOrNull("to") ?: return null
-            return SentRecipient(to, o.optStringOrNull("name"), DeliveryStatus.parse(o.optStringOrNull("status")))
+            return SentRecipient(
+                to, o.optStringOrNull("name"), DeliveryStatus.parse(o.optStringOrNull("status")),
+                viewedAt = if (o.has("viewedAt")) o.getLong("viewedAt") else null,
+                printedAt = if (o.has("printedAt")) o.getLong("printedAt") else null,
+            )
         }
     }
 }
@@ -65,7 +97,10 @@ data class SentFax(
     val isSelf: Boolean = false,
 ) {
     val isRendered: Boolean get() = width != null && height != null
-    val isSettled: Boolean get() = recipients.all { it.status.isFinal }
+    /** Nothing more to learn: every recipient final and none delivered but not yet printed. */
+    val isSettled: Boolean get() = recipients.all { it.status.isFinal && !it.status.awaitsReceipt }
+    /** Every transmission is done: only the receipts can say more. */
+    val isDelivered: Boolean get() = recipients.all { it.status.isFinal }
 
     /** Rows of the sheet in dots, when drawn [dots] wide. */
     fun rows(dots: Int = 384): Float = if (width == null || height == null) 0f else height.toFloat() * dots / maxOf(width, 1)
@@ -138,13 +173,52 @@ object SentStatus {
             byTo.getOrPut(to.uppercase()) { mutableListOf() }.add((t.optStringOrNull("state") ?: "queued") to t.optStringOrNull("result"))
         }
         val recipients = fax.recipients.map { r ->
-            if (r.status == DeliveryStatus.UNCLAIMED) r
+            // UNCLAIMED stays; so does a recipient the receipts took past DELIVERED.
+            if (r.status == DeliveryStatus.UNCLAIMED || r.status.step > 1) r
             else aggregate(byTo[r.to.uppercase()].orEmpty())?.let { r.copy(status = it) } ?: r
         }
         return fax.copy(recipients = recipients, checkedAt = now)
     }
 
-    /** The fax after the report said `404`: OK within the hold, ENDED after it. */
+    /**
+     * The fax with steps from a `GET /api/v1/faxes/{id}/receipts` body: each recipient goes to the furthest step
+     * any of its transmissions reached, with the first time, never back. UNCLAIMED and FAIL stay.
+     */
+    fun applyingReceipts(receipts: String, fax: SentFax, now: Long = System.currentTimeMillis()): SentFax {
+        val list = runCatching { JSONObject(receipts).getJSONArray("receipts") }.getOrNull()
+            ?: return fax.copy(checkedAt = now)
+        fun time(o: JSONObject, key: String): Long? =
+            o.optStringOrNull(key)?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        val byTo = HashMap<String, MutableList<Pair<Long?, Long?>>>()
+        for (i in 0 until list.length()) {
+            val r = list.optJSONObject(i) ?: continue
+            val to = r.optStringOrNull("to") ?: continue
+            if (r.optStringOrNull("delivered") == null) continue
+            byTo.getOrPut(to.uppercase()) { mutableListOf() }.add(time(r, "viewed") to time(r, "printed"))
+        }
+        val recipients = fax.recipients.map { r ->
+            val got = byTo[r.to.uppercase()]
+            if (r.status == DeliveryStatus.UNCLAIMED || r.status == DeliveryStatus.FAIL || got == null) return@map r
+            val printed = got.mapNotNull { it.second }.minOrNull()
+            val viewed = got.mapNotNull { it.first }.minOrNull()
+            val status = when {
+                printed != null -> DeliveryStatus.PRINTED
+                viewed != null -> DeliveryStatus.VIEWED
+                else -> DeliveryStatus.OK
+            }
+            // Delivered to one machine while another still has it to go: SENDING until the report says done.
+            if (status == DeliveryStatus.OK && !r.status.isFinal) return@map r
+            if (status.step >= r.status.step) r.copy(status = status, viewedAt = viewed ?: r.viewedAt, printedAt = printed ?: r.printedAt)
+            else r
+        }
+        return fax.copy(recipients = recipients, checkedAt = now)
+    }
+
+    /** Whether to ask for the receipts after the report: some recipient is delivered, or the report is gone. */
+    fun wantsReceipts(fax: SentFax, reportGone: Boolean): Boolean =
+        reportGone || fax.recipients.any { it.status.awaitsReceipt }
+
+    /** The fax after the report said `404`: DELIVERED within the hold (the receipts say if further), ENDED after it. */
     fun applyingGone(fax: SentFax, now: Long = System.currentTimeMillis()): SentFax {
         val expired = now - fax.sentAt >= HOLD_MS
         val next = if (expired) DeliveryStatus.ENDED else DeliveryStatus.OK
@@ -154,9 +228,9 @@ object SentStatus {
     fun worthAsking(fax: SentFax, now: Long = System.currentTimeMillis()): Boolean =
         !fax.isSettled && now - fax.sentAt < HOLD_MS + SLACK_MS
 
-    /** A fax past the hold that was never settled: its open recipients ENDED. */
+    /** A fax past the hold with a transmission never done: its open recipients ENDED. DELIVERED and VIEWED stay. */
     fun expired(fax: SentFax, now: Long = System.currentTimeMillis()): SentFax? {
-        if (fax.isSettled || worthAsking(fax, now)) return null
+        if (fax.isDelivered || worthAsking(fax, now)) return null
         return fax.copy(recipients = fax.recipients.map { if (it.status.isFinal) it else it.copy(status = DeliveryStatus.ENDED) })
     }
 

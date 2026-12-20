@@ -91,6 +91,7 @@ struct FacsimileApp: App {
             switch phase {
             case .active:
                 machine.reload()
+                machine.setActive(true)
                 machine.printPending()
                 machine.startPolling()
                 machine.printer.checkNetworkPrinters()
@@ -102,10 +103,11 @@ struct FacsimileApp: App {
                 // A machine claimed before push is asked here, once.
                 machine.askForNotifications()
             case .background:
+                machine.setActive(false)
                 machine.stopPolling()
                 Self.scheduleRefresh()
             default:
-                break
+                machine.setActive(false)
             }
         }
         .backgroundTask(.appRefresh(Self.refreshTaskID)) {

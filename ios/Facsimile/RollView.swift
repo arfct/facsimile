@@ -157,8 +157,8 @@ struct RollView: View {
                         HStack(spacing: 8) {
                             Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 8)
-                            Text(r.status.label)
-                                .fontWeight(r.status == .ok ? .medium : .semibold)
+                            Text(Self.status(of: r))
+                                .fontWeight(r.status.step > 0 ? .medium : .semibold)
                                 .accessibilityIdentifier("sent-status")
                         }
                     }
@@ -180,8 +180,15 @@ struct RollView: View {
 
     static func label(for fax: SentFax) -> String {
         var parts = ["FAX SENT", fax.ref]
-        for r in fax.recipients { parts.append("TO \(r.display) \(r.status.label)") }
+        for r in fax.recipients { parts.append("TO \(r.display) \(status(of: r))") }
         return parts.joined(separator: " ")
+    }
+
+    /// DELIVERED, or VIEWED and PRINTED with the time as the print lines give
+    /// it (`PrintOnce.time`); the other statuses as they are.
+    static func status(of r: SentRecipient, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard let at = r.statusTime else { return r.status.label }
+        return "\(r.status.label) \(PrintOnce.time(at, now: now, calendar: calendar, locale: locale))"
     }
 
     // MARK: Paper
@@ -275,6 +282,10 @@ struct RollView: View {
                 .accessibilityIdentifier("roll-print-status")
         }
         }
+        // On screen with the app in front for a second: VIEWED, for the
+        // sender (docs/plans/2026-12-20-viewed-printed.md, decision 3).
+        .onScrollVisibilityChange(threshold: 0.25) { shown in machine.sheet(fax.id, onScreen: shown) }
+        .onDisappear { machine.sheet(fax.id, onScreen: false) }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
     }
 
