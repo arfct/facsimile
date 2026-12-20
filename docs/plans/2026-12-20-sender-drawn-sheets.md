@@ -46,24 +46,36 @@ Line numbers are those of `origin/main` at `388d164`.
 
 ## Decisions
 
-Made by the agent, open to change. Decisions 2, 3 and 7 change what the paper
-says and are Nicholas's to settle; the rest follow from them.
+Nicholas settled 1 to 3 in the thread on 2026-12-20:
 
-1. **Two widths: 2x is 384, 3x is 576.** Any other width (the reader's 480,
+> 1. to can just be the recipient name/ address
+> 2. date in content area is via sender
+> 3. The header status line is drawn by the printer, or server for direct
+>    print devices.
+
+1. **TO is the recipient as addressed.** The sheet's `{to.name}` is the name
+   or address the sender put in `to`, as the compose preview already draws
+   it, not the receiving machine's name. So there is one sheet per recipient
+   address, not per machine, and the sender learns nothing about the
+   recipient's machines.
+2. **The content area's dates are the sender's.** `{date}`, `{day}`,
+   `{time}` and `{start}` in the form are drawn by the sender, in its clock
+   and time zone, at send.
+3. **The TTI line is the receiver's.** The sender draws the sheet without its
+   TTI line (the forms' `{tti}` row and the gap under it). Whatever prints
+   draws that line from the transmission's own fields and puts it on top of
+   the sender's rows: the app on the phone driving the printer, the Pi, and
+   the server for devices that print what it sends (the Epson printer). The
+   sender's pixels never carry the line that names it, so the render README's
+   rule that no one else's fax prints without that line still holds. Self
+   sends (`self: true`) have no TTI line and print as drawn. The line's date
+   is the transmission's, in the receiver's zone, as today.
+4. **Two widths: 2x is 384, 3x is 576.** Any other width (the reader's 480,
    a widget, a machine claimed at another width) draws from HTML as now.
-2. **One sheet per recipient address, not per machine.** The TO name on the
-   paper becomes the name the sender addressed it to, the one the compose
-   preview already shows, so what prints is what the sender saw. Per machine
-   would cost two renders for every machine on every address and would hand
-   the sender the names of the recipient's machines, which it never sees
-   today. Proposed.
-3. **The date is the sender's clock and zone.** A fax machine's header line
-   prints the sending machine's time. Today each receiver draws its own zone.
-   Proposed.
-4. **Send first, draw after.** The fax is sent as today, with HTML and
+5. **Send first, draw after.** The fax is sent as today, with HTML and
    photos, plus `sheets: [384, 576]` declaring what will follow. The answer
-   carries, per recipient address, the `ref` and the fields its sheet draws.
-   The sender draws each address at both widths and uploads:
+   carries, per recipient address, the `ref`. The sender draws each address
+   at both widths and uploads:
 
        PUT /api/v1/faxes/{fax}/sheets/{n}/{dots}
        Facsimile-Height: <rows>
@@ -75,51 +87,51 @@ says and are Nicholas's to settle; the rest follow from them.
    `sheets/<fax>/<n>/<dots>.bin` and deleted with the fax's other content.
    Cap: 2 MiB a sheet (29,127 rows at 576). A fax held for an unclaimed
    address (`pending`) keeps its sheets for whoever claims it.
-5. **Release when drawn.** A transmission whose fax declared sheets is not
+6. **Release when drawn.** A transmission whose fax declared sheets is not
    offered or pushed until its sheets are all in, or 20 seconds after the
    send, whichever comes first. Then it goes out as today, with or without
    them. A send that declares nothing (older apps, any sender without a
    renderer) is released at once, as now. This keeps a push-woken phone from
    polling before the rows exist and drawing for nothing.
-6. **The poll says what exists.** The transmission JSON gains
+7. **The poll says what exists.** The transmission JSON gains
    `sheets: { "384": { "height": 1500 }, "576": { "height": 2250 } }` for the
    sheets stored, and `GET /v1/transmissions/{id}/sheets/{dots}` returns the
-   rows with `Facsimile-Width` and `Facsimile-Height`. Old clients ignore the
-   field.
-7. **The header line is the server's, not the sender's pixels.** A sender's
-   bitmap is whatever the sending app put in it, so a modified app could
-   leave out or forge the line that names the sender. The render README
-   relies on that line: only the server says `self`, "so no one else's fax
-   can print without the line that names its sender". The sender draws the
-   sheet without its TTI line; the server draws that line from the
-   transmission's own fields in Integer Roboto Flex at the TTI size for each
-   width (`pixelSize`, whole-dot bitmaps, so a glyph atlas per size draws it
-   exactly) and puts its rows on top of the sender's. `GET .../sheets/{dots}`
-   returns the joined rows. Self sends have no TTI line and are returned as
-   drawn. The other choice is to trust the sender's pixels and accept that
-   the TTI line is no longer a guarantee; smaller, and it can ship first,
-   but the README's rule then stops being true. Proposed: the server's line,
-   in step 3.
-8. **Phones print the rows.** On receipt, with a sheet at the roll width
-   (384) the app saves those rows as the roll picture and queues the print
-   with no renderer. A printer at 576 takes the 576 sheet; `PrintWidth.rows`
-   tries it before its "drawn now by the renderer" step. Photos and HTML are
-   still fetched and kept as the source, after the print is queued, not
-   before. With no sheet for the width, the app draws as today.
-9. **Dumb clients print only rows.** A machine claimed with
-   `renders: false` (a nullable `machines.renders` column) is offered a
-   transmission only with a sheet at its width. One released without (decision
-   5's deadline, or an old sender) is drawn by the server where it can (the
-   Epson path's Browser Rendering, kept as the fallback) and otherwise failed
-   with reason `no-sheet`, so the sender's report says it did not print there.
-   The Epson printer and a Pi installed without Chromium are the first such
-   machines.
-10. **Pi.** Uses the sheet when there is one at its width; Chromium stays for
-    the fallback. An install option without Chromium follows once senders on
-    every app draw sheets.
-11. **One render path.** The sender draws with the same `FaxRenderer` and
-    renderer page the receiver uses today, so a sheet is dot for dot what the
-    receiver would have drawn from the same fields.
+   sender's rows, without a TTI line, with `Facsimile-Width` and
+   `Facsimile-Height`. The JSON also gains `tti`, the line's text as the
+   renderer would set it (`{day} {time}   FROM: ...   P.{page}/{pages}`,
+   `render.js:167`), so every receiver prints the same words. Old clients
+   ignore both fields.
+8. **One TTI writer, three places.** The line is Integer Roboto Flex Compact,
+   a bitmap face, at its TTI size: 17 dots at 384 and 25 at 576
+   (`PIXEL_ROLES.tti`, `pixelSize`), one grid smaller when it does not fit,
+   then the gaps closed and the name cut (`fitTti`). A script in
+   `server/scripts/` exports the glyphs at 16, 17, 24 and 25 dots from the
+   font into one atlas file (advances and 1-bit glyph rows), and the iOS
+   app, the Android app, the Pi and the Worker each carry a small writer that
+   lays out a line from it with `fitTti`'s rules. No web view, no font
+   rasterizer: a glyph copy per character.
+9. **Phones print the rows.** On receipt, with a sheet at the roll width
+   (384) the app writes the TTI strip, joins it to the rows, saves that as
+   the roll picture and queues the print with no renderer. A printer at 576
+   takes the 576 sheet the same way; `PrintWidth.rows` tries it before its
+   "drawn now by the renderer" step. Photos and HTML are still fetched and
+   kept as the source, after the print is queued, not before. With no sheet
+   for the width, the app draws as today.
+10. **Dumb clients print only rows.** A machine claimed with
+    `renders: false` (a nullable `machines.renders` column) is offered a
+    transmission only with a sheet at its width. For the Epson printer the
+    Worker writes the TTI strip and sends the joined rows. One released
+    without a sheet (decision 6's deadline, or an old sender) is drawn by the
+    server where it can (the Epson path's Browser Rendering, kept as the
+    fallback) and otherwise failed with reason `no-sheet`, so the sender's
+    report says it did not print there.
+11. **Pi.** Uses the sheet when there is one at its width and writes the TTI
+    strip itself; Chromium stays for the fallback. An install option without
+    Chromium follows once senders on every app draw sheets.
+12. **One render path.** The sender draws with the same `FaxRenderer` and
+    renderer page the receiver uses today, with a `tti: false` render option
+    that drops the TTI row, so a sheet is dot for dot what the receiver would
+    have drawn below that line.
 
 ## Size
 
@@ -137,17 +149,17 @@ gzip takes text and dithered photos is not measured; step 0 does that.
    sheets. Also whether the share extension can draw and upload both widths
    before it is dismissed, or the app must finish the upload in a background
    `URLSession`. Results go in this file before step 1.
-1. **Server.** `sheets` on send, the upload route, R2 keys and deletion, the
-   release rule in the machine's Durable Object, the poll field, the sheet
-   route, `machines.renders`, the `no-sheet` failure, README Receiving and
-   Sending sections.
-2. **Senders.** iOS and Android draw and upload after each send, with
-   decisions 2 and 3.
-3. **The server's TTI line.** The glyph atlas for the two TTI sizes, built
-   from the font files with a script in `server/scripts/`, the strip writer,
-   the forms drawn without `{tti}` when the sender draws them for upload.
-4. **Receivers.** iOS and Android print rows (decision 8), the Pi
-   (decision 10), the Epson path reads the 576 sheet.
+1. **Renderer and atlas.** `tti: false` in `render()`; the atlas script and
+   its file, served with the renderer and bundled in the apps.
+2. **Server.** `sheets` on send, the upload route, R2 keys and deletion, the
+   release rule in the machine's Durable Object, the poll's `sheets` and
+   `tti`, the sheet route, `machines.renders`, the `no-sheet` failure, the
+   Worker's TTI writer for the Epson path, README Receiving and Sending
+   sections.
+3. **Senders.** iOS and Android draw and upload after each send, with
+   decisions 1 and 2.
+4. **Receivers.** iOS and Android write the TTI strip and print rows
+   (decision 9), the Pi (decision 11), the Epson path reads the 576 sheet.
 
 ## Tests
 
@@ -157,9 +169,12 @@ gzip takes text and dithered photos is not measured; step 0 does that.
   without them; the poll lists only stored sheets; a `renders: false` machine
   is not offered a transmission with no sheet at its width; sheets are
   deleted with the fax.
-- The TTI strip for a fixture transmission at 384 and 576 matches, dot for
-  dot, the renderer's TTI line for the same fields
-  (`scripts/check-render.mjs` gains the comparison).
+- The TTI writer, in each of its four languages, matches dot for dot the
+  renderer's TTI line for the same fields at 384 and 576, including a name
+  long enough to be cut (`scripts/check-render.mjs` gains the comparison and
+  writes the fixtures the app and Pi tests read).
+- A sheet drawn with `tti: false` plus the writer's strip matches the
+  renderer's whole sheet for the same transmission.
 - Apps: a received transmission with a 384 sheet is saved and queued with no
   renderer call (a renderer stand-in that fails the test if called); the 576
   printer takes the 576 sheet.
@@ -169,7 +184,6 @@ gzip takes text and dithered photos is not measured; step 0 does that.
 
 ## Not decided here
 
-- Decisions 2, 3 and 7 (above).
 - Whether senders other than the apps (the web, if Facsimile gets a web
   sender) draw sheets. A sender without a renderer declares none and the
   fax goes out as today.
