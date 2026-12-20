@@ -934,11 +934,12 @@ extension PrinterService {
     }
 
     /// A name a receipt printer goes by, as the Android app's
-    /// `looksLikePrinter`.
+    /// `looksLikePrinter`. `AiPrint-####` is NEWISION's sticker printer,
+    /// which speaks the cat protocol.
     nonisolated static func looksLikePrinter(_ name: String?) -> Bool {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         let n = name.lowercased()
-        return ["printer", "ctp", "coreprint", "core print", "yhk"].contains { n.contains($0) }
+        return ["printer", "ctp", "coreprint", "core print", "yhk", "aiprint"].contains { n.contains($0) }
             || CatProtocol.Profile(name: name) != .ctp500
     }
 

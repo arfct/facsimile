@@ -79,12 +79,13 @@ data class SavedPrinter(
 
 /**
  * Names cat printers advertise: "printer" covers the CTP500's "Stone Printer", "Mini Printer"
- * and the like (the list in CTP500-Print-Server's printers.py), plus CTP, CorePrint, YHK and P1-.
+ * and the like (the list in CTP500-Print-Server's printers.py), plus CTP, CorePrint, YHK, AiPrint
+ * (`AiPrint-####`, NEWISION's sticker printer, which speaks the cat protocol) and P1-.
  */
 internal fun looksLikePrinter(name: String?): Boolean {
     if (name.isNullOrBlank()) return false
     val n = name.lowercase()
-    return listOf("printer", "ctp", "coreprint", "core print", "yhk").any { it in n } ||
+    return listOf("printer", "ctp", "coreprint", "core print", "yhk", "aiprint").any { it in n } ||
         PrinterProfile.forName(name) != PrinterProfile.CTP500
 }
 

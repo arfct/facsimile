@@ -263,7 +263,7 @@ struct PrinterLinkTests {
     }
 
     @Test func namesThatLookLikePrinters() {
-        for name in ["Stone Printer", "CTP500", "CorePrint 12", "Core Print", "YHK-1234", "P1-85F9", "Mini Printer-AB"] {
+        for name in ["Stone Printer", "CTP500", "CorePrint 12", "Core Print", "YHK-1234", "AiPrint-1A2B", "P1-85F9", "Mini Printer-AB"] {
             #expect(PrinterService.looksLikePrinter(name), "\(name)")
         }
         for name in [nil, "", "  ", "AirPods", "Living Room TV", "P1"] {
