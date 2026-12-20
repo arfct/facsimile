@@ -9,7 +9,7 @@ import org.junit.Test
 class SheetFieldsTest {
     private val json = """
         {"width":384,"height":600,"slack":40,
-         "message":{"box":{"x":16,"y":300,"w":352,"h":0},"style":{"size":13,"line":20,"weight":400,"mono":true,"white":false,"align":"left","upper":false}},
+         "message":{"box":{"x":16,"y":300,"w":352,"h":0},"style":{"size":13,"line":20,"weight":400,"mono":false,"pixel":13,"white":false,"align":"left","upper":false}},
          "re":{"box":{"x":60,"y":200,"w":300,"h":18},"style":{"size":15,"line":18,"weight":700,"mono":false,"white":true,"align":"right","upper":true}},
          "checks":[{"name":"reply","label":"PLEASE REPLY","box":{"x":8,"y":240,"w":180,"h":20},"on":true},
                    {"name":"urgent","label":"URGENT","box":{"x":8,"y":420,"w":180,"h":20},"on":false}],
@@ -82,7 +82,8 @@ class SheetFieldsTest {
         assertEquals(SheetFields.messageStyle, f.message!!.style)
         val wide = SheetFields.bare(576)
         assertEquals(SheetFields.Box(12.0, 18.0, 552.0, 0.0), wide.message!!.box)
-        assertEquals(19.5, wide.message!!.style.size, 0.0)
+        assertEquals(20.0, wide.message!!.style.size, 0.0)
+        assertEquals(20, wide.message!!.style.pixel)
         assertEquals(30.0, wide.message!!.style.line, 0.0)
     }
 
