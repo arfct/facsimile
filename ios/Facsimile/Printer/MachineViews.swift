@@ -31,11 +31,22 @@ struct MachinesSection: View {
                 }
                 .accessibilityIdentifier("machine-\(i)")
             }
+            ForEach(Array(machine.serverPrinters.list.enumerated()), id: \.element.id) { i, p in
+                NavigationLink(value: SetupView.Page.serverPrinter(p.id)) {
+                    MachineRow(name: p.name.uppercased(), brief: "BY SERVER", status: machine.serverPrinters.status(p.id), isDefault: false)
+                }
+                .accessibilityIdentifier("server-printer-\(i)")
+            }
             NavigationLink(value: SetupView.Page.addMachine) {
                 Text("ADD MACHINE")
                     .foregroundStyle(Color.accentColor)
             }
             .accessibilityIdentifier("machine-add")
+            NavigationLink(value: SetupView.Page.addByServer) {
+                Text("ADD BY SERVER")
+                    .foregroundStyle(Color.accentColor)
+            }
+            .accessibilityIdentifier("machine-add-by-server")
         } header: {
             Text("FAX MACHINES")
         } footer: {
@@ -43,12 +54,14 @@ struct MachinesSection: View {
                  ? "EVERY FAX SHOWS ON \(ThisDevice.name). IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
                  : "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
         }
+        .task { await machine.refreshServerPrinters() }
     }
 }
 
 private struct MachineRow: View {
     var name: String
     var brief: String
+    var status: String? = nil
     var isDefault: Bool
 
     var body: some View {
@@ -58,6 +71,11 @@ private struct MachineRow: View {
                 Text(brief)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                if let status {
+                    Text(status)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
             if isDefault {

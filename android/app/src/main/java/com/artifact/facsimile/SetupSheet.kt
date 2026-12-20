@@ -70,6 +70,7 @@ fun SetupSheet(
     onReader: () -> Unit,
     onNumber: (String) -> Unit = {},
     onAddNumber: () -> Unit = {},
+    onServerPrinter: (String?) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
@@ -266,7 +267,7 @@ fun SetupSheet(
                 NumbersSection(c, enabled = !busy, onOpen = onNumber, onAdd = onAddNumber)
             }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
-            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine)
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter)
             // The e-reader needs the machine's token, so only once it is claimed.
             if (to == null && !needsSetup) {
                 Row(

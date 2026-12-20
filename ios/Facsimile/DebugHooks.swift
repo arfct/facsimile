@@ -46,9 +46,12 @@ import WidgetKit
 ///     FACSIMILE_NET_ADD=host:port  add what answers there as ADDRESS's ADD does
 ///                                  (then FACSIMILE_NET_TEST=1 prints on it)
 ///     FACSIMILE_NET_FOUND=host:port  ADD MACHINE's network search, of that host only
+///     FACSIMILE_SERVER_PRINTER=1   keep a made-up printer by server (ADD BY SERVER),
+///                                  ID ep_EXAMPLEexample0123456789, no server;
+///                                  =connected marks it seen
 ///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
 ///                                  (`+`: advertises a printer service)
-///     FACSIMILE_SHOW=setup|machine|add-machine|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
+///     FACSIMILE_SHOW=setup|machine|add-machine|add-by-server|server-printer|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  number: the page of the account's second address; add-number: ADD NUMBER;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
@@ -95,6 +98,8 @@ enum DebugHooks {
         switch ProcessInfo.processInfo.environment["FACSIMILE_SHOW"] {
         case "machine", "printer": .machine(machine.printer.printers.first?.id)
         case "add-machine": .addMachine
+        case "add-by-server": .addByServer
+        case "server-printer": machine.serverPrinters.list.first.map { .serverPrinter($0.id) }
         case "reader": .reader
         case "number": (machine.config?.numbers.dropFirst().first ?? machine.config?.numbers.first).map { .number($0.number) }
         case "add-number": .addNumber
@@ -155,10 +160,16 @@ enum DebugHooks {
             let m02 = UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000003")!
             machine.printer.debugReplace([
                 PrinterChoice(id: m02, name: "M02 Pro", dialect: .escpos),
-                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000001")!, name: "TM-m30III", dialect: .escpos),
+                PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000001")!, name: "TM-m30III", profile: .tmm30iii, dialect: .escpos),
                 PrinterChoice(id: UUID(uuidString: "6F1D0C2A-0000-4000-8000-000000000002")!, name: "Stone Printer", dialect: .cat, enabled: false),
             ], default: m02)
             Log.debug.info("Added three made-up printers")
+        }
+        if let mode = env["FACSIMILE_SERVER_PRINTER"] {
+            let fake = ServerPrinter(id: "debug-server-printer", name: ServerPrinterSetup.name, epsonID: "ep_EXAMPLEexample0123456789",
+                                     server: "https://facsimile.fyi", added: Date())
+            machine.serverPrinters.debugReplace([fake], seen: mode == "connected" ? [fake.id: "2026-12-20T12:00:00Z"] : [:])
+            Log.debug.info("Kept a made-up printer by server")
         }
         if let text = env["FACSIMILE_FOUND"] {
             machine.printer.debugFound(text.split(separator: ",").map(String.init))
@@ -247,7 +258,7 @@ enum DebugHooks {
         }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
-        case "printer", "machine", "add-machine", "reader", "number", "add-number": showPrinter()
+        case "printer", "machine", "add-machine", "add-by-server", "server-printer", "reader", "number", "add-number": showPrinter()
         case "compose", "picker", "myself": showCompose()
         case "widgets": showWidgets()
         case "widgets-short": showWidgets(short: true)

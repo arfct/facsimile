@@ -51,6 +51,9 @@ import org.json.JSONObject
  *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service;
  *                          `net:10.0.5.35` a network printer that answered); MYSELF's NEARBY shows it too, unscanned
  *     fake_machines=1      MYSELF's OTHER MACHINES, made up (no server)
+ *     server_printer=1     keep a made-up printer by server (ADD BY SERVER), ID ep_EXAMPLEexample0123456789,
+ *                          no server; =connected marks it seen. show=server_printer opens its page,
+ *                          show=add_by_server ADD BY SERVER
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
@@ -67,7 +70,7 @@ import org.json.JSONObject
  *     compose_ratio=1:1    the sample photos' crop ratio (original, 1:1, 4:3, 3:4, 16:9, 9:16), centred
  *     compose_zoom=2       the sample photos' crop zoom, 1 to 3
  *     compose_crop=n       and with photo n (from 1) open on the CROP screen
- *     show=setup|compose|myself|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
+ *     show=setup|compose|myself|widgets|widgets_short|machine|add_machine|add_by_server|server_printer|reader|number|add_number   open that screen
  *                          (myself is the FAX sheet to MYSELF, on its device list)
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine;
  *                          number is the first address's page that is not the default; add_number is ADD NUMBER)
@@ -202,7 +205,7 @@ object DebugHooks {
         if (e("fake_printers") == "1") {
             Printer.get(context).debugReplace(listOf(
                 SavedPrinter("DC:0D:30:AA:01:04", "M02 Pro", PrinterTransport.LE, PrinterDialect.ESCPOS),
-                SavedPrinter("DC:0D:30:AA:01:02", "TM-m30III", PrinterTransport.LE, PrinterDialect.ESCPOS),
+                SavedPrinter("DC:0D:30:AA:01:02", "TM-m30III", PrinterTransport.LE, PrinterDialect.ESCPOS, profile = PrinterProfile.TM_M30III),
                 SavedPrinter("DC:0D:30:AA:01:03", "Stone Printer", PrinterTransport.CLASSIC, PrinterDialect.CAT, enabled = false),
             ), default = "DC:0D:30:AA:01:04")
             logInfo(Tag.DEBUG, "Took three made-up printers")
@@ -228,6 +231,11 @@ object DebugHooks {
         }
         e("found")?.let { text -> Printer.get(context).debugFound(text.split(",")) }
         accountMachines = if (e("fake_machines") == "1") FAKE_MACHINES else null
+        e("server_printer")?.let { mode ->
+            val fake = ServerPrinter("debug-server-printer", ServerPrinterSetup.NAME, "ep_EXAMPLEexample0123456789", "https://facsimile.fyi", System.currentTimeMillis())
+            ServerPrinters.get(context).debugReplace(listOf(fake), if (mode == "connected") mapOf(fake.id to "2026-12-20T12:00:00Z") else emptyMap())
+            logInfo(Tag.DEBUG, "Kept a made-up printer by server")
+        }
         e("net_found")?.let { text ->
             NetPrinter.parseAddress(text)?.let { (host, port) -> Printer.get(context).searchNetwork(listOf(host), port) }
         }
