@@ -79,7 +79,7 @@ class PayloadTest {
         assertTrue(html.startsWith("<article>\n"))
         assertFalse(html.contains("<h1>"))
         assertTrue(html.contains("<p>one</p>\n<p>two</p>"))
-        assertTrue(html.contains("<img src=\"photo:0\" data-dither=\"atkinson\">\n<img src=\"photo:1\" data-dither=\"atkinson\">"))
+        assertTrue(html.contains("<img src=\"photo:0\" data-dither=\"von-b\">\n<img src=\"photo:1\" data-dither=\"von-b\">"))
         assertTrue(html.endsWith("</article>"))
     }
 
@@ -96,7 +96,7 @@ class PayloadTest {
             ),
         )
         assertEquals(
-            "<article>\n<img src=\"photo:0\" data-dither=\"atkinson\">\n" +
+            "<article>\n<img src=\"photo:0\" data-dither=\"von-b\">\n" +
                 "<img src=\"photo:1\" data-dither=\"floyd-steinberg\" data-levels>\n" +
                 "<img src=\"photo:2\" data-dither=\"halftone\">\n" +
                 "<img src=\"photo:3\" data-dither=\"bayer\" data-contrast>\n" +

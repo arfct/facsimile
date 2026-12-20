@@ -16,7 +16,7 @@ struct PayloadTests {
         #expect(html.hasPrefix("<article>\n"))
         #expect(!html.contains("<h1>"))
         #expect(html.contains("<p>one</p>\n<p>two</p>"))
-        #expect(html.contains("<img src=\"photo:0\" data-dither=\"atkinson\">\n<img src=\"photo:1\" data-dither=\"atkinson\">"))
+        #expect(html.contains("<img src=\"photo:0\" data-dither=\"von-b\">\n<img src=\"photo:1\" data-dither=\"von-b\">"))
         #expect(html.hasSuffix("</article>"))
     }
 
@@ -33,7 +33,7 @@ struct PayloadTests {
         ])
         let images = """
             <img src="photo:0" data-dither="halftone" data-levels>
-            <img src="photo:1" data-dither="atkinson">
+            <img src="photo:1" data-dither="von-b">
             <img src="photo:2" data-dither="floyd-steinberg">
             <img src="photo:3" data-dither="dbs" data-levels data-contrast>
             <img src="photo:4" data-dither="bayer">

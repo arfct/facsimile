@@ -1,6 +1,6 @@
 import XCTest
 
-/// The photo preview's method picker: it opens on ATKINSON, swipes through the
+/// The photo preview's method picker: it opens on VON B, swipes through the
 /// methods in order, the two option switches turn on, and DONE leaves the
 /// page shown and the switches as the photo's style, which the thumbnail names. Uses the debug hooks'
 /// sample photo, so it needs nothing in the library.
@@ -18,10 +18,10 @@ final class PhotoDitherUITests: XCTestCase {
         app.launch()
 
         let label = { (name: String) in app.staticTexts["METHOD \(name)"] }
-        XCTAssertTrue(label("ATKINSON").waitForExistence(timeout: 10), "the preview did not open on ATKINSON")
+        XCTAssertTrue(label("VON B").waitForExistence(timeout: 10), "the preview did not open on VON B")
         // The preview's pager, not the cover pager on the sheet behind it.
         let pages = app.descendants(matching: .any)["METHODS"].firstMatch
-        for name in ["DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"] {
+        for name in ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"] {
             // A swipe that lands while the page is still dithering can be
             // dropped; the page name says whether it moved, so try again.
             for _ in 0..<3 where !label(name).waitForExistence(timeout: 3) {

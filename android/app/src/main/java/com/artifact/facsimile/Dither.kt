@@ -33,17 +33,17 @@ object Dither {
 
     /** The order the FAX sheet's preview swipes through; the first is the default. */
     enum class Method(val wire: String, val label: String) {
+        VON_B("von-b", "VON B"),
         ATKINSON("atkinson", "ATKINSON"),
         DBS("dbs", "DBS"),
         FLOYD_STEINBERG("floyd-steinberg", "FLOYD–STEINBERG"),
         BAYER("bayer", "BAYER"),
         HALFTONE("halftone", "HALFTONE"),
         THRESHOLD("threshold", "THRESHOLD"),
-        VON_B("von-b", "VON B"),
         ;
 
         companion object {
-            val DEFAULT = ATKINSON
+            val DEFAULT = VON_B
             fun fromWire(name: String?): Method? = entries.firstOrNull { it.wire == name }
         }
     }

@@ -45,8 +45,8 @@ struct DitherTests {
     }
 
     @Test func methodsAreTheRenderers() {
-        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold", "von-b"])
-        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD", "VON B"])
+        #expect(Dither.Method.allCases.map(\.rawValue) == ["von-b", "atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"])
+        #expect(Dither.Method.allCases.map(\.displayName) == ["VON B", "ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"])
     }
 
     /// Every case of the fixtures, dot for dot: the guarantee that the
