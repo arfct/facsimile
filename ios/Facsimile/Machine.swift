@@ -683,9 +683,10 @@ final class Machine {
     // MARK: MYSELF
 
     /// Prints a fax drawn on this phone for MYSELF on one printer only, on
-    /// or off; a nearby printer is added, off, first. It is queued for that
-    /// printer alone, so a printer that is on and does not print it now
-    /// prints it on its next connect; one that is off keeps nothing waiting.
+    /// or off; a nearby printer is added, off, first. Its job is claimed for
+    /// that printer alone, never the nearest, so a printer that prints faxes
+    /// and does not print it now prints it on its next connect; one that is
+    /// off keeps nothing waiting.
     func printSelf(_ fax: SavedFax, on device: MyselfDevice) async throws {
         let id: UUID
         switch device {
@@ -693,23 +694,22 @@ final class Machine {
         case .printer(let p): id = p.id
         case .nearby(let n): id = try await printer.addNearby(n)
         }
-        guard printer.printer(id) != nil else { throw PrinterError.notChosen }
+        guard let choice = printer.printer(id) else { throw PrinterError.notChosen }
         guard let rows = PrintRows(contentsOf: store.imageURL(for: fax)) else { throw PrinterError.badImage }
+        guard let claimed = jobs.claimOnly(fax.id, on: id, name: choice.displayName) else { return }
         let work = BackgroundWork("Print \(fax.id) for MYSELF")
         work.begin()
-        changeQueues { $0.add(fax.id, to: id) }
-        sending[id, default: []].insert(fax.id)
-        defer {
-            sending[id]?.remove(fax.id)
-            work.end()
-        }
+        defer { work.end() }
+        changeJobs { _ in claimed }
         do {
             try await printer.printOnce(rows, on: id)
-            Log.machine.info("Printed \(fax.id, privacy: .public) for MYSELF on \(self.printer.printer(id)?.name ?? "-", privacy: .public)")
-            changeQueues { $0.done(fax.id, on: id) }
+            Log.machine.info("Printed \(fax.id, privacy: .public) for MYSELF on \(choice.name, privacy: .public)")
+            changeJobs { $0.settle(fax.id, sent: .all, error: nil) }
         } catch {
-            Log.machine.error("\(fax.id, privacy: .public) did not print for MYSELF: \(error.localizedDescription, privacy: .public)")
-            if printer.printer(id)?.enabled != true { changeQueues { $0.done(fax.id, on: id) } }
+            let sent = printer.sent[id] ?? .nothing
+            Log.machine.error("\(fax.id, privacy: .public) did not print for MYSELF, \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
+            let keep = printer.receivers.contains { $0.id == id }
+            changeJobs { $0.settleOnly(fax.id, sent: sent, error: PrintOnce.reason(error), keep: keep) }
             throw error
         }
     }

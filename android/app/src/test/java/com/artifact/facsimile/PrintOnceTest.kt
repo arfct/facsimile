@@ -107,6 +107,42 @@ class PrintOnceTest {
         assertEquals(PrintJob.State.PRINTED, none["f2"]?.state)
     }
 
+    // MYSELF
+
+    @Test fun aMyselfPrintClaimsItsOnePrinterDirectly() {
+        // A fax with no job, one waiting for the nearest, or one printed: claimed for A, held.
+        val mine = PrintJob(PrintJob.State.PRINTING, a, "A", held = true)
+        assertEquals(mine, PrintJobs().claimOnly("f1", a, "A")?.get("f1"))
+        assertEquals(mine, PrintJobs().received("f1").claimOnly("f1", a, "A")?.get("f1"))
+        val printed = PrintJobs().received("f1").claim("f1", b, "B")!!.settle("f1", PrintSent.ALL, null)
+        assertEquals(mine, printed.claimOnly("f1", a, "A")?.get("f1"))
+        // Printing now, here or anywhere: not claimed again.
+        val claimed = PrintJobs().claimOnly("f1", a, "A")!!
+        assertNull(claimed.claimOnly("f1", a, "A"))
+        assertNull(claimed.claim("f1", b, "B"))
+        assertEquals(PrintJob.State.PRINTED, claimed.settleOnly("f1", PrintSent.ALL, null, keep = true)["f1"]?.state)
+    }
+
+    @Test fun aMyselfPrintThatFailsWaitsForItsPrinterOnlyWhileThatPrinterIsOn() {
+        val claimed = PrintJobs().claimOnly("f1", a, "A")!!
+        // On: nothing sent still waits for A alone, never the nearest.
+        val kept = claimed.settleOnly("f1", PrintSent.NOTHING, "NOT CONNECTED", keep = true)
+        assertEquals(PrintJob.State.WAITING, kept["f1"]?.state)
+        assertTrue(kept["f1"]!!.held)
+        assertNull(kept.claim("f1", b, "B"))
+        assertEquals(a, PrintOnce.printerFor(kept["f1"]!!, listOf(b, a)))
+        assertNull(PrintOnce.printerFor(kept["f1"]!!, listOf(b)))
+        assertEquals(PrintJob.State.PRINTING, kept.claim("f1", a, "A")?.get("f1")?.state)
+        // Off: nothing waits, whatever was sent.
+        for (sent in listOf(PrintSent.NOTHING, PrintSent.PART)) {
+            val off = claimed.settleOnly("f1", sent, "NOT CONNECTED", keep = false)
+            assertEquals(PrintJob.State.FAILED, off["f1"]?.state)
+            assertTrue(off.open.isEmpty())
+        }
+        // Sent whole: not sent again, on or off.
+        assertEquals(PrintJob.State.UNCONFIRMED, claimed.settleOnly("f1", PrintSent.ALL, "NO ANSWER", keep = false)["f1"]?.state)
+    }
+
     @Test fun theOldQueuesBecomeOneJobAFax() {
         val printers = listOf(
             SavedPrinter(a, "A", PrinterTransport.LE),

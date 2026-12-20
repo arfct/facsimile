@@ -846,14 +846,16 @@ class Printer private constructor(private val app: Context) {
 
     /**
      * Claims [fax] for [address] and prints it there. Null when the claim fails: another printer
-     * has it, or it is done. The job is settled by how much was sent, whatever happens.
+     * has it, or it is done. The job is settled by how much was sent, whatever happens. With
+     * [only] (MYSELF) it is claimed for [address] whatever its state and stays with it.
      */
-    private suspend fun printOne(address: String, fax: SavedFax): Ended? {
+    private suspend fun printOne(address: String, fax: SavedFax, only: Boolean = false): Ended? {
         val machine = Machine.get(app)
         val u = unit(address)
         val name = printer(address)?.name ?: address
         val claimed = synchronized(queueLock) {
-            val next = _jobs.value.claim(fax.id, address, name) ?: return@synchronized false
+            val jobs = _jobs.value
+            val next = (if (only) jobs.claimOnly(fax.id, address, name) else jobs.claim(fax.id, address, name)) ?: return@synchronized false
             _jobs.value = next
             persist()
             true
@@ -890,7 +892,12 @@ class Printer private constructor(private val app: Context) {
         } finally {
             // Cancelled in the middle (the service stopped): settled by what had gone.
             val end = ended ?: Ended(sent, "CUT SHORT")
-            changeJobs { it.settle(fax.id, end.sent, end.error, end.permanent) }
+            if (only) {
+                val keep = PrinterBook.receivers(_printers.value, _default.value).any { BackgroundPrinting.sameAddress(it.address, address) }
+                changeJobs { it.settleOnly(fax.id, end.sent, end.error, keep, end.permanent) }
+            } else {
+                changeJobs { it.settle(fax.id, end.sent, end.error, end.permanent) }
+            }
             syncUnprinted(listOf(fax.id))
         }
         return ended
@@ -978,39 +985,16 @@ class Printer private constructor(private val app: Context) {
 
     /**
      * Prints [fax] on [address] alone: a self send to one of this phone's printers
-     * (docs/plans/2026-12-19-print-to-myself.md, Decision 2). A printer that is on gets it in its
-     * queue, so one that fails prints it on its next connect, as a received fax would. A printer
-     * that is off prints it once, unqueued. Returns null when it printed, else the printer's error.
+     * (docs/plans/2026-12-19-print-to-myself.md, Decision 2). Its job is claimed for that printer
+     * directly, never the nearest, on or off. A printer that prints faxes and fails keeps it held,
+     * so it prints on its next connect, as a received fax would; one that is off keeps nothing
+     * waiting. Returns null when it printed (or is printing now), else the printer's error.
      */
     suspend fun printOnly(fax: SavedFax, address: String): String? {
         val p = printer(address) ?: return "no printer"
-        if (p.enabled) {
-            changeQueues { it.add(fax.id, p.address) }
-            syncUnprinted(listOf(fax.id))
-            val reached = connect(p.address, pollFirst = false)
-            if (reached && fax.id !in queues.of(p.address)) return null
-            return status(p.address).message ?: if (reached) "did not print" else "not reached"
-        }
-        val (rows, height) = try {
-            withContext(Dispatchers.Default) { rowsOf(Machine.get(app).store.imageFile(fax).path) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return e.message ?: "nothing to print"
-        }
-        val u = unit(p.address)
-        return u.jobs.withLock {
-            try {
-                send(p.address, u, rows, height)
-                logInfo(Tag.PRINTER, "Printed ${fax.id} on ${p.name}, switched off, $height rows")
-                null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fail(p.address, u, e)
-                status(p.address).message ?: e.message ?: "did not print"
-            }
-        }
+        val ended = printOne(p.address, fax, only = true) ?: return null
+        if (ended.error == null) return null
+        return status(p.address).message ?: ended.error
     }
 
     suspend fun printTestSheet(address: String): Boolean {

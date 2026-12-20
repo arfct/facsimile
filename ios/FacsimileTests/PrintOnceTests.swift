@@ -130,6 +130,42 @@ struct PrintOnceTests {
         #expect(jobs.count(on: b) == 1)
     }
 
+    // MARK: MYSELF
+
+    @Test func aMyselfPrintClaimsItsOnePrinterDirectly() throws {
+        // A fax with no job, one waiting for the nearest, or one printed: claimed for A, held.
+        let mine = PrintJob(state: .printing, printer: a, printerName: "A", held: true)
+        #expect(PrintJobs().claimOnly("f1", on: a, name: "A")?["f1"] == mine)
+        #expect(PrintJobs().received("f1").claimOnly("f1", on: a, name: "A")?["f1"] == mine)
+        let printed = PrintJobs().received("f1").claim("f1", on: b, name: "B")!.settle("f1", sent: .all, error: nil)
+        #expect(printed.claimOnly("f1", on: a, name: "A")?["f1"] == mine)
+        // Printing now, here or anywhere: not claimed again.
+        let claimed = try #require(PrintJobs().claimOnly("f1", on: a, name: "A"))
+        #expect(claimed.claimOnly("f1", on: a, name: "A") == nil)
+        #expect(claimed.claim("f1", on: b, name: "B") == nil)
+        #expect(claimed.settleOnly("f1", sent: .all, error: nil, keep: true)["f1"]?.state == .printed)
+    }
+
+    @Test func aMyselfPrintThatFailsWaitsForItsPrinterOnlyWhileThatPrinterIsOn() {
+        let claimed = PrintJobs().claimOnly("f1", on: a, name: "A")!
+        // On: nothing sent still waits for A alone, never the nearest.
+        let kept = claimed.settleOnly("f1", sent: .nothing, error: "NOT CONNECTED", keep: true)
+        #expect(kept["f1"]?.state == .waiting)
+        #expect(kept["f1"]?.held == true)
+        #expect(kept.claim("f1", on: b, name: "B") == nil)
+        #expect(PrintOnce.printer(for: kept["f1"]!, available: [b, a]) == a)
+        #expect(PrintOnce.printer(for: kept["f1"]!, available: [b]) == nil)
+        #expect(kept.claim("f1", on: a, name: "A")?["f1"]?.state == .printing)
+        // Off: nothing waits, whatever was sent.
+        for sent in [PrintSent.nothing, .part] {
+            let off = claimed.settleOnly("f1", sent: sent, error: "NOT CONNECTED", keep: false)
+            #expect(off["f1"]?.state == .failed)
+            #expect(off.open.isEmpty)
+        }
+        // Sent whole: not sent again, on or off.
+        #expect(claimed.settleOnly("f1", sent: .all, error: "NO ANSWER", keep: false)["f1"]?.state == .unconfirmed)
+    }
+
     // MARK: Nearest
 
     private func bt(_ id: UUID, _ rssi: Int?, connected: Bool = true, isDefault: Bool = false, last: Date? = nil) -> PrintOnce.Candidate {
