@@ -153,13 +153,14 @@ data class CoverInput(
 class DrawnSheet(val image: ImageBitmap, val fields: SheetFields)
 
 /**
- * The drawn forms of one FAX sheet. Only the forms asked for (the page shown
+ * The drawn forms of one FAX sheet, [dots] wide: the default printer's width
+ * ([PreviewDots]). Only the forms asked for (the page shown
  * and its neighbours) are drawn, one at a time, the page shown first, with
  * [FaxRenderer] and the bundled renderer page; the rest are dropped. A form
  * is drawn again only when the recipient or a check box changes: typing and
  * photos never wait on the renderer.
  */
-class CoverPreviews(private val context: Context, private val scope: CoroutineScope) {
+class CoverPreviews(private val context: Context, private val scope: CoroutineScope, val dots: Int = PrinterRaster.WIDTH) {
     val sheets = mutableStateMapOf<FaxForm, DrawnSheet>()
     val failed = mutableStateMapOf<FaxForm, Boolean>()
 
@@ -208,7 +209,7 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     private suspend fun draw(form: FaxForm, input: CoverInput) {
         try {
-            val result = FaxRenderer.render(context, input.transmission(form, date), emptyList(), DOTS, probe = SheetFields.PROBE)
+            val result = FaxRenderer.render(context, input.transmission(form, date), emptyList(), dots, probe = SheetFields.PROBE)
             drawnFrom[form] = input
             failed.remove(form)
             if (form !in wanted) return
@@ -226,8 +227,6 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
     }
 
     companion object {
-        const val DOTS = 384
-
         /** How many pages either side of the one shown are drawn ahead. */
         const val REACH = 1
     }
@@ -261,14 +260,15 @@ class SheetEdit(
 /**
  * The FORM pager, and the FAX sheet's compose surface: one page per cover
  * sheet, swiped sideways; the page shown is the form sent. Each page is the
- * form as it will print, with RE, the message, the check boxes and the photos
- * edited in place ([SheetPage]). As iOS's `CoverPager`.
+ * form as it will print on the default printer, [dots] wide, with RE, the
+ * message, the check boxes and the photos edited in place ([SheetPage]). As
+ * iOS's `CoverPager`.
  */
 @Composable
-fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, modifier: Modifier = Modifier) {
+fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val previews = remember { CoverPreviews(context.applicationContext, scope) }
+    val previews = remember(dots) { CoverPreviews(context.applicationContext, scope, dots) }
     val pager = rememberPagerState(initialPage = form.ordinal) { FaxForm.entries.size }
     val latestInput by rememberUpdatedState(input)
 
@@ -308,7 +308,7 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
             when {
                 drawn != null -> SheetPage(drawn.image, drawn.fields, headed = f == FaxForm.NONE, edit = edit, active = page == pager.currentPage)
                 // A form that could not be drawn is still written on, as the bare sheet.
-                previews.failed[f] == true -> SheetPage(null, SheetFields.bare(), headed = true, edit = edit, active = page == pager.currentPage, note = "NO PREVIEW")
+                previews.failed[f] == true -> SheetPage(null, SheetFields.bare(dots), headed = true, edit = edit, active = page == pager.currentPage, note = "NO PREVIEW")
                 else -> CircularProgressIndicator(Modifier.padding(top = 96.dp).size(24.dp).align(Alignment.TopCenter), color = Color.Black, strokeWidth = 2.dp)
             }
         }
@@ -317,11 +317,11 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
 
 /**
  * The sheet of a self send: no form, the content alone inside the sheet's
- * padding, edited in place like a form's page.
+ * padding, [dots] wide, edited in place like a form's page.
  */
 @Composable
-fun BareSheet(edit: SheetEdit, modifier: Modifier = Modifier) {
-    val fields = remember { SheetFields.bare() }
+fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
+    val fields = remember(dots) { SheetFields.bare(dots) }
     Box(modifier.fillMaxWidth().semantics { contentDescription = "SHEET" }) {
         SheetPage(null, fields, headed = true, edit = edit, active = true)
     }
@@ -347,9 +347,12 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
             fun dp(dots: Double): Dp = with(density) { (dots * s).roundToInt().toDp() }
             var contentPx by remember { mutableIntStateOf(0) }
             val content = (contentPx / s).toDouble()
+            // The sheet's own dots: the heading, the gaps and a missing message slot are set for that head.
+            val dots = fields.width.roundToInt()
+            val bare = remember(dots) { SheetFields.bare(dots).message!! }
             val message = fields.message
-            val slot = message?.box ?: SheetFields.Box(8.0, fields.height, fields.width - 16.0, 0.0)
-            val style = message?.style ?: SheetFields.messageStyle
+            val slot = message?.box ?: bare.box.copy(y = fields.height)
+            val style = message?.style ?: bare.style
 
             Column(Modifier.fillMaxWidth().background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
                 Box(Modifier.fillMaxWidth().height(dp(fields.cut))) {
@@ -361,8 +364,8 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                     if (image != null && fields.slack > 0) SheetSlice(image, fields.cut, fields.cut + 1, Modifier.matchParentSize())
                     Column(Modifier.padding(start = dp(slot.x)).width(dp(slot.w)).onSizeChanged { contentPx = it.height }) {
                         if (headed) {
-                            InlineField(edit.re, edit.onRe, SheetFields.headingStyle, s, hint = "RE", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(dp(SheetFields.HEADING_GAP)))
+                            InlineField(edit.re, edit.onRe, SheetFields.heading(dots), s, hint = "RE", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(dp(SheetFields.headingGap(dots))))
                         }
                         if (edit.shared.isEmpty()) {
                             InlineField(edit.message, edit.onMessage, style, s, hint = "MESSAGE", label = "MESSAGE", singleLine = false, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
@@ -370,17 +373,17 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                             Text(edit.shared, style = style.compose(s))
                         }
                         edit.photos.forEachIndexed { index, photo ->
-                            Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
+                            Spacer(Modifier.height(dp(SheetFields.photoGap(dots))))
                             // A photo prints the sheet's full width, outside the message's indent.
                             val fullPx = with(density) { sheetWidth.roundToPx() }
                             val indentPx = with(density) { dp(slot.x).roundToPx() }
-                            SheetPhoto(photo, index, fields.width.roundToInt(), edit, reveal = active && index == edit.photos.lastIndex,
+                            SheetPhoto(photo, index, dots, edit, reveal = active && index == edit.photos.lastIndex,
                                 modifier = Modifier.layout { measurable, constraints ->
                                     val placeable = measurable.measure(Constraints(minWidth = fullPx, maxWidth = fullPx, minHeight = 0, maxHeight = Constraints.Infinity))
                                     layout(constraints.maxWidth, placeable.height) { placeable.place(-indentPx, 0) }
                                 })
                         }
-                        if (edit.photos.isNotEmpty()) Spacer(Modifier.height(dp(SheetFields.PHOTO_GAP)))
+                        if (edit.photos.isNotEmpty()) Spacer(Modifier.height(dp(SheetFields.photoGap(dots))))
                         note?.let { Text(it, color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp)) }
                     }
                 }
