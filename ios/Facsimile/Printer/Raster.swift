@@ -119,7 +119,9 @@ struct PrintRows: Equatable, Sendable {
 
     /// The whole ESC/POS job for a printer profile: the CTP500's for the
     /// CTP500 and the P1, Phomemo's for the M02 family, generic ESC/POS with
-    /// a cut for the NT-861 and the TM-m30III (which never beeps), the rows
+    /// a cut for the NT-861 and the TM-m30III (which never beeps; with
+    /// `storeBands`, GS ( L bands on the NT-861, GS 8 L blocks on the
+    /// TM-m30III), the rows
     /// scaled to the printer's width unless drawn at it (`PrintWidth`). With
     /// `rotate` the image is turned 180° after scaling, before encoding (the
     /// whole image, then any bands). `cut` and `beep` end a receipt
@@ -132,8 +134,9 @@ struct PrintRows: Equatable, Sendable {
         switch profile {
         case .ctp500, .p1: return rotate ? narrow.rotated().escPosJob() : escPosJob()
         case .m02, .m02s, .m02pro: return RasterJobs.phomemoJob(rows: rows, rowBytes: rowBytes, height: height)
-        case .nt861: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, storeBands: storeBands, cut: cut, beep: beep)
-        case .tmm30iii: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, storeBands: storeBands, cut: cut)
+        case .nt861, .tmm30iii:
+            let encoding = RasterJobs.encoding(for: profile, storeBands: storeBands)
+            return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, encoding: encoding, cut: cut, beep: beep && profile.beeps)
         case .escpos80: return RasterJobs.receiptJob(rows: rows, rowBytes: rowBytes, height: height, cut: cut, beep: beep)
         }
     }

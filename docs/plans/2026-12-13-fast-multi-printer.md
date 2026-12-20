@@ -97,9 +97,22 @@ bands mean fewer stops: a typical fax (2,250 rows at 576 dots, 162 KB) went
 from 11 bands to 3.
 
 A whole fax in one band needs `GS 8 L` (a 32-bit p) and a print buffer that
-holds 162 KB. Epson documents `GS 8 L` for the TM-m30III; whether the ZYWELL
-firmware takes it, and how much its buffer holds, is not known. Not done:
-the next step if 3 bands still lurch, tried on the printer first.
+holds 162 KB. Epson documents `GS 8 L` for the TM-m30III.
+
+**Answered 2026-12-20: `GS 8 L` whole-fax blocks are Epson-only.**
+
+- **NT-861** over Ethernet (10.0.5.35, answers `ZYWELL` / `P80-Serials`):
+  `GS 8 L` with 128 rows printed correctly; `GS 8 L` with 2,048 rows
+  (147,451 bytes) printed a ton of garbage. After a power cycle the app's own
+  encoding, `GS ( L` fn 112 bands of 904 rows (904 + 904 + 240 for a
+  2,048-row image, 147,568 bytes), printed clean in three runs. The NT-861
+  takes data at a steady ~16.8 KB/s over Ethernet whatever the command. It
+  keeps 904-row `GS ( L` bands; nothing sends it `GS 8 L` (a test on each
+  platform checks its job has no `1D 38 4C`), nor the generic ESC/POS 80MM.
+- **TM-m30III** over Wi-Fi (3–10 KB/s, stalls of seconds): one `GS 8 L`
+  block of 2,048 rows then `GS ( L` fn 50 printed well in one run; it now
+  gets whole-fax `GS 8 L` blocks (`EPSON_STORED_ROWS`,
+  `docs/plans/2026-12-18-epson-tm-m30iii.md`).
 
 **Buffer test** (debug builds, iOS: BUFFER TEST on a receipt printer's page,
 `BufferTest.swift`).

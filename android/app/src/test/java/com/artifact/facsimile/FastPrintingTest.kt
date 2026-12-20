@@ -80,7 +80,10 @@ class FastPrintingTest {
     @Test fun storedBandsOnlyWhereTheModelTakesThem() {
         assertEquals(RasterJobs.Encoding.STORED_BANDS, RasterJobs.encodingFor(PrinterProfile.NT861, true))
         assertEquals(RasterJobs.Encoding.LEGACY, RasterJobs.encodingFor(PrinterProfile.NT861, false))
-        for (p in listOf(PrinterProfile.M02, PrinterProfile.M02S, PrinterProfile.M02_PRO, PrinterProfile.CTP500, PrinterProfile.P1)) {
+        assertEquals(RasterJobs.Encoding.STORED_BLOCKS, RasterJobs.encodingFor(PrinterProfile.TM_M30III, true))
+        assertEquals("stored-blocks", RasterJobs.Encoding.STORED_BLOCKS.label)
+        assertEquals(RasterJobs.Encoding.LEGACY, RasterJobs.encodingFor(PrinterProfile.TM_M30III, false))
+        for (p in listOf(PrinterProfile.M02, PrinterProfile.M02S, PrinterProfile.M02_PRO, PrinterProfile.CTP500, PrinterProfile.P1, PrinterProfile.ESCPOS80)) {
             assertEquals(p.name, RasterJobs.Encoding.LEGACY, RasterJobs.encodingFor(p, true))
         }
         // The M02 ignores the switch: GS v 0, as before.

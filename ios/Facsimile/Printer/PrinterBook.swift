@@ -25,11 +25,30 @@ enum PrinterBook {
         q.profile = list[i].profile
         q.enabled = list[i].enabled
         q.storeBands = list[i].storeBands
+        q.storeBandsSet = list[i].storeBandsSet
         q.rotate = list[i].rotate
         q.cut = list[i].cut
         q.beep = list[i].beep
         out[i] = q
         return out
+    }
+
+    /// `p` as the model a network probe's `GS I` answer names
+    /// (`NetPrinter.profile(maker:model:)`), when that is the TM-m30III
+    /// (EPSON, TM-m30III) or the NT-861 (ZYWELL, P80) and `p` was saved as
+    /// another: an older build saved a network TM-m30III as the NT-861. It
+    /// takes the model's name; its switches stay, but STORE THEN PRINT takes
+    /// the model's default unless set by hand. Nil when nothing changes.
+    /// docs/plans/2026-12-18-epson-tm-m30iii.md.
+    static func reidentify(_ p: PrinterChoice, maker: String?, model: String?) -> PrinterChoice? {
+        guard p.isNetwork, maker != nil || model != nil else { return nil }
+        let found = NetPrinter.profile(maker: maker, model: model)
+        guard found == .tmm30iii || found == .nt861, found != p.profile else { return nil }
+        var q = p
+        q.profile = found
+        q.name = NetPrinter.name(for: found)
+        if !p.storeBandsSet { q.storeBands = found.storesBandsByDefault }
+        return q
     }
 
     // The default machine: ON SCREEN (nil) or one printer. It gets every

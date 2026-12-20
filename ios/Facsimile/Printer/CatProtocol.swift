@@ -184,9 +184,26 @@ enum CatProtocol {
         /// NT-861 and the TM-m30III. MORE SETTINGS offers STORE THEN PRINT.
         var storesBands: Bool { self == .nt861 || self == .tmm30iii }
 
-        /// STORE THEN PRINT starts on: the NT-861 only. The TM-m30III's band
-        /// limit is not checked, so it starts with GS v 0.
-        var storesBandsByDefault: Bool { self == .nt861 }
+        /// STORE THEN PRINT starts on: the NT-861 (GS ( L bands) and the
+        /// TM-m30III (whole GS 8 L blocks, `RasterJobs.epsonStoredRows`,
+        /// measured 2026-12-20). docs/plans/2026-12-18-epson-tm-m30iii.md.
+        var storesBandsByDefault: Bool { self == .nt861 || self == .tmm30iii }
+
+        /// Maker and model, as the app shows a printer saved with this
+        /// profile from a network probe (its `GS I` answer), not from a
+        /// Bluetooth name. Nil for the cat-dialect models, which advertise no
+        /// maker. Same as Android's `PrinterProfile.makerModel`.
+        var makerModel: String? {
+            switch self {
+            case .ctp500, .p1: nil
+            case .m02: "PHOMEMO M02"
+            case .m02s: "PHOMEMO M02S"
+            case .m02pro: "PHOMEMO M02 PRO"
+            case .nt861: "NETUM NT-861"
+            case .tmm30iii: "EPSON TM-M30III"
+            case .escpos80: "ESC/POS PRINTER"
+            }
+        }
 
         /// Signals a full buffer with XOFF and XON, as a serial receipt
         /// printer. Not the Phomemos: their replies are binary.
