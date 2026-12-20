@@ -67,13 +67,13 @@ class DitherTest {
             }
         }
         assertTrue("differ from dither.js: $failures", failures.isEmpty())
-        assertEquals(72, checked)
+        assertEquals(84, checked)
     }
 
     @Test
     fun methodsInTheRenderersOrder() {
-        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"), Dither.Method.entries.map { it.wire })
-        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"), Dither.Method.entries.map { it.label })
+        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold", "von-b"), Dither.Method.entries.map { it.wire })
+        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD", "VON B"), Dither.Method.entries.map { it.label })
         assertEquals(Dither.Method.ATKINSON, Dither.Choice().method)
         assertEquals(Dither.Choice(Dither.Method.ATKINSON, levels = false, contrast = false), Dither.Choice())
     }
@@ -98,5 +98,18 @@ class DitherTest {
         val lum = doubleArrayOf(0.0, 64.0, 128.0, 192.0, 255.0)
         Dither.crush(lum)
         assertArrayEquals(doubleArrayOf(0.0, 0.0, 127.5, 255.0, 255.0), lum, 0.0)
+    }
+
+    /** Von B, timed at the preview's size and at 576 dots; the bound only catches a runaway. */
+    @Test
+    fun vonBTiming() {
+        for ((w, h) in listOf(384 to 533, 576 to 800)) {
+            val lum = DoubleArray(w * h) { i -> ((i % w + i / w) % 256).toDouble() }
+            val start = System.nanoTime()
+            Dither.dither(lum, w, h, Dither.Method.VON_B, false, false)
+            val ms = (System.nanoTime() - start) / 1_000_000
+            println("Von B ${w}x$h: $ms ms")
+            assertTrue("Von B ${w}x$h took $ms ms", ms < 60_000)
+        }
     }
 }

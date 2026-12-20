@@ -1,0 +1,62 @@
+{
+ "rule": "photos: Kodak odd-numbered (kodim01, 03, ..., 23) -> dev (12);\n          Kodak even-numbered + astronaut -> test (13).\n  faces:  every face id in faces_manifest.json (including ones the detector\n          skips on the original), sorted by sha256(\"dither-eval-split:\" + id);\n          the first half -> dev, the rest -> test (11 / 11).\nSynthetic tests (ramps, wedges, flats, text, extreme-tone set) are shared by\nboth splits: they are fixed targets, not samples.",
+ "photos": {
+  "dev": [
+   "kodim01",
+   "kodim03",
+   "kodim05",
+   "kodim07",
+   "kodim09",
+   "kodim11",
+   "kodim13",
+   "kodim15",
+   "kodim17",
+   "kodim19",
+   "kodim21",
+   "kodim23"
+  ],
+  "test": [
+   "kodim02",
+   "kodim04",
+   "kodim06",
+   "kodim08",
+   "kodim10",
+   "kodim12",
+   "kodim14",
+   "kodim16",
+   "kodim18",
+   "kodim20",
+   "kodim22",
+   "kodim24",
+   "astronaut"
+  ]
+ },
+ "faces": {
+  "dev": [
+   "bangladesh-girl",
+   "beach-girl",
+   "gambia-elder",
+   "imagicity-girl",
+   "kaiowa-elder",
+   "laos-teen",
+   "moco-elder",
+   "obama",
+   "old-woman-closeup",
+   "pipe-man",
+   "russia-elder"
+  ],
+  "test": [
+   "baby-dandan",
+   "baby-hat",
+   "bearded-man",
+   "don-puay-elder",
+   "girl-glasses",
+   "lao-elder",
+   "lao-girl-teeth",
+   "peru-child",
+   "rivera",
+   "wayuu-woman",
+   "zhaparov"
+  ]
+ }
+}

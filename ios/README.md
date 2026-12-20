@@ -178,7 +178,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_MYSELF_NEARBY=name,…;address,…` | NEARBY's Bluetooth and network results without searching: each name as a found device (only clear printers show), each address as an ESC/POS host |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
-| `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone`, `threshold`) |
+| `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone`, `threshold`, `von-b`) |
 | `FACSIMILE_COMPOSE_LEVELS=1` | And AUTO LEVELS on |
 | `FACSIMILE_COMPOSE_CONTRAST=1` | And HIGH CONTRAST on |
 | `FACSIMILE_CHECKS=urgent,reply` | Tick those check boxes on the FAX sheet |

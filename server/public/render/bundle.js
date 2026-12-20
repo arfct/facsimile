@@ -80,7 +80,8 @@ window.facsimileBundle = {
    "floyd-steinberg",
    "bayer",
    "halftone",
-   "threshold"
+   "threshold",
+   "von-b"
   ],
   "maxChecks": 16
  },

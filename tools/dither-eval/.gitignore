@@ -1,0 +1,8 @@
+corpus/
+out/
+contact/
+__pycache__/
+report-*.md
+results-*.json
+contact-*/
+results*.json
