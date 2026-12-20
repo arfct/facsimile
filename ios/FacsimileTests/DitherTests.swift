@@ -45,8 +45,8 @@ struct DitherTests {
     }
 
     @Test func methodsAreTheRenderers() {
-        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"])
-        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"])
+        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"])
+        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"])
     }
 
     /// Every case of the fixtures, dot for dot: the guarantee that the
@@ -69,7 +69,7 @@ struct DitherTests {
                 cases += 1
             }
         }
-        #expect(cases == 60)
+        #expect(cases == 72)
     }
 
     /// High contrast: black below 64, white above 192, smoothstep between.
@@ -86,12 +86,18 @@ struct DitherTests {
         }
     }
 
-    /// Mid-grey comes out near half black by every method.
-    @Test(arguments: Dither.Method.allCases)
+    /// Mid-grey comes out near half black by every method that dithers.
+    @Test(arguments: Dither.Method.allCases.filter { $0 != .threshold })
     func midGreyIsAboutHalfBlack(method: Dither.Method) {
         let out = Dither.dither([Double](repeating: 128, count: 64 * 64), width: 64, height: 64, method: method, levels: false)
         let black = Double(out.filter { $0 == 1 }.count) / Double(out.count)
         #expect(black > 0.3 && black < 0.7)
+    }
+
+    /// Threshold cuts at mid-grey with no dithering: 127 is black, 128 white.
+    @Test func thresholdCutsAtMidGrey() {
+        let out = Dither.dither([0, 127, 128, 255], width: 4, height: 1, method: .threshold, levels: false)
+        #expect(out == [1, 1, 0, 0])
     }
 
     @Test func levelsStretchToBlackAndWhite() {

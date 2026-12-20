@@ -67,13 +67,13 @@ class DitherTest {
             }
         }
         assertTrue("differ from dither.js: $failures", failures.isEmpty())
-        assertEquals(60, checked)
+        assertEquals(72, checked)
     }
 
     @Test
     fun methodsInTheRenderersOrder() {
-        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"), Dither.Method.entries.map { it.wire })
-        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"), Dither.Method.entries.map { it.label })
+        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"), Dither.Method.entries.map { it.wire })
+        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE", "THRESHOLD"), Dither.Method.entries.map { it.label })
         assertEquals(Dither.Method.ATKINSON, Dither.Choice().method)
         assertEquals(Dither.Choice(Dither.Method.ATKINSON, levels = false, contrast = false), Dither.Choice())
     }

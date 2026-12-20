@@ -1,5 +1,5 @@
 // Photo dithering for the renderer: a photo's luminance to 1-bit dots, by one
-// of five methods, with optional auto levels. A classic script, so it loads
+// of six methods, with optional auto levels. A classic script, so it loads
 // from a file:// URL in the apps' web views; it sets window.facsimileDither.
 //
 // The apps port this file for the FAX sheet's preview (ios/ShareUI/Dither.swift,
@@ -17,7 +17,7 @@
 (() => {
   // The order the FAX sheet's preview swipes through; the first is the
   // default. src/allow.json lists the same names for the sanitisers.
-  const METHODS = ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"];
+  const METHODS = ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone", "threshold"];
   // A photo with no method named (a fax from an app before this file) prints
   // as the renderer always did.
   const LEGACY = "atkinson";
@@ -87,6 +87,13 @@
     [0, 1, 5],
     [1, 1, 1],
   ];
+
+  // Threshold, for line art and text: black below mid-grey, no dithering.
+  function cut(lum, w, h) {
+    const out = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) if (lum[i] < 128) out[i] = 1;
+    return out;
+  }
 
   // A threshold matrix of ranks 0..n²-1: a pixel is black when its
   // luminance is below (rank + 0.5) / n² × 255.
@@ -261,6 +268,8 @@
         return threshold(lum, w, h, BAYER, 8);
       case "halftone":
         return threshold(lum, w, h, HALFTONE, 8);
+      case "threshold":
+        return cut(lum, w, h);
       default:
         return diffuse(lum, w, h, ATKINSON, 8);
     }

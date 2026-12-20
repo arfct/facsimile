@@ -119,12 +119,20 @@ extension Dither {
         }
     }
 
+    /// Threshold, for line art and text: black below mid-grey, no dithering.
+    static func cut(_ lum: [Double], _ w: Int, _ h: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: w * h)
+        for i in 0..<(w * h) where lum[i] < 128 { out[i] = 1 }
+        return out
+    }
+
     private static func method1(_ lum: [Double], _ w: Int, _ h: Int, _ method: Method) -> [UInt8] {
         switch method {
         case .dbs: return dbs(lum, w, h)
         case .floydSteinberg: return diffuse(lum, w, h, floyd, 16)
         case .bayer: return threshold(lum, w, h, bayer, 8)
         case .halftone: return threshold(lum, w, h, halftone, 8)
+        case .threshold: return cut(lum, w, h)
         case .atkinson: return diffuse(lum, w, h, atkinsonKernel, 8)
         }
     }

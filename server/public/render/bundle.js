@@ -79,7 +79,8 @@ window.facsimileBundle = {
    "dbs",
    "floyd-steinberg",
    "bayer",
-   "halftone"
+   "halftone",
+   "threshold"
   ],
   "maxChecks": 16
  },

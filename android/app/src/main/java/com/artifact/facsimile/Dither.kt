@@ -9,7 +9,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 
 /**
- * A photo as the fax prints it: dithered to 1-bit by one of five methods,
+ * A photo as the fax prints it: dithered to 1-bit by one of six methods,
  * with optional auto levels, so the FAX sheet can show it in black and white
  * before it is sent, and with high contrast. A port of server/public/render/dither.js, line for line:
  * given the same luminance it gives the same dots (tools/dither-fixtures,
@@ -33,6 +33,7 @@ object Dither {
         FLOYD_STEINBERG("floyd-steinberg", "FLOYD–STEINBERG"),
         BAYER("bayer", "BAYER"),
         HALFTONE("halftone", "HALFTONE"),
+        THRESHOLD("threshold", "THRESHOLD"),
         ;
 
         companion object {
@@ -199,6 +200,13 @@ object Dither {
      * neighbour wherever that brings the dots, as the eye blurs them, closer
      * to the photo; repeats until a pass changes nothing, at most PASSES times.
      */
+    /** Threshold, for line art and text: black below mid-grey, no dithering. */
+    fun cut(lum: DoubleArray, w: Int, h: Int): ByteArray {
+        val out = ByteArray(w * h)
+        for (i in 0 until w * h) if (lum[i] < 128) out[i] = 1
+        return out
+    }
+
     private fun dbs(lum: DoubleArray, w: Int, h: Int): ByteArray {
         val out = diffuse(lum, w, h, FLOYD, 16)
         val n = w * h
@@ -294,6 +302,7 @@ object Dither {
         Method.FLOYD_STEINBERG -> diffuse(lum, w, h, FLOYD, 16)
         Method.BAYER -> threshold(lum, w, h, BAYER, 8)
         Method.HALFTONE -> threshold(lum, w, h, HALFTONE, 8)
+        Method.THRESHOLD -> cut(lum, w, h)
         Method.ATKINSON -> diffuse(lum, w, h, ATKINSON, 8)
     }
 

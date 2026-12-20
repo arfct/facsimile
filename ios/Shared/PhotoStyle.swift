@@ -13,6 +13,7 @@ enum Dither {
         case floydSteinberg = "floyd-steinberg"
         case bayer
         case halftone
+        case threshold
 
         var id: String { rawValue }
 
@@ -24,6 +25,7 @@ enum Dither {
             case .floydSteinberg: "FLOYD–STEINBERG"
             case .bayer: "BAYER"
             case .halftone: "HALFTONE"
+            case .threshold: "THRESHOLD"
             }
         }
     }

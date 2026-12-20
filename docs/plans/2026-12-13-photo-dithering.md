@@ -11,6 +11,7 @@ In the order the preview swipes through them. The first is the default for a new
 3. `floyd-steinberg`: error diffusion, 7, 3, 5 and 1 sixteenths.
 4. `bayer`: ordered dithering with the 8 × 8 Bayer matrix.
 5. `halftone`: a clustered-dot screen at 45°, two dots per 8 × 8 tile, 5.7 dots apart. On a 203 dpi head that is 36 lines per inch.
+6. `threshold`: black below mid-grey (luminance 128), with no dithering, for line art, text and other black-and-white images. Added 2026-12-19.
 
 The comparison sheets that led here, with the blue-noise and electrostatic methods that were left out, are at `https://magritte.blue-sun.ts.net/previewer/2026-12-13/facsimile-dithers/` (tailnet only).
 
@@ -37,7 +38,7 @@ Standard mode (half the rows, printed twice) was removed on 2026-12-19, and Atki
 
 ## One implementation, three copies
 
-`server/public/render/dither.js` is the reference. The apps port it for the preview: `ios/ShareUI/Dither.swift` and `android/app/src/main/java/com/artifact/facsimile/Dither.kt`. Given the same luminance, the three must give the same dots. `tools/dither-fixtures/dither.json` holds 75 cases (three inputs, five methods, five combinations of options), luminance in and dots out, written by `server/scripts/dither-fixtures.mjs`; `npm run check` and both apps' unit tests compare against it.
+`server/public/render/dither.js` is the reference. The apps port it for the preview: `ios/ShareUI/Dither.swift` and `android/app/src/main/java/com/artifact/facsimile/Dither.kt`. Given the same luminance, the three must give the same dots. `tools/dither-fixtures/dither.json` holds 72 cases (three inputs, six methods, four combinations of options), luminance in and dots out, written by `server/scripts/dither-fixtures.mjs`; `npm run check` and both apps' unit tests compare against it.
 
 What can still differ is the scaling. Each platform scales the photo with its own drawing code, so the preview and the print can disagree by a dot here and there. Photos print the full width of the sheet, with no side padding, so the preview is 384 dots wide, a 384-dot machine's whole width; a wider machine dithers at its own width.
 
