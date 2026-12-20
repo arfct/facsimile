@@ -82,7 +82,7 @@ channel 1.
   written.
 - The scan cannot rely on the advertised service: the apps list every named
   device, with the ones advertising `AE30`, `AF30` or the ISSC service, or
-  with a printer's name (`printer`, `ctp`, `coreprint`, `core print`, `yhk`,
+  with a printer's name (`printer`, `ctp`, `coreprint`, `core print`, `yhk`, `aiprint`,
   or `P1-` first), at the top.
 
 **Detection:** send the cat state request (`A3`) twice, 1.5 s then 2.5 s; an

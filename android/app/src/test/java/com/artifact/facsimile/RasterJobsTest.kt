@@ -84,6 +84,7 @@ class RasterJobsTest {
             Triple("GB03", true, PrinterMatch.Rank.SERVICE to "PRINTS AS CTP500"),
             Triple(null, true, PrinterMatch.Rank.SERVICE to "PRINTS AS CTP500"),
             Triple("YHK-1234", false, PrinterMatch.Rank.NAME to "PRINTS AS CTP500"),
+            Triple("AiPrint-1A2B", false, PrinterMatch.Rank.NAME to "PRINTS AS CTP500"),
             Triple("AirPods", false, PrinterMatch.Rank.OTHER to null),
             Triple(null, false, PrinterMatch.Rank.OTHER to null),
         )
