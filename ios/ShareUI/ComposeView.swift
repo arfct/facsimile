@@ -393,7 +393,7 @@ struct ComposeView: View {
                     GeometryReader { geo in
                         SheetPage(composer: composer, previews: composer.previews, form: .none,
                                   sheet: CoverSheet(bare: composer.previews.dots),
-                                  paperWidth: SheetPage.paperWidth(in: geo.size.width),
+                                  pageWidth: geo.size.width,
                                   focus: $focus, onTo: { picking = true }, onOpenPhoto: open, onCropPhoto: crop)
                     }
                     .accessibilityIdentifier("BARE SHEET")
@@ -605,6 +605,7 @@ struct PhotoPreview: View {
     /// cropped, or nil if it has been removed.
     let onCrop: (PhotoCrop) -> SharedContent.Photo?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
     /// The photo as last cropped here.
     @State private var photo: SharedContent.Photo
     @State private var cropping = false
@@ -690,13 +691,25 @@ struct PhotoPreview: View {
         let key = options(m)
         Group {
             if let image = cache[key] {
-                Image(uiImage: image)
-                    .resizable()
-                    .interpolation(.none)
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("PHOTO \(item.index + 1) IN BLACK AND WHITE")
-                    .accessibilityValue(m.displayName)
+                GeometryReader { geo in
+                    // Each dot a whole number of device pixels, the most
+                    // that fit, centred on a whole pixel (`DotScale`).
+                    let across = Int((image.size.width * image.scale).rounded())
+                    let down = Int((image.size.height * image.scale).rounded())
+                    let fit = DotScale.fit(dots: across, rows: down, width: geo.size.width,
+                                           height: geo.size.height, displayScale: displayScale)
+                    let width = CGFloat(across) * fit.points, height = CGFloat(down) * fit.points
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.none)
+                        .frame(width: width, height: height)
+                        .padding(.leading, DotScale.inset(centring: width, in: geo.size.width, displayScale: displayScale))
+                        .padding(.top, DotScale.inset(centring: height, in: geo.size.height, displayScale: displayScale))
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                        .accessibilityElement()
+                        .accessibilityLabel("PHOTO \(item.index + 1) IN BLACK AND WHITE")
+                        .accessibilityValue(m.displayName)
+                }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

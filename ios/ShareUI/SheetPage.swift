@@ -84,7 +84,8 @@ struct SheetPage: View {
     var form: FaxForm
     var sheet: CoverSheet?
     var failed = false
-    var paperWidth: CGFloat
+    /// The page's width, in points: the paper is centred in it.
+    var pageWidth: CGFloat
     var focus: FocusState<ComposeField?>.Binding
     var onTo: () -> Void
     var onOpenPhoto: (Int, SharedContent.Photo) -> Void
@@ -93,11 +94,30 @@ struct SheetPage: View {
     /// The typed and attached content's height, in points.
     @State private var contentHeight: CGFloat = 0
     @State private var scroll = ScrollPosition(edge: .top)
+    @Environment(\.displayScale) private var displayScale
 
-    /// The paper's width in a page `width` wide: a margin either side, and
-    /// no wider than two points a dot.
-    static func paperWidth(in width: CGFloat) -> CGFloat {
-        max(160, min(width - 32, 768))
+    /// The least space either side of the paper, in points.
+    static let margin: CGFloat = 8
+
+    /// The paper's width in a page `width` wide, for a sheet `dots` across:
+    /// each dot a whole number of device pixels, the most that fit inside a
+    /// margin either side and 768 points (`DotScale`). When not even one
+    /// pixel a dot fits, the dots are scaled to that room (at least 160
+    /// points) instead.
+    static func paperWidth(in width: CGFloat, dots: Int, displayScale: CGFloat) -> CGFloat {
+        let room = max(0, min(width - 2 * margin, 768))
+        let fit = DotScale.fit(dots: dots, width: room, displayScale: displayScale)
+        return fit.isWhole ? CGFloat(dots) * fit.points : max(160, room)
+    }
+
+    /// The dots across this page's sheet.
+    private var dots: Int {
+        if let width = sheet?.fields.width, width > 0 { return Int(width.rounded()) }
+        return previews.dots
+    }
+
+    private var paperWidth: CGFloat {
+        Self.paperWidth(in: pageWidth, dots: dots, displayScale: displayScale)
     }
 
     private var isCurrent: Bool { composer.isSelf || composer.form == form }
@@ -116,7 +136,9 @@ struct SheetPage: View {
                     placeholder
                 }
             }
-            .frame(maxWidth: .infinity)
+            // Centred on a whole device pixel, so each dot falls on whole pixels.
+            .padding(.leading, DotScale.inset(centring: paperWidth, in: pageWidth, displayScale: displayScale))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 16)
         }
         .scrollPosition($scroll)
@@ -180,10 +202,14 @@ struct SheetPage: View {
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
     }
 
+    /// A drawn part of the form, `height` points tall; a bitmap is as tall as
+    /// its rows, so each of its dots stays square.
     @ViewBuilder private func drawn(_ image: UIImage?, height: CGFloat) -> some View {
         if let image {
+            let rows = image.size.height * image.scale
+            let width = image.size.width * image.scale
             Image(uiImage: image).resizable().interpolation(.none)
-                .frame(width: paperWidth, height: height)
+                .frame(width: paperWidth, height: width > 0 ? rows * paperWidth / width : height)
                 .accessibilityHidden(true)
         } else {
             Color.white.frame(width: paperWidth, height: height)

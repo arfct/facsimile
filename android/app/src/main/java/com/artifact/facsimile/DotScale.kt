@@ -12,6 +12,29 @@ object DotScale {
         val k = floor(widthPx / dots).toInt()
         return if (k >= 1) k else null
     }
+
+    /**
+     * Where a bitmap [dots] wide sits in a box [availablePx] device pixels wide: [DotFit.pixelsPerDot]
+     * whole pixels per dot (the largest that fits), [DotFit.widthPx] = dots x that, centred at a whole
+     * pixel [DotFit.offsetPx]. When not even one pixel per dot fits, the bitmap fills the box, scaled down
+     * ([DotFit.pixelsPerDot] null).
+     */
+    fun fit(availablePx: Int, dots: Int): DotFit {
+        val d = maxOf(1, dots)
+        val room = maxOf(0, availablePx)
+        val k = pixelsPerDot(room.toFloat(), d)
+        val width = if (k != null) d * k else room
+        return DotFit(d, k, width, (room - width) / 2)
+    }
+}
+
+/** A bitmap [dots] wide shown [widthPx] device pixels wide, [offsetPx] in from the box's left edge ([DotScale.fit]). */
+data class DotFit(val dots: Int, val pixelsPerDot: Int?, val widthPx: Int, val offsetPx: Int) {
+    /** Device pixels per dot: whole unless the box is narrower than the dots. */
+    val scale: Float get() = pixelsPerDot?.toFloat() ?: (widthPx.toFloat() / dots)
+
+    /** Device pixels for [rows] whole rows of dots: rows x [pixelsPerDot], so each row is the same height. */
+    fun px(rows: Int): Int = pixelsPerDot?.let { rows * it } ?: (rows * scale).roundToInt()
 }
 
 /**

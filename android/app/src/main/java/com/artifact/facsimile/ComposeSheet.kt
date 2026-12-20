@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -534,13 +535,18 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, d
                     Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
                         val bitmap = dithered
                         if (bitmap != null) {
-                            Image(
-                                bitmap,
-                                contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE, ${method.label}",
-                                contentScale = ContentScale.FillWidth,
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            // A whole number of screen pixels per dot, centred on a whole pixel: 576 dots on a
+                            // 1080 px screen are 576 px wide, 384 dots 768 px ([DotScale.fit]).
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val fit = DotScale.fit(constraints.maxWidth, bitmap.width)
+                                Image(
+                                    bitmap,
+                                    contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE, ${method.label}",
+                                    contentScale = ContentScale.FillBounds,
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.dotFit(fit, fit.px(bitmap.height)),
+                                )
+                            }
                         } else {
                             CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
                         }

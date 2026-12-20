@@ -210,6 +210,37 @@ class DotScaleTest {
         assertNull(DotScale.pixelsPerDot(300f, 384))
     }
 
+    @Test fun fitTakesWholePixelsPerDotCentredOnAWholePixel() {
+        // The FAX sheet on a 1080 px phone at 2.625: 1080 - 2 x 42 px padding = 996 px.
+        assertEquals(DotFit(576, 1, 576, 210), DotScale.fit(996, 576))
+        assertEquals(DotFit(512, 1, 512, 242), DotScale.fit(996, 512))
+        assertEquals(DotFit(384, 2, 768, 114), DotScale.fit(996, 384))
+        // The large photo, the full 1080 px.
+        assertEquals(DotFit(576, 1, 576, 252), DotScale.fit(1080, 576))
+        assertEquals(DotFit(384, 2, 768, 156), DotScale.fit(1080, 384))
+        // Exactly a multiple: no margin. An odd margin rounds the origin down to a whole pixel.
+        assertEquals(DotFit(384, 3, 1152, 0), DotScale.fit(1152, 384))
+        assertEquals(DotFit(384, 1, 384, 0), DotScale.fit(385, 384))
+    }
+
+    @Test fun fitRowsAreWholeMultiples() {
+        val fit = DotScale.fit(1080, 384)
+        assertEquals(2f, fit.scale, 0f)
+        assertEquals(0, fit.px(0))
+        assertEquals(1202, fit.px(601))
+    }
+
+    @Test fun fitNarrowerThanTheDotsFillsTheBoxScaledDown() {
+        val fit = DotScale.fit(500, 576)
+        assertNull(fit.pixelsPerDot)
+        assertEquals(500, fit.widthPx)
+        assertEquals(0, fit.offsetPx)
+        assertEquals(500f / 576, fit.scale, 0f)
+        assertEquals(434, fit.px(500))
+        // No room at all.
+        assertEquals(DotFit(576, null, 0, 0), DotScale.fit(0, 576))
+    }
+
     @Test fun widgetWideEnoughIsWholeMultipleCentred() {
         // 340 x 170 dp at 2.625: 893 px wide, 37 px inset, 819 px inside: 2 px a dot.
         val fit = WidgetFit.of(893, 446, 384, 1200, inset = 37, head = 21)

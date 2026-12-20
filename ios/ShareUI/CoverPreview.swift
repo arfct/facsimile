@@ -286,7 +286,7 @@ struct CoverPager: View {
                 LazyHStack(spacing: 0) {
                     ForEach(FaxForm.allCases) { form in
                         SheetPage(composer: composer, previews: previews, form: form, sheet: previews.sheets[form],
-                                  failed: previews.failed.contains(form), paperWidth: SheetPage.paperWidth(in: geo.size.width),
+                                  failed: previews.failed.contains(form), pageWidth: geo.size.width,
                                   focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto, onCropPhoto: onCropPhoto)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .id(form)

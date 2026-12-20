@@ -43,6 +43,15 @@ extension.
   (`SheetFields.script`): the message, the RE line, each check box, each place
   the recipient prints. The bitmap is cut at the message into what prints
   above it and what prints under it.
+- **Whole pixels.** Every dot bitmap in the app (the sheet's pages and
+  photos, the photo preview, the roll) is drawn with no smoothing at k by k device
+  pixels a dot, k a whole number, the most that fit, and starts on a whole
+  device pixel (`Shared/DotScale.swift`). The sheet's paper is the dots times
+  k, inside an 8-point margin either side and 768 points; on a 402-point 3x
+  iPhone that is 384 points for 576 dots (k 2) and for 384 dots (k 3). Where
+  not even one pixel a dot fits, the paper is fitted to the room instead. The
+  widget's medium and large sizes take whole pixels a dot too, as laid out by
+  WidgetKit.
 - **Fields.** RE and the message are text fields set over the drawn form in
   the slot's own face, size and line height (the bundled Roboto Mono and
   Roboto Flex, registered by `SheetFont`). A tap on a check box ticks it and

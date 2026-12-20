@@ -341,10 +341,14 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val density = LocalDensity.current
-            val sheetWidth = maxWidth
+            // A whole number of screen pixels per dot, the sheet centred on a whole pixel ([DotScale.fit]):
+            // 576 dots in ~1000 px is 1 px a dot, 576 px wide, not 1.75 stretched unevenly.
+            val fit = DotScale.fit(constraints.maxWidth, fields.width.roundToInt())
             // Screen pixels per dot.
-            val s = with(density) { maxWidth.toPx() } / fields.width.toFloat()
+            val s = fit.scale
             fun dp(dots: Double): Dp = with(density) { (dots * s).roundToInt().toDp() }
+            /** Pixels for the drawn rows [from] to [to], as [SheetSlice] cuts them. */
+            fun rowsPx(from: Double, to: Double): Int = fit.px(maxOf(0, to.roundToInt() - from.roundToInt()))
             var contentPx by remember { mutableIntStateOf(0) }
             val content = (contentPx / s).toDouble()
             // The sheet's own dots: the heading, the gaps and a missing message slot are set for that head.
@@ -354,8 +358,8 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
             val slot = message?.box ?: bare.box.copy(y = fields.height)
             val style = message?.style ?: bare.style
 
-            Column(Modifier.fillMaxWidth().background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
-                Box(Modifier.fillMaxWidth().height(dp(fields.cut))) {
+            Column(Modifier.dotFit(fit).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
+                Box(Modifier.fillMaxWidth().heightPx(rowsPx(0.0, fields.cut))) {
                     if (image != null) SheetSlice(image, 0.0, fields.cut, Modifier.fillMaxSize())
                     SheetOverlays(fields, SheetFields.Part.TOP, headed, edit, s)
                 }
@@ -375,9 +379,9 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                         edit.photos.forEachIndexed { index, photo ->
                             Spacer(Modifier.height(dp(SheetFields.photoGap(dots))))
                             // A photo prints the sheet's full width, outside the message's indent.
-                            val fullPx = with(density) { sheetWidth.roundToPx() }
+                            val fullPx = fit.widthPx
                             val indentPx = with(density) { dp(slot.x).roundToPx() }
-                            SheetPhoto(photo, index, dots, edit, reveal = active && index == edit.photos.lastIndex,
+                            SheetPhoto(photo, index, fit, edit, reveal = active && index == edit.photos.lastIndex,
                                 modifier = Modifier.layout { measurable, constraints ->
                                     val placeable = measurable.measure(Constraints(minWidth = fullPx, maxWidth = fullPx, minHeight = 0, maxHeight = Constraints.Infinity))
                                     layout(constraints.maxWidth, placeable.height) { placeable.place(-indentPx, 0) }
@@ -388,7 +392,7 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                     }
                 }
                 val resume = fields.resume(content)
-                Box(Modifier.fillMaxWidth().height(dp(fields.height - resume))) {
+                Box(Modifier.fillMaxWidth().heightPx(rowsPx(resume, fields.height))) {
                     if (image != null) SheetSlice(image, resume, fields.height, Modifier.fillMaxSize())
                     SheetOverlays(fields, SheetFields.Part.BOTTOM, headed, edit, s)
                 }
@@ -397,7 +401,10 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
     }
 }
 
-/** The rows [from] to [to] of a drawn sheet, stretched to the space given without smoothing. */
+/**
+ * The rows [from] to [to] of a drawn sheet, drawn into the space given without smoothing. The
+ * sheet sizes that space at a whole number of pixels per dot ([DotScale.fit]), so no dot is stretched.
+ */
 @Composable
 private fun SheetSlice(image: ImageBitmap, from: Double, to: Double, modifier: Modifier) {
     val a = from.roundToInt().coerceIn(0, image.height)
@@ -544,7 +551,8 @@ private fun InlineField(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetEdit, reveal: Boolean, modifier: Modifier = Modifier) {
+private fun SheetPhoto(photo: AttachedPhoto, index: Int, fit: DotFit, edit: SheetEdit, reveal: Boolean, modifier: Modifier = Modifier) {
+    val dots = fit.dots
     var menu by remember { mutableStateOf(false) }
     val dithered by produceState<ImageBitmap?>(null, photo.image, photo.dither, dots) {
         value = edit.dithers.get(photo.image, photo.dither, dots)
@@ -556,8 +564,12 @@ private fun SheetPhoto(photo: AttachedPhoto, index: Int, dots: Int, edit: SheetE
             requester.bringIntoView()
         }
     }
+    // Dithered, it is its rows x the sheet's pixels per dot tall; until then, the photo's shape.
+    val shown = dithered
+    val sized = if (shown != null) modifier.fillMaxWidth().heightPx(fit.px(shown.height))
+    else modifier.fillMaxWidth().aspectRatio(photo.image.width.toFloat() / maxOf(1, photo.image.height))
     Box(
-        modifier.fillMaxWidth().aspectRatio(photo.image.width.toFloat() / maxOf(1, photo.image.height))
+        sized
             .bringIntoViewRequester(requester)
             .combinedClickable(enabled = edit.enabled, onClick = { edit.onPhoto(index) }, onLongClick = { menu = true })
             .semantics { contentDescription = "PHOTO ${index + 1}, ${photo.dither.method.label}" },
