@@ -54,9 +54,12 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     var dialect: PrinterDialect?
     /// Prints received faxes. Off: kept, but nothing is queued for it.
     var enabled: Bool
-    /// Sends the image as stored bands (GS ( L) where the model takes them;
-    /// off falls back to GS v 0.
+    /// Sends the image stored before printing (GS ( L bands, GS 8 L blocks
+    /// on the TM-m30III) where the model takes it; off falls back to GS v 0.
     var storeBands: Bool
+    /// STORE THEN PRINT was set by hand (`setStoreBands`): kept when the
+    /// model changes. Not set, `storeBands` follows the model's default.
+    var storeBandsSet: Bool
     /// Prints the fax rotated 180°, so its bottom comes out first. On for
     /// the M02 family and the NT-861.
     var rotate: Bool
@@ -80,7 +83,7 @@ struct PrinterChoice: Codable, Equatable, Sendable {
     init(id: UUID, name: String, profile: CatProtocol.Profile? = nil, dialect: PrinterDialect? = nil,
          enabled: Bool = true, storeBands: Bool? = nil, rotate: Bool? = nil,
          cut: Bool = true, beep: Bool = false,
-         transport: PrinterTransport = .ble, address: String? = nil) {
+         transport: PrinterTransport = .ble, address: String? = nil, storeBandsSet: Bool = false) {
         self.id = id
         self.transport = transport
         self.address = address
@@ -89,34 +92,63 @@ struct PrinterChoice: Codable, Equatable, Sendable {
         self.dialect = dialect
         self.enabled = enabled
         self.storeBands = storeBands ?? self.profile.storesBandsByDefault
+        self.storeBandsSet = storeBandsSet
         self.rotate = rotate ?? self.profile.rotatesByDefault
         self.cut = cut
         self.beep = beep
     }
 
-    /// The name shown: maker and model when the advertised name gives them
-    /// (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON
-    /// TM-M30III), else the advertised name.
-    var displayName: String { CatProtocol.Profile.modelName(advertised: name) ?? name }
+    /// The name shown. A network printer: its model's maker and model
+    /// (`Profile.makerModel`), which its `GS I` answer gave; its saved name
+    /// (`TM-M30III`) is not a Bluetooth name, and read as one it would show
+    /// as the NETUM. A Bluetooth printer: maker and model when the advertised
+    /// name gives them (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx`
+    /// as EPSON TM-M30III), unless it was saved as another known model; else
+    /// the advertised name. Same as Android's `SavedPrinter.displayName`.
+    var displayName: String {
+        if isNetwork { return profile.makerModel ?? name }
+        if CatProtocol.Profile(name: name) != profile, let m = profile.makerModel { return m }
+        return CatProtocol.Profile.modelName(advertised: name) ?? name
+    }
 
     /// A printer remembered before profiles takes its profile from its name;
     /// one from before the list is on. One saved before CUT (no `cut` key)
     /// takes its model's ROTATE: the NT-861's default changed to on with it.
+    /// STORE THEN PRINT: saved with `storeBandsSet`, both as saved. Saved
+    /// before it, a TM-m30III takes the default, on since 2026-12-20 (an off
+    /// there cannot be told from the old default, and on is what was asked
+    /// for); any other model keeps its value, set by hand when it differs
+    /// from the default. Same as Android's `PrinterBook.decode`.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let name = try c.decode(String.self, forKey: .name)
         let cut = try c.decodeIfPresent(Bool.self, forKey: .cut)
         let rotate = try c.decodeIfPresent(Bool.self, forKey: .rotate)
+        let profile = try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile) ?? CatProtocol.Profile(name: name)
+        let saved = try c.decodeIfPresent(Bool.self, forKey: .storeBands)
+        let storeBands: Bool?
+        let storeBandsSet: Bool
+        if let set = try c.decodeIfPresent(Bool.self, forKey: .storeBandsSet) {
+            storeBandsSet = set
+            storeBands = saved
+        } else if profile == .tmm30iii || saved == nil {
+            storeBandsSet = false
+            storeBands = nil
+        } else {
+            storeBandsSet = saved != profile.storesBandsByDefault
+            storeBands = saved
+        }
         self.init(id: try c.decode(UUID.self, forKey: .id), name: name,
-                  profile: try c.decodeIfPresent(CatProtocol.Profile.self, forKey: .profile),
+                  profile: profile,
                   dialect: try c.decodeIfPresent(PrinterDialect.self, forKey: .dialect),
                   enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
-                  storeBands: try c.decodeIfPresent(Bool.self, forKey: .storeBands),
+                  storeBands: storeBands,
                   rotate: cut == nil ? nil : rotate,
                   cut: cut ?? true,
                   beep: try c.decodeIfPresent(Bool.self, forKey: .beep) ?? false,
                   transport: try c.decodeIfPresent(PrinterTransport.self, forKey: .transport) ?? .ble,
-                  address: try c.decodeIfPresent(String.self, forKey: .address))
+                  address: try c.decodeIfPresent(String.self, forKey: .address),
+                  storeBandsSet: storeBandsSet)
     }
 }
 
@@ -408,7 +440,7 @@ final class PrinterService: NSObject {
         }
     }
 
-    func setStoreBands(_ id: UUID, _ on: Bool) { update(id) { $0.storeBands = on } }
+    func setStoreBands(_ id: UUID, _ on: Bool) { update(id) { $0.storeBands = on; $0.storeBandsSet = true } }
 
     func setRotate(_ id: UUID, _ on: Bool) { update(id) { $0.rotate = on } }
 
@@ -691,6 +723,7 @@ final class PrinterService: NSObject {
                 } else if !probe.answers {
                     self.statuses[id] = .failed(Self.notReceiptPrinterStatus)
                 } else {
+                    self.reidentify(id, maker: probe.maker, model: probe.model)
                     self.statuses[id] = .ready
                     self.onReady?(id)
                 }
@@ -702,6 +735,16 @@ final class PrinterService: NSObject {
                     ? .failed("LOCAL NETWORK NOT ALLOWED") : .waiting
             }
         }
+    }
+
+    /// A network printer whose `GS I` answer names another model than it was
+    /// saved as (an older build saved a network TM-m30III as the NT-861)
+    /// takes that model and its name: see `PrinterBook.reidentify`. Asked
+    /// on connect, never per job.
+    func reidentify(_ id: UUID, maker: String?, model: String?) {
+        guard let saved = printer(id), let next = PrinterBook.reidentify(saved, maker: maker, model: model) else { return }
+        update(id) { $0 = next }
+        log.info("Network printer \(saved.address ?? "-", privacy: .public) answered \(maker ?? "-", privacy: .public) \(model ?? "-", privacy: .public): was \(saved.profile.label, privacy: .public) (\(saved.name, privacy: .public)), now \(next.profile.label, privacy: .public) (\(next.name, privacy: .public)); STORE THEN PRINT \(next.storeBands ? "on" : "off", privacy: .public)")
     }
 
     /// One job on a network printer, after any before it there: a new

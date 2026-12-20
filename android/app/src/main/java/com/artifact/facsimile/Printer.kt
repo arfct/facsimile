@@ -64,7 +64,7 @@ data class SavedPrinter(
     val profile: PrinterProfile = PrinterProfile.forName(name),
     /** Prints received faxes. Off: kept, but nothing is queued for it. */
     val enabled: Boolean = true,
-    /** Sends the image as stored bands (GS ( L), where the model takes them; off falls back to GS v 0. */
+    /** Sends the image stored before printing (GS ( L bands, GS 8 L blocks on the TM-m30III), where the model takes it; off falls back to GS v 0. */
     val storeBands: Boolean = profile.storesBandsByDefault,
     /** Prints the fax rotated 180°, so its bottom comes out first. On for the M02 family, the NT-861 and the TM-m30III. */
     val rotate: Boolean = profile.rotatesByDefault,
@@ -72,9 +72,24 @@ data class SavedPrinter(
     val cut: Boolean = true,
     /** A receipt printer beeps after each fax. */
     val beep: Boolean = false,
+    /**
+     * STORE THEN PRINT was set by hand ([Printer.setStoreBands]): it is kept when the model
+     * changes. Not set, [storeBands] follows the model's default. See [PrinterBook.decode].
+     */
+    val storeBandsSet: Boolean = false,
 ) {
-    /** The name shown: maker and model when the advertised name gives them (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON TM-M30III). */
-    val displayName: String get() = PrinterProfile.modelName(name) ?: name
+    /**
+     * The name shown. A network printer: its model's maker and model ([PrinterProfile.makerModel]),
+     * which its `GS I` answer gave; its saved name (`TM-M30III`) is not a Bluetooth name, and read
+     * as one it would show as the NETUM. A Bluetooth printer: maker and model when the advertised
+     * name gives them (`TM-m30III` shows as NETUM NT-861, `TM-m30III_xxxxxx` as EPSON TM-M30III),
+     * unless it was saved as another known model. Same as iOS's `PrinterChoice.displayName`.
+     */
+    val displayName: String get() = when {
+        transport == PrinterTransport.NETWORK -> profile.makerModel ?: name
+        PrinterProfile.forName(name) != profile && profile.makerModel != null -> profile.makerModel!!
+        else -> PrinterProfile.modelName(name) ?: name
+    }
 
     /**
      * The dots a row its jobs take: the model's width, 384 for one that speaks the cat dialect.
@@ -591,7 +606,7 @@ class Printer private constructor(private val app: Context) {
         release(address)
     }
 
-    fun setStoreBands(address: String, on: Boolean) = update(address) { it.copy(storeBands = on) }
+    fun setStoreBands(address: String, on: Boolean) = update(address) { it.copy(storeBands = on, storeBandsSet = true) }
 
     fun setRotate(address: String, on: Boolean) = update(address) { it.copy(rotate = on) }
 
@@ -669,7 +684,20 @@ class Printer private constructor(private val app: Context) {
         }
         setStatus(address, PrinterStatus(phase))
         logInfo(Tag.PRINTER, "Network printer $address: ${phase.name}, ${probe.maker ?: "-"} ${probe.model ?: "-"}")
+        reidentify(address, probe.maker, probe.model)
         return phase != PrinterStatus.Phase.OFFLINE
+    }
+
+    /**
+     * A network printer whose `GS I` answer names another model than it was saved as (an older
+     * build saved a network TM-m30III as the NT-861) takes that model and its name: see
+     * [PrinterBook.reidentify]. Asked on connect, never per job.
+     */
+    private fun reidentify(address: String, maker: String?, model: String?) {
+        val saved = printer(address) ?: return
+        val next = PrinterBook.reidentify(saved, maker, model) ?: return
+        update(address) { PrinterBook.reidentify(it, maker, model) ?: it }
+        logInfo(Tag.PRINTER, "Network printer $address answered ${maker ?: "-"} ${model ?: "-"}: was ${saved.profile.label} (${saved.name}), now ${next.profile.label} (${next.name}); STORE THEN PRINT ${if (next.storeBands) "on" else "off"}")
     }
 
     /** Asks the network printer at [address] its status, outside any screen's lifetime. */

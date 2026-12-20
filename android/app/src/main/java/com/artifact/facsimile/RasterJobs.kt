@@ -98,16 +98,31 @@ object RasterJobs {
      * lurched over Bluetooth on the NT-861. docs/plans/2026-12-13-fast-multi-printer.md. At 576
      * dots that is 904 rows, 113 mm.
      */
-    /**
-     * Sent first after an ESC/POS job was cut short (a disconnect or a stall part way): 65,535 zero
-     * bytes, the most one GS ( L carries. A band the printer was still taking is filled out with
-     * white rows, never printed, and cleared by the job's ESC @; without it the printer would read
-     * the next job as the rest of the band. A zero outside a command is NUL, which ESC/POS does
-     * nothing with. Same as iOS's `RasterJobs.finishCutShort`.
-     */
-    val FINISH_CUT_SHORT = ByteArray(65_535)
-
     const val STORED_BAND_BYTES = 65_520
+
+    /**
+     * Rows in each GS 8 L block the TM-m30III stores whole before printing it. Measured 2026-12-20
+     * on a TM-m30III (firmware 13.21 ESC/POS) over Wi-Fi at 3–10 KB/s with stalls of seconds: one
+     * block of 2048 rows × 576 dots (147,456 bytes of data) then GS ( L fn 50 printed in one run;
+     * GS v 0 lurched. 4096 rows (294,912 bytes) was accepted but not yet seen on paper: raise this to
+     * 4096 once it is. Most faxes (about 2250 rows) go as 2 blocks. Same as iOS's
+     * `RasterJobs.epsonStoredRows`. docs/plans/2026-12-18-epson-tm-m30iii.md.
+     */
+    const val EPSON_STORED_ROWS = 2048
+
+    /** The most a GS 8 L block carries after its 7-byte head: 10 bytes of parameters and [EPSON_STORED_ROWS] rows of 576 dots. */
+    const val LARGEST_STORED_BLOCK = 10 + EPSON_STORED_ROWS * 72
+
+    /**
+     * Sent first after an ESC/POS job was cut short (a disconnect or a stall part way): zero bytes
+     * enough to fill out the largest stored image the app sends, a TM-m30III's GS 8 L block
+     * ([LARGEST_STORED_BLOCK], 147,466 bytes; more than the NT-861's 65,535-byte GS ( L). An image
+     * the printer was still taking is filled out with white rows, never printed, and cleared by the
+     * job's ESC @; without it the printer would read the next job as the rest of the image. A zero
+     * outside a command is NUL, which ESC/POS does nothing with. Same as iOS's
+     * `RasterJobs.finishCutShort`.
+     */
+    val FINISH_CUT_SHORT = ByteArray(maxOf(0xFFFF, LARGEST_STORED_BLOCK))
 
     /** Rows in a stored band [rowBytes] wide: the most whole groups of 8 rows within [STORED_BAND_BYTES]. */
     fun bandRows(rowBytes: Int, bufferBytes: Int = STORED_BAND_BYTES): Int =
@@ -141,20 +156,51 @@ object RasterJobs {
         return out.toByteArray()
     }
 
-    /** How the image goes: stored bands, or GS v 0 and the cat dialect ("legacy"). For the job log. */
-    enum class Encoding(val label: String) { STORED_BANDS("stored-bands"), LEGACY("legacy") }
+    /**
+     * Each block of at most [blockRows] rows stored whole with GS 8 L fn 112 (as GS ( L fn 112, but
+     * a 32-bit p), then printed with GS ( L fn 50: the TM-m30III, which prints a whole fax in a run
+     * or two however slowly the bytes come.
+     *
+     *     1D 38 4C p1 p2 p3 p4 30 70 30 01 01 31 xL xH yL yH d...   p = 10 + bytes, little endian
+     *     1D 28 4C 02 00 30 32
+     */
+    fun storedBlocks(rows: ByteArray, rowBytes: Int, height: Int, blockRows: Int = EPSON_STORED_ROWS): ByteArray {
+        val out = ByteArrayOutputStream(rows.size + (height / blockRows + 1) * 24)
+        val dots = rowBytes * 8
+        var top = 0
+        while (top < height) {
+            val lines = minOf(blockRows, height - top)
+            val p = 10 + lines * rowBytes
+            out.write(bytes(0x1D, 0x38, 0x4C, p and 0xFF, (p shr 8) and 0xFF, (p shr 16) and 0xFF, (p ushr 24) and 0xFF,
+                0x30, 0x70, 0x30, 0x01, 0x01, 0x31, dots and 0xFF, dots shr 8, lines and 0xFF, lines shr 8))
+            out.write(rows, top * rowBytes, lines * rowBytes)
+            out.write(PRINT_STORED)
+            top += lines
+        }
+        return out.toByteArray()
+    }
 
-    /** Stored bands for a printer that takes them with the switch on, GS v 0 otherwise. */
-    fun encodingFor(profile: PrinterProfile, storeBands: Boolean): Encoding =
-        if (storeBands && profile.storesBands) Encoding.STORED_BANDS else Encoding.LEGACY
+    /**
+     * How the image goes: GS ( L stored bands (the NT-861), GS 8 L stored blocks (the TM-m30III),
+     * or GS v 0 and the cat dialect ("legacy"). For the job log.
+     */
+    enum class Encoding(val label: String) { STORED_BANDS("stored-bands"), STORED_BLOCKS("stored-blocks"), LEGACY("legacy") }
+
+    /** Stored for a printer that takes it with the switch on (blocks on the TM-m30III, bands on the NT-861), GS v 0 otherwise. */
+    fun encodingFor(profile: PrinterProfile, storeBands: Boolean): Encoding = when {
+        !storeBands || !profile.storesBands -> Encoding.LEGACY
+        profile == PrinterProfile.TM_M30III -> Encoding.STORED_BLOCKS
+        else -> Encoding.STORED_BANDS
+    }
 
     /**
      * The ESC/POS job for [profile] from fax rows [fromDots] wide (384 unless drawn at the printer's
      * width, [PrintWidth]): Phomemo's for the M02 family, generic with a cut for the NT-861 and the
      * TM-m30III (which never beeps), scaled to the printer's width unless drawn at it; the CTP500's
      * for the CTP500 and P1, at 384.
-     * With [storeBands] the NT-861's or TM-m30III's rows go as stored bands. With [rotate] the image is turned
-     * 180° after scaling and before encoding (the whole image, then the bands). [cut] and [beep]
+     * With [storeBands] the NT-861's rows go as GS ( L stored bands, the TM-m30III's as GS 8 L stored
+     * blocks. With [rotate] the image is turned 180° after scaling and before encoding (the whole
+     * image, then the bands or blocks). [cut] and [beep]
      * end a receipt printer's job; other models ignore them.
      */
     fun buildJob(
@@ -173,6 +219,7 @@ object RasterJobs {
     fun encode(image: ByteArray, h: Int, profile: PrinterProfile, storeBands: Boolean = false, cut: Boolean = true, beep: Boolean = false): ByteArray {
         val body = when (encodingFor(profile, storeBands)) {
             Encoding.STORED_BANDS -> storedBands(image, profile.rowBytes, h)
+            Encoding.STORED_BLOCKS -> storedBlocks(image, profile.rowBytes, h)
             Encoding.LEGACY -> raster(image, profile.rowBytes, h)
         }
         return when (profile) {

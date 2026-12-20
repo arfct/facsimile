@@ -45,9 +45,9 @@ struct FastPrintingTests {
     @Test func cutAndBeepEndTheReceiptJob() {
         let rows = [UInt8](repeating: 0xF0, count: 72 * 3)
         let body = RasterJobs.storedBands(rows: rows, rowBytes: 72, height: 3)
-        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, storeBands: true, cut: false)
+        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, encoding: .storedBands, cut: false)
                 == RasterJobs.receiptHeader + body + [0x1B, 0x64, 0x07])
-        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, storeBands: true, beep: true)
+        #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, encoding: .storedBands, beep: true)
                 == RasterJobs.receiptHeader + body + [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00, 0x1B, 0x42, 0x02, 0x02])
         let fax = PrintRows(rows: [UInt8](repeating: 0x0F, count: PrintRows.rowBytes * 4), height: 4)
         #expect(fax.escPosJob(for: .nt861, storeBands: true, cut: false, beep: true).suffix(7) == [0x1B, 0x64, 0x07, 0x1B, 0x42, 0x02, 0x02])
@@ -59,11 +59,14 @@ struct FastPrintingTests {
     @Test func storedBandsOnlyWhereTheModelTakesThem() {
         #expect(RasterJobs.encoding(for: .nt861, storeBands: true) == .storedBands)
         #expect(RasterJobs.encoding(for: .nt861, storeBands: false) == .legacy)
-        for p in [CatProtocol.Profile.m02, .m02s, .m02pro, .ctp500, .p1] {
+        #expect(RasterJobs.encoding(for: .tmm30iii, storeBands: true) == .storedBlocks)
+        #expect(RasterJobs.Encoding.storedBlocks.rawValue == "stored-blocks")
+        #expect(RasterJobs.encoding(for: .tmm30iii, storeBands: false) == .legacy)
+        for p in [CatProtocol.Profile.m02, .m02s, .m02pro, .ctp500, .p1, .escpos80] {
             #expect(RasterJobs.encoding(for: p, storeBands: true) == .legacy)
         }
         let rows = [UInt8](repeating: 0xF0, count: 72 * 3)
-        let stored = RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, storeBands: true)
+        let stored = RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3, encoding: .storedBands)
         #expect(stored == RasterJobs.receiptHeader + RasterJobs.storedBands(rows: rows, rowBytes: 72, height: 3) + RasterJobs.receiptFooter)
         #expect(RasterJobs.receiptJob(rows: rows, rowBytes: 72, height: 3) == RasterJobs.receiptHeader + RasterJobs.raster(rows: rows, rowBytes: 72, height: 3) + RasterJobs.receiptFooter)
         #expect(PrinterChoice(id: UUID(), name: "TM-m30III").storeBands)

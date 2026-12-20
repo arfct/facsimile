@@ -24,6 +24,7 @@ internal object PrinterBook {
             put("rotate", p.rotate)
             put("cut", p.cut)
             put("beep", p.beep)
+            put("storeBandsSet", p.storeBandsSet)
         })
     }.toString()
 
@@ -35,6 +36,7 @@ internal object PrinterBook {
             val address = o.optString("address").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val name = o.optString("name").ifBlank { address }
             val profile = enumOr(o.optString("profile"), PrinterProfile.forName(name))
+            val (storeBands, storeBandsSet) = storeBandsOf(o, profile)
             SavedPrinter(
                 address = address,
                 name = name,
@@ -43,13 +45,48 @@ internal object PrinterBook {
                 guessed = o.optBoolean("guessed", false),
                 profile = profile,
                 enabled = o.optBoolean("enabled", true),
-                storeBands = o.optBoolean("storeBands", profile.storesBandsByDefault),
+                storeBands = storeBands,
                 // Saved before CUT (no "cut"): the model's ROTATE, as the NT-861's default changed to on with it.
                 rotate = if (o.has("cut")) o.optBoolean("rotate", profile.rotatesByDefault) else profile.rotatesByDefault,
                 cut = o.optBoolean("cut", true),
                 beep = o.optBoolean("beep", false),
+                storeBandsSet = storeBandsSet,
             )
         }.distinctBy { it.address.uppercase() }
+    }
+
+    /**
+     * STORE THEN PRINT and whether it was set by hand. Saved with `storeBandsSet`: both as saved.
+     * Saved before it: a TM-m30III
+     * takes the default, on since 2026-12-20 (an off there cannot be told from the old default, and
+     * on is what was asked for); any other model keeps its value, set by hand when it differs from
+     * the default. Same as iOS's `PrinterChoice.init(from:)`.
+     */
+    private fun storeBandsOf(o: JSONObject, profile: PrinterProfile): Pair<Boolean, Boolean> {
+        val default = profile.storesBandsByDefault
+        if (o.has("storeBandsSet")) return o.optBoolean("storeBands", default) to o.optBoolean("storeBandsSet", false)
+        if (profile == PrinterProfile.TM_M30III || !o.has("storeBands")) return default to false
+        val saved = o.optBoolean("storeBands", default)
+        return saved to (saved != default)
+    }
+
+    /**
+     * [p] as the model a network probe's `GS I` answer names ([NetPrinter.profileFor]), when that
+     * is the TM-m30III (EPSON, TM-m30III) or the NT-861 (ZYWELL, P80) and [p] was saved as another:
+     * an older build saved a network TM-m30III as the NT-861. It takes the model's name; its
+     * switches stay, but STORE THEN PRINT takes the model's default unless set by hand. Null when
+     * nothing changes. docs/plans/2026-12-18-epson-tm-m30iii.md.
+     */
+    fun reidentify(p: SavedPrinter, maker: String?, model: String?): SavedPrinter? {
+        if (p.transport != PrinterTransport.NETWORK || (maker == null && model == null)) return null
+        val found = NetPrinter.profileFor(maker, model)
+        if (found != PrinterProfile.TM_M30III && found != PrinterProfile.NT861) return null
+        if (found == p.profile) return null
+        return p.copy(
+            profile = found,
+            name = NetPrinter.nameFor(found),
+            storeBands = if (p.storeBandsSet) p.storeBands else found.storesBandsByDefault,
+        )
     }
 
     /**
@@ -58,7 +95,7 @@ internal object PrinterBook {
      */
     fun add(list: List<SavedPrinter>, p: SavedPrinter): List<SavedPrinter> {
         val i = list.indexOfFirst { BackgroundPrinting.sameAddress(it.address, p.address) }
-        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(profile = list[i].profile, enabled = list[i].enabled, storeBands = list[i].storeBands, rotate = list[i].rotate, cut = list[i].cut, beep = list[i].beep) }
+        return if (i < 0) list + p else list.toMutableList().also { it[i] = p.copy(profile = list[i].profile, enabled = list[i].enabled, storeBands = list[i].storeBands, storeBandsSet = list[i].storeBandsSet, rotate = list[i].rotate, cut = list[i].cut, beep = list[i].beep) }
     }
 
     /** The printer at [old] now at [new], in its place, with its switches. */

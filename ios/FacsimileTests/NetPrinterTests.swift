@@ -334,7 +334,7 @@ struct NetPrinterTests {
         #expect(p.name == "TM-M30III")
         #expect(p.profile == .tmm30iii)
         #expect(p.cut)
-        #expect(!p.storeBands)
+        #expect(p.storeBands)
         #expect(p.rotate)
     }
 }

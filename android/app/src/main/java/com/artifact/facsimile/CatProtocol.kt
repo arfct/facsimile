@@ -255,8 +255,26 @@ enum class PrinterProfile(val label: String, val dots: Int, val escPosOnly: Bool
     /** Takes GS ( L stored raster (the Epson TM-m30III command set): the NT-861 and the TM-m30III. MORE SETTINGS offers STORE THEN PRINT. */
     val storesBands: Boolean get() = this == NT861 || this == TM_M30III
 
-    /** STORE THEN PRINT starts on: the NT-861 only. The TM-m30III's band limit is not checked, so it starts with GS v 0. */
-    val storesBandsByDefault: Boolean get() = this == NT861
+    /**
+     * STORE THEN PRINT starts on: the NT-861 (GS ( L bands) and the TM-m30III (whole GS 8 L
+     * blocks, [RasterJobs.EPSON_STORED_ROWS], measured 2026-12-20). docs/plans/2026-12-18-epson-tm-m30iii.md.
+     */
+    val storesBandsByDefault: Boolean get() = this == NT861 || this == TM_M30III
+
+    /**
+     * Maker and model, as the app shows a printer saved with this profile from a network probe
+     * (its `GS I` answer), not from a Bluetooth name. Null for the cat-dialect models, which
+     * advertise no maker. Same as iOS's `CatProtocol.Profile.makerModel`.
+     */
+    val makerModel: String? get() = when (this) {
+        CTP500, P1 -> null
+        M02 -> "PHOMEMO M02"
+        M02S -> "PHOMEMO M02S"
+        M02_PRO -> "PHOMEMO M02 PRO"
+        NT861 -> "NETUM NT-861"
+        TM_M30III -> "EPSON TM-M30III"
+        ESCPOS80 -> "ESC/POS PRINTER"
+    }
 
     /** Signals a full buffer with XOFF and XON, as a serial receipt printer. Not the Phomemos: their replies are binary. */
     val xonXoff: Boolean get() = this == NT861

@@ -50,11 +50,11 @@ and the ESC/POS command reference's TM-m30III list:
    receipt (CUT offered, on by default), ESC/POS only.
    - **BEEP is not offered**: no built-in buzzer, and `ESC B` is not
      Epson's. A saved `beep: true` is ignored for this profile.
-   - **STORE THEN PRINT is offered, off by default.** `GS ( L` is Epson's own
-     command, but the 904-row band (`STORED_BAND_BYTES`) was sized on the
-     ZYWELL; Epson's limit for fn 112 on this model is not checked here. Off
-     sends `GS v 0`, which every TM printer takes. Over a network the link
-     outruns the motor, so stored bands buy little there.
+   - **STORE THEN PRINT is offered, ~~off by default~~ on by default since
+     2026-12-20**, as whole-fax `GS 8 L` blocks (see "Store then print,
+     2026-12-20" below). As first built it was off: the 904-row band was
+     sized on the ZYWELL and the link was expected to outrun the motor; the
+     measurements below showed otherwise.
    - **ROTATE on by default**, as the NT-861: the same top-exit body (the
      NT-861 copies it). Not checked on an Epson; ROTATE turns it off.
    - **No XON/XOFF.** That is a serial setting on Epson; TCP and RFCOMM
@@ -113,9 +113,68 @@ CUT on and BEEP set (no `1B 42`); the fake network printer answering
   `storesBandsByDefault` (`bands_by_default` on the Pi) holds STORE THEN
   PRINT's default apart from whether it is offered (`storesBands`).
 
+## Store then print, 2026-12-20
+
+Measured on a real TM-m30III (firmware 13.21 ESC/POS) over Wi-Fi, at 3–10
+KB/s with stalls of several seconds:
+
+- The app's `GS v 0` in 255-row blocks: lurches (white lines).
+- `GS ( L` fn 112 bands of 904 rows, each then `GS ( L` fn 50: fast and
+  clean.
+- One `GS 8 L` block of 2,048 rows × 576 dots (147,456 bytes of data), then
+  `GS ( L` fn 50: printed well in one run.
+- One `GS 8 L` block of 4,096 rows (294,912 bytes): accepted; the paper not
+  yet reported.
+
+So, both apps:
+
+- **STORE THEN PRINT is on by default for the TM-m30III** (it already was for
+  the NT-861). Phomemo M02 family, CTP500, P1 and ESC/POS 80MM keep `GS v 0`:
+  they have no `GS ( L`. A saved TM-m30III from before this change could not
+  tell a deliberate off from the old default, so it is switched on (Nicholas
+  asked for this default). The switch now records whether it was set by hand
+  (`storeBandsSet`), and from then on keeps what was saved.
+- **The image goes as `GS 8 L` blocks** of at most `EPSON_STORED_ROWS`
+  (`RasterJobs.epsonStoredRows` on iOS) = 2,048 rows, the size seen on
+  paper; raise it to 4,096 once that is. Each block:
+  `1D 38 4C p1 p2 p3 p4 30 70 30 01 01 31 xL xH yL yH d…`, p = 10 +
+  rowBytes × rows (32-bit little endian), then `1D 28 4C 02 00 30 32`. A
+  typical fax (~2,250 rows) is 2 blocks. ROTATE turns the whole image before
+  it is split. Framing is unchanged (`1B 40`, the image, the footer). The job
+  log says `stored-blocks` (`stored-bands` stays the NT-861's).
+- **The NT-861 keeps 904-row `GS ( L` bands**: `GS 8 L` of 2,048 rows prints
+  garbage on it (`docs/plans/2026-12-13-fast-multi-printer.md`).
+- **Cut-short recovery** (`FINISH_CUT_SHORT`) is now sized to the largest
+  stored image the app sends: 10 + 2,048 × 72 = 147,466 zero bytes (was
+  65,535, the largest `GS ( L`). It still covers the NT-861's band.
+
+## Shown as NETUM NT-861 (fixed 2026-12-20)
+
+A network printer is saved with `NetPrinter.nameFor(profile)`, `TM-M30III`
+for this model. The name shown was `modelName(savedName)`, the Bluetooth name
+rule, and exactly `TM-M30III` (no `_serial`) is the NT-861's Bluetooth name:
+so a network Epson showed as NETUM NT-861. Now a network printer shows its
+profile's maker and model (`EPSON TM-M30III`, `NETUM NT-861`,
+`ESC/POS PRINTER`); entries already saved display correctly without
+re-adding. A Bluetooth printer saved as another known model than its name
+says shows that model too. The Bluetooth name rules are unchanged.
+
+**Re-identified on connect.** A build before #110 (2026-12-19) could save a
+network Epson as the NT-861. When a network printer is checked (connect,
+`DLE EOT 1` plus `GS I 66/67`) and answers EPSON + TM-m30III (or ZYWELL/P80,
+the NT-861) while saved as another profile, its profile and name are
+updated and logged; its switches stay, and STORE THEN PRINT takes the new
+model's default unless it was set by hand. Not per job. This replaces
+decision 7 for network printers that answer as one of these two.
+
 ## Not verified
 
 No TM-m30III is reachable from Magritte: on 10.0.1.0/24 and 10.0.5.0/24
 one host took a connection on 9100 (10.0.1.120, not sent anything), and
 Bonjour lists one printer, an HP Color LaserJet M553. Printing on a real one, ROTATE's
 default, and stored bands on it are untested.
+
+Since then (2026-12-20) a TM-m30III at 10.0.5.185 was tried by hand (above).
+Not verified: the app's own `GS 8 L` jobs on it (the bytes match what was
+sent by hand, checked in unit tests only), 4,096-row blocks on paper, and
+the re-identification against the real printer.

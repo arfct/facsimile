@@ -96,22 +96,69 @@ enum RasterJobs {
     /// Chinese ESC/POS firmware such as the NT-861's ZYWELL.
     static let beep: [UInt8] = [0x1B, 0x42, 0x02, 0x02]
 
-    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int, storeBands: Bool = false,
+    /// `encoding` picks the image's commands: GS ( L bands, GS 8 L blocks or
+    /// GS v 0.
+    static func receiptJob(rows: [UInt8], rowBytes: Int, height: Int, encoding: Encoding = .legacy,
                            cut: Bool = true, beep: Bool = false) -> [UInt8] {
-        receiptHeader
-            + (storeBands ? storedBands(rows: rows, rowBytes: rowBytes, height: height) : raster(rows: rows, rowBytes: rowBytes, height: height))
-            + (cut ? receiptFooter : receiptFooterNoCut)
-            + (beep ? Self.beep : [])
+        let body: [UInt8] = switch encoding {
+        case .storedBands: storedBands(rows: rows, rowBytes: rowBytes, height: height)
+        case .storedBlocks: storedBlocks(rows: rows, rowBytes: rowBytes, height: height)
+        case .legacy: raster(rows: rows, rowBytes: rowBytes, height: height)
+        }
+        return receiptHeader + body + (cut ? receiptFooter : receiptFooterNoCut) + (beep ? Self.beep : [])
     }
 
-    /// How a job's image is encoded, for the job log line.
+    /// How a job's image is encoded, for the job log line: GS ( L stored
+    /// bands (the NT-861), GS 8 L stored blocks (the TM-m30III), or GS v 0
+    /// and the cat dialect.
     enum Encoding: String {
         case storedBands = "stored-bands"
+        case storedBlocks = "stored-blocks"
         case legacy
     }
 
+    /// Stored for a printer that takes it with the switch on (blocks on the
+    /// TM-m30III, bands on the NT-861), GS v 0 otherwise.
     static func encoding(for profile: CatProtocol.Profile, storeBands: Bool) -> Encoding {
-        profile.storesBands && storeBands ? .storedBands : .legacy
+        guard profile.storesBands && storeBands else { return .legacy }
+        return profile == .tmm30iii ? .storedBlocks : .storedBands
+    }
+
+    /// Rows in each GS 8 L block the TM-m30III stores whole before printing
+    /// it. Measured 2026-12-20 on a TM-m30III (firmware 13.21 ESC/POS) over
+    /// Wi-Fi at 3–10 KB/s with stalls of seconds: one block of 2048 rows ×
+    /// 576 dots (147,456 bytes of data) then GS ( L fn 50 printed in one run;
+    /// GS v 0 lurched. 4096 rows (294,912 bytes) was accepted but not yet
+    /// seen on paper: raise this to 4096 once it is. Most faxes (about 2250
+    /// rows) go as 2 blocks. Same as Android's `RasterJobs.EPSON_STORED_ROWS`.
+    /// docs/plans/2026-12-18-epson-tm-m30iii.md.
+    static let epsonStoredRows = 2048
+
+    /// The most a GS 8 L block carries after its 7-byte head: 10 bytes of
+    /// parameters and `epsonStoredRows` rows of 576 dots.
+    static let largestStoredBlock = 10 + epsonStoredRows * 72
+
+    /// Each block of at most `blockRows` rows stored whole with GS 8 L fn 112
+    /// (as GS ( L fn 112, but a 32-bit p: `1D 38 4C p1 p2 p3 p4 30 70 30 01
+    /// 01 31 xL xH yL yH d…`, p = 10 + data, little endian), then printed
+    /// with GS ( L fn 50: the TM-m30III, which prints a whole fax in a run or
+    /// two however slowly the bytes come.
+    static func storedBlocks(rows: [UInt8], rowBytes: Int, height: Int, blockRows: Int = epsonStoredRows) -> [UInt8] {
+        let dots = rowBytes * 8
+        var out: [UInt8] = []
+        out.reserveCapacity(rows.count + (height / blockRows + 1) * 24)
+        var top = 0
+        while top < height {
+            let lines = min(blockRows, height - top)
+            let p = UInt32(10 + rowBytes * lines)
+            out += [0x1D, 0x38, 0x4C, UInt8(p & 0xFF), UInt8((p >> 8) & 0xFF), UInt8((p >> 16) & 0xFF), UInt8(p >> 24),
+                    0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
+                    UInt8(dots & 0xFF), UInt8(dots >> 8), UInt8(lines & 0xFF), UInt8(lines >> 8)]
+            out += rows[(top * rowBytes)..<((top + lines) * rowBytes)]
+            out += printStored
+            top += lines
+        }
+        return out
     }
 
     /// The most image data stored in the printer before each print command:
@@ -127,12 +174,15 @@ enum RasterJobs {
     }
 
     /// Sent first after an ESC/POS job was cut short (a disconnect or a
-    /// stall part way): 65,535 zero bytes, the most one GS ( L carries. A
-    /// band the printer was still taking is filled out with white rows, never
+    /// stall part way): zero bytes enough to fill out the largest stored
+    /// image the app sends, a TM-m30III's GS 8 L block (`largestStoredBlock`,
+    /// 147,466 bytes; more than the NT-861's 65,535-byte GS ( L). An image
+    /// the printer was still taking is filled out with white rows, never
     /// printed, and cleared by the job's ESC @; without it the printer would
-    /// read the next job as the rest of the band. A zero outside a command is
-    /// NUL, which ESC/POS does nothing with.
-    static let finishCutShort = [UInt8](repeating: 0, count: 65_535)
+    /// read the next job as the rest of the image. A zero outside a command
+    /// is NUL, which ESC/POS does nothing with. Same as Android's
+    /// `RasterJobs.FINISH_CUT_SHORT`.
+    static let finishCutShort = [UInt8](repeating: 0, count: max(0xFFFF, largestStoredBlock))
 
     /// GS ( L fn 50: print the graphic stored in the print buffer.
     static let printStored: [UInt8] = [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]

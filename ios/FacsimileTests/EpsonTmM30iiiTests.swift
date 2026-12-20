@@ -14,7 +14,7 @@ struct EpsonTmM30iiiTests {
         #expect(P.tmm30iii.isReceipt)
         #expect(!P.tmm30iii.beeps)
         #expect(P.tmm30iii.storesBands)
-        #expect(!P.tmm30iii.storesBandsByDefault)
+        #expect(P.tmm30iii.storesBandsByDefault)
         #expect(P.tmm30iii.rotatesByDefault)
         #expect(!P.tmm30iii.xonXoff)
         #expect(P.nt861.beeps)
@@ -45,7 +45,7 @@ struct EpsonTmM30iiiTests {
         #expect(Array(job.suffix(7)) == [0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00])
         // GS v 0 unless STORE THEN PRINT is on.
         #expect(Array(job.prefix(5)) == [0x1B, 0x40, 0x1D, 0x76, 0x30])
-        #expect(Array(rows.escPosJob(for: .tmm30iii, storeBands: true).prefix(5)) == [0x1B, 0x40, 0x1D, 0x28, 0x4C])
+        #expect(Array(rows.escPosJob(for: .tmm30iii, storeBands: true).prefix(5)) == [0x1B, 0x40, 0x1D, 0x38, 0x4C])
         // The NT-861 still beeps.
         #expect(Self.contains(rows.escPosJob(for: .nt861, beep: true), [0x1B, 0x42]))
     }
@@ -54,12 +54,12 @@ struct EpsonTmM30iiiTests {
         let p = PrinterChoice(id: UUID(), name: "TM-m30III_A1B2C3", dialect: .escpos)
         #expect(p.profile == .tmm30iii)
         #expect(p.cut)
-        #expect(!p.storeBands)
+        #expect(p.storeBands)
         #expect(p.rotate)
         let json = #"[{"id":"\#(UUID().uuidString)","name":"TM-m30III_A1B2C3","profile":"tmm30iii","cut":true,"beep":true}]"#
         let saved = try #require(PrinterBook.decode(Data(json.utf8)).first)
         #expect(saved.beep)
-        #expect(!saved.storeBands)
+        #expect(saved.storeBands)
         let rows = PrintRows(rows: [UInt8](repeating: 0x55, count: 48), height: 1)
         #expect(!Self.contains(rows.escPosJob(for: saved.profile, storeBands: saved.storeBands, rotate: saved.rotate, cut: saved.cut, beep: saved.beep), [0x1B, 0x42]))
         let note = MachineView.moreSettingsNote(.tmm30iii)
