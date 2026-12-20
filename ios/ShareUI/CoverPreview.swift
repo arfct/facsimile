@@ -129,9 +129,18 @@ final class CoverPreviews {
     /// Each photo as it prints, by the photo and its style.
     private(set) var dithered: [PhotoKey: UIImage] = [:]
 
+    /// The photo, its crop and its style: an image's address can be reused
+    /// once a crop replaces it, so the image itself is not the key.
     struct PhotoKey: Hashable {
-        let image: ObjectIdentifier
+        let photo: SharedContent.Photo.ID
+        let crop: PhotoCrop
         let style: PhotoStyle
+
+        init(_ photo: SharedContent.Photo) {
+            self.photo = photo.id
+            self.crop = photo.crop
+            self.style = photo.style
+        }
     }
 
     @ObservationIgnored private var drawnFrom: [FaxForm: CoverInput] = [:]
@@ -217,7 +226,7 @@ final class CoverPreviews {
 
     /// The photo's dots, or nil while it is being dithered.
     func dots(of photo: SharedContent.Photo) -> UIImage? {
-        let key = PhotoKey(image: ObjectIdentifier(photo.image), style: photo.style)
+        let key = PhotoKey(photo)
         if let done = dithered[key] { return done }
         guard !dithering.contains(key) else { return nil }
         dithering.insert(key)
@@ -231,9 +240,9 @@ final class CoverPreviews {
         return nil
     }
 
-    /// Drops the dots of photos no longer attached, or restyled.
+    /// Drops the dots of photos no longer attached, recropped or restyled.
     func keep(_ photos: [SharedContent.Photo]) {
-        let live = Set(photos.map { PhotoKey(image: ObjectIdentifier($0.image), style: $0.style) })
+        let live = Set(photos.map { PhotoKey($0) })
         for key in dithered.keys where !live.contains(key) { dithered[key] = nil }
     }
 }
@@ -248,18 +257,21 @@ struct CoverPager: View {
     var focus: FocusState<ComposeField?>.Binding
     var onTo: () -> Void
     var onOpenPhoto: (Int, SharedContent.Photo) -> Void
+    var onCropPhoto: (Int, SharedContent.Photo) -> Void
 
     @State private var position: ScrollPosition
     /// How far the pages are pushed sideways, a debug build's mid-swipe.
     @State private var held: CGFloat = 0
 
     init(composer: Composer, previews: CoverPreviews, focus: FocusState<ComposeField?>.Binding,
-         onTo: @escaping () -> Void, onOpenPhoto: @escaping (Int, SharedContent.Photo) -> Void) {
+         onTo: @escaping () -> Void, onOpenPhoto: @escaping (Int, SharedContent.Photo) -> Void,
+         onCropPhoto: @escaping (Int, SharedContent.Photo) -> Void) {
         self.composer = composer
         self.previews = previews
         self.focus = focus
         self.onTo = onTo
         self.onOpenPhoto = onOpenPhoto
+        self.onCropPhoto = onCropPhoto
         _position = State(initialValue: ScrollPosition(id: composer.form))
     }
 
@@ -271,7 +283,7 @@ struct CoverPager: View {
                     ForEach(FaxForm.allCases) { form in
                         SheetPage(composer: composer, previews: previews, form: form, sheet: previews.sheets[form],
                                   failed: previews.failed.contains(form), paperWidth: SheetPage.paperWidth(in: geo.size.width),
-                                  focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto)
+                                  focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto, onCropPhoto: onCropPhoto)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .id(form)
                             .accessibilityElement(children: .contain)

@@ -64,6 +64,9 @@ import org.json.JSONObject
  *     compose_dither=name  the sample photos' dither method (atkinson, dbs, halftone, …; default atkinson)
  *     compose_levels=1     the sample photos' AUTO LEVELS on
  *     compose_contrast=1   the sample photos' HIGH CONTRAST on
+ *     compose_ratio=1:1    the sample photos' crop ratio (original, 1:1, 4:3, 3:4, 16:9, 9:16), centred
+ *     compose_zoom=2       the sample photos' crop zoom, 1 to 3
+ *     compose_crop=n       and with photo n (from 1) open on the CROP screen
  *     show=setup|compose|myself|widgets|widgets_short|machine|add_machine|reader|number|add_number   open that screen
  *                          (myself is the FAX sheet to MYSELF, on its device list)
  *                          (setup is FAX NUMBER; machine is the first printer's page; printer = machine;
@@ -96,6 +99,17 @@ object DebugHooks {
     /** The photo the FAX sheet opens large, from 0 (`compose_preview`, from 1). */
     var composePreview: Int? = null
         private set
+
+    /** The sample photos' crop ratio and zoom (`compose_ratio`, `compose_zoom`), centred. */
+    private var composeRatio = PhotoCrop.Ratio.ORIGINAL
+    private var composeZoom = 1.0
+
+    /** The sample photo the FAX sheet opens on the CROP screen, from 0 (`compose_crop`, from 1). */
+    var composeCropOpen: Int? = null
+        private set
+
+    /** A sample photo's crop: [composeRatio] at [composeZoom], centred; the whole photo when neither is given. */
+    fun composeCrop(source: Bitmap): PhotoCrop = PhotoCrop.centred(composeRatio, composeZoom, source.width, source.height)
 
     /** MYSELF's OTHER MACHINES, made up (`fake_machines`); null asks the server. */
     var accountMachines: List<AccountMachine>? = null
@@ -169,6 +183,9 @@ object DebugHooks {
             contrast = e("compose_contrast") == "1",
         )
         composePreview = e("compose_preview")?.toIntOrNull()?.minus(1)
+        composeRatio = PhotoCrop.Ratio.of(e("compose_ratio")) ?: PhotoCrop.Ratio.ORIGINAL
+        composeZoom = e("compose_zoom")?.toDoubleOrNull() ?: 1.0
+        composeCropOpen = e("compose_crop")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))

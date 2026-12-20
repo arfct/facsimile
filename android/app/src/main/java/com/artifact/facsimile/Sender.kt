@@ -84,6 +84,12 @@ object ImageScaler {
     const val MAX_WIDTH = 576
     const val MAX_BYTES = 2_000_000
 
+    /**
+     * The widest a photo is decoded: 576 × 3, so a crop zoomed in 3 times
+     * still has 576 pixels for 576 dots (docs/plans/2026-12-19-photo-crop.md).
+     */
+    const val MAX_SOURCE_WIDTH = MAX_WIDTH * PhotoCrop.MAX_ZOOM.toInt()
+
     fun targetSize(width: Int, height: Int, maxWidth: Int = MAX_WIDTH): Pair<Int, Int> {
         val w = minOf(maxWidth, width).coerceAtLeast(1)
         val h = maxOf(1, (height.toDouble() * w / maxOf(width, 1)).roundToInt())
@@ -100,6 +106,21 @@ object ImageScaler {
         return out
     }
 
+    /**
+     * [crop] cut from [source] and scaled to 576 pixels wide at most: the
+     * photo as it is sent, printed and previewed.
+     */
+    fun cropped(source: Bitmap, crop: PhotoCrop): Bitmap {
+        val r = crop.pixels(source.width, source.height)
+        val (w, h) = targetSize(r.width, r.height)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+        val src = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+        canvas.drawBitmap(src, android.graphics.Rect(r.left, r.top, r.right, r.bottom), android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
     fun jpeg(image: Bitmap): ByteArray? {
         val small = scaled(image)
         for (quality in listOf(85, 70, 55, 40, 25)) {
@@ -110,14 +131,14 @@ object ImageScaler {
         return null
     }
 
-    /** Decodes a shared image, already no wider than twice what is sent. */
+    /** Decodes a shared or picked image, no wider than [MAX_SOURCE_WIDTH]: the source a crop is cut from. */
     fun load(context: Context, uri: Uri): Bitmap? = runCatching {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val w = info.size.width
-            if (w > MAX_WIDTH * 2) {
-                val (tw, th) = targetSize(w, info.size.height, MAX_WIDTH * 2)
+            if (w > MAX_SOURCE_WIDTH) {
+                val (tw, th) = targetSize(w, info.size.height, MAX_SOURCE_WIDTH)
                 decoder.setTargetSize(tw, th)
             }
         }

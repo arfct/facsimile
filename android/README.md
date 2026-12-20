@@ -181,7 +181,12 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   typing never waits on the renderer. Photos stack under the message in the
   order they print, at the message's width, dithered by their chosen method
   at the dots they print at; a photo just added scrolls into view, a tap
-  opens it large and a long press removes it. The paper takes the room the
+  opens it large and a long press offers CROP and REMOVE. CROP (also in the
+  large photo's bar) picks a ratio (ORIGINAL, 1:1, 4:3, 3:4, 16:9, 9:16),
+  pinch zooms 1 to 3 and drags the photo under the frame; the crop is cut
+  on the phone from the photo decoded at up to 1728 pixels wide and scaled
+  to 576 wide, so the send, the preview and a print on this phone all take
+  the cropped photo (`docs/plans/2026-12-19-photo-crop.md`). The paper takes the room the
   keyboard leaves (`imePadding`), and the field being typed in scrolls clear
   of the keyboard with SEND still in the bar above. The inline text is set
   in the renderer's faces (`res/font`, Roboto Flex and Roboto Mono) and is a
@@ -288,6 +293,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `compose_dither=NAME` | The sample photos' dither method: `atkinson` (the default), `dbs`, `floyd-steinberg`, `bayer`, `halftone` or `threshold`. |
 | `compose_levels=1` | The sample photos' AUTO LEVELS on. |
 | `compose_contrast=1` | The sample photos' HIGH CONTRAST on. |
+| `compose_ratio=RATIO` | The sample photos' crop ratio, centred: `original` (the default), `1:1`, `4:3`, `3:4`, `16:9` or `9:16`. |
+| `compose_zoom=Z` | The sample photos' crop zoom, 1 (the default) to 3. |
+| `compose_crop=N` | With `compose_photos`, open photo N (from 1) on the CROP screen. |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |

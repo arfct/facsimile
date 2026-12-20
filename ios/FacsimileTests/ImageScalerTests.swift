@@ -41,6 +41,15 @@ struct ImageScalerTests {
         #expect(image.size == CGSize(width: 300, height: 200))
     }
 
+    /// The crop's source: three times the printed width, upright.
+    @Test func sourceDecodesAt1728() throws {
+        let image = try #require(ImageScaler.source(jpeg(width: 8064, height: 6048)))
+        #expect(image.size == CGSize(width: 1728, height: 1296))
+        let portrait = try #require(ImageScaler.source(jpeg(width: 4032, height: 3024, orientation: 6)))
+        #expect(portrait.size == CGSize(width: 1728, height: 2304))
+        #expect(ImageScaler.source(Data("hello".utf8)) == nil)
+    }
+
     @Test func notAnImage() {
         #expect(ImageScaler.thumbnail(Data("hello".utf8)) == nil)
     }

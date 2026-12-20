@@ -129,6 +129,52 @@ enum ImageScaler {
         return UIImage(cgImage: cg)
     }
 
+    /// How wide a photo's source is decoded: 576 × 3, so a crop zoomed in 3
+    /// times still has 576 pixels across (photo-crop plan, "Resolution").
+    static let sourceWidth: CGFloat = maxWidth * 3
+    /// At most this many pixels in a source, 1728 × 2304 (16 MB decoded),
+    /// so a tall screenshot is not decoded at 1728 wide; never below 576 wide.
+    static let sourcePixels: CGFloat = sourceWidth * sourceWidth * 4 / 3
+
+    /// Decodes a photo's source: `thumbnail` at up to `sourceWidth` wide,
+    /// narrower for a photo taller than 3:4 so it stays under `sourcePixels`,
+    /// but never narrower than the photo printed (`maxWidth`).
+    static func source(_ data: Data) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+        var w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        var h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue, o >= 5 { swap(&w, &h) }
+        guard w > 0, h > 0 else { return nil }
+        return thumbnail(data, maxWidth: sourceWidth(width: w, height: h))
+    }
+
+    /// The width `source` decodes a photo of `width` × `height` pixels at.
+    static func sourceWidth(width w: CGFloat, height h: CGFloat) -> CGFloat {
+        let capped = (sourcePixels * w / max(h, 1)).squareRoot().rounded(.down)
+        return max(min(maxWidth, w), min(sourceWidth, w, capped))
+    }
+
+    /// The part of `image` inside `crop`, scaled to `maxWidth` pixels wide
+    /// at most, upright and opaque.
+    static func cropped(_ image: UIImage, to crop: PhotoCrop, maxWidth: CGFloat = maxWidth) -> UIImage {
+        let size = image.size
+        let cut = crop.rect(in: size)
+        let pixelWidth = cut.width * image.scale
+        let targetWidth = max(1, min(maxWidth, pixelWidth).rounded())
+        let factor = targetWidth / max(cut.width, .leastNonzeroMagnitude)
+        let target = CGSize(width: targetWidth, height: max(1, (cut.height * factor).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: target, format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: target))
+            image.draw(in: CGRect(x: -cut.minX * factor, y: -cut.minY * factor,
+                                  width: size.width * factor, height: size.height * factor))
+        }
+    }
+
     static func jpeg(_ image: UIImage) -> Data? {
         let small = scaled(image)
         for quality in [0.85, 0.7, 0.55, 0.4, 0.25] {

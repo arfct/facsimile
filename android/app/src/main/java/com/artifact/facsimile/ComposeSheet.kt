@@ -91,8 +91,22 @@ data class SharedContent(val text: String? = null, val images: List<Bitmap> = em
     }
 }
 
-/** A photo on the FAX sheet and how it is dithered; removing the photo removes its choice. */
-data class AttachedPhoto(val image: Bitmap, val dither: Dither.Choice = Dither.Choice())
+/**
+ * A photo on the FAX sheet: its [source] (decoded up to 1728 pixels wide), how
+ * it is cropped and dithered, and [image], the crop cut from the source and
+ * scaled to 576 pixels wide at most: what the sheet, the dither preview, the
+ * send and a print on this phone all take (docs/plans/2026-12-19-photo-crop.md).
+ * Removing the photo removes its choices.
+ */
+data class AttachedPhoto(
+    val source: Bitmap,
+    val crop: PhotoCrop = PhotoCrop.WHOLE,
+    val dither: Dither.Choice = Dither.Choice(),
+    val image: Bitmap = ImageScaler.cropped(source, crop),
+) {
+    /** This photo cut to [to]; a new [image], so the dithers are drawn again. */
+    fun cropped(to: PhotoCrop): AttachedPhoto = if (to == crop) this else copy(crop = to, image = ImageScaler.cropped(source, to))
+}
 
 /**
  * The FAX sheet's dithered photos, drawn once per photo and dithered once per
@@ -198,8 +212,12 @@ fun ComposeSheet(
     // Opened on MYSELF (the share sheet's MYSELF shortcut, or `show=myself`), the sheet opens
     // on the device list rather than guessing a device: the person picks where it prints.
     var choosingDevice by remember { mutableStateOf(recipient?.number?.let { it == machine.config.value?.number } == true) }
-    var photos by remember { mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, DebugHooks.composeDither) }) }
+    var photos by remember {
+        mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, crop = DebugHooks.composeCrop(it), dither = DebugHooks.composeDither) })
+    }
     var previewing by remember { mutableStateOf(DebugHooks.composePreview?.takeIf { it in photos.indices }) }
+    // The photo on the CROP screen, from 0.
+    var cropping by remember { mutableStateOf(DebugHooks.composeCropOpen?.takeIf { it in photos.indices }) }
     val dithers = remember { DitherCache() }
     DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
@@ -212,7 +230,7 @@ fun ComposeSheet(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val left = SharedContent.MAX_PHOTOS - photos.size
-            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) } }.map { AttachedPhoto(it) }
+            val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) }.map { AttachedPhoto(it) } }
             photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
             if (picked.isNotEmpty()) appended++
             logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
@@ -367,6 +385,7 @@ fun ComposeSheet(
             onChecks = { checks = it },
             onTo = { picking = true },
             onPhoto = { previewing = it },
+            onCropPhoto = { cropping = it },
             onRemovePhoto = { index ->
                 photos = photos.filterIndexed { i, _ -> i != index }
                 dithers.keep(photos.map { it.image })
@@ -395,7 +414,25 @@ fun ComposeSheet(
                     onChoice = { choice ->
                         photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
                     },
+                    onCrop = { cropping = index },
                 ) { previewing = null }
+            }
+        }
+        // Over the preview when opened from it: DONE there redraws the preview from the crop.
+        cropping?.let { index ->
+            photos.getOrNull(index)?.let { photo ->
+                PhotoCropScreen(
+                    photo.source,
+                    photo.crop,
+                    index,
+                    onDone = { crop ->
+                        photos = photos.mapIndexed { i, p -> if (i == index) p.cropped(crop) else p }
+                        dithers.keep(photos.map { it.image })
+                        logInfo(Tag.SHARE, "Photo ${index + 1} cropped ${crop.ratio.label}")
+                        cropping = null
+                    },
+                    onCancel = { cropping = null },
+                )
             }
         }
         if (!registered) {
@@ -450,7 +487,7 @@ fun ComposeSheet(
  * this photo, on every page.
  */
 @Composable
-private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, onChoice: (Dither.Choice) -> Unit, onDone: () -> Unit) {
+private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, onChoice: (Dither.Choice) -> Unit, onCrop: () -> Unit, onDone: () -> Unit) {
     val methods = Dither.Method.entries
     val pager = rememberPagerState(initialPage = photo.dither.method.ordinal) { methods.size }
     val current by rememberUpdatedState(photo)
@@ -465,6 +502,7 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, o
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("PHOTO ${index + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("CROP", fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onCrop).padding(12.dp))
                 Text("DONE", fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onDone).padding(12.dp))
             }
             HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, key = { methods[it].wire }) { page ->

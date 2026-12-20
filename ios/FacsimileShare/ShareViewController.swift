@@ -33,7 +33,7 @@ final class ShareViewController: UIViewController {
             if let s = item.attributedContentText?.string, !s.isEmpty { texts.append(s) }
             for provider in item.attachments ?? [] {
                 if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let image = await loadImage(provider) { content.photos.append(.init(image: image)) }
+                    if let image = await loadImage(provider) { content.photos.append(.init(source: image)) }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     if let url = await loadURL(provider) {
                         if url.isFileURL, let text = try? String(contentsOf: url, encoding: .utf8) {
@@ -56,7 +56,7 @@ final class ShareViewController: UIViewController {
     private static func loadImage(_ provider: NSItemProvider) async -> UIImage? {
         await withCheckedContinuation { c in
             provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                c.resume(returning: data.flatMap { ImageScaler.thumbnail($0) })
+                c.resume(returning: data.flatMap { ImageScaler.source($0) })
             }
         }
     }

@@ -12,14 +12,40 @@ struct SharedContent: Sendable {
 
     struct Photo: Identifiable, Sendable {
         let id = UUID()
-        var image: UIImage
+        /// The photo as decoded, up to `ImageScaler.sourceWidth` wide: what
+        /// the crop is cut from.
+        let source: UIImage
+        /// The ratio and rectangle kept of `source`.
+        private(set) var crop: PhotoCrop
+        /// The crop of `source`, `ImageScaler.maxWidth` wide at most: what is
+        /// dithered, previewed and sent.
+        private(set) var image: UIImage
         var style = PhotoStyle()
+
+        init(source: UIImage, crop: PhotoCrop = .none, style: PhotoStyle = PhotoStyle()) {
+            self.source = source
+            self.crop = crop
+            self.image = ImageScaler.cropped(source, to: crop)
+            self.style = style
+        }
+
+        /// The source's width over its height.
+        var aspect: Double {
+            Double(source.size.width) / max(1, Double(source.size.height))
+        }
+
+        /// Crops again; nothing is redrawn for the same crop.
+        mutating func setCrop(_ new: PhotoCrop) {
+            guard new != crop else { return }
+            crop = new
+            image = ImageScaler.cropped(source, to: new)
+        }
     }
 
     init(text: String? = nil, url: URL? = nil, images: [UIImage] = []) {
         self.text = text
         self.url = url
-        self.photos = images.map { Photo(image: $0) }
+        self.photos = images.map { Photo(source: $0) }
     }
 
     var images: [UIImage] { photos.map(\.image) }
@@ -107,11 +133,11 @@ final class Composer {
         for item in items.prefix(photosLeft) {
             do {
                 guard let data = try await item.loadTransferable(type: Data.self),
-                      let image = ImageScaler.thumbnail(data) else {
+                      let image = ImageScaler.source(data) else {
                     Log.share.error("Picked photo unreadable")
                     continue
                 }
-                content.photos.append(.init(image: image))
+                content.photos.append(.init(source: image))
             } catch {
                 Log.share.error("Picked photo not loaded: \(error.localizedDescription, privacy: .public)")
             }
@@ -122,6 +148,15 @@ final class Composer {
     func removePhoto(at index: Int) {
         guard content.photos.indices.contains(index) else { return }
         content.photos.remove(at: index)
+    }
+
+    /// Sets how the photo `id` is cropped and returns it as it now is; nil if
+    /// it has been removed.
+    @discardableResult
+    func setCrop(_ crop: PhotoCrop, of id: SharedContent.Photo.ID) -> SharedContent.Photo? {
+        guard let i = content.photos.firstIndex(where: { $0.id == id }) else { return nil }
+        content.photos[i].setCrop(crop)
+        return content.photos[i]
     }
 
     /// Sets how the photo `id` is dithered; nothing if it has been removed.
@@ -271,6 +306,10 @@ struct ComposeView: View {
     @State private var listingMyself = Self.opensMyself
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
+    /// The photo whose crop screen is open from the sheet's menu.
+    @State private var cropping: PhotoPreview.Item?
+    /// `FACSIMILE_COMPOSE_CROP=1` in a debug build opens the first photo's crop screen.
+    @State private var opensCrop = Self.opensCrop
     /// `FACSIMILE_COMPOSE_PREVIEW=1` in a debug build opens the first photo's preview.
     @State private var opensPreview = Self.opensPreview
     @FocusState private var focus: ComposeField?
@@ -301,9 +340,22 @@ struct ComposeView: View {
         #endif
     }
 
+    private static var opensCrop: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FACSIMILE_COMPOSE_CROP"] == "1"
+        #else
+        false
+        #endif
+    }
+
     private func open(_ index: Int, _ photo: SharedContent.Photo) {
         focus = nil
         previewing = PhotoPreview.Item(index: index, photo: photo)
+    }
+
+    private func crop(_ index: Int, _ photo: SharedContent.Photo) {
+        focus = nil
+        cropping = PhotoPreview.Item(index: index, photo: photo)
     }
 
     var body: some View {
@@ -317,12 +369,13 @@ struct ComposeView: View {
                         SheetPage(composer: composer, previews: composer.previews, form: .none,
                                   sheet: CoverSheet(bare: CoverPreviews.dots),
                                   paperWidth: SheetPage.paperWidth(in: geo.size.width),
-                                  focus: $focus, onTo: { picking = true }, onOpenPhoto: open)
+                                  focus: $focus, onTo: { picking = true }, onOpenPhoto: open, onCropPhoto: crop)
                     }
                     .accessibilityIdentifier("BARE SHEET")
                 } else {
                     CoverPager(composer: composer, previews: composer.previews, focus: $focus,
-                               onTo: { focus = nil; picking = true }, onOpenPhoto: open)
+                               onTo: { focus = nil; picking = true }, onOpenPhoto: open,
+                               onCropPhoto: crop)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bar }
@@ -374,16 +427,37 @@ struct ComposeView: View {
                 }
             }
             .sheet(item: $previewing) { item in
-                PhotoPreview(item: item) { composer.setStyle($0, of: item.photo.id) }
+                PhotoPreview(item: item, onChange: { composer.setStyle($0, of: item.photo.id) },
+                             onCrop: { composer.setCrop($0, of: item.photo.id) })
             }
-            .onChange(of: composer.content.photos.map(\.id)) { _, _ in composer.previews.keep(composer.content.photos) }
+            .background {
+                // Its own view, so the two sheets are not on one.
+                Color.clear.sheet(item: $cropping) { item in
+                    NavigationStack {
+                        PhotoCropView(photo: item.photo, onCancel: { cropping = nil }) {
+                            composer.setCrop($0, of: item.photo.id)
+                            cropping = nil
+                        }
+                    }
+                    // A drag on the photo moves it, not the sheet.
+                    .interactiveDismissDisabled()
+                }
+            }
+            .onChange(of: composer.content.photos.map(CoverPreviews.PhotoKey.init)) { _, _ in
+                composer.previews.keep(composer.content.photos)
+            }
             .task {
                 #if DEBUG
                 await debugFocus()
                 #endif
-                guard opensPreview, let first = composer.content.photos.first else { return }
-                opensPreview = false
-                previewing = PhotoPreview.Item(index: 0, photo: first)
+                guard let first = composer.content.photos.first else { return }
+                if opensCrop {
+                    opensCrop = false
+                    cropping = PhotoPreview.Item(index: 0, photo: first)
+                } else if opensPreview {
+                    opensPreview = false
+                    previewing = PhotoPreview.Item(index: 0, photo: first)
+                }
             }
         }
     }
@@ -500,7 +574,13 @@ struct PhotoPreview: View {
     let item: Item
     /// Called with the photo's new style on every swipe and toggle.
     let onChange: (PhotoStyle) -> Void
+    /// Called with the crop kept by the crop screen's DONE; returns the photo
+    /// cropped, or nil if it has been removed.
+    let onCrop: (PhotoCrop) -> SharedContent.Photo?
     @Environment(\.dismiss) private var dismiss
+    /// The photo as last cropped here.
+    @State private var photo: SharedContent.Photo
+    @State private var cropping = false
     @State private var method: Dither.Method
     @State private var levels: Bool
     @State private var contrast: Bool
@@ -508,9 +588,12 @@ struct PhotoPreview: View {
     /// Each method and set of options, dithered once.
     @State private var cache: [PhotoStyle: UIImage] = [:]
 
-    init(item: Item, onChange: @escaping (PhotoStyle) -> Void) {
+    init(item: Item, onChange: @escaping (PhotoStyle) -> Void,
+         onCrop: @escaping (PhotoCrop) -> SharedContent.Photo? = { _ in nil }) {
         self.item = item
         self.onChange = onChange
+        self.onCrop = onCrop
+        _photo = State(initialValue: item.photo)
         _method = State(initialValue: item.photo.style.method)
         _levels = State(initialValue: item.photo.style.levels)
         _contrast = State(initialValue: item.photo.style.contrast)
@@ -547,6 +630,9 @@ struct PhotoPreview: View {
             .navigationTitle("PHOTO \(item.index + 1)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("CROP") { cropping = true }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("DONE") {
                         onChange(style)
@@ -554,11 +640,20 @@ struct PhotoPreview: View {
                     }
                 }
             }
+            .navigationDestination(isPresented: $cropping) {
+                PhotoCropView(photo: photo) { crop in
+                    if let cropped = onCrop(crop) { photo = cropped }
+                    cropping = false
+                }
+            }
             .font(.body.monospaced())
         }
         .onChange(of: style) { _, new in onChange(new) }
-        .task {
-            let source = item.photo.image
+        // Dithered again from the crop whenever it changes.
+        .task(id: photo.crop) {
+            luminance = nil
+            cache = [:]
+            let source = photo.image
             luminance = await Task.detached(priority: .userInitiated) { Dither.luminance(source) }.value
         }
     }
