@@ -79,7 +79,18 @@ export async function markSent(env: Env, tid: string, attempts: number): Promise
 // queued or sent, and it is held for no unclaimed address, the fax is
 // deleted: its HTML, photos and Epson drawings from R2, and every row about
 // it from D1.
-export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reason: string | null): Promise<void> {
+//
+// An OK transmission leaves a receipt first (migration 0013): delivered now,
+// and printed now too when `printed` is set, for a machine whose
+// confirmation comes after its printer took the sheet (a Pi bridge, an Epson
+// printer's response file).
+export async function finish(
+  env: Env,
+  tid: string,
+  result: "OK" | "FAIL",
+  reason: string | null,
+  printed = false,
+): Promise<void> {
   const now = Date.now();
   const row = await env.DB.prepare(
     "UPDATE transmissions SET state = 'done', result = ?, reason = ?, finish = ? WHERE id = ? AND state != 'done' RETURNING fax_id",
@@ -88,11 +99,49 @@ export async function finish(env: Env, tid: string, result: "OK" | "FAIL", reaso
     .first<{ fax_id: string }>();
   if (!row) return;
   log(result === "OK" ? "printed" : "failed", { transmission: tid, fax: row.fax_id });
+  if (result === "OK") await writeReceipt(env, tid, now, printed);
   await deleteFaxIfDone(env, row.fax_id);
 }
 
+// The receipt of transmission `tid`, delivered at `now`. The sender's
+// account is the one the fax was headed from; a later merge of accounts
+// moves it (linkNumber in index.ts).
+export async function writeReceipt(env: Env, tid: string, now: number, printed: boolean): Promise<void> {
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO receipts (transmission, fax_id, sender_account, "to", machine, delivered, printed, created)
+     SELECT t.id, t.fax_id, n.account,
+            CASE WHEN t.to_handle IS NULL THEN t.to_number ELSE '~' || t.to_handle END,
+            t.machine, ?2, ?3, f.created
+     FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN numbers n ON n.number = f.sender_number
+     WHERE t.id = ?1 AND n.account IS NOT NULL`,
+  )
+    .bind(tid, now, printed ? now : null)
+    .run();
+}
+
+// Records `event` on the receipt of transmission `tid` for `machine`, keeping
+// the first time. False when there is no such receipt: never delivered,
+// another machine's, or deleted HOLD_MS after the fax was sent.
+export async function recordReceipt(
+  env: Env,
+  tid: string,
+  machine: string,
+  event: "viewed" | "printed",
+  now = Date.now(),
+): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `UPDATE receipts SET ${event} = COALESCE(${event}, ?3) WHERE transmission = ?1 AND machine = ?2 AND created > ?4 RETURNING fax_id`,
+  )
+    .bind(tid, machine, now, now - HOLD_MS)
+    .first<{ fax_id: string }>();
+  if (!row) return false;
+  log(`receipt-${event}`, { transmission: tid, fax: row.fax_id });
+  return true;
+}
+
 // Keeps only the fax's ID and reference number, in fax_ids, until HOLD_MS
-// after it was sent: no sender, recipient, machine or outcome.
+// after it was sent: no sender, recipient, machine or outcome. The receipts
+// of its OK transmissions (finish) stay as long.
 export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
   const open = await env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM transmissions WHERE fax_id = ?1 AND state != 'done')

@@ -31,7 +31,17 @@ import { MAX_WAIT_SECONDS } from "./machine";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { MAX_BYTES, sanitize } from "./sanitize";
-import { deleteFaxIfDone, type Env, ensureNumber, epsonKey, HOLD_MS, htmlKey, log, photoKey } from "./store";
+import {
+  deleteFaxIfDone,
+  type Env,
+  ensureNumber,
+  epsonKey,
+  HOLD_MS,
+  htmlKey,
+  log,
+  photoKey,
+  recordReceipt,
+} from "./store";
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
@@ -474,6 +484,8 @@ async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promis
         env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(me.account, now + i, n),
       ),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(old),
+      // Receipts of faxes the old account sent stay readable by its machines.
+      env.DB.prepare("UPDATE receipts SET sender_account = ? WHERE sender_account = ?").bind(me.account, old),
     ]);
     log("number-linked", { machine: me.id, account: me.account, merged: old, numbers: order.length });
   }
@@ -622,7 +634,7 @@ async function deliverHeld(
 
 // The cron: ends every transmission of a fax sent more than HOLD_MS ago that
 // has not printed, which deletes the fax, deletes photos uploaded that long
-// ago and never sent, and forgets fax IDs that old.
+// ago and never sent, and forgets fax IDs and receipts that old.
 export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
   const cutoff = now - HOLD_MS;
   const open = await env.DB.prepare(
@@ -650,6 +662,8 @@ export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
     await env.DB.batch(unsent.results.map((p) => env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(p.id)));
   }
   await env.DB.prepare("DELETE FROM fax_ids WHERE created <= ?").bind(cutoff).run();
+  // Receipts end with the hold, whether or not the fax still exists.
+  await env.DB.prepare("DELETE FROM receipts WHERE created <= ?").bind(cutoff).run();
   log("expired", { transmissions: open.results.length, pending: lapsed.results.length, photos: unsent.results.length });
 }
 
@@ -920,6 +934,40 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
   });
 }
 
+// GET /api/v1/faxes/{id}/receipts: how far each transmission of the fax got
+// after it was delivered (docs/plans/2026-12-20-viewed-printed.md), for any
+// machine of the account it was sent from, whether or not the fax itself
+// still exists. One entry per delivered transmission; an empty list while
+// the fax exists and none is delivered yet. 404 when the fax was not sent
+// from this account, or it and its receipts are gone (HOLD_MS after it was
+// sent).
+async function receipts(req: Request, env: Env, faxId: string): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const rows = await env.DB.prepare(
+    `SELECT "to", delivered, viewed, printed FROM receipts
+     WHERE fax_id = ? AND sender_account = ? AND created > ? ORDER BY delivered, transmission`,
+  )
+    .bind(faxId, me.account, Date.now() - HOLD_MS)
+    .all<{ to: string; delivered: number; viewed: number | null; printed: number | null }>();
+  if (rows.results.length === 0) {
+    const fax = await env.DB.prepare(
+      "SELECT n.account FROM faxes f LEFT JOIN numbers n ON n.number = f.sender_number WHERE f.id = ?",
+    )
+      .bind(faxId)
+      .first<{ account: string | null }>();
+    if (!fax || fax.account !== me.account) throw new HttpError(404, "not-found");
+  }
+  return json({
+    id: faxId,
+    receipts: rows.results.map((r) => ({
+      to: r.to,
+      delivered: iso(r.delivered),
+      viewed: iso(r.viewed),
+      printed: iso(r.printed),
+    })),
+  });
+}
+
 // ---------------------------------------------------------------- receiving
 
 async function ownMachine(req: Request, env: Env, machineId: string): Promise<MachineRow> {
@@ -1035,7 +1083,10 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
   const machine = stub(env, me.id);
   if (outcome === "printed") {
     if (t.state === "done" && t.result === "OK") return empty(204);
-    if (!(await machine.printed(tid))) throw new HttpError(409, "not-out");
+    // A Pi (`bridge`) confirms after its printer took the sheet: delivered
+    // and printed at once. A phone confirms once the fax is on its roll, and
+    // reports printing later (receipt below).
+    if (!(await machine.printed(tid, me.kind === "bridge"))) throw new HttpError(409, "not-out");
     return empty(204);
   }
   let reason = "failed";
@@ -1044,6 +1095,18 @@ async function confirm(req: Request, env: Env, tid: string, outcome: "printed" |
     if (typeof b.reason === "string") reason = b.reason.slice(0, 64).replace(/[^a-z0-9 _-]/gi, "");
   }
   if (!(await machine.failed(tid, reason))) throw new HttpError(409, "not-out");
+  return empty(204);
+}
+
+// POST /v1/transmissions/{id}/receipt {event: "viewed" | "printed"}: the
+// receiving machine tells the sender its fax was on screen, or printed. 204
+// when recorded, or recorded before (the first time is kept); 404 when there
+// is no receipt for this transmission and this machine.
+async function receipt(req: Request, env: Env, tid: string): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const event = (await body(req)).event;
+  if (event !== "viewed" && event !== "printed") throw new HttpError(400, "bad-event");
+  if (!(await recordReceipt(env, tid, me.id, event))) throw new HttpError(404, "not-found");
   return empty(204);
 }
 
@@ -1193,7 +1256,7 @@ async function epsonSet(env: Env, me: MachineRow, responseFile: string): Promise
     const tid = transmissionId(j.job);
     // Not out to this machine (settled already, or someone else's): ignored.
     if (!tid || tid !== out) continue;
-    if (j.success) await machine.printed(tid);
+    if (j.success) await machine.printed(tid, true);
     else await machine.failed(tid, cleanReason(`epson:${j.code || "failed"}`));
   }
 }
@@ -1510,6 +1573,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e, _a, _u, c) => sendFax(q, e, c)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
+  ["GET", /^\/api\/v1\/faxes\/([^/]+)\/receipts$/, (q, e, [id]) => receipts(q, e, id as string)],
   ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
   ["GET", /^\/v1\/machines\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
   ["PUT", /^\/v1\/machines\/([^/]+)\/push$/, (q, e, [id]) => putPush(q, e, id as string)],
@@ -1521,6 +1585,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/printed$/, (q, e, [id]) => confirm(q, e, id as string, "printed")],
   ["POST", /^\/v1\/transmissions\/([^/]+)\/failed$/, (q, e, [id]) => confirm(q, e, id as string, "failed")],
+  ["POST", /^\/v1\/transmissions\/([^/]+)\/receipt$/, (q, e, [id]) => receipt(q, e, id as string)],
   ["POST", /^\/v1\/epson$/, (q, e) => epson(q, e)],
   ["POST", /^\/v1\/reader\/pair$/, (_q, e) => startPairing(e)],
   ["POST", /^\/v1\/reader\/pair\/poll$/, (q, e) => pollPairing(q, e)],
