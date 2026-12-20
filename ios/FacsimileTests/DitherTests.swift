@@ -12,7 +12,6 @@ struct DitherTests {
             let method: String
             let levels: Bool
             let contrast: Bool
-            let standard: Bool
             let dots: String
         }
         let name: String
@@ -46,8 +45,8 @@ struct DitherTests {
     }
 
     @Test func methodsAreTheRenderers() {
-        #expect(Dither.Method.allCases.map(\.rawValue) == ["dbs", "floyd-steinberg", "atkinson", "bayer", "halftone"])
-        #expect(Dither.Method.allCases.map(\.displayName) == ["DBS", "FLOYD–STEINBERG", "ATKINSON", "BAYER", "HALFTONE"])
+        #expect(Dither.Method.allCases.map(\.rawValue) == ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"])
+        #expect(Dither.Method.allCases.map(\.displayName) == ["ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"])
     }
 
     /// Every case of the fixtures, dot for dot: the guarantee that the
@@ -61,16 +60,16 @@ struct DitherTests {
                 let method = try #require(Dither.Method(rawValue: result.method), "unknown method \(result.method)")
                 let dots = Dither.dither(fixture.lum, width: fixture.width, height: fixture.height,
                                          method: method, levels: result.levels,
-                                         contrast: result.contrast, standard: result.standard)
+                                         contrast: result.contrast)
                 let packed = Self.pack(dots, width: fixture.width, height: fixture.height)
                 #expect(packed == result.dots, """
                     \(fixture.name): \(result.method) levels \(result.levels) \
-                    contrast \(result.contrast) standard \(result.standard)
+                    contrast \(result.contrast)
                     """)
                 cases += 1
             }
         }
-        #expect(cases == 75)
+        #expect(cases == 60)
     }
 
     /// High contrast: black below 64, white above 192, smoothstep between.
@@ -78,20 +77,6 @@ struct DitherTests {
         var lum: [Double] = [0, 63, 64, 128, 192, 193, 255]
         Dither.crush(&lum)
         #expect(lum == [0, 0, 0, 127.5, 255, 255, 255])
-    }
-
-    /// Standard mode prints each dithered row twice, an odd last row once.
-    @Test(arguments: Dither.Method.allCases)
-    func standardPrintsRowsTwice(method: Dither.Method) {
-        let w = 32, h = 33
-        let lum = (0..<w * h).map { i in Double((i % w) * 8 % 256) }
-        let out = Dither.dither(lum, width: w, height: h, method: method, standard: true)
-        for y in stride(from: 0, to: h - 1, by: 2) {
-            #expect(out[y * w..<(y + 1) * w] == out[(y + 1) * w..<(y + 2) * w], "row \(y)")
-        }
-        let halved = Dither.halveRows(lum, w, h)
-        #expect(halved.count == w * 17)
-        #expect(Array(halved[16 * w..<17 * w]) == Array(lum[32 * w..<33 * w]))
     }
 
     @Test func whiteStaysWhiteAndBlackStaysBlack() {
@@ -126,13 +111,13 @@ struct DitherTests {
             ctx.fill(CGRect(x: 0, y: 0, width: 576, height: 432))
         }
         let preview = try #require(Dither.image(photo, style: PhotoStyle()))
-        #expect(preview.cgImage?.width == 368)
-        #expect(preview.cgImage?.height == 276)
+        #expect(preview.cgImage?.width == 384)
+        #expect(preview.cgImage?.height == 288)
     }
 
     /// DBS on a photo at the preview's size is quick enough to swipe to.
     @Test func dbsAtPreviewSizeIsQuick() {
-        let w = 368, h = 490
+        let w = 384, h = 490
         let lum = (0..<w * h).map { i in Double((i % w + i / w) % 256) }
         let clock = ContinuousClock()
         let took = clock.measure { _ = Dither.dither(lum, width: w, height: h, method: .dbs, levels: true) }

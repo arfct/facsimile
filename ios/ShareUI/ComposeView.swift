@@ -502,7 +502,6 @@ struct PhotoPreview: View {
     @State private var method: Dither.Method
     @State private var levels: Bool
     @State private var contrast: Bool
-    @State private var standard: Bool
     @State private var luminance: Dither.Luminance?
     /// Each method and set of options, dithered once.
     @State private var cache: [PhotoStyle: UIImage] = [:]
@@ -513,14 +512,13 @@ struct PhotoPreview: View {
         _method = State(initialValue: item.photo.style.method)
         _levels = State(initialValue: item.photo.style.levels)
         _contrast = State(initialValue: item.photo.style.contrast)
-        _standard = State(initialValue: item.photo.style.standard)
     }
 
     private var style: PhotoStyle { options(method) }
 
     /// `m` with the switches as they are.
     private func options(_ m: Dither.Method) -> PhotoStyle {
-        PhotoStyle(method: m, levels: levels, contrast: contrast, standard: standard)
+        PhotoStyle(method: m, levels: levels, contrast: contrast)
     }
 
     var body: some View {
@@ -541,7 +539,6 @@ struct PhotoPreview: View {
                         .accessibilityLabel("METHOD \(method.displayName)")
                     Toggle("AUTO LEVELS", isOn: $levels)
                     Toggle("HIGH CONTRAST", isOn: $contrast)
-                    Toggle("STANDARD MODE", isOn: $standard)
                 }
                 .padding()
             }

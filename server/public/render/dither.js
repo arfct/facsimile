@@ -17,7 +17,7 @@
 (() => {
   // The order the FAX sheet's preview swipes through; the first is the
   // default. src/allow.json lists the same names for the sanitisers.
-  const METHODS = ["dbs", "floyd-steinberg", "atkinson", "bayer", "halftone"];
+  const METHODS = ["atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"];
   // A photo with no method named (a fax from an app before this file) prints
   // as the renderer always did.
   const LEGACY = "atkinson";
@@ -251,20 +251,6 @@
     }
   }
 
-  // Standard mode: Group 3's 98 lines per inch, half the 196 of fine mode and
-  // of a 203 dpi head. Each pair of rows is averaged, dithered as one, and
-  // printed twice. An odd last row stands alone.
-  function halveRows(lum, w, h) {
-    const hh = Math.ceil(h / 2);
-    const out = new Float64Array(w * hh);
-    for (let y = 0; y < hh; y++) {
-      const a = 2 * y * w;
-      const b = 2 * y + 1 < h ? a + w : a;
-      for (let x = 0; x < w; x++) out[y * w + x] = (lum[a + x] + lum[b + x]) / 2;
-    }
-    return out;
-  }
-
   function method1(lum, w, h, method) {
     switch (method) {
       case "dbs":
@@ -281,16 +267,12 @@
   }
 
   // lum: luminance 0..255 per pixel, row by row (float64). Returns one byte
-  // per pixel, 1 for a black dot. Options, all off by default, apply in this
-  // order: levels, contrast, standard. Levels and contrast change lum in place.
+  // per pixel, 1 for a black dot. Options, both off by default, apply in this
+  // order: levels, contrast. They change lum in place.
   function dither(lum, w, h, method, options = {}) {
     if (options.levels) levels(lum);
     if (options.contrast) crush(lum);
-    if (!options.standard) return method1(lum, w, h, method);
-    const half = method1(halveRows(lum, w, h), w, Math.ceil(h / 2), method);
-    const out = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) out.set(half.subarray((y >> 1) * w, ((y >> 1) + 1) * w), y * w);
-    return out;
+    return method1(lum, w, h, method);
   }
 
   window.facsimileDither = { METHODS, LEGACY, dither, levels, crush, BAYER, HALFTONE, CPP };

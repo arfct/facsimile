@@ -5,7 +5,7 @@ import Foundation
 ///     <article data-form="stamp" data-checks="reply">
 ///       <h1>Noodles</h1>
 ///       <p>Thursday at 12:30?</p>
-///       <img src="photo:0" data-dither="dbs" data-levels>
+///       <img src="photo:0" data-dither="atkinson" data-levels>
 ///     </article>
 ///
 /// Each photo names its dithering method, and `data-levels` when its levels
@@ -13,7 +13,7 @@ import Foundation
 /// Text is escaped. Blank lines split paragraphs; a single line break is a
 /// `<br>`. A link goes in as text, since a payload may hold no URL attribute.
 enum Payload {
-    /// `photoCount` photos, each in the default style (DBS, levels off).
+    /// `photoCount` photos, each in the default style (Atkinson, levels off).
     static func html(form: FaxForm, re: String?, message: String?, photoCount: Int) -> String {
         html(form: form, re: re, message: message, photos: Array(repeating: PhotoStyle(), count: max(0, photoCount)))
     }

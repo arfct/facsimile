@@ -212,13 +212,15 @@ struct SheetPage: View {
                 .focused(focus, equals: .message(form))
                 .disabled(!editable)
                 .accessibilityLabel("MESSAGE")
+                .clipped()
             ForEach(Array(composer.content.photos.enumerated()), id: \.element.id) { index, photo in
+                // A photo prints the sheet's full width, outside the message's indent.
                 SheetPhoto(photo: photo, index: index, dots: previews.dots(of: photo), scale: s,
                            onOpen: { onOpenPhoto(index, photo) }, onRemove: { composer.removePhoto(at: index) })
+                    .padding(.leading, -message.box.x * s)
             }
         }
         .frame(width: message.box.w * s, alignment: .leading)
-        .clipped()
         .padding(.leading, message.box.x * s)
         .frame(width: paperWidth, alignment: .leading)
         .contentShape(Rectangle())
@@ -347,12 +349,11 @@ struct SheetPhoto: View {
 
     /// The method and the options on, as the preview's switches name them.
     static func spoken(_ style: PhotoStyle) -> String {
-        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil,
-                       style.standard ? "STANDARD MODE" : nil].compactMap { $0 }
+        let options = [style.levels ? "AUTO LEVELS" : nil, style.contrast ? "HIGH CONTRAST" : nil].compactMap { $0 }
         return ([style.method.displayName] + options).joined(separator: ", ")
     }
 
-    /// The photo's printed size in dots: `Dither.previewDots` wide.
+    /// The photo's printed size in dots: `Dither.previewDots` wide, the whole sheet.
     static func size(of image: UIImage, width: Int = Dither.previewDots) -> CGSize {
         let w = max(1, image.size.width)
         return CGSize(width: CGFloat(width), height: max(1, (image.size.height * CGFloat(width) / w).rounded()))

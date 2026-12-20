@@ -45,7 +45,7 @@ extension.
   RE line (ROUTING SLIP, WHILE YOU WERE OUT) has no RE field and prints no RE.
 - **Appending.** The message grows downwards and pushes the rest of the form
   down. Each photo follows the message in print order, 20 dots apart, in the
-  dots it prints in (`Dither`, 368 wide). A box with a minimum height (BANNER's
+  dots it prints in (`Dither`, 384 wide, the whole sheet). A box with a minimum height (BANNER's
   COMMENTS) fills before the sheet grows. A tap on a photo opens its preview;
   a long press removes it.
 - **Keyboard.** The bar under the pages (ADD PHOTOS, the form's name and
@@ -168,10 +168,9 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_MYSELF_NEARBY=name,…;address,…` | NEARBY's Bluetooth and network results without searching: each name as a found device (only clear printers show), each address as an ESC/POS host |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
-| `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`dbs`, `floyd-steinberg`, `atkinson`, `bayer`, `halftone`) |
+| `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone`) |
 | `FACSIMILE_COMPOSE_LEVELS=1` | And AUTO LEVELS on |
 | `FACSIMILE_COMPOSE_CONTRAST=1` | And HIGH CONTRAST on |
-| `FACSIMILE_COMPOSE_STANDARD=1` | And STANDARD MODE on |
 | `FACSIMILE_CHECKS=urgent,reply` | Tick those check boxes on the FAX sheet |
 | `FACSIMILE_COMPOSE_FOCUS=message\|re` | Start typing in that field of the page shown, so the keyboard is up |
 | `FACSIMILE_COMPOSE_SCROLL=bottom` | Scroll the page shown to its end |

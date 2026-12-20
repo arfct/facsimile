@@ -79,7 +79,7 @@ class PayloadTest {
         assertTrue(html.startsWith("<article>\n"))
         assertFalse(html.contains("<h1>"))
         assertTrue(html.contains("<p>one</p>\n<p>two</p>"))
-        assertTrue(html.contains("<img src=\"photo:0\" data-dither=\"dbs\">\n<img src=\"photo:1\" data-dither=\"dbs\">"))
+        assertTrue(html.contains("<img src=\"photo:0\" data-dither=\"atkinson\">\n<img src=\"photo:1\" data-dither=\"atkinson\">"))
         assertTrue(html.endsWith("</article>"))
     }
 
@@ -91,17 +91,17 @@ class PayloadTest {
                 Dither.Choice(Dither.Method.FLOYD_STEINBERG, levels = true),
                 Dither.Choice(Dither.Method.HALFTONE),
                 Dither.Choice(Dither.Method.BAYER, contrast = true),
-                Dither.Choice(Dither.Method.ATKINSON, standard = true),
-                Dither.Choice(Dither.Method.DBS, levels = true, contrast = true, standard = true),
+                Dither.Choice(Dither.Method.ATKINSON),
+                Dither.Choice(Dither.Method.DBS, levels = true, contrast = true),
             ),
         )
         assertEquals(
-            "<article>\n<img src=\"photo:0\" data-dither=\"dbs\">\n" +
+            "<article>\n<img src=\"photo:0\" data-dither=\"atkinson\">\n" +
                 "<img src=\"photo:1\" data-dither=\"floyd-steinberg\" data-levels>\n" +
                 "<img src=\"photo:2\" data-dither=\"halftone\">\n" +
                 "<img src=\"photo:3\" data-dither=\"bayer\" data-contrast>\n" +
-                "<img src=\"photo:4\" data-dither=\"atkinson\" data-standard>\n" +
-                "<img src=\"photo:5\" data-dither=\"dbs\" data-levels data-contrast data-standard>\n</article>",
+                "<img src=\"photo:4\" data-dither=\"atkinson\">\n" +
+                "<img src=\"photo:5\" data-dither=\"dbs\" data-levels data-contrast>\n</article>",
             html,
         )
     }

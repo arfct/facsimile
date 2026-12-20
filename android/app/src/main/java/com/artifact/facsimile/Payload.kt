@@ -6,19 +6,19 @@ package com.artifact.facsimile
  *     <article data-form="stamp" data-checks="reply">
  *       <h1>Noodles</h1>
  *       <p>Thursday at 12:30?</p>
- *       <img src="photo:0" data-dither="dbs" data-levels data-contrast data-standard>
+ *       <img src="photo:0" data-dither="atkinson" data-levels data-contrast>
  *     </article>
  *
  * Text is escaped. Blank lines split paragraphs; a single line break is a
  * `<br>`. A link goes in as text, since a payload may hold no URL attribute.
- * Each photo names its dither method, then `data-levels`, `data-contrast` and
- * `data-standard` for the options that are on, in that order
+ * Each photo names its dither method, then `data-levels` and `data-contrast`
+ * for the options that are on, in that order
  * (docs/plans/2026-12-13-photo-dithering.md, "Options" and "The payload").
  * The check boxes ticked go in `data-checks`, in the form's order; one the
  * form does not have is left out. The same as ios/Shared/Payload.swift.
  */
 object Payload {
-    /** [photoCount] photos, each with the default choice (DBS, no options). */
+    /** [photoCount] photos, each with the default choice (Atkinson, no options). */
     fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String =
         html(form, re, message, List(maxOf(0, photoCount)) { Dither.Choice() })
 
@@ -37,7 +37,6 @@ object Payload {
             val flags = buildString {
                 if (choice.levels) append(" data-levels")
                 if (choice.contrast) append(" data-contrast")
-                if (choice.standard) append(" data-standard")
             }
             parts += "<img src=\"photo:$n\" data-dither=\"${choice.method.wire}\"$flags>"
         }

@@ -14,10 +14,10 @@ import UIKit
 /// The photo itself is scaled by UIKit, not the renderer's canvas, so the
 /// preview and the print can differ by a dot here and there.
 extension Dither {
-    /// The width the renderer gives a photo on a 384-dot machine: the sheet
-    /// less its 8-dot padding on each side. The recipient's machine may be
-    /// wider; most are 384.
-    static let previewDots = 368
+    /// The width the renderer gives a photo on a 384-dot machine: the whole
+    /// sheet, edge to edge. The recipient's machine may be wider; most are
+    /// 384.
+    static let previewDots = 384
 
     /// A photo's luminance, 0 to 255 per pixel, row by row.
     struct Luminance: Sendable {
@@ -35,7 +35,7 @@ extension Dither {
     /// Dithered luminance as an image, one pixel a dot.
     static func image(_ l: Luminance, style: PhotoStyle) -> UIImage? {
         let dots = dither(l.lum, width: l.width, height: l.height, method: style.method,
-                          levels: style.levels, contrast: style.contrast, standard: style.standard)
+                          levels: style.levels, contrast: style.contrast)
         return image(dots: dots, width: l.width, height: l.height)
     }
 
@@ -96,24 +96,16 @@ extension Dither {
 
     /// `lum`: luminance 0...255 per pixel, row by row. One byte per pixel, 1
     /// for a black dot. `dither.js`'s `dither`. The options, all off by
-    /// default, apply in this order: levels, contrast, standard; levels and
-    /// contrast change a copy of `lum`.
+    /// default, apply in this order: levels, contrast; both change a copy of
+    /// `lum`.
     @_optimize(speed)
     static func dither(_ lum: [Double], width w: Int, height h: Int, method: Method,
-                       levels autoLevels: Bool = false, contrast: Bool = false, standard: Bool = false) -> [UInt8] {
+                       levels autoLevels: Bool = false, contrast: Bool = false) -> [UInt8] {
         precondition(lum.count == w * h, "luminance is not width × height")
         var lum = lum
         if autoLevels { levels(&lum) }
         if contrast { crush(&lum) }
-        if !standard { return method1(lum, w, h, method) }
-        let hh = (h + 1) / 2
-        let half = method1(halveRows(lum, w, h), w, hh, method)
-        var out = [UInt8](repeating: 0, count: w * h)
-        for y in 0..<h {
-            let from = (y >> 1) * w
-            out.replaceSubrange(y * w..<(y + 1) * w, with: half[from..<from + w])
-        }
-        return out
+        return method1(lum, w, h, method)
     }
 
     /// High contrast: the cheap scanner of a 1990s fax. An S-curve sends
@@ -125,21 +117,6 @@ extension Dither {
             let t = min(1, max(0, (lum[i] - 64) / 128))
             lum[i] = 255 * t * t * (3 - 2 * t)
         }
-    }
-
-    /// Standard mode: Group 3's 98 lines per inch, half the 196 of fine mode
-    /// and of a 203 dpi head. Each pair of rows is averaged, to be dithered
-    /// as one and printed twice. An odd last row stands alone.
-    @_optimize(speed)
-    static func halveRows(_ lum: [Double], _ w: Int, _ h: Int) -> [Double] {
-        let hh = (h + 1) / 2
-        var out = [Double](repeating: 0, count: w * hh)
-        for y in 0..<hh {
-            let a = 2 * y * w
-            let b = 2 * y + 1 < h ? a + w : a
-            for x in 0..<w { out[y * w + x] = (lum[a + x] + lum[b + x]) / 2 }
-        }
-        return out
     }
 
     private static func method1(_ lum: [Double], _ w: Int, _ h: Int, _ method: Method) -> [UInt8] {

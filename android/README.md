@@ -285,10 +285,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `fake_numbers=1` | Give the machine (a made-up one if none is claimed) a made-up account of three addresses: an email address, the default, and two phone numbers. ADD NUMBER, MAKE DEFAULT and REMOVE then change it on the phone, without the server. |
 | `compose_photos=N` | Open the FAX sheet with N sample photos attached (at most 4). |
 | `compose_preview=N` | With `compose_photos`, open photo N (from 1) large, on the page of its dither method. |
-| `compose_dither=NAME` | The sample photos' dither method: `dbs` (the default), `floyd-steinberg`, `atkinson`, `bayer` or `halftone`. |
+| `compose_dither=NAME` | The sample photos' dither method: `atkinson` (the default), `dbs`, `floyd-steinberg`, `bayer` or `halftone`. |
 | `compose_levels=1` | The sample photos' AUTO LEVELS on. |
 | `compose_contrast=1` | The sample photos' HIGH CONTRAST on. |
-| `compose_standard=1` | The sample photos' STANDARD MODE on. |
 | `fixtures=1` | Put the bundled fixture faxes on the roll. |
 | `render_samples=1` | Render the renderer page's own samples onto the roll. |
 | `print_fixture=1` | Print a fixture a few seconds after launch (for the animation). |

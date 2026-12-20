@@ -8,9 +8,9 @@ enum Dither {
     /// the default for a new photo. The raw values are `dither.js`'s
     /// `METHODS` and `server/src/allow.json`'s `dither` list.
     enum Method: String, CaseIterable, Identifiable, Hashable, Sendable {
+        case atkinson
         case dbs
         case floydSteinberg = "floyd-steinberg"
-        case atkinson
         case bayer
         case halftone
 
@@ -19,9 +19,9 @@ enum Dither {
         /// The name the FAX sheet shows, in its uppercase monospace.
         var displayName: String {
             switch self {
+            case .atkinson: "ATKINSON"
             case .dbs: "DBS"
             case .floydSteinberg: "FLOYD–STEINBERG"
-            case .atkinson: "ATKINSON"
             case .bayer: "BAYER"
             case .halftone: "HALFTONE"
             }
@@ -29,28 +29,25 @@ enum Dither {
     }
 }
 
-/// How one attached photo turns into dots: its method and three options
-/// (photo-dithering plan, "Options"). A new photo is DBS with every option off.
+/// How one attached photo turns into dots: its method and two options
+/// (photo-dithering plan, "Options"). A new photo is Atkinson with every option off.
 struct PhotoStyle: Hashable, Sendable {
-    var method: Dither.Method = .dbs
+    var method: Dither.Method = .atkinson
     /// AUTO LEVELS: stretch the darkest 1% to black and the lightest to white.
     var levels = false
     /// HIGH CONTRAST: an S-curve sends below 64 to black and above 192 to white.
     var contrast = false
-    /// STANDARD MODE: pairs of rows dithered as one and printed twice.
-    var standard = false
 
-    /// The `img` attributes after `src`: ` data-dither="dbs"`, then
-    /// ` data-levels`, ` data-contrast` and ` data-standard` for each option on.
+    /// The `img` attributes after `src`: ` data-dither="atkinson"`, then
+    /// ` data-levels` and ` data-contrast` for each option on.
     var attributes: String {
         " data-dither=\"\(method.rawValue)\""
             + (levels ? " data-levels" : "")
             + (contrast ? " data-contrast" : "")
-            + (standard ? " data-standard" : "")
     }
 
-    /// The options on, for a label: "LEVELS", "CONTRAST", "STANDARD".
+    /// The options on, for a label: "LEVELS", "CONTRAST".
     var optionNames: [String] {
-        [levels ? "LEVELS" : nil, contrast ? "CONTRAST" : nil, standard ? "STANDARD" : nil].compactMap { $0 }
+        [levels ? "LEVELS" : nil, contrast ? "CONTRAST" : nil].compactMap { $0 }
     }
 }

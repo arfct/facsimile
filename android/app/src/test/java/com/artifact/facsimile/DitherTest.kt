@@ -56,27 +56,26 @@ class DitherTest {
                 val method = Dither.Method.fromWire(result.getString("method")) ?: error("unknown method ${result.getString("method")}")
                 val levels = result.getBoolean("levels")
                 val contrast = result.getBoolean("contrast")
-                val standard = result.getBoolean("standard")
                 val before = lum.copyOf()
-                val got = pack(Dither.dither(lum, w, h, method, levels, contrast, standard), w, h)
+                val got = pack(Dither.dither(lum, w, h, method, levels, contrast), w, h)
                 assertArrayEquals("dither changed its input", before, lum, 0.0)
                 if (got != result.getString("dots")) {
-                    val options = listOf("levels" to levels, "contrast" to contrast, "standard" to standard).filter { it.second }.joinToString("") { " " + it.first }
+                    val options = listOf("levels" to levels, "contrast" to contrast).filter { it.second }.joinToString("") { " " + it.first }
                     failures += "${case.getString("name")}: ${method.wire}$options"
                 }
                 checked++
             }
         }
         assertTrue("differ from dither.js: $failures", failures.isEmpty())
-        assertEquals(75, checked)
+        assertEquals(60, checked)
     }
 
     @Test
     fun methodsInTheRenderersOrder() {
-        assertEquals(listOf("dbs", "floyd-steinberg", "atkinson", "bayer", "halftone"), Dither.Method.entries.map { it.wire })
-        assertEquals(listOf("DBS", "FLOYD–STEINBERG", "ATKINSON", "BAYER", "HALFTONE"), Dither.Method.entries.map { it.label })
-        assertEquals(Dither.Method.DBS, Dither.Choice().method)
-        assertEquals(Dither.Choice(Dither.Method.DBS, levels = false, contrast = false, standard = false), Dither.Choice())
+        assertEquals(listOf("atkinson", "dbs", "floyd-steinberg", "bayer", "halftone"), Dither.Method.entries.map { it.wire })
+        assertEquals(listOf("ATKINSON", "DBS", "FLOYD–STEINBERG", "BAYER", "HALFTONE"), Dither.Method.entries.map { it.label })
+        assertEquals(Dither.Method.ATKINSON, Dither.Choice().method)
+        assertEquals(Dither.Choice(Dither.Method.ATKINSON, levels = false, contrast = false), Dither.Choice())
     }
 
     @Test
@@ -89,22 +88,8 @@ class DitherTest {
     @Test
     fun whiteStaysWhiteAndBlackStaysBlack() {
         for (method in Dither.Method.entries) {
-            assertTrue(method.wire, Dither.dither(DoubleArray(256) { 255.0 }, 16, 16, method, false, false, false).all { it.toInt() == 0 })
-            assertTrue(method.wire, Dither.dither(DoubleArray(256) { 0.0 }, 16, 16, method, false, false, false).all { it.toInt() == 1 })
-        }
-    }
-
-    /** Standard mode prints each dithered row twice; an odd last row stands alone. */
-    @Test
-    fun standardModePrintsRowsTwice() {
-        val w = 9
-        val h = 7
-        val lum = DoubleArray(w * h) { (it * 37 % 256).toDouble() }
-        for (method in Dither.Method.entries) {
-            val dots = Dither.dither(lum, w, h, method, false, false, true)
-            for (y in 0 until h - 1 step 2) {
-                for (x in 0 until w) assertEquals(method.wire, dots[y * w + x], dots[(y + 1) * w + x])
-            }
+            assertTrue(method.wire, Dither.dither(DoubleArray(256) { 255.0 }, 16, 16, method, false, false).all { it.toInt() == 0 })
+            assertTrue(method.wire, Dither.dither(DoubleArray(256) { 0.0 }, 16, 16, method, false, false).all { it.toInt() == 1 })
         }
     }
 

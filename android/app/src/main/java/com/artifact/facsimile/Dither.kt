@@ -11,7 +11,7 @@ import kotlin.math.floor
 /**
  * A photo as the fax prints it: dithered to 1-bit by one of five methods,
  * with optional auto levels, so the FAX sheet can show it in black and white
- * before it is sent, with high contrast and standard mode. A port of server/public/render/dither.js, line for line:
+ * before it is sent, and with high contrast. A port of server/public/render/dither.js, line for line:
  * given the same luminance it gives the same dots (tools/dither-fixtures,
  * DitherTest). Every step is plain Double arithmetic in dither.js's order;
  * levels use an integer histogram; the eye filter in DBS is rounded to six
@@ -21,23 +21,22 @@ import kotlin.math.floor
  */
 object Dither {
     /**
-     * The width the renderer gives a photo on a 384-dot machine: the sheet
-     * less its 8-dot padding on each side. The recipient's machine may be
-     * wider; most are 384.
+     * The width the renderer gives a photo on a 384-dot machine: the whole
+     * sheet, edge to edge. The recipient's machine may be wider; most are 384.
      */
-    const val PREVIEW_DOTS = 368
+    const val PREVIEW_DOTS = 384
 
     /** The order the FAX sheet's preview swipes through; the first is the default. */
     enum class Method(val wire: String, val label: String) {
+        ATKINSON("atkinson", "ATKINSON"),
         DBS("dbs", "DBS"),
         FLOYD_STEINBERG("floyd-steinberg", "FLOYD–STEINBERG"),
-        ATKINSON("atkinson", "ATKINSON"),
         BAYER("bayer", "BAYER"),
         HALFTONE("halftone", "HALFTONE"),
         ;
 
         companion object {
-            val DEFAULT = DBS
+            val DEFAULT = ATKINSON
             fun fromWire(name: String?): Method? = entries.firstOrNull { it.wire == name }
         }
     }
@@ -47,7 +46,6 @@ object Dither {
         val method: Method = Method.DEFAULT,
         val levels: Boolean = false,
         val contrast: Boolean = false,
-        val standard: Boolean = false,
     )
 
     /** A photo drawn at the dots it prints at, as luminance 0..255, row by row. */
@@ -291,22 +289,6 @@ object Dither {
         }
     }
 
-    /**
-     * Standard mode: Group 3's 98 lines per inch, half the 196 of fine mode
-     * and of a 203 dpi head. Each pair of rows is averaged, dithered as one,
-     * and printed twice. An odd last row stands alone.
-     */
-    private fun halveRows(lum: DoubleArray, w: Int, h: Int): DoubleArray {
-        val hh = (h + 1) / 2
-        val out = DoubleArray(w * hh)
-        for (y in 0 until hh) {
-            val a = 2 * y * w
-            val b = if (2 * y + 1 < h) a + w else a
-            for (x in 0 until w) out[y * w + x] = (lum[a + x] + lum[b + x]) / 2
-        }
-        return out
-    }
-
     private fun method1(lum: DoubleArray, w: Int, h: Int, method: Method): ByteArray = when (method) {
         Method.DBS -> dbs(lum, w, h)
         Method.FLOYD_STEINBERG -> diffuse(lum, w, h, FLOYD, 16)
@@ -320,21 +302,17 @@ object Dither {
     /**
      * [lum]: luminance 0..255 per pixel, row by row. Returns one byte per
      * pixel, 1 for a black dot. Options apply in this order: levels,
-     * contrast, standard. [lum] is not changed; they work on a copy.
+     * contrast. [lum] is not changed; they work on a copy.
      */
-    fun dither(lum: DoubleArray, width: Int, height: Int, method: Method, levels: Boolean, contrast: Boolean, standard: Boolean): ByteArray {
+    fun dither(lum: DoubleArray, width: Int, height: Int, method: Method, levels: Boolean, contrast: Boolean): ByteArray {
         val l = lum.copyOf()
         if (levels) levels(l)
         if (contrast) crush(l)
-        if (!standard) return method1(l, width, height, method)
-        val half = method1(halveRows(l, width, height), width, (height + 1) / 2, method)
-        val out = ByteArray(width * height)
-        for (y in 0 until height) System.arraycopy(half, (y shr 1) * width, out, y * width, width)
-        return out
+        return method1(l, width, height, method)
     }
 
     fun dither(lum: DoubleArray, width: Int, height: Int, choice: Choice): ByteArray =
-        dither(lum, width, height, choice.method, choice.levels, choice.contrast, choice.standard)
+        dither(lum, width, height, choice.method, choice.levels, choice.contrast)
 
     /** The renderer's luminance of an ARGB pixel. */
     fun luminance(argb: Int): Double =
