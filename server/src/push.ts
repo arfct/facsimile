@@ -5,6 +5,11 @@
 import { type Env, log } from "./store";
 
 const APNS_TOPIC = "com.artifact.facsimile";
+// A Live Activity push goes to the app's topic with this suffix.
+const APNS_LIVE_ACTIVITY_TOPIC = `${APNS_TOPIC}.push-type.liveactivity`;
+// A started activity reads as stale this long after its last update
+// (docs/plans/2026-12-20-live-activities.md, decision 5).
+const LIVE_ACTIVITY_STALE_S = 10 * 60;
 const APNS_SANDBOX = "https://api.sandbox.push.apple.com";
 const APNS_PRODUCTION = "https://api.push.apple.com";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -71,6 +76,7 @@ interface Target {
   platform: string;
   token: string;
   environment: string | null;
+  start_token: string | null;
 }
 
 export interface FaxPush {
@@ -83,14 +89,55 @@ export interface FaxPush {
   from: string | null;
 }
 
+// The title and body of a fax's alert, and of its Live Activity's.
+function alertText(push: FaxPush): { title: string; body: string } {
+  return { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" };
+}
+
+// The push-to-start payload for a print activity: the kind, the sender and
+// the ref as the key, waiting for the printer, as FaxActivityAttributes in
+// ios/Shared/FaxActivity.swift decodes it. The alert has no sound: the alert
+// push plays the fax line's. docs/plans/2026-12-20-live-activities.md,
+// decision 4.
+export function liveActivityStart(push: FaxPush, now: number): Record<string, unknown> {
+  const seconds = Math.floor(now / 1000);
+  const alert = alertText(push);
+  return {
+    aps: {
+      timestamp: seconds,
+      event: "start",
+      "attributes-type": "FaxActivityAttributes",
+      attributes: { kind: "print", party: push.from ? `FROM ~${push.from}` : "", key: push.ref },
+      "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
+      "stale-date": seconds + LIVE_ACTIVITY_STALE_S,
+      alert,
+    },
+  };
+}
+
 async function dropToken(env: Env, t: Target, platform: string): Promise<void> {
   await env.DB.prepare("DELETE FROM push_tokens WHERE machine = ? AND token = ?").bind(t.machine, t.token).run();
   log("push-token-dead", { machine: t.machine, platform });
 }
 
+async function dropStartToken(env: Env, t: Target): Promise<void> {
+  await env.DB.prepare("UPDATE push_tokens SET start_token = NULL WHERE machine = ? AND start_token = ?")
+    .bind(t.machine, t.start_token)
+    .run();
+  log("push-token-dead", { machine: t.machine, platform: "ios", kind: "liveactivity" });
+}
+
 // One iOS install gets two pushes: the alert, and the background push that
-// wakes the app to print. Returns whether the token is dead.
-async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof fetch): Promise<{ dead: boolean }> {
+// wakes the app to print; and a third, the Live Activity's push-to-start,
+// when it has a start token. Returns whether the token, or the start token,
+// is dead.
+async function sendApns(
+  t: Target,
+  push: FaxPush,
+  jwt: string,
+  doFetch: typeof fetch,
+  now: number,
+): Promise<{ dead: boolean; startDead: boolean }> {
   const host = t.environment === "sandbox" ? APNS_SANDBOX : APNS_PRODUCTION;
   const url = `${host}/3/device/${t.token}`;
   const common = { authorization: `bearer ${jwt}`, "apns-topic": APNS_TOPIC, "content-type": "application/json" };
@@ -99,7 +146,7 @@ async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof f
     headers: { ...common, "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": push.fax },
     body: JSON.stringify({
       aps: {
-        alert: { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" },
+        alert: alertText(push),
         // The fax line's receive sound at a quarter level (tools/fax-line/bake.mjs);
         // an install without the file plays the default sound.
         sound: "fax_notify.wav",
@@ -113,9 +160,26 @@ async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof f
     headers: { ...common, "apns-push-type": "background", "apns-priority": "5" },
     body: JSON.stringify({ aps: { "content-available": 1 } }),
   });
-  let dead = false;
+  const requests = [alert, background];
   const kinds = ["alert", "background"];
-  const results = await Promise.allSettled([alert, background]);
+  if (t.start_token) {
+    requests.push(
+      doFetch(`${host}/3/device/${t.start_token}`, {
+        method: "POST",
+        headers: {
+          ...common,
+          "apns-topic": APNS_LIVE_ACTIVITY_TOPIC,
+          "apns-push-type": "liveactivity",
+          "apns-priority": "10",
+        },
+        body: JSON.stringify(liveActivityStart(push, now)),
+      }),
+    );
+    kinds.push("liveactivity");
+  }
+  let dead = false;
+  let startDead = false;
+  const results = await Promise.allSettled(requests);
   for (const [i, r] of results.entries()) {
     if (r.status === "rejected") {
       log("push-failed", { machine: t.machine, platform: "ios", kind: kinds[i], error: "network" });
@@ -130,10 +194,13 @@ async function sendApns(t: Target, push: FaxPush, jwt: string, doFetch: typeof f
       .json<{ reason?: string }>()
       .then((b) => b.reason)
       .catch(() => undefined);
-    if (status === 410 || (status === 400 && reason === "BadDeviceToken")) dead = true;
+    if (status === 410 || (status === 400 && reason === "BadDeviceToken")) {
+      if (kinds[i] === "liveactivity") startDead = true;
+      else dead = true;
+    }
     log("push-failed", { machine: t.machine, platform: "ios", kind: kinds[i], status, reason });
   }
-  return { dead };
+  return { dead, startDead };
 }
 
 // ---------------------------------------------------------------- FCM
@@ -226,7 +293,7 @@ export async function pushFax(
     const targets: Target[] = [];
     for (const machine of new Set(machines)) {
       const row = await env.DB.prepare(
-        "SELECT machine, platform, token, environment FROM push_tokens WHERE machine = ?",
+        "SELECT machine, platform, token, environment, start_token FROM push_tokens WHERE machine = ?",
       )
         .bind(machine)
         .first<Target>();
@@ -245,7 +312,9 @@ export async function pushFax(
         await Promise.all(
           ios.map(async (t) => {
             try {
-              if ((await sendApns(t, push, jwt, doFetch)).dead) await dropToken(env, t, "ios");
+              const r = await sendApns(t, push, jwt, doFetch, now);
+              if (r.dead) await dropToken(env, t, "ios");
+              else if (r.startDead) await dropStartToken(env, t);
             } catch {
               log("push-failed", { machine: t.machine, platform: "ios", error: "exception" });
             }

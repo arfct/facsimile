@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         // iOS gives the token on every launch; it is sent only when new.
         if !machine.needsSetup { application.registerForRemoteNotifications() }
+        machine.watchStartTokens()
         return true
     }
 
@@ -94,6 +95,10 @@ struct FacsimileApp: App {
                 machine.startPolling()
                 machine.printer.checkNetworkPrinters()
                 machine.printWaiting()
+                machine.endStaleActivities()
+                // The start token goes or comes with the printers that
+                // print faxes (live-activities plan, decision 4).
+                Task { await machine.syncPush() }
                 // A machine claimed before push is asked here, once.
                 machine.askForNotifications()
             case .background:
@@ -156,7 +161,8 @@ struct RootView: View {
                 #endif
             }
             .sheet(item: $composing) { request in
-                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient, phone: machine)) { composing = nil }
+                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient, phone: machine,
+                                                     activities: LiveActivities.shared)) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
                 if let r = afterAdd {

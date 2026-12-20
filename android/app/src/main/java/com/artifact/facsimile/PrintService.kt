@@ -123,6 +123,7 @@ class PrintService : Service() {
                     if (notify) FaxNotifications.post(this@PrintService, received)
                     notify = false
                     stopForeground(STOP_FOREGROUND_REMOVE)
+                    FaxProgressNotifications.repostEnded(this@PrintService)
                     stopSelf()
                 }
             }
@@ -175,6 +176,8 @@ object PrintNotification {
     private const val CHANNEL = "printing"
 
     fun build(context: Context): Notification {
+        // The print under way, when there is one (live-activities plan, decision 7).
+        FaxProgressNotifications.currentPrint(context)?.let { return it }
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "PRINTING", NotificationManager.IMPORTANCE_LOW))

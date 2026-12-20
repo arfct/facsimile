@@ -84,6 +84,9 @@ targets:
           - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - com.artifact.facsimile.poll
+        # A Live Activity while a fax sends or prints (live-activities plan).
+        # Updates come only on a phase change, so not frequent updates.
+        NSSupportsLiveActivities: true
         NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
         NSBluetoothAlwaysUsageDescription: Facsimile uses Bluetooth to print faxes on a receipt printer.
         NSLocalNetworkUsageDescription: Facsimile prints on receipt printers on your Wi-Fi network.

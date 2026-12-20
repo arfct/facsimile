@@ -183,6 +183,8 @@ without it. `POST_NOTIFICATIONS` was not asked for here; push
 ([2026-12-14-push.md](2026-12-14-push.md), decision 10) now asks for it once
 after the machine is claimed. Without it the "PRINTING FAXES" notification is
 hidden but the service runs.
+The notification now shows the print under way, as a progress notification
+([live activities](2026-12-20-live-activities.md), decision 8).
 
 ### Printer page
 

@@ -8,6 +8,9 @@ struct PushRegistration: Codable, Equatable, Sendable {
     var machine: String
     var token: String
     var environment: String
+    /// The Live Activity push-to-start token, when the install has one and a
+    /// printer prints faxes (live-activities plan, decision 4).
+    var startToken: String? = nil
 }
 
 /// The pure parts of push: the token as the server takes it, the APNs
@@ -53,6 +56,12 @@ enum Push {
     /// The delivered notifications to remove once a fax prints: those whose
     /// `ref` key (the server puts the fax's reference there) is `ref`.
     /// Notifications without a `ref`, or another fax's, stay.
+    /// The start token to send: only while a printer prints faxes and Live
+    /// Activities are on, so no activity waits for nothing.
+    static func startToken(_ token: String?, printsFaxes: Bool, activitiesEnabled: Bool) -> String? {
+        printsFaxes && activitiesEnabled ? token : nil
+    }
+
     static func identifiersToRemove(delivered: [(identifier: String, userInfo: [AnyHashable: Any])], ref: String) -> [String] {
         delivered.filter { $0.userInfo["ref"] as? String == ref }.map(\.identifier)
     }
@@ -87,14 +96,26 @@ extension Machine {
         Task { await syncPush() }
     }
 
+    /// Watches for the Live Activity push-to-start token, and sends it with
+    /// the push token when it comes or changes.
+    func watchStartTokens() {
+        LiveActivities.shared.watchStartTokens { [weak self] token in
+            guard let self, self.startToken != token else { return }
+            self.startToken = token
+            Task { await self.syncPush() }
+        }
+    }
+
     /// Sends the push token for the claimed machine unless it was sent already.
     func syncPush() async {
         guard let config, config.isRegistered, let id = config.machineID, let token = deviceToken,
               let client = APIClient(config: config) else { return }
-        let next = PushRegistration(machine: id, token: token, environment: Push.currentEnvironment)
+        let next = PushRegistration(machine: id, token: token, environment: Push.currentEnvironment,
+                                    startToken: Push.startToken(startToken, printsFaxes: !printer.receivers.isEmpty,
+                                                                activitiesEnabled: LiveActivities.shared.enabled))
         guard Push.needsSending(next, last: Push.lastSent) else { return }
         do {
-            try await client.putPush(machineID: id, token: token, environment: next.environment)
+            try await client.putPush(machineID: id, token: token, environment: next.environment, startToken: next.startToken)
             Push.lastSent = next
             Log.machine.info("Sent the push token (\(next.environment, privacy: .public))")
         } catch {

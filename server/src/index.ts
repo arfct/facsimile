@@ -1252,15 +1252,26 @@ async function putPush(req: Request, env: Env, machineId: string): Promise<Respo
   } else if (b.environment !== undefined && b.environment !== null) {
     throw new HttpError(400, "bad-environment");
   }
+  // The install's Live Activity push-to-start token
+  // (docs/plans/2026-12-20-live-activities.md, decision 4), iOS only. Absent
+  // or null: it has none now, and any kept before is forgotten.
+  let startToken: string | null = null;
+  if (b.startToken !== undefined && b.startToken !== null) {
+    const s = b.startToken;
+    if (b.platform !== "ios" || typeof s !== "string" || s.length < 1 || s.length > 4096 || /\s/.test(s)) {
+      throw new HttpError(400, "bad-start-token");
+    }
+    startToken = s;
+  }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM push_tokens WHERE token = ? AND machine != ?").bind(token, machineId),
     env.DB.prepare(
-      `INSERT INTO push_tokens (machine, platform, token, environment, updated) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO push_tokens (machine, platform, token, environment, start_token, updated) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (machine) DO UPDATE SET platform = excluded.platform, token = excluded.token,
-         environment = excluded.environment, updated = excluded.updated`,
-    ).bind(machineId, b.platform, token, environment, Date.now()),
+         environment = excluded.environment, start_token = excluded.start_token, updated = excluded.updated`,
+    ).bind(machineId, b.platform, token, environment, startToken, Date.now()),
   ]);
-  log("push-registered", { machine: machineId, platform: b.platform });
+  log("push-registered", { machine: machineId, platform: b.platform, liveActivity: startToken ? 1 : 0 });
   return empty(204);
 }
 

@@ -25,6 +25,8 @@
     <!-- The INCOMING FAX notification after a push, asked for once after the
          machine is claimed. docs/plans/2026-12-14-push.md -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A Live Update while a fax sends or prints, Android 16 (live-activities plan). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

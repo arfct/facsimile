@@ -288,6 +288,7 @@ object DebugHooks {
                 logInfo(Tag.DEBUG, "Made up print jobs for ${faxes.size} faxes")
             }
             e("send_test")?.let { sendTest(it, machine) }
+            e("progress")?.let { sampleProgress(context, it) }
             if (e("pin_widget") == "1") {
                 val ok = androidx.glance.appwidget.GlanceAppWidgetManager(context)
                     .requestPinGlanceAppWidget(FaxWidgetReceiver::class.java)
@@ -303,6 +304,34 @@ object DebugHooks {
                 }
             }
         }
+    }
+
+    /**
+     * progress=send,print (or sent, send_failed, printed, failed): sample fax progress
+     * notifications with made-up names, for screenshots (live-activities plan). Print ones post
+     * at the print notification's ID, so the last print named shows.
+     */
+    fun sampleProgress(context: Context, which: String) {
+        val to = FaxProgress.to("Margot")
+        val from = FaxProgress.from("7K3M9QXA2F", null)
+        for (w in which.split(",")) {
+            val job = { s: PrintJob.State, reason: String? -> PrintJob(state = s, printerName = "Kitchen", reason = reason, tries = 1) }
+            when (w) {
+                "send" -> FaxProgressNotifications.sending(context, to)
+                "sent" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sent("FX-000025"))
+                "send_failed" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sendFailed("NO MACHINE ANSWERS TO ~7K3M9QXA2F."))
+                "print", "printed", "failed" -> {
+                    val state = FaxProgress.state(when (w) {
+                        "print" -> job(PrintJob.State.PRINTING, null)
+                        "printed" -> job(PrintJob.State.PRINTED, null)
+                        else -> job(PrintJob.State.FAILED, "NO PAPER OR LID OPEN")
+                    })
+                    val n = FaxProgressNotifications.build(context, "printing", FaxProgress.Kind.PRINT, from, state)
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(PrintNotification.ID, n)
+                }
+            }
+        }
+        logInfo(Tag.DEBUG, "Posted sample progress: $which")
     }
 
     /** Three sent faxes as Sender keeps them, one OK, one to two recipients, one UNCLAIMED; drawn when SENT shows. */

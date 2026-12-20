@@ -89,11 +89,16 @@ final class Composer {
     let previews: CoverPreviews
     /// The app's printers; nil in the share extension.
     let phone: (any PhonePrinters)?
+    /// The app's Live Activities for a send; nil in the share extension,
+    /// which cannot start one (live-activities plan, decision 3).
+    let activities: (any FaxActivityStarter)?
 
-    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil) {
+    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil,
+         activities: (any FaxActivityStarter)? = nil) {
         self.content = content
         self.store = store
         self.phone = phone
+        self.activities = activities
         self.config = store.loadConfig()
         self.recipient = recipient ?? store.recentRecipients().first
         self.previews = CoverPreviews(dots: store.previewDots())
@@ -217,6 +222,17 @@ final class Composer {
             return
         }
         state = .sending
+        // A Live Activity while it sends, from the app only (decision 3).
+        let activity = UUID().uuidString
+        activities?.started(.send, party: FaxActivity.to(recipient.name ?? recipient.displayAddress), key: activity,
+                            state: FaxActivity.dialing())
+        defer {
+            switch state {
+            case .sent(let ref): activities?.ended(key: activity, state: FaxActivity.sent(ref: ref))
+            case .failed(let message): activities?.ended(key: activity, state: FaxActivity.sendFailed(message))
+            default: activities?.ended(key: activity, state: nil)
+            }
+        }
         // The number dialled as it reads; a handle or an email address has no
         // number to dial and gets the handshake alone.
         let sound = FaxLineSound.shared
@@ -290,6 +306,15 @@ final class Composer {
             state = .failed("NOT PRINTED. \(error.localizedDescription.uppercased())")
         }
     }
+}
+
+/// What the compose sheet tells of a send, for its Live Activity. The app's
+/// `LiveActivities` is one; the share extension has none.
+@MainActor
+protocol FaxActivityStarter: AnyObject {
+    func started(_ kind: FaxActivity.Kind, party: String, key: String, state: FaxActivity.State)
+    /// `state` nil: ended with nothing to show.
+    func ended(key: String, state: FaxActivity.State?)
 }
 
 /// The compose sheet. The sheet being sent is the whole surface: the form

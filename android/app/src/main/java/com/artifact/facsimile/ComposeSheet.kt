@@ -318,6 +318,9 @@ fun ComposeSheet(
         // The number dialled as it reads; an email address has no number to
         // dial and gets the handshake alone.
         FaxLineSound.send(context, if (r.number.startsWith("+")) PhoneNumber.display(r.number) else "")
+        // The ongoing notification while it sends (live-activities plan).
+        val party = FaxProgress.to(r.name ?: r.number)
+        FaxProgressNotifications.sending(context, party)
         scope.launch {
             state = try {
                 val sent = Sender(config, machine.sentStore).send(
@@ -347,6 +350,11 @@ fun ComposeSheet(
                 FaxLineSound.stop()
                 logError(Tag.SHARE, "Send failed: ${e.message}")
                 SendState.Failed(sendFailure(e, r))
+            }
+            when (val s = state) {
+                is SendState.Sent -> FaxProgressNotifications.sendEnded(context, party, FaxProgress.sent(s.ref))
+                is SendState.Failed -> FaxProgressNotifications.sendEnded(context, party, FaxProgress.sendFailed(s.message))
+                else -> Unit
             }
         }
     }

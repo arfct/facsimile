@@ -261,6 +261,9 @@ enum DebugHooks {
         if let to = env["FACSIMILE_SEND_TEST"], let config = machine.config {
             await sendTest(to: to, config: config, store: store)
         }
+        if let which = env["FACSIMILE_LIVE_ACTIVITY"] {
+            startSampleActivities(which.split(separator: ",").map(String.init))
+        }
         if let link = env["FACSIMILE_LINK"].flatMap(URL.init(string:)) {
             // Straight to the app's handler: an https link given to
             // UIApplication.open goes to Safari unless the simulator has
@@ -272,8 +275,37 @@ enum DebugHooks {
         case "printer", "machine", "add-machine", "add-by-server", "server-printer", "reader", "number", "add-number": showPrinter()
         case "compose", "picker", "myself": showCompose()
         case "widgets": showWidgets()
+        case "live-activities": showLiveActivities()
         case "widgets-short": showWidgets(short: true)
         default: break
+        }
+    }
+
+    /// FACSIMILE_LIVE_ACTIVITY=send,print (or sent, printed, failed,
+    /// send-failed): sample Live Activities for screenshots, with made-up
+    /// names (live-activities plan).
+    static func startSampleActivities(_ which: [String]) {
+        let la = LiveActivities.shared
+        Log.debug.info("Live Activities enabled: \(la.enabled, privacy: .public)")
+        for w in which {
+            switch w {
+            case "send":
+                la.start(.send, party: FaxActivity.to("Margot"), key: "debug-send", state: FaxActivity.dialing())
+            case "sent":
+                la.start(.send, party: FaxActivity.to("Margot"), key: "debug-sent", state: FaxActivity.sent(ref: "FX-000025"))
+            case "send-failed":
+                la.start(.send, party: FaxActivity.to("Margot"), key: "debug-send-failed",
+                         state: FaxActivity.sendFailed("NO MACHINE ANSWERS TO ~7K3M9QXA2F."))
+            case "print", "printed", "failed":
+                var job = PrintJob()
+                job.printerName = "Kitchen"
+                job.state = w == "print" ? .printing : w == "printed" ? .printed : .failed
+                job.reason = w == "failed" ? "NO PAPER OR LID OPEN" : nil
+                job.tries = 1
+                la.start(.print, party: FaxActivity.from(handle: "7K3M9QXA2F", name: nil), key: "debug-\(w)",
+                         state: FaxActivity.state(for: job))
+            default: break
+            }
         }
     }
 
@@ -444,12 +476,63 @@ enum DebugHooks {
 
     // MARK: Widget preview
 
+    /// FACSIMILE_SHOW=live-activities: every Live Activity state as the Lock
+    /// Screen draws it, in the app, for screenshots where the simulator
+    /// cannot be locked.
+    static func showLiveActivities() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let root = scene.windows.first?.rootViewController else { return }
+        let host = UIHostingController(rootView: LiveActivityPreview())
+        host.modalPresentationStyle = .fullScreen
+        root.present(host, animated: false)
+    }
+
     static func showWidgets(short: Bool = false) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let root = scene.windows.first?.rootViewController else { return }
         let host = UIHostingController(rootView: WidgetPreview(short: short))
         host.modalPresentationStyle = .fullScreen
         root.present(host, animated: false)
+    }
+}
+
+/// The Live Activity's Lock Screen view in each state, on a dark ground
+/// like the Lock Screen's, 364 pt wide as on a 402 pt phone.
+struct LiveActivityPreview: View {
+    var body: some View {
+        let to = FaxActivity.to("Margot")
+        let from = FaxActivity.from(handle: "7K3M9QXA2F", name: nil)
+        let cards: [(FaxActivityAttributes, FaxActivity.State, Bool)] = [
+            (.init(kind: .send, party: to, key: "1"), FaxActivity.dialing(), false),
+            (.init(kind: .send, party: to, key: "2"), FaxActivity.sent(ref: "FX-000025"), false),
+            (.init(kind: .send, party: to, key: "3"), FaxActivity.sendFailed("NO MACHINE ANSWERS TO ~7K3M9QXA2F."), false),
+            (.init(kind: .print, party: from, key: "4"), job(.waiting), false),
+            (.init(kind: .print, party: from, key: "5"), job(.printing), false),
+            (.init(kind: .print, party: from, key: "6"), job(.printed), false),
+            (.init(kind: .print, party: from, key: "7"), job(.failed, "NO PAPER OR LID OPEN"), false),
+            (.init(kind: .print, party: from, key: "8"), job(.printing), true),
+        ]
+        return ScrollView {
+            VStack(spacing: 12) {
+                ForEach(cards, id: \.0.key) { card in
+                    FaxActivityLockScreen(attributes: card.0, state: card.1, stale: card.2)
+                        .frame(width: 364)
+                        .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 24))
+                }
+            }
+            .padding(.vertical, 60)
+            .frame(maxWidth: .infinity)
+        }
+        .background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom))
+    }
+
+    private func job(_ s: PrintJob.State, _ reason: String? = nil) -> FaxActivity.State {
+        var j = PrintJob()
+        j.state = s
+        j.printerName = "Kitchen"
+        j.reason = reason
+        j.tries = s == .waiting ? 0 : 1
+        return FaxActivity.state(for: j)
     }
 }
 

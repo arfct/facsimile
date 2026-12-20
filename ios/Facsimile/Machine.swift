@@ -40,6 +40,9 @@ final class Machine {
     @ObservationIgnored private var connectPoll: Task<Void, Never>?
     /// This install's APNs token in hex, once iOS has given it.
     @ObservationIgnored var deviceToken: String?
+    /// The Live Activity push-to-start token, hex (live-activities plan,
+    /// decision 4).
+    @ObservationIgnored var startToken: String?
 
     init(store: FaxStore = .shared, printer: PrinterService = PrinterService()) {
         self.store = store
@@ -375,6 +378,7 @@ final class Machine {
         if !faxes.contains(where: { $0.id == fax.id }) { faxes.append(fax) }
         printQueue.append(fax)
         advancePrinting()
+        syncActivities()
     }
 
     func advancePrinting() {
@@ -670,6 +674,22 @@ final class Machine {
         guard next != jobs else { return }
         jobs = next
         store.saveJobs(next)
+        syncActivities()
+    }
+
+    /// Ends stale print activities with no open job (live-activities plan,
+    /// decision 5), and syncs the rest.
+    func endStaleActivities() {
+        LiveActivities.shared.endStale(jobs: jobs, faxes: faxes)
+        syncActivities()
+    }
+
+    /// The print Live Activities follow the jobs (live-activities plan,
+    /// decision 2).
+    func syncActivities() {
+        LiveActivities.shared.syncPrints(jobs: jobs, faxes: faxes) { fax in
+            FaxActivity.from(handle: fax?.from?.handle, name: fax?.from?.name)
+        }
     }
 
     private func releaseJobs() {

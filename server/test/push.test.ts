@@ -106,6 +106,11 @@ const rowOf = (m: Machine) =>
     .bind(m.id)
     .first<{ platform: string; token: string; environment: string | null }>();
 
+const startTokenOf = (m: Machine) =>
+  env.DB.prepare("SELECT start_token FROM push_tokens WHERE machine = ?")
+    .bind(m.id)
+    .first<string | null>("start_token");
+
 const hexToken = () =>
   [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -158,7 +163,21 @@ describe("push token routes", () => {
     expect(await bad({ platform: "ios", token: "a b" })).toBe(400);
     expect(await bad({ platform: "ios", token: "abc", environment: "staging" })).toBe(400);
     expect(await bad({ platform: "android", token: "abc", environment: "sandbox" })).toBe(400);
+    expect(await bad({ platform: "ios", token: "abc", startToken: "" })).toBe(400);
+    expect(await bad({ platform: "ios", token: "abc", startToken: "a b" })).toBe(400);
+    expect(await bad({ platform: "ios", token: "abc", startToken: 7 })).toBe(400);
+    expect(await bad({ platform: "android", token: "abc", startToken: "abc" })).toBe(400);
     expect(await rowOf(m)).toBeNull();
+  });
+
+  it("keeps an iOS start token, and forgets it when a registration leaves it out", async () => {
+    const m = await claim("A");
+    const t = hexToken();
+    const start = hexToken();
+    expect((await register(m, { platform: "ios", token: t, startToken: start })).status).toBe(204);
+    expect(await startTokenOf(m)).toBe(start);
+    expect((await register(m, { platform: "ios", token: t })).status).toBe(204);
+    expect(await startTokenOf(m)).toBeNull();
   });
 });
 
@@ -338,6 +357,78 @@ describe("push on send", () => {
     for (const secret of [t, from.handle, from.number, to.number, SECRETS.APNS_KEY_P8]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("Live Activity push-to-start", () => {
+  it("sends a third push to the start token, with the plan's headers and payload", async () => {
+    const from = await claim("S");
+    const to = await claim("R");
+    const t = hexToken();
+    const start = hexToken();
+    await register(to, { platform: "ios", token: t, environment: "sandbox", startToken: start });
+    const seen = stubFetch();
+    const before = Math.floor(Date.now() / 1000);
+    const sent = await sendTo(from, to);
+    const { ref: faxRef } = (await sent.json()) as { ref: string };
+    expect(seen).toHaveLength(3);
+    const la = seen.find((r) => r.headers.get("apns-push-type") === "liveactivity") as Req;
+    expect(la.url).toBe(`https://api.sandbox.push.apple.com/3/device/${start}`);
+    expect(la.headers.get("apns-topic")).toBe("com.artifact.facsimile.push-type.liveactivity");
+    expect(la.headers.get("apns-priority")).toBe("10");
+    expect(la.headers.get("authorization")?.startsWith("bearer ")).toBe(true);
+    const body = JSON.parse(la.body);
+    expect(body.aps.timestamp).toBeGreaterThanOrEqual(before);
+    expect(body.aps["stale-date"]).toBe(body.aps.timestamp + 600);
+    expect(body).toEqual({
+      aps: {
+        timestamp: body.aps.timestamp,
+        event: "start",
+        "attributes-type": "FaxActivityAttributes",
+        attributes: { kind: "print", party: `FROM ~${from.handle}`, key: faxRef },
+        "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
+        "stale-date": body.aps["stale-date"],
+        alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` },
+      },
+    });
+    // The other two go to the push token as before.
+    expect(seen.filter((r) => r.url.endsWith(t))).toHaveLength(2);
+  });
+
+  it("builds a payload with no party for a fax with no sender", async () => {
+    const { liveActivityStart } = await import("../src/push");
+    const p = liveActivityStart({ fax: "f", ref: "FX-000001", from: null }, 1_700_000_000_500) as {
+      aps: Record<string, unknown>;
+    };
+    expect(p.aps.timestamp).toBe(1_700_000_000);
+    expect(p.aps.attributes).toEqual({ kind: "print", party: "", key: "FX-000001" });
+    expect(p.aps.alert).toEqual({ title: "INCOMING FAX", body: "NEW FAX" });
+  });
+
+  it("clears a dead start token and keeps the push token", async () => {
+    const from = await claim("S");
+    const to = await claim("R");
+    const t = hexToken();
+    await register(to, { platform: "ios", token: t, startToken: hexToken() });
+    stubFetch((r) =>
+      r.headers.get("apns-push-type") === "liveactivity"
+        ? Response.json({ reason: "Unregistered" }, { status: 410 })
+        : new Response(null, { status: 200 }),
+    );
+    await sendTo(from, to);
+    expect((await rowOf(to))?.token).toBe(t);
+    expect(await startTokenOf(to)).toBeNull();
+  });
+
+  it("logs no start token", async () => {
+    const from = await claim("S");
+    const to = await claim("R");
+    const start = hexToken();
+    await register(to, { platform: "ios", token: hexToken(), startToken: start });
+    stubFetch();
+    const logged = vi.spyOn(console, "log");
+    await sendTo(from, to);
+    expect(logged.mock.calls.map((c) => c.join(" ")).join("\n")).not.toContain(start);
   });
 });
 

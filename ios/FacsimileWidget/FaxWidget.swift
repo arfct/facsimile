@@ -65,5 +65,6 @@ struct FaxWidget: Widget {
 struct FacsimileWidgets: WidgetBundle {
     var body: some Widget {
         FaxWidget()
+        FaxLiveActivity()
     }
 }
