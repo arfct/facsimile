@@ -74,6 +74,26 @@ data class PrintJobs(val jobs: Map<String, PrintJob> = emptyMap()) {
     }
 
     /**
+     * MYSELF: the fax prints on this one printer, claimed now rather than left for the nearest,
+     * and held for it. Null while it is printing. docs/plans/2026-12-19-print-to-myself.md.
+     */
+    fun claimOnly(fax: String, printer: String, name: String): PrintJobs? {
+        if (jobs[fax]?.state == PrintJob.State.PRINTING) return null
+        return with(fax, PrintJob(PrintJob.State.PRINTING, printer, name, held = true))
+    }
+
+    /**
+     * A MYSELF print ended. What is to print again waits for its printer alone while [keep] (the
+     * printer prints faxes); with the printer off, nothing waits and the job has failed.
+     */
+    fun settleOnly(fax: String, sent: PrintSent, error: String?, keep: Boolean, permanent: Boolean = false, now: Long = System.currentTimeMillis()): PrintJobs {
+        val out = settle(fax, sent, error, permanent, now)
+        val job = out[fax] ?: return out
+        if (job.state != PrintJob.State.WAITING) return out
+        return out.with(fax, if (keep) job.copy(held = true) else job.copy(state = PrintJob.State.FAILED, held = false))
+    }
+
+    /**
      * At launch: a job left printing was cut off with the app. How much of it went is not known,
      * so it waits for the same printer.
      */

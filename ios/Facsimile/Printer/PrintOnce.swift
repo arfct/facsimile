@@ -90,6 +90,30 @@ struct PrintJobs: Codable, Equatable, Sendable {
         return with(fax, job)
     }
 
+    /// MYSELF: the fax prints on this one printer, claimed now rather than
+    /// left for the nearest, and held for it. Nil while it is printing.
+    /// docs/plans/2026-12-19-print-to-myself.md.
+    func claimOnly(_ fax: String, on printer: UUID, name: String) -> PrintJobs? {
+        if jobs[fax]?.state == .printing { return nil }
+        return with(fax, PrintJob(state: .printing, printer: printer, printerName: name, held: true))
+    }
+
+    /// A MYSELF print ended. What is to print again waits for its printer
+    /// alone while `keep` (the printer prints faxes); with the printer off,
+    /// nothing waits and the job has failed.
+    func settleOnly(_ fax: String, sent: PrintSent, error: String?, keep: Bool, permanent: Bool = false, now: Date = Date()) -> PrintJobs {
+        var out = settle(fax, sent: sent, error: error, permanent: permanent, now: now)
+        guard var job = out.jobs[fax], job.state == .waiting else { return out }
+        if keep {
+            job.held = true
+        } else {
+            job.state = .failed
+            job.held = false
+        }
+        out.jobs[fax] = job
+        return out
+    }
+
     /// At launch: a job left printing was cut off with the app. How much of
     /// it went is not known, so it waits for the same printer.
     func recovered() -> PrintJobs {
