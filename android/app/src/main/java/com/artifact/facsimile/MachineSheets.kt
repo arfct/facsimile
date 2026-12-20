@@ -470,6 +470,7 @@ private fun NetworkSection(onAdded: () -> Unit) {
                 val probe = printer.probe(address)
                 asking = false
                 if (probe == null) problem = "NO PRINTER AT ${full.uppercase()}."
+                else if (!probe.answers) problem = "${full.uppercase()} DID NOT ANSWER AS A RECEIPT PRINTER. FACSIMILE PRINTS ON RECEIPT PRINTERS ONLY."
                 else {
                     printer.addNetwork(probe.address, probe.profile)
                     onAdded()

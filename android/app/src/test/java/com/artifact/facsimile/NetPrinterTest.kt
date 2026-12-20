@@ -107,12 +107,46 @@ class NetPrinterTest {
         }
     }
 
-    @Test fun noStatusReplyStillPrints() = runBlocking {
+    @Test fun noStatusReplyStillPrintsWhenTheMakerAnswers() = runBlocking {
         FakePrinter(status = null).use { fake ->
             val job = job(false)
             assertEquals(NetPrinter.Status.NONE, NetPrinter.sendJob("127.0.0.1", fake.port, job, xon = false))
-            assertArrayEquals(NetPrinter.STATUS + job, fake.awaitConnections(1)[0])
+            assertArrayEquals(NetPrinter.STATUS + NetPrinter.MAKER + job, fake.awaitConnections(1)[0])
         }
+    }
+
+    /** A standard printer's raw port: takes the connection, answers nothing. */
+    private fun standardPrinter() = FakePrinter(status = null, maker = "", model = "")
+
+    @Test fun aPrinterThatAnswersNothingGetsNoJob() = runBlocking {
+        standardPrinter().use { fake ->
+            try {
+                NetPrinter.sendJob("127.0.0.1", fake.port, job(false), xon = false)
+                fail("sent ESC/POS to a printer that answered nothing")
+            } catch (e: PrinterException) {
+                assertEquals(NetPrinter.NOT_RECEIPT_PRINTER, e.message)
+            }
+            assertArrayEquals(NetPrinter.STATUS + NetPrinter.MAKER, fake.awaitConnections(1)[0])
+        }
+    }
+
+    @Test fun theSearchSkipsAPrinterThatAnswersNothing() = runBlocking {
+        standardPrinter().use { silent ->
+            assertTrue(NetPrinter.search(listOf("127.0.0.1"), silent.port).isEmpty())
+            val probe = NetPrinter.probe("127.0.0.1", silent.port)!!
+            assertFalse(probe.answers)
+        }
+        FakePrinter().use { real ->
+            assertEquals(listOf(PrinterProfile.NT861), NetPrinter.search(listOf("127.0.0.1"), real.port).map { it.profile })
+        }
+    }
+
+    @Test fun anAnswerToAnyQuestionIsAReceiptPrinter() {
+        assertFalse(NetPrinter.Probe("h", 9100, NetPrinter.Status.NONE, null, null).answers)
+        assertTrue(NetPrinter.Probe("h", 9100, NetPrinter.Status.ONLINE, null, null).answers)
+        assertTrue(NetPrinter.Probe("h", 9100, NetPrinter.Status.OFFLINE, null, null).answers)
+        assertTrue(NetPrinter.Probe("h", 9100, NetPrinter.Status.NONE, "ZYWELL", null).answers)
+        assertTrue(NetPrinter.Probe("h", 9100, NetPrinter.Status.NONE, null, "P80-Serials").answers)
     }
 
     @Test fun eachJobHasItsOwnConnection() = runBlocking {
