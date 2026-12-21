@@ -151,14 +151,15 @@ are not.
   it is over 32 characters. The handle is never looked up, so the page is the
   same for a known and an unknown handle.
 - `GET /.well-known/apple-app-site-association`: `application/json`, app ID
-  `TVA9Z8LD95.com.artifact.facsimile`, component `/to/*` with
-  `caseSensitive: false`.
+  `TVA9Z8LD95.com.artifact.facsimile`, components `/to/*` and `/r/*` with
+  `caseSensitive: false`, and `webcredentials` for the same app ID, which
+  shares saved passwords and passkeys between the site and the iOS app.
 - `GET /.well-known/assetlinks.json`: `application/json`, package
-  `com.artifact.facsimile`, with the SHA-256 of the debug keystore
-  (`~/.android/debug.keystore`, alias `androiddebugkey`) only. The Play app
-  signing key's and the upload key's fingerprints are not in it yet: they are
-  read from the Play Console and added to `ASSET_LINKS` in `src/links.ts`
-  (issue #22). Until then App Links verify for debug builds only.
+  `com.artifact.facsimile`, relations `handle_all_urls` (App Links) and
+  `get_login_creds` (credential sharing), with the four SHA-256 fingerprints
+  in Play Console's generated file: the debug keystore's
+  (`~/.android/debug.keystore`, alias `androiddebugkey`) and the release
+  signing keys Play Console lists. `ASSET_LINKS` in `src/links.ts` holds them.
 
 To preview: `npm run dev`, then open `http://localhost:8791/`. A change in
 `../site` is picked up while it runs.

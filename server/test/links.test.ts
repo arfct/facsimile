@@ -273,6 +273,7 @@ describe(".well-known", () => {
           },
         ],
       },
+      webcredentials: { apps: ["TVA9Z8LD95.com.artifact.facsimile"] },
     });
   });
 
@@ -285,10 +286,13 @@ describe(".well-known", () => {
       target: { namespace: string; package_name: string; sha256_cert_fingerprints: string[] };
     }[];
     expect(body).toHaveLength(1);
-    expect(body[0]?.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+    expect(body[0]?.relation).toEqual([
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds",
+    ]);
     expect(body[0]?.target.namespace).toBe("android_app");
     expect(body[0]?.target.package_name).toBe("com.artifact.facsimile");
-    expect(body[0]?.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
+    expect(body[0]?.target.sha256_cert_fingerprints).toHaveLength(4);
     for (const f of body[0]?.target.sha256_cert_fingerprints ?? [])
       expect(f).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
   });

@@ -51,6 +51,7 @@ targets:
         # and /r/* (reader-pairing plan).
         com.apple.developer.associated-domains:
           - applinks:facsimile.fyi
+          - webcredentials:facsimile.fyi
         # Push (push plan). The App Store export writes production.
         aps-environment: development
     info:

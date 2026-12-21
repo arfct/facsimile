@@ -28,20 +28,30 @@ export const APPLE_APP_SITE_ASSOCIATION = {
       },
     ],
   },
+  // Lets iOS offer the passwords and passkeys saved for facsimile.fyi in the
+  // app, and save the app's for the site.
+  webcredentials: {
+    apps: ["TVA9Z8LD95.com.artifact.facsimile"],
+  },
 };
 
-// The debug keystore's SHA-256 only. The Play app signing key and the upload
-// key go here too once they are read from the Play Console (issue #22);
-// until then App Links verify for debug builds only.
+// handle_all_urls verifies the App Links; get_login_creds shares saved
+// passwords and passkeys between facsimile.fyi and the app (Play Console's
+// credential sharing). The fingerprints are the ones Play Console's generated
+// file lists for this app: the debug keystore's first, then the release
+// signing keys Play Console knows.
 export const ASSET_LINKS = [
   {
-    relation: ["delegate_permission/common.handle_all_urls"],
+    relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
     target: {
       namespace: "android_app",
       package_name: "com.artifact.facsimile",
       sha256_cert_fingerprints: [
         // debug: ~/.android/debug.keystore, alias androiddebugkey
         "42:C1:CE:64:14:3F:08:D5:3C:F4:8B:72:A1:85:08:4E:AA:1A:21:1C:74:3A:F2:76:E1:E0:CB:0C:65:0F:C8:1A",
+        "A3:91:B5:D7:E1:8F:B2:47:75:53:F5:59:8D:9D:49:56:E5:15:2B:43:E5:BB:49:FD:9A:B4:7D:B8:74:21:D0:94",
+        "A4:30:42:0C:A0:DF:FE:15:72:78:6E:01:AB:4A:57:90:F6:EA:48:B0:08:21:AA:BD:17:6C:8E:8F:A3:E0:03:C9",
+        "93:D8:17:C7:C5:21:A8:E9:DF:09:87:D6:4E:4C:1C:FF:4D:6A:17:3E:07:A8:CA:59:BF:37:8B:50:FA:B9:D1:3C",
       ],
     },
   },
