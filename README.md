@@ -19,6 +19,11 @@ Setup and the commands are in `pi/README.md`.
 loads nothing from another origin. It is set to look like a document that has
 been through a fax machine: two colours, with dot screens in place of grey.
 
+The site is deliberately fictional. It is set in a world where the fax machine
+won, and its history and figures are invented. The product's status, printers
+and limits stay literal. [`docs/design/lore.md`](docs/design/lore.md) is the
+anchor for that world; new lore goes there first.
+
 | Path                | What                                                                       |
 | ------------------- | -------------------------------------------------------------------------- |
 | `site/index.html`   | `/`: what Facsimile is, its features, what leaves the phone, how to get it |
