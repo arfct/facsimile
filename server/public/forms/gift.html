@@ -5,7 +5,9 @@
      holiday icons (drawIcons). TO over the recipient's fitted name, FROM over
      the sender's name at the value size. Check boxes: wait (DO NOT OPEN UNTIL 25 DEC), care (HANDLE WITH
      CARE), reply (PLEASE FAX BACK).
-     The reply check box prints the sender's link, as on 01, 10 and 12. -->
+     The reply check box prints the sender's link, as on 01, 10 and 12. The
+     link text is the sender's link; the QR code above it opens a video of
+     Let It Go instead (data-qr-text), an Easter egg asked for by Ty. -->
 <template>
 <div class="tti" data-text="{tti}"></div>
 <div class="g8"></div>
@@ -42,7 +44,7 @@
 </div>
 </div>
 <div class="g16"></div>
-<div class="link" data-if="link"><canvas class="qr"></canvas><div class="link-text" data-text="{link.text}"></div></div>
+<div class="link" data-if="link"><canvas class="qr" data-qr-text="https://youtu.be/YVVTZgwYwVo"></canvas><div class="link-text" data-text="{link.text}"></div></div>
 <div class="g16" data-if="link"></div>
 <div><canvas class="chart"></canvas></div>
 <div class="g5"></div>

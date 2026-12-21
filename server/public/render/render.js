@@ -898,7 +898,11 @@
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
     for (const c of sheet.querySelectorAll("canvas.icons")) drawIcons(c, dots);
     let qr = null;
-    for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
+    // A form may name its own QR target in data-qr-text; the link text under
+    // it still prints the sender's link (13 Gift tag).
+    for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) {
+      qr = drawQr(c, v.link ? c.getAttribute("data-qr-text") || v.link : null, dots);
+    }
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
       // A photo is as wide as the sheet: one dot of the photo per dot of the

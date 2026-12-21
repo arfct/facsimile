@@ -376,7 +376,7 @@ names, so where a sheet shows more, the form maps it to those or drops it:
 | `poster` | The recipient as the middle line; `3 PAGES FOLLOW` from the page count (`1 PAGE FOLLOW` for one); FROM, DATE, RE rows | |
 | `routing` | The recipient as the fitted name and as the first route row (on, YOU ARE HERE); FROM and the page count in the notice | The other five names: their rows print a line to write a name on, and INITIAL ______. The addressee's row is first, not fourth |
 | `phone` | The recipient after TO; `<SENDER> SENT A FAX`; DATE and TIME. Check boxes `faxed`, `reply` (PLEASE FAX BACK), `again`, `urgent` | |
-| `gift` | The recipient after TO; the sender after FROM; the date and page count; RE. Check boxes `wait` (DO NOT OPEN UNTIL 25 DEC), `care` (HANDLE WITH CARE), `reply` (PLEASE FAX BACK) | The tag, its border, hole, string and icons are drawn by the renderer at whole device dots, not taken from a board frame |
+| `gift` | The recipient after TO; the sender after FROM; the date and page count; RE. Check boxes `wait` (DO NOT OPEN UNTIL 25 DEC), `care` (HANDLE WITH CARE), `reply` (PLEASE FAX BACK) | The tag, its border, hole, string and icons are drawn by the renderer at whole device dots, not taken from a board frame. The QR code opens a video of Let It Go (`data-qr-text`), an Easter egg; the link text under it is the sender's link |
 
 
 ### The sender's link
