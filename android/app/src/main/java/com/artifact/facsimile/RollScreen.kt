@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -470,14 +469,11 @@ private fun FaxPiece(
             Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (sender != null) {
-                        DropdownMenuItem(text = { Text("REPLY") }, onClick = { menu = false; onReply(sender) })
-                        DropdownMenuItem(text = { Text("ADD SENDER") }, onClick = { menu = false; onAddSender(sender) })
+                        MenuItem("REPLY", R.drawable.ic_menu_reply, { menu = false; onReply(sender) })
+                        MenuItem("ADD SENDER", R.drawable.ic_menu_person_add, { menu = false; onAddSender(sender) })
                     }
                     if (onPrint != null) {
-                        DropdownMenuItem(text = { Text("PRINT") }, onClick = {
-                            menu = false
-                            onPrint()
-                        })
+                        MenuItem("PRINT", R.drawable.ic_menu_print, { menu = false; onPrint() })
                     }
                     if (onDelete != null) DeleteItem { menu = false; onDelete() }
                 }
@@ -500,11 +496,7 @@ private fun FaxPiece(
 /** DELETE: last in a fax's menu, in the error colour, at once with no confirmation (print-and-delete plan, decision 3). */
 @Composable
 private fun DeleteItem(onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text("DELETE", color = MaterialTheme.colorScheme.error) },
-        onClick = onClick,
-        modifier = Modifier.testTag("menu-delete"),
-    )
+    MenuItem("DELETE", R.drawable.ic_menu_delete, onClick, Modifier.testTag("menu-delete"), destructive = true)
 }
 
 /**
@@ -568,7 +560,7 @@ private fun SentPiece(
         Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onPrint != null) {
-                    DropdownMenuItem(text = { Text("PRINT") }, onClick = { menu = false; onPrint() })
+                    MenuItem("PRINT", R.drawable.ic_menu_print, { menu = false; onPrint() })
                 }
                 DeleteItem { menu = false; onDelete() }
             }

@@ -1,5 +1,10 @@
 package com.artifact.facsimile
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.size
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -56,6 +61,28 @@ fun FacsimileTheme(content: @Composable () -> Unit) {
             surface = Color(0xFFF4F4F2),
             background = Color(0xFFF4F4F2),
             secondary = Color(0xFF555555),
+            // Neutral greys where Material's defaults are tinted purple:
+            // menus, sheets, dialogs, fields and selected segments.
+            onSurface = Color(0xFF1A1A1A),
+            onBackground = Color(0xFF1A1A1A),
+            surfaceTint = Color(0xFF555555),
+            surfaceVariant = Color(0xFFE5E5E4),
+            onSurfaceVariant = Color(0xFF555555),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color(0xFFF7F7F6),
+            surfaceContainer = Color.White,
+            surfaceContainerHigh = Color(0xFFEBEBEA),
+            surfaceContainerHighest = Color(0xFFE5E5E4),
+            primaryContainer = Color(0xFFE5E5E4),
+            onPrimaryContainer = Color.Black,
+            secondaryContainer = Color(0xFFE5E5E4),
+            onSecondaryContainer = Color(0xFF1A1A1A),
+            tertiary = Color(0xFF555555),
+            onTertiary = Color.White,
+            tertiaryContainer = Color(0xFFE5E5E4),
+            onTertiaryContainer = Color(0xFF1A1A1A),
+            outline = Color(0xFF8A8A8A),
+            outlineVariant = Color(0xFFD0D0D0),
         ),
         typography = typography,
         content = content,
@@ -89,5 +116,26 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.secondary,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+    )
+}
+
+/**
+ * An item of a long-press menu: its icon, then its label, both in neutral ink;
+ * `destructive` puts both in the error colour, as iOS draws DELETE.
+ */
+@Composable
+fun MenuItem(
+    label: String,
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else Color(0xFF1A1A1A)
+    DropdownMenuItem(
+        text = { Text(label, color = tint) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) },
+        onClick = onClick,
+        modifier = modifier,
     )
 }
