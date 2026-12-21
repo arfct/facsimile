@@ -22,6 +22,8 @@ struct RollView: View {
     @State private var mode: Mode = Self.initialMode
     /// The top of each piece on the roll, in the scroll content's coordinates: the detents.
     @State private var tops: [String: CGFloat] = [:]
+    /// The slot's housing as it shows, down to the bottom edge of the screen.
+    @State private var housingHeight: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -50,7 +52,13 @@ struct RollView: View {
     /// Dots a second: about 25 mm/s at 8 dots/mm, a calm thermal printer.
     static let dotsPerSecond: CGFloat = 200
 
-    static let slotHeight: CGFloat = 64
+    /// The widest the paper is drawn: 432 dots at 3 device pixels a dot on a 3x screen.
+    static let maxPaperWidth: CGFloat = 432
+
+    static let slotHeight: CGFloat = 72
+    /// The slot's buttons: a 24-point icon in a 48-point circle.
+    static let buttonSize: CGFloat = 48
+    static let iconSize: CGFloat = 24
     /// Blank paper above a fax, left by the feed after the one before it.
     static let headDots: CGFloat = 16
     /// The gap between two torn pieces, and the lip of paper above the slot.
@@ -61,8 +69,11 @@ struct RollView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let pt = DotScale.pointsPerDot(width: geo.size.width - 24, dots: Self.paperDots, displayScale: displayScale)
-                ?? (geo.size.width / CGFloat(Self.paperDots))
+            // No wider than `maxPaperWidth`, so a wide screen (a foldable's
+            // inner display) shows the paper at the size its outer one does.
+            let room = min(geo.size.width - 24, Self.maxPaperWidth)
+            let pt = DotScale.pointsPerDot(width: room, dots: Self.paperDots, displayScale: displayScale)
+                ?? (room / CGFloat(Self.paperDots))
             // The paper centred on a whole device pixel, so each dot falls on whole pixels.
             let inset = DotScale.inset(centring: CGFloat(Self.paperDots) * pt, in: geo.size.width, displayScale: displayScale)
             ZStack(alignment: .bottom) {
@@ -326,7 +337,12 @@ struct RollView: View {
 
     // MARK: The slot
 
+    /// The housing runs on under the bottom safe area; the buttons are
+    /// centred in all of it that shows, and inset from the sides as far.
     private func slot(paperWidth: CGFloat) -> some View {
+        let height = max(housingHeight, Self.slotHeight)
+        let margin = (height - Self.buttonSize) / 2
+        return
         ZStack(alignment: .top) {
             // Edge to edge, under any side safe area (the strip down the side
             // of a foldable's outer display); the controls stay inside it.
@@ -340,7 +356,7 @@ struct RollView: View {
                 .offset(y: -3)
             HStack {
                 Button(action: onCompose) {
-                    Image(systemName: "square.and.pencil")
+                    slotIcon("pencil")
                 }
                 .accessibilityLabel("SEND A FAX")
                 Spacer()
@@ -354,16 +370,34 @@ struct RollView: View {
                 .accessibilityIdentifier("roll-mode")
                 Spacer()
                 Button(action: onSetup) {
-                    Image(systemName: "gearshape")
+                    slotIcon("gearshape")
                 }
                 .accessibilityLabel("FAX NUMBER")
             }
-            .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(Color(white: 0.45))
-            .padding(.horizontal, 22)
-            .padding(.top, 22)
+            .buttonStyle(.plain)
+            .padding(.horizontal, margin)
+            .frame(height: height)
+            // Across the housing's whole width, past any side safe area (the
+            // status strip down a foldable's side in landscape), so the inset is
+            // the same both sides and ROLL sits at the screen's centre.
+            .ignoresSafeArea(edges: .horizontal)
         }
-        .frame(height: Self.slotHeight)
+        // Top-aligned: the buttons' frame runs on below the slot, under the safe area.
+        .frame(height: Self.slotHeight, alignment: .top)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { housingHeight = $0 }
+    }
+
+    /// A 24-point icon in a 48-point circle, a shade lighter than the housing.
+    private func slotIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.regular)
+            .frame(width: Self.iconSize, height: Self.iconSize)
+            .foregroundStyle(Color(white: 0.6))
+            .frame(width: Self.buttonSize, height: Self.buttonSize)
+            .background(Circle().fill(Color(white: 0.16)))
+            .contentShape(Circle())
     }
 
     // MARK: Feeding
