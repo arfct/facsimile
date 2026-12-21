@@ -48,9 +48,13 @@ recipients still waiting never get it.
    - Then `deleteFaxIfDone` deletes the content and rows as for any fax
      whose deliveries are over; when a transmission is still `sent`, that
      happens when it finishes.
-   - Answers `200 { deleted: <n cancelled>, out: <n still out> }`; `404`
-     when the fax is not this account's or is already gone, which the phone
-     treats as done.
+   - Answers `200 { deleted: <n cancelled>, out: <n still out> }`, where
+     cancelled counts queued transmissions and held addresses (amended
+     2026-12-21: the plan did not say whether a held address counts); `404`
+     when the fax is not this account's or it and its receipts are already
+     gone, which the phone treats as done. A fax whose rows are gone but
+     whose receipts are not answers `200 { deleted: 0, out: 0 }` (amended
+     2026-12-21, so the call decision 5 makes for receipts is not a `404`).
 7. **Offline**: the phone deletes its copy at once and keeps the fax ID in
    a list of server deletes to make, retried as receipt reports are (on
    launch, on coming to the front, after a poll) until the server answers
@@ -59,7 +63,8 @@ recipients still waiting never get it.
 
 ## Not covered
 
-- A recipient whose phone already took the fax (`sent`) keeps it.
+- A recipient whose phone already took the fax (`sent`) keeps it, and when
+  it confirms, a receipt for it is written after the delete.
 - A recipient's lock-screen push that went out before the delete still
   shows; opening the app finds nothing new.
 - No undo.

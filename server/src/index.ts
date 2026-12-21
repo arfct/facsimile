@@ -968,6 +968,47 @@ async function receipts(req: Request, env: Env, faxId: string): Promise<Response
   });
 }
 
+// DELETE /api/v1/faxes/{id}: the sender deleted the fax on its phone
+// (docs/plans/2026-12-21-print-and-delete.md), for any machine of the
+// account it was sent from, as the report. Each transmission still queued
+// ends FAIL `deleted` and leaves its machine's queue; each address it is
+// held for (pending) is dropped. One out to a machine cannot be recalled and
+// finishes as it would. The fax's receipts are deleted, and the fax with
+// them once nothing is out. `deleted` counts what was cancelled (queued
+// transmissions and held addresses), `out` what is still out. 404 when the
+// fax was not sent from this account, or it and its receipts are gone.
+async function deleteFax(req: Request, env: Env, faxId: string): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const fax = await env.DB.prepare(
+    "SELECT n.account FROM faxes f LEFT JOIN numbers n ON n.number = f.sender_number WHERE f.id = ?",
+  )
+    .bind(faxId)
+    .first<{ account: string | null }>();
+  const mine = fax !== null && fax.account === me.account;
+  let deleted = 0;
+  let out = 0;
+  if (mine) {
+    const held = await env.DB.prepare("DELETE FROM pending WHERE fax_id = ? RETURNING number")
+      .bind(faxId)
+      .all<{ number: string }>();
+    deleted += held.results.length;
+    const open = await env.DB.prepare("SELECT id, machine FROM transmissions WHERE fax_id = ? AND state != 'done'")
+      .bind(faxId)
+      .all<{ id: string; machine: string }>();
+    for (const t of open.results) {
+      if (await stub(env, t.machine).cancel(t.id, "deleted")) deleted++;
+      else out++;
+    }
+  }
+  const gone = await env.DB.prepare("DELETE FROM receipts WHERE fax_id = ? AND sender_account = ?")
+    .bind(faxId, me.account)
+    .run();
+  if (!mine && gone.meta.changes === 0) throw new HttpError(404, "not-found");
+  if (mine) await deleteFaxIfDone(env, faxId);
+  log("fax-recalled", { fax: faxId, deleted, out, receipts: gone.meta.changes });
+  return json({ deleted, out });
+}
+
 // ---------------------------------------------------------------- receiving
 
 async function ownMachine(req: Request, env: Env, machineId: string): Promise<MachineRow> {
@@ -1572,6 +1613,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["PUT", /^\/api\/v1\/account\/default$/, (q, e) => setDefault(q, e)],
   ["PUT", /^\/api\/v1\/photos\/([^/]+)$/, (q, e, [id]) => putPhoto(q, e, id as string)],
   ["POST", /^\/api\/v1\/faxes$/, (q, e, _a, _u, c) => sendFax(q, e, c)],
+  ["DELETE", /^\/api\/v1\/faxes\/([^/]+)$/, (q, e, [id]) => deleteFax(q, e, id as string)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/receipts$/, (q, e, [id]) => receipts(q, e, id as string)],
   ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],

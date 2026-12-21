@@ -312,6 +312,7 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 | `POST /api/v1/faxes` `{ id, to: [addresses or ~handles], html, photos: [uuids] }`                | see below                                                                                                       |
 | `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, pending: [{ to }], transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
 | `GET /api/v1/faxes/{id}/receipts`                                                                | `{ id, receipts: [{ to, delivered, viewed, printed }] }`; `404` below                                           |
+| `DELETE /api/v1/faxes/{id}`                                                                      | `{ deleted, out }`; `404` below                                                                                 |
 
 `POST /api/v1/faxes`:
 
@@ -370,6 +371,28 @@ exists; until then they outlive the fax, which the report does not.
   RECEIPTS setting is off.
 - The report is unchanged, and a transmission without a receipt (ended
   before this) reads as delivered on the phone.
+
+#### Deleting a sent fax
+
+`DELETE /api/v1/faxes/{id}`, any machine of the sending account, as the
+report (`docs/plans/2026-12-21-print-and-delete.md`). The phone calls it
+when the sender deletes a fax from SENT that has a recipient not final, or
+that was sent less than 99 hours ago.
+
+- Each transmission still `queued` leaves its machine's queue (`cancel` in
+  `src/machine.ts`) and ends `FAIL` with reason `deleted`. Each address the
+  fax is held for (`pending`) is dropped, so a machine claimed on it later
+  gets nothing.
+- A transmission already `sent` (out to a machine) cannot be recalled: the
+  machine has the fax. It finishes as it would, and a receipt is written if
+  it ends `OK`.
+- The fax's receipts are deleted. Then the fax is deleted as any fax whose
+  deliveries are over (`deleteFaxIfDone`); with a transmission still out,
+  that happens when it finishes.
+- `200` `{ deleted, out }`: `deleted` counts the queued transmissions and
+  held addresses cancelled, `out` the transmissions still out. `404` when
+  the fax was not sent from this account, or it and its receipts are gone;
+  the phone takes that as done.
 
 ### Receiving
 
