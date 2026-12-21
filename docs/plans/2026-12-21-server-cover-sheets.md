@@ -185,6 +185,12 @@ background never waits on facsimile.fyi.
   and `bundle.js` and the stylesheet links would have to become dynamic.
   Rejected.
 
+### Decided
+
+- **No signing.** HTTPS to facsimile.fyi and the sha256 of every file in the
+  manifest are enough; the manifest is not signed (Nicholas, #a-facsimile,
+  2026-12-21).
+
 ## Version skew
 
 - **Sender newer than receiver (form unknown to the receiver).** A receiver
@@ -264,10 +270,6 @@ PR #150 did.
 
 ## Not decided here
 
-- **Signing.** The plan trusts HTTPS to facsimile.fyi plus the hashes in the
-  manifest. The package runs script beside the native bridge, so a manifest
-  signed with a key held in CI and checked by the apps would stop a
-  compromised server or CDN from changing it. Worth it, or not?
 - **Fonts.** Fonts are in the package's `files` but the native fields
   register the bundled ones. Should a font change also reach the native
   fields (register from the active folder), or do fonts stay a build change?
