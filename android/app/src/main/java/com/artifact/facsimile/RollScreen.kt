@@ -269,7 +269,18 @@ fun RollScreen(
                         )
                     }
                     for (fax in sent) {
-                        SentPiece(machine.image(fax), fax, ppd, paperWidth, Modifier.pieceTop("sent-${fax.id}", tops))
+                        val job = jobs[fax.id]
+                        SentPiece(
+                            image = machine.image(fax),
+                            fax = fax,
+                            ppd = ppd,
+                            paperWidth = paperWidth,
+                            status = PrintOnce.line(job, hours24 = hours24),
+                            printing = job?.state == PrintJob.State.PRINTING,
+                            onPrint = if (printers.any { it.enabled } && fax.isRendered) ({ printer.printLater(fax) }) else null,
+                            onDelete = { machine.delete(fax) },
+                            modifier = Modifier.pieceTop("sent-${fax.id}", tops),
+                        )
                     }
                 }
                 if (mode == Roll.Mode.RECEIVED) for (fax in shown) {
@@ -284,6 +295,7 @@ fun RollScreen(
                         printing = isPrinting,
                         status = if (isPrinting) null else PrintOnce.line(jobs[fax.id], hours24 = hours24),
                         onPrint = if (printers.any { it.enabled }) ({ printer.printLater(fax) }) else null,
+                        onDelete = if (jobs[fax.id]?.state == PrintJob.State.PRINTING) null else ({ machine.delete(fax) }),
                         onReply = onReply,
                         onAddSender = onAddSender,
                         modifier = Modifier.pieceTop("fax-${fax.id}", tops),
@@ -393,6 +405,8 @@ private fun FaxPiece(
     /** Where its print job stands, shown under the paper; null with none. */
     status: String?,
     onPrint: (() -> Unit)?,
+    /** DELETE, last in the menu; null while its print job is printing. */
+    onDelete: (() -> Unit)?,
     onReply: (Party) -> Unit,
     onAddSender: (Party) -> Unit,
     modifier: Modifier = Modifier,
@@ -402,11 +416,11 @@ private fun FaxPiece(
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     // One long-press menu per fax: REPLY and ADD SENDER when the sender has a
-    // handle, PRINT when a printer is attached. No `...` button.
+    // handle, PRINT when a printer is attached, DELETE last. No `...` button.
     val sender = fax.from?.takeIf { it.handle != null }
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
-    val press = if ((sender == null && onPrint == null) || printing) Modifier else Modifier.pointerInput(fax.id) {
+    val press = if ((sender == null && onPrint == null && onDelete == null) || printing) Modifier else Modifier.pointerInput(fax.id) {
         detectTapGestures(onLongPress = {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pressAt = it
@@ -451,7 +465,7 @@ private fun FaxPiece(
                 Spacer(Modifier.width(paperWidth).height(tail))
             }
         }
-        if (sender != null || onPrint != null) {
+        if (sender != null || onPrint != null || onDelete != null) {
             // Anchored at the press point: a zero-size box there, the menu below it (or above, near the slot).
             Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -465,6 +479,7 @@ private fun FaxPiece(
                             onPrint()
                         })
                     }
+                    if (onDelete != null) DeleteItem { menu = false; onDelete() }
                 }
             }
         }
@@ -482,15 +497,52 @@ private fun FaxPiece(
     }
 }
 
-/** A fax this phone sent: the sheet as drawn, and under the paper who it went to and how far it got. Not printed; no menu. */
+/** DELETE: last in a fax's menu, in the error colour, at once with no confirmation (print-and-delete plan, decision 3). */
 @Composable
-private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp, modifier: Modifier = Modifier) {
+private fun DeleteItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("DELETE", color = MaterialTheme.colorScheme.error) },
+        onClick = onClick,
+        modifier = Modifier.testTag("menu-delete"),
+    )
+}
+
+/**
+ * A fax this phone sent: the sheet as drawn, and under the paper who it went to and how far it
+ * got. A long press offers PRINT (when a printer is attached and the sheet is drawn) and DELETE
+ * (docs/plans/2026-12-21-print-and-delete.md).
+ */
+@Composable
+private fun SentPiece(
+    image: Bitmap?,
+    fax: SentFax,
+    ppd: Float,
+    paperWidth: Dp,
+    /** Where its print job stands, shown under the paper above the TO lines; null with none. */
+    status: String?,
+    printing: Boolean,
+    onPrint: (() -> Unit)?,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     val description = Roll.label(fax)
     val hours24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    var menu by remember { mutableStateOf(false) }
+    var pressAt by remember { mutableStateOf(Offset.Zero) }
+    // No menu while it prints: PRINT and DELETE both wait for it.
+    val press = if (printing) Modifier else Modifier.pointerInput(fax.id) {
+        detectTapGestures(onLongPress = {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            pressAt = it
+            menu = true
+        })
+    }
     Column(modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
+        Box(press) {
         Piece(TornPaperShape(top = true, bottom = true)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
@@ -513,7 +565,25 @@ private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp, 
                 Spacer(Modifier.height(with(density) { (Roll.TAIL_DOTS * ppd).roundToInt().toDp() }))
             }
         }
-        // Under the paper, not on it: who it went to and how far it got.
+        Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (onPrint != null) {
+                    DropdownMenuItem(text = { Text("PRINT") }, onClick = { menu = false; onPrint() })
+                }
+                DeleteItem { menu = false; onDelete() }
+            }
+        }
+        }
+        // Under the paper, not on it: where its print job stands (decision 2), then who it went to and how far it got.
+        if (status != null) {
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF737373),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(paperWidth).padding(top = Roll.STATUS_GAP).testTag("sent-print-status"),
+            )
+        }
         Column(
             Modifier
                 .width(paperWidth)

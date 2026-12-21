@@ -48,26 +48,43 @@ object PrintWidth {
         rows(fax, dots, store, renderer(context), ::decode)
 
     /** [decode] reads the saved picture from its path. */
-    suspend fun rows(fax: SavedFax, dots: Int, store: FaxStore, render: Render, decode: (String) -> Picture): Rows {
-        val png = store.imageFile(fax).path
-        if (dots == fax.width) return withContext(Dispatchers.Default) { packed(decode(png), dots) }
-        val cache = store.printRowsFile(fax.id, dots)
+    suspend fun rows(fax: SavedFax, dots: Int, store: FaxStore, render: Render, decode: (String) -> Picture): Rows =
+        rows(fax.id, store.imageFile(fax).path, fax.width, dots, store.printRowsFile(fax.id, dots), { store.source(fax.id) }, store, render, decode)
+
+    /**
+     * The rows to print a sent fax: drawn again at [dots] from its kept HTML and JPEGs, as a
+     * received fax is (docs/plans/2026-12-21-print-and-delete.md, decision 1). Throws when it
+     * has not been drawn.
+     */
+    suspend fun rows(context: Context, fax: SentFax, dots: Int, sent: SentStore, store: FaxStore): Rows =
+        rows(fax, dots, sent, store, renderer(context), ::decode)
+
+    suspend fun rows(fax: SentFax, dots: Int, sent: SentStore, store: FaxStore, render: Render, decode: (String) -> Picture): Rows {
+        val width = fax.width ?: throw PrinterException("the fax is not drawn yet")
+        return rows(fax.id, sent.imageFile(fax).path, width, dots, sent.printRowsFile(fax, dots), { sent.source(fax) }, store, render, decode)
+    }
+
+    private suspend fun rows(
+        id: String, png: String, width: Int, dots: Int, cache: java.io.File, readSource: () -> FaxSource?,
+        store: FaxStore, render: Render, decode: (String) -> Picture,
+    ): Rows {
+        if (dots == width) return withContext(Dispatchers.Default) { packed(decode(png), dots) }
         withContext(Dispatchers.IO) { runCatching { inflate(cache.readBytes(), dots) }.getOrNull() }?.let { return it }
-        val source = withContext(Dispatchers.IO) { store.source(fax.id) }
+        val source = withContext(Dispatchers.IO) { readSource() }
         if (source != null) {
             try {
                 val bitmap = render.render(source, dots)
                 if (bitmap.width == dots && bitmap.height > 0) {
                     val rows = withContext(Dispatchers.Default) { Rows(PrinterRaster.pack(bitmap), bitmap.height, dots) }
                     withContext(Dispatchers.IO) { runCatching { store.writeWhole(cache, deflate(rows.rows)) } }
-                    logInfo(Tag.PRINTER, "Drew ${fax.id} $dots dots wide to print, ${rows.height} rows")
+                    logInfo(Tag.PRINTER, "Drew $id $dots dots wide to print, ${rows.height} rows")
                     return rows
                 }
-                logError(Tag.PRINTER, "Drawing ${fax.id} for $dots dots came out ${bitmap.width} wide; scaling")
+                logError(Tag.PRINTER, "Drawing $id for $dots dots came out ${bitmap.width} wide; scaling")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logError(Tag.PRINTER, "Could not draw ${fax.id} $dots dots wide: ${e.message}; scaling")
+                logError(Tag.PRINTER, "Could not draw $id $dots dots wide: ${e.message}; scaling")
             }
         }
         return withContext(Dispatchers.Default) { packed(decode(png), PrinterRaster.WIDTH) }
