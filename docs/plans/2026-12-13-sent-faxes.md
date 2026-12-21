@@ -82,7 +82,9 @@ fax nearest the slot, where the roll opens, so the newest is seen first.
 Under each sent sheet, on the ground below the paper as the received roll's
 print status is (amended 2026-12-20; it was on the paper fed after it):
 `TO <NAME>` and the status, one line per recipient. Sent faxes do not print, on screen or on a
-receipt printer, and have no long-press menu. An empty SENT says
+receipt printer, and have no long-press menu. (Amended 2026-12-21: a long press on a sent fax
+offers PRINT, once on the nearest receipt printer through the same print jobs, and DELETE; see
+docs/plans/2026-12-21-print-and-delete.md. They still do not play the on-screen print.) An empty SENT says
 `NO FAXES SENT`.
 
 ## Data kept, and bounds

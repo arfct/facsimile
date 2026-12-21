@@ -241,8 +241,19 @@ claims any number.
   (`Recipient.address`) and shown as `~HANDLE`.
 - **Long press on a fax** whose `from.handle` is set offers REPLY (the FAX
   sheet on `~HANDLE` with the sender's name) and ADD SENDER (the add sheet),
-  in the same menu as PRINT when a printer is chosen. A fax without a handle
-  offers only PRINT, or has no menu without a printer.
+  in the same menu as PRINT when a printer is chosen, and DELETE last, in red
+  (docs/plans/2026-12-21-print-and-delete.md). A fax without a handle offers
+  PRINT and DELETE, or DELETE alone without a printer. On SENT a long press
+  offers PRINT (a printer chosen and the sheet drawn) and DELETE. PRINT on a
+  sent fax is one print job in the same queue as received faxes, keyed by its
+  id; its status line sits under the paper above the TO lines. DELETE acts at
+  once: it removes the fax and its files, drops a print job waiting for it and
+  a receipt not yet sent, and is not offered while the fax is printing. A sent
+  fax with a recipient not final, or within the 99-hour hold, is deleted on
+  the server too with `DELETE /api/v1/faxes/{id}`; one that fails is kept in
+  `sent-deletes.json` and tried again on each poll and when the app becomes
+  active, until the server
+  answers `200` or `404` or the hold is over.
 - **The machine's handle** from the claim is kept in `machine.json`.
 
 `xcrun simctl openurl <udid> 'facsimile://to/7K3M9QXA2F/MARGOT'` raises
@@ -258,8 +269,13 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `TEST_RUNNER_FACSIMILE_LINK_TAP` is ADD or FAX, or unset to leave the sheet up;
 `TEST_RUNNER_FACSIMILE_LINK_HOLD` is the seconds to stay for a screenshot.
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
-`ADD SENDER`) long-presses the roll; launch with `FACSIMILE_FIXTURES=1` first;
-`TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>` holds the menu open first.
+`ADD SENDER`, `PRINT`, `DELETE`) long-presses the roll; launch with
+`FACSIMILE_FIXTURES=1` first (add `FACSIMILE_FAKE_PRINTERS=1` for PRINT). For
+SENT, launch with `FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` and set
+`TEST_RUNNER_FACSIMILE_ROLL=sent`. `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>`
+holds the menu open first; `TEST_RUNNER_FACSIMILE_MENU_SHOT=<path.png>` saves
+the open menu and `TEST_RUNNER_FACSIMILE_AFTER_SHOT=<path.png>` the screen two
+seconds after the item is pressed.
 
 ## MYSELF
 
