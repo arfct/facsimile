@@ -89,7 +89,9 @@ Made by the agent, open to change.
 8. **The line under a sent sheet** reads `TO <NAME> DELIVERED`,
    `TO <NAME> VIEWED <TIME>` or `TO <NAME> PRINTED <TIME>`, with the time
    as the roll's print lines give it (`PrintOnce.line`). DELIVERED takes no
-   time.
+   time. The lines sit under the paper, on the ground, like the received
+   roll's print status, not on the sheet (Nicholas: "put those outside the
+   actual printout").
 9. **Recipients can turn it off.** A setting on the machine, `RECEIPTS`, in
    the settings sheet (the gear), on by default: `TELL SENDERS WHEN A FAX IS
    VIEWED OR PRINTED`. Off, the machine reports neither event; DELIVERED is

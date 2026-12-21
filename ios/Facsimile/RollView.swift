@@ -133,7 +133,8 @@ struct RollView: View {
         let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
         let shape = TornPaper(top: true, bottom: true)
         let inset = CGFloat(Self.marginDots) * pt
-        return piece(shape, width: width) {
+        return VStack(spacing: 0) {
+        piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
                 if let image = machine.image(for: fax) {
@@ -151,28 +152,28 @@ struct RollView: View {
                         .frame(width: width, height: 80)
                         .background(Palette.paper)
                 }
-                // On the paper fed after the sheet: who it went to and how far it got.
-                VStack(spacing: 3) {
-                    ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
-                        HStack(spacing: 8) {
-                            Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 8)
-                            Text(Self.status(of: r))
-                                .fontWeight(r.status.step > 0 ? .medium : .semibold)
-                                .accessibilityIdentifier("sent-status")
-                        }
-                    }
-                }
-                .font(.system(size: 10, weight: .regular, design: .monospaced))
-                .foregroundStyle(Color(white: 0.2))
-                .padding(.horizontal, inset)
-                .padding(.vertical, 10)
-                .frame(width: width, alignment: .leading)
-                .frame(minHeight: Self.tailDots * pt)
-                .background(Palette.paper)
+                Palette.paper.frame(width: width, height: Self.tailDots * pt)
             }
         }
         .modifier(PieceTop(id: "sent-\(fax.id)"))
+        // Under the paper, not on it: who it went to and how far it got.
+        VStack(spacing: 3) {
+            ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
+                HStack(spacing: 8) {
+                    Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Text(Self.status(of: r))
+                        .fontWeight(r.status.step > 0 ? .medium : .semibold)
+                        .accessibilityIdentifier("sent-status")
+                }
+            }
+        }
+        .font(.system(size: 10, weight: .regular, design: .monospaced))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, inset)
+        .frame(width: width, alignment: .leading)
+        .padding(.top, Self.statusGap)
+        }
         .padding(.bottom, Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
