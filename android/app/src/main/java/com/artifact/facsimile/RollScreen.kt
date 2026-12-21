@@ -14,8 +14,11 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -145,7 +148,7 @@ object Roll {
     fun label(fax: SentFax): String = buildList {
         add("FAX SENT")
         add(fax.ref)
-        fax.recipients.forEach { add("TO ${it.display} ${it.status.label}") }
+        fax.recipients.forEach { add("TO ${it.display} ${ReceiptLine.status(it)}") }
     }.joinToString(" ")
 
     fun label(fax: SavedFax): String = buildList {
@@ -411,7 +414,16 @@ private fun FaxPiece(
         })
     }
     val description = Roll.label(fax)
-    Column(modifier.padding(bottom = if (printing) 0.dp else Roll.TEAR), horizontalAlignment = Alignment.CenterHorizontally) {
+    // On screen with the app in front for a second: VIEWED, for the sender
+    // (docs/plans/2026-12-20-viewed-printed.md, decision 3).
+    val machine = Machine.get(LocalContext.current)
+    DisposableEffect(fax.id) { onDispose { machine.sheet(fax.id, false) } }
+    val seen = Modifier.onGloballyPositioned { c ->
+        val b = c.boundsInWindow()
+        val shown = c.size.height > 0 && b.height >= minOf(c.size.height * 0.25f, view.height * 0.25f)
+        machine.sheet(fax.id, shown)
+    }
+    Column(modifier.then(seen).padding(bottom = if (printing) 0.dp else Roll.TEAR), horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.semantics { contentDescription = description }.then(press)) {
         Piece(TornPaperShape(top = true, bottom = !printing)) {
             Column(Modifier.width(paperWidth)) {
@@ -470,14 +482,15 @@ private fun FaxPiece(
     }
 }
 
-/** A fax this phone sent: the sheet as drawn, then who it went to and how far it got. Not printed; no menu. */
+/** A fax this phone sent: the sheet as drawn, and under the paper who it went to and how far it got. Not printed; no menu. */
 @Composable
 private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     val description = Roll.label(fax)
-    Box(modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
+    val hours24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    Column(modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
         Piece(TornPaperShape(top = true, bottom = true)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
@@ -497,29 +510,30 @@ private fun SentPiece(image: Bitmap?, fax: SentFax, ppd: Float, paperWidth: Dp, 
                         Text(fax.ref, style = MaterialTheme.typography.labelSmall, color = Color(0xFF737373))
                     }
                 }
-                // On the paper fed after the sheet.
-                Column(
-                    Modifier
-                        .width(paperWidth)
-                        .heightIn(min = with(density) { (Roll.TAIL_DOTS * ppd).roundToInt().toDp() })
-                        .padding(horizontal = with(density) { (Roll.MARGIN_DOTS * ppd).roundToInt().toDp() }, vertical = 10.dp),
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
-                ) {
-                    for (r in fax.recipients) {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(
-                                "TO ${r.display}",
-                                fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF333333),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                r.status.label,
-                                fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF333333),
-                                fontWeight = if (r.status == DeliveryStatus.OK) FontWeight.Medium else FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 8.dp).testTag("sent-status"),
-                            )
-                        }
-                    }
+                Spacer(Modifier.height(with(density) { (Roll.TAIL_DOTS * ppd).roundToInt().toDp() }))
+            }
+        }
+        // Under the paper, not on it: who it went to and how far it got.
+        Column(
+            Modifier
+                .width(paperWidth)
+                .padding(top = Roll.STATUS_GAP)
+                .padding(horizontal = with(density) { (Roll.MARGIN_DOTS * ppd).roundToInt().toDp() }),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
+        ) {
+            for (r in fax.recipients) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        "TO ${r.display}",
+                        fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF737373),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        ReceiptLine.status(r, hours24 = hours24),
+                        fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF737373),
+                        fontWeight = if (r.status.step > 0) FontWeight.Medium else FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 8.dp).testTag("sent-status"),
+                    )
                 }
             }
         }

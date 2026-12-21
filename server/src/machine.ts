@@ -98,11 +98,13 @@ export class Machine extends DurableObject<Env> {
   }
 
   // True if the transmission was out to this machine and is now OK.
-  async printed(tid: string): Promise<boolean> {
+  // `onPaper`: the machine's confirmation means a printer printed it (a Pi
+  // bridge, an Epson response file), so the receipt is PRINTED as well.
+  async printed(tid: string, onPaper = false): Promise<boolean> {
     const it = this.item("tid = ? AND state = 'sent'", tid);
     if (!it) return false;
     this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);
-    await finish(this.env, tid, "OK", null);
+    await finish(this.env, tid, "OK", null, onPaper);
     return true;
   }
 

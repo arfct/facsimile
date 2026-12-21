@@ -277,6 +277,16 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   (MIT) and tested byte for byte against `tools/printer-fixtures`. Bluetooth
   permissions are asked the first time SCAN is tapped; scanning does not use
   location.
+- **Receipts** (docs/plans/2026-12-20-viewed-printed.md). A sent fax's line
+  reads `DELIVERED`, `VIEWED <TIME>` or `PRINTED <TIME>` from
+  `GET /api/v1/faxes/{id}/receipts` (`SentStatus.applyingReceipts`). This
+  machine reports `viewed` when a received sheet is on screen with the app
+  resumed for a second, and `printed` when its print job ends printed or
+  unconfirmed (`Receipts.kt`, `ReceiptOutbox`), to
+  `POST /v1/transmissions/{id}/receipt` once the delivery is confirmed; what
+  waits is kept in the `receipts` preferences and sent again on resume.
+  RECEIPTS in the setup sheet, on by default, turns both off. A MYSELF fax
+  reports nothing.
 
 ## Debug hooks
 

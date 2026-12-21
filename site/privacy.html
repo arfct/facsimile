@@ -39,7 +39,7 @@
 <main class="doc">
 <span class="stamp small" aria-hidden="true">Copy</span>
 <h1>Privacy</h1>
-<p class="updated">Last updated December 12, 2026</p>
+<p class="updated">Last updated December 20, 2026</p>
 
 <p>Facsimile is published by Artifact Creative Foundation. This page covers the Facsimile apps for iPhone and Android, the server they talk to at facsimile.fyi, and this website. Facsimile is in testing, and this page describes it as it works today.</p>
 
@@ -47,6 +47,7 @@
 <ul>
   <li>The server keeps your phone number, the name you give at setup, and who faxed which number and when, for as long as the fax is held.</li>
   <li>A fax is deleted from the server once it has printed, and after 99 hours if it has not: its text, its photos and the record of who sent it to whom.</li>
+  <li>Whoever sent you a fax is told when it was delivered, and, unless you turn RECEIPTS off, when you viewed it and when it printed. That receipt is deleted 99 hours after the fax was sent.</li>
   <li>Your contacts stay on your phone.</li>
   <li>There are no ads, no analytics and no tracking, in the apps or on this site.</li>
   <li>Faxes are not encrypted end to end. The server can read a fax while it holds it.</li>
@@ -58,6 +59,7 @@
   <li><strong>The name you give</strong> is what you type at setup, up to 32 characters. It is kept on the server and printed on the faxes you send.</li>
   <li><strong>The text and photos of a fax</strong> are held on the server so the fax can reach the phones it was sent to. Photos are scaled down on your phone before they are uploaded.</li>
   <li><strong>The record of each fax</strong> says which phone sent it and from which number, the number it was sent to, how many photos it had, when it was sent, how many times it was tried, when it printed or failed, and why it failed if it did. This is how a fax is delivered. It is kept only while the fax is held.</li>
+  <li><strong>Receipts.</strong> When a fax is delivered, the server keeps a receipt for the sender: the fax's ID, the sending account, the number or handle it was sent to, the machine that received it, and when it was delivered, viewed and printed. It holds no text, photos or names. A fax counts as viewed when its sheet has been on screen in the app for a second, and as printed when a receipt printer has printed it. The sender's phone reads the receipt to show DELIVERED, VIEWED or PRINTED under the fax it sent. Turn RECEIPTS off in the settings sheet and your phone reports neither viewed nor printed; the sender still learns the fax was delivered. A Raspberry Pi or Epson printer set up as a machine has no such setting: the fax printing is its delivery, so it is reported as printed.</li>
   <li><strong>The ID the server gives your phone</strong>, the width of its paper in dots, and a hash of the token that signs your phone in. The token itself is kept only on your phone.</li>
   <li><strong>Requests for a code.</strong> To limit how many codes can be asked for, the server keeps a hash of the phone number and a hash of the network address each request came from, for about an hour.</li>
 </ul>
@@ -73,7 +75,7 @@
 <p>The server's own logs record events with phone and fax IDs and counts. They do not carry phone numbers, names or the contents of a fax.</p>
 
 <h2>What stays on your phone</h2>
-<p>The faxes you have received, as pictures on the roll; the last eight people you faxed; and your phone's token. Deleting the app removes them from that phone. A fax you sent stays on the roll of whoever received it, with your name and number on it, and Facsimile cannot take it back.</p>
+<p>The faxes you have received, as pictures on the roll; the faxes you sent and how far each got; receipts waiting to be reported; the last eight people you faxed; and your phone's token. Deleting the app removes them from that phone. A fax you sent stays on the roll of whoever received it, with your name and number on it, and Facsimile cannot take it back.</p>
 
 <h2>Who handles it</h2>
 <ul>
@@ -88,6 +90,7 @@
   <li><strong>A fax's text and photos</strong> are deleted from the server when the fax has printed on every phone it was sent to. Until then the server holds them, for up to 99 hours from when the fax was sent, and a phone that fails or does not confirm is sent the fax again. A phone or printer set up on the number in that time gets the faxes still being held. That includes a fax sent to a number or email address before anyone had set up Facsimile on it: it is held the same way, and the first phone set up on that number or address within the 99 hours gets it. Nothing is sent to that number or address meanwhile. After 99 hours, whatever has not printed is ended and its text and photos are deleted. A photo that was uploaded but never sent is deleted after 99 hours too. Anything still stored after 5 days is deleted.</li>
   <li><strong>The record of each fax</strong> is deleted with its text and photos. What is kept for 99 hours after the fax was sent is its ID and reference number, which name no one, so that a send the app retries is not delivered twice.</li>
   <li><strong>Your phone number, the name you gave, your phone's ID and token hash</strong> are kept until your phone is removed from the number.</li>
+  <li><strong>Receipts</strong> are deleted 99 hours after the fax was sent, even when the fax itself was deleted sooner.</li>
   <li><strong>Hashes kept to limit code requests</strong> are deleted after about an hour.</li>
 </ul>
 

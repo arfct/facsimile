@@ -54,6 +54,7 @@ struct SetupView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            ScrollViewReader { scroll in
             Form {
                 switch step {
                 case .number: numberStep
@@ -74,12 +75,31 @@ struct SetupView: View {
                         }
                         .accessibilityIdentifier("setup-reader")
                     }
+                    if !machine.needsSetup {
+                        // docs/plans/2026-12-20-viewed-printed.md, decision 9.
+                        Section {
+                            Toggle("RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
+                                .accessibilityIdentifier("setup-receipts")
+                        } footer: {
+                            Text("TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED")
+                        }
+                    }
                 }
                 Section {
                     // The build number is the commit count; the commit follows it.
                     LabeledContent("VERSION", value: BuildInfo.current)
                         .accessibilityIdentifier("setup-version")
+                        .id("setup-version")
                 }
+            }
+            #if DEBUG
+            // FACSIMILE_SETUP_SCROLL=end: opens at RECEIPTS and VERSION, for screenshots.
+            .task {
+                guard ProcessInfo.processInfo.environment["FACSIMILE_SETUP_SCROLL"] == "end" else { return }
+                try? await Task.sleep(for: .seconds(1))
+                scroll.scrollTo("setup-version", anchor: .bottom)
+            }
+            #endif
             }
             .navigationDestination(for: Page.self) { page in
                 switch page {

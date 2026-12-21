@@ -334,7 +334,7 @@ object DebugHooks {
         logInfo(Tag.DEBUG, "Posted sample progress: $which")
     }
 
-    /** Three sent faxes as Sender keeps them, one OK, one to two recipients, one UNCLAIMED; drawn when SENT shows. */
+    /** Three sent faxes as Sender keeps them, one PRINTED, one to two recipients VIEWED and DELIVERED, one to UNCLAIMED and WAITING; drawn when SENT shows. */
     fun loadSentFixtures(machine: Machine) {
         val config = machine.config.value
         val from = config?.fromParty() ?: Party("MARGOT", SentStatus.mask("+15105550142"), null)
@@ -349,17 +349,17 @@ object DebugHooks {
         val fixtures = listOf(
             Triple(
                 SentFax("sent-fixture-1", "FX-000101", now - 7_200_000, from, 0,
-                    listOf(SentRecipient("+14155550188", "Dan", DeliveryStatus.OK))),
+                    listOf(SentRecipient("+14155550188", "Dan", DeliveryStatus.PRINTED, viewedAt = now - 7_000_000, printedAt = now - 6_900_000))),
                 Payload.html(FaxForm.STANDARD, "Lunch", "Noon at the usual place.\nBring the map.", 0), emptyList(),
             ),
             Triple(
                 SentFax("sent-fixture-2", "FX-000102", now - 1_800_000, from, jpeg.size,
-                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.OK), SentRecipient("+14155550123", "Studio", DeliveryStatus.WAITING))),
+                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Studio", DeliveryStatus.OK))),
                 Payload.html(FaxForm.STAMP, "Bars", "Nine bars of black.", jpeg.size), jpeg,
             ),
             Triple(
                 SentFax("sent-fixture-3", "FX-000103", now - 60_000, from, 0,
-                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED))),
+                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED), SentRecipient("~4QP7ZX2M9K", "Kitchen", DeliveryStatus.WAITING))),
                 Payload.html(FaxForm.NONE, null, "Is this thing on?", 0), emptyList(),
             ),
         )

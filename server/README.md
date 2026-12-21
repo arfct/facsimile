@@ -311,6 +311,7 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 | `PUT /api/v1/photos/{uuid}`, body the image, `content-type` jpeg/png/webp/gif/heic, 2 MB at most | `201`                                                                                                           |
 | `POST /api/v1/faxes` `{ id, to: [addresses or ~handles], html, photos: [uuids] }`                | see below                                                                                                       |
 | `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, pending: [{ to }], transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
+| `GET /api/v1/faxes/{id}/receipts`                                                                | `{ id, receipts: [{ to, delivered, viewed, printed }] }`; `404` below                                           |
 
 `POST /api/v1/faxes`:
 
@@ -337,6 +338,39 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 - `html` is filtered to the allowlist; over 16 KB after filtering is `413`.
   `img src` must be `photo:N` with N below the number of `photos`.
 
+#### Receipts
+
+What the sender is told after delivery: DELIVERED, VIEWED, PRINTED
+(`docs/plans/2026-12-20-viewed-printed.md`). When a transmission ends `OK`,
+before the fax is deleted, `finish` in `src/store.ts` writes a row to
+`receipts` (`migrations/0013_receipts.sql`): the transmission, the fax ID,
+the sending account, `to` as the report says it (the address or `~HANDLE`),
+the receiving machine, `delivered`, `viewed` and `printed` (milliseconds or
+null) and the fax's send time. No content and no names. The cron deletes
+receipts 99 hours after the fax was sent, whether or not the fax still
+exists; until then they outlive the fax, which the report does not.
+
+- `GET /api/v1/faxes/{id}/receipts`, any machine of the sending account:
+  `{ id, receipts: [{ to, delivered, viewed, printed }] }`, times ISO 8601 or
+  null, one entry per transmission that was delivered (`[]` while the fax
+  exists and none is yet). `404` when the fax was not sent from this account,
+  or it and its receipts are gone. Linking addresses moves the receipts of
+  the merged account along with it.
+- `POST /v1/transmissions/{id}/receipt` `{ event }`, the receiving machine's
+  token: `"viewed"` (the sheet was on screen in the app) or `"printed"` (a
+  receipt printer printed it). `204` when recorded or recorded before; the
+  first time is kept. `404` when there is no receipt for that transmission
+  and this machine: not delivered yet, someone else's, or older than 99
+  hours. `400` `bad-event` for anything else.
+- A Pi (`kind` `bridge`) confirms `printed` after its printer took the
+  sheet, so its receipt is delivered and printed at once. An Epson Server
+  Direct Print job is printed when the response file says it succeeded; one
+  settled as `sent-unconfirmed` is delivered only. A phone confirms once the
+  fax is on its roll and reports viewed and printed itself, unless its
+  RECEIPTS setting is off.
+- The report is unchanged, and a transmission without a receipt (ended
+  before this) reads as delivered on the phone.
+
 ### Receiving
 
 | Request                                                         | Response                                                             |
@@ -345,6 +379,7 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 | `GET /v1/transmissions/{id}/photos/{n}`                         | the image; `404` once the fax is deleted                             |
 | `POST /v1/transmissions/{id}/printed`                           | `204`                                                                |
 | `POST /v1/transmissions/{id}/failed`, optional `{ reason }`     | `204`                                                                |
+| `POST /v1/transmissions/{id}/receipt` `{ event }`               | `204`; `404` with no receipt for it and this machine                 |
 | `GET /v1/machines/{id}/journal`                                 | `{ transmissions: [{ id, ref, from, start, result }] }`, no content  |
 | `POST /v1/epson`, a form                                        | Epson Server Direct Print, below                                     |
 | `PUT /v1/machines/{id}/push` `{ platform, token, environment }` | `204`; `400` `bad-platform`, `bad-token` or `bad-environment`        |
@@ -389,12 +424,12 @@ report lists such an address under `pending` until then.
 
 A cron trigger every 15 minutes (`expireHeld` in `src/index.ts`) ends each
 transmission of a fax sent more than 99 hours ago as `FAIL`, reason
-`expired`, deletes the `pending` rows of faxes sent that long ago, and
-deletes photos uploaded that long ago and never sent. When
+`expired`, deletes the `pending` rows and receipts of faxes sent that long
+ago, and deletes photos uploaded that long ago and never sent. When
 every transmission of a fax is done (OK or FAIL) and it is held for no
 unclaimed address, its HTML and photos are
 deleted from R2, and every row about it is deleted from D1 (`deleteFaxIfDone`
-in `src/store.ts`). What is kept is the fax's ID and reference number in
+in `src/store.ts`) but its receipts (above). What is kept is the fax's ID and reference number in
 `fax_ids`, for 99 hours from when it was sent: a `POST /api/v1/faxes` retried
 with that ID gets `200` with its `ref` and no transmissions, and is not
 delivered again. After deletion, the report is `404`, the journal no longer

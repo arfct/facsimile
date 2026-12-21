@@ -60,6 +60,8 @@ Profiles:
 4. The job to the printer.
 5. `POST /v1/transmissions/{id}/printed`. On any failure, `POST .../failed` with the reason, and the server queues it again.
 
+The confirmation comes after the printer took the sheet, so the server records the sender's receipt as delivered and printed at once (docs/plans/2026-12-20-viewed-printed.md). The Pi has no RECEIPTS setting and reports nothing else.
+
 A fax already printed whose confirmation was lost is confirmed again, not printed again: the ids printed in the last 100 hours are kept in `~/.local/state/facsimile-pi/printed.json`. Every rendered fax is kept as a PNG in `~/.local/state/facsimile-pi/faxes/`.
 
 ## Tests

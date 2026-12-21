@@ -43,7 +43,9 @@ class SentFaxesTest {
         val list = store.list()
         assertEquals(1, list.size)
         assertTrue(list[0].isRendered)
-        assertTrue(list[0].isSettled)
+        // DELIVERED: every transmission done, the receipts still to ask.
+        assertTrue(list[0].isDelivered)
+        assertFalse(list[0].isSettled)
         assertEquals(500f, list[0].rows(384))
     }
 
@@ -138,7 +140,7 @@ class SentFaxesTest {
     @Test fun labelsAreCapsAndFinality() {
         assertTrue(DeliveryStatus.entries.all { it.label == it.label.uppercase() })
         assertEquals(
-            listOf(DeliveryStatus.UNCLAIMED, DeliveryStatus.OK, DeliveryStatus.FAIL, DeliveryStatus.ENDED),
+            listOf(DeliveryStatus.UNCLAIMED, DeliveryStatus.OK, DeliveryStatus.VIEWED, DeliveryStatus.PRINTED, DeliveryStatus.FAIL, DeliveryStatus.ENDED),
             DeliveryStatus.entries.filter { it.isFinal },
         )
         assertEquals("7K3M9QXA2F", SentRecipient("~7k3m9qxa2f", null, DeliveryStatus.OK).display.removePrefix("~"))

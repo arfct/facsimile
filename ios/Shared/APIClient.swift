@@ -179,6 +179,15 @@ struct APIClient: Sendable {
         return data
     }
 
+    /// `GET /api/v1/faxes/{id}/receipts`: the body, or nil for `404` (not
+    /// this account's, or gone with the hold). docs/plans/2026-12-20-viewed-printed.md.
+    func receipts(fax id: String) async throws -> Data? {
+        var request = makeRequest("GET", "/api/v1/faxes/\(id)/receipts", auth: true)
+        request.timeoutInterval = 15
+        let (data, status) = try await perform(request, expect: [200, 404])
+        return status == 404 ? nil : data
+    }
+
     // MARK: Receiving
 
     /// The transmission's raw JSON, or nil for `204`, and this machine's
@@ -215,6 +224,15 @@ struct APIClient: Sendable {
 
     func confirmPrinted(transmission id: String) async throws {
         _ = try await send("POST", "/v1/transmissions/\(id)/printed", json: nil, auth: true, expect: [200, 204])
+    }
+
+    /// Tells the sender the fax was `viewed` or `printed`. False for `404`:
+    /// there is no receipt for it here, and never will be.
+    func postReceipt(transmission id: String, event: String) async throws -> Bool {
+        var request = makeRequest("POST", "/v1/transmissions/\(id)/receipt", auth: true)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["event": event])
+        return try await perform(request, expect: [204, 404]).1 == 204
     }
 
     func reportFailed(transmission id: String, reason: String) async throws {

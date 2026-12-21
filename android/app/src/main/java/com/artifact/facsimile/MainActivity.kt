@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         machine.reload()
         machine.startPolling()
+        machine.setActive(true)
         // A fax that did not print is printed now if the printer is there.
         val printer = Printer.get(this)
         printer.connectIfWaiting()
@@ -213,6 +214,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        machine.setActive(false)
         machine.stopPolling()
     }
 

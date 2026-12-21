@@ -43,6 +43,15 @@ final class Machine {
     /// The Live Activity push-to-start token, hex (live-activities plan,
     /// decision 4).
     @ObservationIgnored var startToken: String?
+    /// VIEWED and PRINTED for the senders, waiting or sent (`Receipts.swift`).
+    @ObservationIgnored private var outbox = ReceiptOutbox()
+    /// The RECEIPTS setting, on by default.
+    private(set) var receiptsOn = ReceiptsSetting.isOn()
+    @ObservationIgnored private var receiptTask: Task<Void, Never>?
+    /// Received faxes whose sheet is on screen, and the app in front.
+    @ObservationIgnored private var onScreen: Set<String> = []
+    @ObservationIgnored private var isActive = false
+    @ObservationIgnored private var viewing: [String: Task<Void, Never>] = [:]
 
     init(store: FaxStore = .shared, printer: PrinterService = PrinterService()) {
         self.store = store
@@ -51,6 +60,7 @@ final class Machine {
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
         self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes)
+        self.outbox = store.loadReceipts().pruned()
         printer.onReady = { [weak self] id in self?.printerReady(id) }
         printer.onListChange = { [store] list, d in
             store.saveLocalPrinters(list.map(\.local))
@@ -325,7 +335,7 @@ final class Machine {
         defer { receiving.remove(tid) }
         if store.contains(id: tid) {
             // Rendered before but the confirmation was lost: confirm again.
-            try? await client.confirmPrinted(transmission: tid)
+            if (try? await client.confirmPrinted(transmission: tid)) != nil { confirmedReceipt(tid) }
             Log.machine.info("Transmission \(tid, privacy: .public) already saved; confirmed printed again")
             return
         }
@@ -346,6 +356,8 @@ final class Machine {
             // Saved: it is on the roll and queued to print, once, whatever
             // becomes of the confirmation. One that fails is made again when
             // the server offers the fax again.
+            // A MYSELF fax tells nobody (viewed-printed plan, decision 3).
+            if raw["self"] as? Bool != true { changeReceipts { $0.receivedFax(tid) } }
             if !printer.receivers.isEmpty { changeJobs { $0.received(tid) } }
             WidgetCenter.shared.reloadAllTimelines()
             arrive(saved)
@@ -353,6 +365,7 @@ final class Machine {
             do {
                 try await client.confirmPrinted(transmission: tid)
                 Log.machine.info("Confirmed \(tid, privacy: .public) printed")
+                confirmedReceipt(tid)
             } catch {
                 Log.machine.error("Could not confirm \(tid, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
@@ -474,11 +487,22 @@ final class Machine {
                 next = gone
             } else if let client, SentStatus.worthAsking(fax) {
                 do {
-                    if let data = try await client.report(fax: fax.id) {
-                        next = SentStatus.applying(report: data, to: fax)
-                    } else {
-                        next = SentStatus.applyingGone(to: fax)
+                    // Every transmission done: only the receipts say more.
+                    var got = fax
+                    var gone = fax.isDelivered
+                    if !gone {
+                        if let data = try await client.report(fax: fax.id) {
+                            got = SentStatus.applying(report: data, to: fax)
+                        } else {
+                            gone = true
+                        }
                     }
+                    if SentStatus.wantsReceipts(got, reportGone: gone), let data = try await client.receipts(fax: fax.id) {
+                        got = SentStatus.applying(receipts: data, to: got)
+                    }
+                    // Gone with no receipt (sent before receipts, or the
+                    // receipts' 404): DELIVERED as before.
+                    next = gone ? SentStatus.applyingGone(to: got) : got
                 } catch {
                     Log.machine.error("Report on \(fax.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 }
@@ -672,10 +696,104 @@ final class Machine {
     private func changeJobs(_ change: (PrintJobs) -> PrintJobs) {
         let next = change(jobs)
         guard next != jobs else { return }
+        let printed = ReceiptOutbox.newlyPrinted(from: jobs, to: next)
         jobs = next
         store.saveJobs(next)
         syncActivities()
+        if !printed.isEmpty {
+            changeReceipts { o in printed.reduce(o) { $0.record($1, .printed, enabled: receiptsOn) } }
+            sendReceipts()
+        }
     }
+
+    // MARK: Receipts
+
+    private func changeReceipts(_ change: (ReceiptOutbox) -> ReceiptOutbox) {
+        let next = change(outbox)
+        guard next != outbox else { return }
+        outbox = next
+        store.saveReceipts(next)
+    }
+
+    private func confirmedReceipt(_ tid: String) {
+        changeReceipts { $0.confirmed(tid) }
+        sendReceipts()
+    }
+
+    /// The RECEIPTS setting (viewed-printed plan, decision 9). Off, what
+    /// waits is dropped and nothing more is recorded.
+    func setReceipts(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: ReceiptsSetting.key)
+        receiptsOn = on
+        if !on { changeReceipts { $0.cleared() } }
+    }
+
+    /// The roll drew a received fax's sheet on screen, or scrolled it off.
+    func sheet(_ id: String, onScreen shown: Bool) {
+        if shown { onScreen.insert(id) } else { onScreen.remove(id) }
+        updateViewing()
+    }
+
+    /// The app came to the front or left it. In front, what waits is sent.
+    func setActive(_ active: Bool) {
+        isActive = active
+        updateViewing()
+        if active {
+            changeReceipts { $0.pruned() }
+            sendReceipts()
+        }
+    }
+
+    /// A sheet on screen with the app active for a second is VIEWED
+    /// (decision 3).
+    private func updateViewing() {
+        let watching = isActive ? onScreen : []
+        for (id, task) in viewing where !watching.contains(id) {
+            task.cancel()
+            viewing[id] = nil
+        }
+        for id in watching where viewing[id] == nil {
+            viewing[id] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.viewing[id] = nil
+                self.viewed(id)
+            }
+        }
+    }
+
+    private func viewed(_ id: String) {
+        guard isActive, onScreen.contains(id) else { return }
+        let before = outbox
+        changeReceipts { $0.record(id, .viewed, enabled: receiptsOn) }
+        if outbox != before { sendReceipts() }
+    }
+
+    /// Sends what waits, one at a time. A `204` or `404` is done; anything
+    /// else waits for the next time.
+    func sendReceipts() {
+        guard receiptTask == nil, !outbox.sendable.isEmpty, let client = config.flatMap(APIClient.init(config:)) else { return }
+        receiptTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.receiptTask = nil }
+            var failed: Set<ReceiptOutbox.Report> = []
+            while let report = self.outbox.sendable.first(where: { !failed.contains($0) }) {
+                guard self.receiptsOn else { break }
+                do {
+                    let kept = try await client.postReceipt(transmission: report.transmission, event: report.event.rawValue)
+                    Log.machine.info("Receipt \(report.event.rawValue, privacy: .public) for \(report.transmission, privacy: .public): \(kept ? "recorded" : "none", privacy: .public)")
+                    self.changeReceipts { $0.answered(report) }
+                } catch {
+                    Log.machine.error("Receipt for \(report.transmission, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                    failed.insert(report)
+                }
+            }
+        }
+    }
+
+    #if DEBUG
+    func debugReceipts() -> ReceiptOutbox { outbox }
+    #endif
 
     /// Ends stale print activities with no open job (live-activities plan,
     /// decision 5), and syncs the rest.

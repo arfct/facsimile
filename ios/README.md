@@ -193,6 +193,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_MYSELF=screen\|name` | Open the FAX sheet on that MYSELF device (`screen`: ON SCREEN; else a saved printer's or a made-up machine's name) |
 | `FACSIMILE_MYSELF_MACHINES=1` | OTHER MACHINES lists made-up machines (KITCHEN, STUDIO IPAD) instead of asking the server |
 | `FACSIMILE_MYSELF_NEARBY=name,…;address,…` | NEARBY's Bluetooth and network results without searching: each name as a found device (only clear printers show), each address as an ESC/POS host |
+| `FACSIMILE_SETUP_SCROLL=end` | With `FACSIMILE_SHOW=setup`, open the sheet scrolled to its end (RECEIPTS, VERSION) |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
 | `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone`, `threshold`, `von-b`) |
@@ -302,6 +303,30 @@ screenshots:
 TEST_RUNNER_FACSIMILE_MYSELF_SHOTS=/path/to/dir \
 xcodebuild … test -only-testing:FacsimileUITests/MyselfUITests
 ```
+
+## Receipts
+
+What the sender sees under a sent sheet after delivery
+(docs/plans/2026-12-20-viewed-printed.md):
+
+- **SENT lines** read `TO <NAME> DELIVERED`, `VIEWED <TIME>` or
+  `PRINTED <TIME>`, the time as the print lines give it (`PrintOnce.time`).
+  `Machine` asks `GET /api/v1/faxes/{id}/receipts` for a fax whose recipients
+  are DELIVERED or VIEWED, or whose report is gone, until every recipient is
+  PRINTED or the fax is past 99 hours and an hour (`SentStatus` in
+  `Shared/SentFaxes.swift`). A recipient never moves back.
+- **This machine reports** `viewed` when a received sheet is on the roll with
+  the app active for a second, and `printed` when its print job ends printed
+  or unconfirmed (`Facsimile/Receipts.swift`, `ReceiptOutbox`). Each goes to
+  `POST /v1/transmissions/{id}/receipt` once the delivery is confirmed; what
+  fails is sent again when the app comes to the front. They wait in
+  `receipts.json` beside the roll. A MYSELF fax reports nothing.
+- **RECEIPTS** in the settings sheet, on by default: off, neither is
+  recorded and what waits is dropped.
+
+`FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` shows PRINTED, VIEWED,
+DELIVERED, UNCLAIMED and WAITING lines; `FACSIMILE_SHOW=setup
+FACSIMILE_SETUP_SCROLL=end` the setting.
 
 ## Push
 

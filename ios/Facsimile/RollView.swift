@@ -133,7 +133,8 @@ struct RollView: View {
         let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
         let shape = TornPaper(top: true, bottom: true)
         let inset = CGFloat(Self.marginDots) * pt
-        return piece(shape, width: width) {
+        return VStack(spacing: 0) {
+        piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
                 if let image = machine.image(for: fax) {
@@ -151,28 +152,28 @@ struct RollView: View {
                         .frame(width: width, height: 80)
                         .background(Palette.paper)
                 }
-                // On the paper fed after the sheet: who it went to and how far it got.
-                VStack(spacing: 3) {
-                    ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
-                        HStack(spacing: 8) {
-                            Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 8)
-                            Text(r.status.label)
-                                .fontWeight(r.status == .ok ? .medium : .semibold)
-                                .accessibilityIdentifier("sent-status")
-                        }
-                    }
-                }
-                .font(.system(size: 10, weight: .regular, design: .monospaced))
-                .foregroundStyle(Color(white: 0.2))
-                .padding(.horizontal, inset)
-                .padding(.vertical, 10)
-                .frame(width: width, alignment: .leading)
-                .frame(minHeight: Self.tailDots * pt)
-                .background(Palette.paper)
+                Palette.paper.frame(width: width, height: Self.tailDots * pt)
             }
         }
         .modifier(PieceTop(id: "sent-\(fax.id)"))
+        // Under the paper, not on it: who it went to and how far it got.
+        VStack(spacing: 3) {
+            ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
+                HStack(spacing: 8) {
+                    Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Text(Self.status(of: r))
+                        .fontWeight(r.status.step > 0 ? .medium : .semibold)
+                        .accessibilityIdentifier("sent-status")
+                }
+            }
+        }
+        .font(.system(size: 10, weight: .regular, design: .monospaced))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, inset)
+        .frame(width: width, alignment: .leading)
+        .padding(.top, Self.statusGap)
+        }
         .padding(.bottom, Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
@@ -180,8 +181,15 @@ struct RollView: View {
 
     static func label(for fax: SentFax) -> String {
         var parts = ["FAX SENT", fax.ref]
-        for r in fax.recipients { parts.append("TO \(r.display) \(r.status.label)") }
+        for r in fax.recipients { parts.append("TO \(r.display) \(status(of: r))") }
         return parts.joined(separator: " ")
+    }
+
+    /// DELIVERED, or VIEWED and PRINTED with the time as the print lines give
+    /// it (`PrintOnce.time`); the other statuses as they are.
+    static func status(of r: SentRecipient, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard let at = r.statusTime else { return r.status.label }
+        return "\(r.status.label) \(PrintOnce.time(at, now: now, calendar: calendar, locale: locale))"
     }
 
     // MARK: Paper
@@ -275,6 +283,10 @@ struct RollView: View {
                 .accessibilityIdentifier("roll-print-status")
         }
         }
+        // On screen with the app in front for a second: VIEWED, for the
+        // sender (docs/plans/2026-12-20-viewed-printed.md, decision 3).
+        .onScrollVisibilityChange(threshold: 0.25) { shown in machine.sheet(fax.id, onScreen: shown) }
+        .onDisappear { machine.sheet(fax.id, onScreen: false) }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
     }
 

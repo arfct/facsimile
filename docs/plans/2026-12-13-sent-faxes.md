@@ -79,8 +79,9 @@ iOS: a segmented control in the slot housing, between FAX and the gear.
 Android: the closest match, a two-segment pill in the same place. Copy
 `RECEIVED` and `SENT`. The SENT roll keeps the roll's order: the newest
 fax nearest the slot, where the roll opens, so the newest is seen first.
-Under each sent sheet, on the paper fed after it: `TO <NAME>` and the
-status, one line per recipient. Sent faxes do not print, on screen or on a
+Under each sent sheet, on the ground below the paper as the received roll's
+print status is (amended 2026-12-20; it was on the paper fed after it):
+`TO <NAME>` and the status, one line per recipient. Sent faxes do not print, on screen or on a
 receipt printer, and have no long-press menu. An empty SENT says
 `NO FAXES SENT`.
 

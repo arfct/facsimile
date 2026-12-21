@@ -8,6 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -280,6 +284,36 @@ fun SetupSheet(
                 ) {
                     Text("E-READER", color = MaterialTheme.colorScheme.secondary)
                     Text(if (reader) "CROSSPOINT" else "NONE")
+                }
+            }
+            // RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
+            if (to == null && !needsSetup) {
+                val receipts by machine.receiptsOn.collectAsState()
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = receipts, enabled = !busy, role = Role.Switch, onValueChange = machine::setReceipts)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("setup-receipts"),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("RECEIPTS", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = receipts,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = Palette.ink,
+                                checkedThumbColor = Palette.paper,
+                                checkedBorderColor = Palette.ink,
+                            ),
+                        )
+                    }
+                    Text(
+                        "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
             // The build number is the commit count; the commit follows it.
