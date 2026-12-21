@@ -690,6 +690,12 @@ figure.wide .sheet.strip {
   line-height: 1.5;
 }
 
+.table .disclosure {
+  margin: 12px 0 0;
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+
 .plain {
   max-width: 40em;
   margin: 28px 0 0;
