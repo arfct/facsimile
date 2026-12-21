@@ -91,14 +91,16 @@ Line numbers are those of `origin/main` at `4e2a626` (PR #150, the gift tag).
 
    ```json
    {
-     "version": "<first 12 hex of the sha256 of the files list>",
+     "version": "<first 12 hex of the sha256 of the rest of the manifest>",
      "api": 1,
+     "root": "/",
      "forms": [
        { "id": "standard", "label": "STANDARD", "re": true,
          "checks": [{ "name": "urgent", "label": "URGENT" }, ...] },
        ...
        { "id": "gift", "label": "GIFT TAG", "re": true, "checks": [...] }
      ],
+     "templates": ["addressed", "attention", ..., "urgent"],
      "files": { "render/index.html": "sha256-...", "forms/gift.css": "sha256-...",
                 "render/render.js": "sha256-...", ... }
    }
@@ -115,6 +117,16 @@ Line numbers are those of `origin/main` at `4e2a626` (PR #150, the gift tag).
    does not load them. The manifest is served at `/render/manifest.json` as a
    static file with `Cache-Control: no-cache` (`site/_headers`) so a client
    revalidates with its ETag.
+
+   Found in code (phase 0): the version hashes `api`, `root`, `forms`,
+   `templates` and `files`, not the files list alone, so a deploy that only
+   changes what `forms.json` offers still makes a new version. `templates`
+   lists every form the package draws, offered or not: `forms` leaves out a
+   form with `"offered": false`, and plan 5 needs to tell a withdrawn form
+   (drawn) from an unknown one (checked for). `root` is where `files` paths
+   start, resolved against the manifest's URL: `/` for the current package,
+   `/render/api/<n>/` for a kept older one. The same manifest is written to
+   `/render/api/1/manifest.json`, the path the apps ask for.
 2. **The pickers read the manifest.** `FaxForm` becomes a struct (`id`,
    `label`, `checks`, `printsRE`) with `none` as a constant, built from the
    active package's manifest. Order is the manifest's. The compose pager,

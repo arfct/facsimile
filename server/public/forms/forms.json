@@ -1,0 +1,17 @@
+{
+  "forms": [
+    { "id": "standard", "label": "STANDARD" },
+    { "id": "banner", "label": "BANNER" },
+    { "id": "urgent", "label": "URGENT" },
+    { "id": "light", "label": "LIGHT" },
+    { "id": "addressed", "label": "ADDRESSED" },
+    { "id": "count", "label": "PAGE COUNT" },
+    { "id": "inverse", "label": "INVERSE" },
+    { "id": "attention", "label": "ATTENTION" },
+    { "id": "poster", "label": "POSTER" },
+    { "id": "stamp", "label": "STAMP" },
+    { "id": "routing", "label": "ROUTING SLIP" },
+    { "id": "phone", "label": "WHILE YOU WERE OUT" },
+    { "id": "gift", "label": "GIFT TAG" }
+  ]
+}

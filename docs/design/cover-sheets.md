@@ -426,6 +426,9 @@ resolution chart, which keeps the chart and the caption last on the sheet.
 4. Fit the masthead lines with the tool. Put the settings in the layer names.
 5. Name the frame `<nn> <Form>` or `<nn> <Form> / <NAME>` and place it last on the board.
 6. Threshold the frame to 1-bit and read every line before calling it done.
+7. In the renderer, write the template and stylesheet under `server/public/forms/`, named by the form's id (`gift`, not `13`), and add the id and its picker label to `server/public/forms/forms.json` at the place it goes in the pickers. The board's number does not set the order. Run `npm run forms` (steps in `server/public/render/README.md`, "Adding a template"). The form reaches the apps with the next server deploy, with no app build, unless it needs a font the apps' font library lacks or new native support.
+
+A seasonal form is withdrawn by setting `"offered": false` on its entry in `forms.json`, never by deleting its template: faxes already sent still name it.
 
 **Don't add a name by cloning a sheet.** A new name on the board gets a form
 the board doesn't have yet (Nicholas, 2026-12-12). Two sheets that differ only

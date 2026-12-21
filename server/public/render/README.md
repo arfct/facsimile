@@ -25,9 +25,9 @@ await window.facsimile.render(transmission, { dots: 384, photos: [url, ...] })
 The page loads only with relative URLs and never calls `fetch()`. The form
 templates and the payload allowlist are in `bundle.js`, a classic script that
 `scripts/build-forms.mjs` generates from `../forms/*.html` and
-`../../src/allow.json`. Run `npm run forms` after editing a form;
-`npm run check` fails if `bundle.js` is stale or a form's stylesheet is not
-linked from `index.html`.
+`../../src/allow.json`. Run `npm run forms` after editing a form or
+`../forms/forms.json`; `npm run check` fails if `bundle.js` or the manifest
+is stale or a form's stylesheet is not linked from `index.html`.
 
 Photos are passed as URLs. From a file:// page, pass `data:` or `blob:` URLs:
 the page reads the photo's pixels to dither it, and a file:// image would
@@ -167,6 +167,25 @@ characters of Crockford base32, so `data-if="link"` drops the part.
 module and mode. `qrcodegen.js` is Project Nayuki's QR Code generator, MIT
 License, vendored as a classic script and excluded from Biome.
 
+### Adding a template
+
+1. Write `../forms/<id>.html` and `../forms/<id>.css`. The id is the
+   payload's `data-form`: lower case letters, digits and hyphens, never
+   renamed once shipped.
+2. Link the stylesheet from `index.html`.
+3. Add `{ "id": "<id>", "label": "<PICKER LABEL>" }` to
+   `../forms/forms.json` where the form goes in the pickers. The pickers
+   follow this file's order; the board's numbers do not set it.
+4. Run `npm run forms`, which writes `bundle.js` and the manifest.
+
+`npm run check` fails when a template is missing from `forms.json`, when
+`forms.json` lists an id with no template, and when a stylesheet names a font
+that is not in the font library (see "The package").
+
+To take a form out of the pickers, set `"offered": false` on its entry. Keep
+the template and stylesheet: faxes already sent name it, and a receiver still
+draws it. A seasonal form is offered and withdrawn this way, by a deploy.
+
 ### Forms
 
 Every sheet on the board is a form, keyed by the payload's `data-form`. Each
@@ -201,6 +220,41 @@ It is drawn on `_bare.html`, the payload alone: no TTI line, no rule, and no
 form, whatever `data-form` the payload names. The sheet's `data-form` is
 `bare`. Only the server sets `self` on a poll; a phone sets it on a sheet it
 draws itself for one of its own printers. `?sample=self` shows one.
+
+## The package
+
+The apps draw with a copy of this folder: the one in their bundle, or a
+newer one downloaded from the server
+([server-cover-sheets plan](../../../docs/plans/2026-12-21-server-cover-sheets.md)).
+`scripts/build-forms.mjs` writes `manifest.json`, which describes the
+package:
+
+| Key         | Meaning                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `version`   | The first 12 hex digits of the sha256 of the rest of the manifest                                           |
+| `api`       | The native contract, `window.facsimile.version`                                                             |
+| `root`      | Where `files` paths start, resolved against the manifest's URL                                              |
+| `forms`     | The forms the pickers offer, in `forms.json` order: `id`, `label`, `re` and `checks` read from the template |
+| `templates` | Every form id the package draws, offered or not                                                             |
+| `files`     | Each file the page loads, by path under `root`, with `sha256-<hex>` of its bytes                            |
+
+`files` holds the page, its scripts and its stylesheets. It holds no fonts:
+the apps ship the font library (`../fonts`) and copy it beside a downloaded
+package, so a form may use only fonts already in the library. A new font
+needs an app build that adds it first.
+
+The manifest is served at `/render/manifest.json` and at
+`/render/api/<api>/manifest.json`, the path the apps ask for, both with
+`Cache-Control: no-cache` (`site/_headers`). The apps ask for the highest
+`api` they support.
+
+`api` goes up only when a package would break what the native side calls
+(`render()`, `window.facsimile.last`, `pixelSize`, the fields script's DOM
+reads, the message handler and the Android bridge) or needs native support a
+form cannot carry. Before raising it, copy the current package's files and
+manifest to `api/<old>/` with `root` set to `/render/api/<old>/`, so apps
+that support only the old `api` keep a package. A form or renderer change
+that keeps the contract needs no new `api`.
 
 ## Development
 

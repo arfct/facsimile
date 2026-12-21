@@ -10,3 +10,11 @@
 # The renderer's pages run scripts and carry their own policy in a meta tag.
 /render/*
   ! Content-Security-Policy
+
+# The renderer package's manifest (server/public/render/README.md, "The
+# package"). The apps revalidate it with its ETag on every check, so a deploy
+# reaches them at once.
+/render/manifest.json
+  Cache-Control: no-cache
+/render/api/*
+  Cache-Control: no-cache
