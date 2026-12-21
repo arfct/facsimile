@@ -3,7 +3,7 @@
 Nicholas, in #a-facsimile on Discord: "please make a plan for moving the cover
 sheets to the server so they can be updated without a new build every time."
 
-The server publishes the renderer (page, scripts, forms, fonts) as a versioned
+The server publishes the renderer (page, scripts, forms) as a versioned
 package with a manifest that lists every file's hash and every form the
 pickers offer. The apps download a new package when there is one, check it,
 and draw from it; the copy in the app bundle stays as the package used before
@@ -100,7 +100,7 @@ Line numbers are those of `origin/main` at `4e2a626` (PR #150, the gift tag).
        { "id": "gift", "label": "GIFT TAG", "re": true, "checks": [...] }
      ],
      "files": { "render/index.html": "sha256-...", "forms/gift.css": "sha256-...",
-                "fonts/IntegerRobotoFlex-VF.woff2": "sha256-...", ... }
+                "render/render.js": "sha256-...", ... }
    }
    ```
 
@@ -126,8 +126,11 @@ Line numbers are those of `origin/main` at `4e2a626` (PR #150, the gift tag).
    `version` differs from the active one and its `api` is one the app
    supports, it builds `renderer/<version>/` in the app group container
    (Android: the app's files dir): a file whose hash matches a file in the
-   bundle or the active package is copied from there (in practice the fonts),
-   the rest are downloaded. Each file is checked against its hash; one
+   bundle or the active package is copied from there, the rest are
+   downloaded. Fonts are not in the package: activation copies the bundle's
+   font library into the folder, so the page's relative font URLs and
+   iOS's single read-access folder work as today, and fonts are never
+   downloaded. Each file is checked against its hash; one
    mismatch discards the folder (a deploy between the manifest and the file
    fetch looks like this, and the next check tries again). A complete folder
    is made active by writing its version to the app group's defaults (Android:
@@ -143,7 +146,7 @@ Line numbers are those of `origin/main` at `4e2a626` (PR #150, the gift tag).
    `blockNetworkLoads` stays on. A web view that loaded one version reloads
    the page before its next render when the active version changed. The
    native fonts (`SheetFont`) keep registering from the bundle: fonts change
-   with an app build only (see "Not decided here").
+   with an app build only (see "Decided").
 5. **Never block a print on the network.** A received fax draws with what is
    on disk. One exception: a transmission whose `data-form` is not in the
    active manifest triggers one manifest check; if a newer compatible package
@@ -187,9 +190,26 @@ background never waits on facsimile.fyi.
 
 ### Decided
 
+All by Nicholas in #a-facsimile on 2026-12-21.
+
 - **No signing.** HTTPS to facsimile.fyi and the sha256 of every file in the
-  manifest are enough; the manifest is not signed (Nicholas, #a-facsimile,
-  2026-12-21).
+  manifest are enough; the manifest is not signed.
+- **Fonts live in the build.** The apps ship a library of fonts, and the
+  package does not carry font files. A form may use any font in the library;
+  `build-forms.mjs --check` fails when a stylesheet names a font the library
+  lacks. A form that needs a new font needs an app build that adds it to the
+  library first. The native fields keep registering fonts from the bundle.
+- **Older apps keep a package.** When `api` goes up, the server keeps
+  serving the last package built for each older `api`, at
+  `/render/api/<n>/manifest.json` with its files beside it. An app asks for
+  the manifest of the highest `api` it supports.
+- **No staged rollout.** A deploy's package goes to every app on its next
+  check.
+- **Forms are named by id, not by number.** Each layout has a standard
+  string id (`standard`, `banner`, `gift`), already what the payload's
+  `data-form` carries. The board's numbers (`01` to `13`) are not ids and do
+  not set the order: `forms.json` lists ids in picker order. Code and tests
+  refer to forms by id, never by position or `ordinal`.
 
 ## Version skew
 
@@ -270,20 +290,11 @@ PR #150 did.
 
 ## Not decided here
 
-- **Fonts.** Fonts are in the package's `files` but the native fields
-  register the bundled ones. Should a font change also reach the native
-  fields (register from the active folder), or do fonts stay a build change?
-- **`api` bumps.** When `api` goes to 2, apps on 1 keep their last package.
-  Should the server also keep serving the last `api` 1 package for them, or
-  is freezing them acceptable?
-- **Staged rollout.** Every phase-3 app takes a deploy's package on its next
-  check. Is a way to offer a package to some machines first (for example,
-  Nicholas's) wanted before forms change without builds?
 - **Background refresh budget.** How often iOS background refresh actually
   runs for this app is not measured; a package may reach a phone only when
   the app is next opened or a fax names a form it lacks.
-- **The form order.** Today the order is the board's numbering (`01` to
-  `13`). With a server list it could be reordered or seasonal (the gift tag
-  offered only in December). Is the board order still the rule?
+- **Seasonal forms.** With order and `offered` in `forms.json`, a form can
+  be offered for part of the year by a deploy. Whether the manifest should
+  carry dates so it turns on and off by itself is not decided.
 - **Web sender.** If Facsimile gets a web sender, it would load
   `/render/` live, as the Pi does, and read the same manifest.
