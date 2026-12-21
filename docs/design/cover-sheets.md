@@ -354,13 +354,14 @@ One sheet is one form. The number is its place on the board.
 | `10 Stamp` | Addressed | `MIKE` at 1000 in a stamp | Read-and-reply check boxes |
 | `11 Routing slip` | Circulation | `ROUTING SLIP` on a band, `JONATHAN` at 400 | A route row for each of six names |
 | `12 While you were out` | Phone message | `WHILE YOU WERE OUT`, `JOSH` at 200, `MARGOT SENT A FAX` | Message-pad check boxes |
+| `13 Gift tag` | Holiday gift tag | `HAPPY HOLIDAYS` at 900 between strips of 1-bit icons, `TO` over the recipient at 700 | A tag with cut corners, a striped border, a hole and a string. Not on the Figma board |
 
 ### In the renderer
 
 The renderer (`server/public/forms/`, [README](../../server/public/render/README.md#forms))
-has all twelve sheets, keyed by the payload's `data-form`: `standard`,
+has all thirteen sheets, keyed by the payload's `data-form`: `standard`,
 `banner`, `urgent`, `light`, `addressed`, `count`, `inverse`, `attention`,
-`poster`, `stamp`, `routing`, `phone`. A payload carries the recipient, the
+`poster`, `stamp`, `routing`, `phone`, `gift`. A payload carries the recipient, the
 sender, the date, the page count, `RE` (its `h1`), the message and check box
 names, so where a sheet shows more, the form maps it to those or drops it:
 
@@ -375,6 +376,7 @@ names, so where a sheet shows more, the form maps it to those or drops it:
 | `poster` | The recipient as the middle line; `3 PAGES FOLLOW` from the page count (`1 PAGE FOLLOW` for one); FROM, DATE, RE rows | |
 | `routing` | The recipient as the fitted name and as the first route row (on, YOU ARE HERE); FROM and the page count in the notice | The other five names: their rows print a line to write a name on, and INITIAL ______. The addressee's row is first, not fourth |
 | `phone` | The recipient after TO; `<SENDER> SENT A FAX`; DATE and TIME. Check boxes `faxed`, `reply` (PLEASE FAX BACK), `again`, `urgent` | |
+| `gift` | The recipient after TO; the sender after FROM; the date and page count; RE. Check boxes `wait` (DO NOT OPEN UNTIL 25 DEC), `care` (HANDLE WITH CARE), `reply` (PLEASE FAX BACK) | The tag, its border, hole, string and icons are drawn by the renderer at whole device dots, not taken from a board frame. The QR code opens a video of Let It Go (`data-qr-text`), an Easter egg; the link text under it is the sender's link |
 
 
 ### The sender's link

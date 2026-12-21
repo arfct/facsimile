@@ -188,6 +188,7 @@ and what it was mapped to or dropped
 | `stamp`     | `10 Stamp`              | keep, reply, pass-on, shred     |
 | `routing`   | `11 Routing slip`       |                                 |
 | `phone`     | `12 While you were out` | faxed, reply, again, urgent     |
+| `gift`      | `13 Gift tag`           | wait, care, reply               |
 
 `_plain.html` is the sheet for a payload with no `data-form`: the TTI line and
 the payload, drawn with the base stylesheet.

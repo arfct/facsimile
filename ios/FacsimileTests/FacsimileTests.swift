@@ -45,11 +45,11 @@ struct PayloadTests {
     @Test func formsInBoardOrder() {
         #expect(FaxForm.allCases.map(\.rawValue) == [
             "none", "standard", "banner", "urgent", "light", "addressed", "count",
-            "inverse", "attention", "poster", "stamp", "routing", "phone",
+            "inverse", "attention", "poster", "stamp", "routing", "phone", "gift",
         ])
         #expect(FaxForm.allCases.map(\.label) == [
             "NONE", "STANDARD", "BANNER", "URGENT", "LIGHT", "ADDRESSED", "PAGE COUNT",
-            "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT",
+            "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT", "GIFT TAG",
         ])
         #expect(FaxForm.none.dataForm == nil)
     }

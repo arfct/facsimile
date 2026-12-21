@@ -528,6 +528,203 @@
     }
   }
 
+  // ---------------------------------------------------------------- gift tag
+
+  // 13 Gift tag. Everything is drawn in whole device dots, in units of
+  // dots / 192 rounded to a whole dot (2 at 384, 3 at 576), so the patterns
+  // print as they are drawn at every head.
+  const unitDots = (dots) => Math.max(1, Math.round(dots / 192));
+
+  // Holiday icons for the strips, 11 by 11, one cell per unit.
+  const ICONS = {
+    tree: [
+      ".....#.....",
+      "....###....",
+      "...#####...",
+      "....###....",
+      "...#####...",
+      "..#######..",
+      "...#####...",
+      "..#######..",
+      ".#########.",
+      "###########",
+      "....###....",
+    ],
+    flake: [
+      "#....#....#",
+      ".#..###..#.",
+      "..#..#..#..",
+      "...#.#.#...",
+      ".#..###..#.",
+      "###########",
+      ".#..###..#.",
+      "...#.#.#...",
+      "..#..#..#..",
+      ".#..###..#.",
+      "#....#....#",
+    ],
+    gift: [
+      "..##...##..",
+      ".#..#.#..#.",
+      "..##.#.##..",
+      "###########",
+      "#....#....#",
+      "###########",
+      "#....#....#",
+      "#....#....#",
+      "#....#....#",
+      "#....#....#",
+      "###########",
+    ],
+    star: [
+      ".....#.....",
+      ".....#.....",
+      "....###....",
+      "###########",
+      ".#########.",
+      "..#######..",
+      "...#####...",
+      "...#####...",
+      "..###.###..",
+      "..##...##..",
+      ".#.......#.",
+    ],
+  };
+  const ICON_ORDER = ["tree", "flake", "gift", "flake", "star", "flake"];
+  const ICON_SIZE = 11;
+  const ICON_GAP = 5;
+  const ICON_PAD = 2;
+
+  function blank(canvas, w, h) {
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#000";
+    return ctx;
+  }
+
+  // A strip of icons, as many as fit, centred, 5 units apart.
+  function drawIcons(canvas, dots) {
+    const u = unitDots(dots);
+    const w = canvas.parentElement.clientWidth;
+    const ctx = blank(canvas, w, (ICON_SIZE + 2 * ICON_PAD) * u);
+    const pitch = ICON_SIZE + ICON_GAP;
+    const count = Math.max(1, Math.floor((w / u + ICON_GAP) / pitch));
+    const x0 = Math.floor((w - (count * pitch - ICON_GAP) * u) / 2);
+    for (let i = 0; i < count; i++) {
+      const icon = ICONS[ICON_ORDER[i % ICON_ORDER.length]];
+      for (let r = 0; r < ICON_SIZE; r++) {
+        for (let c = 0; c < ICON_SIZE; c++) {
+          if (icon[r][c] === "#") ctx.fillRect(x0 + (i * pitch + c) * u, (ICON_PAD + r) * u, u, u);
+        }
+      }
+    }
+  }
+
+  // The tag behind its content: the top corners cut at 45 degrees, a 1-unit
+  // edge, a 1-unit gap, a 6-unit band of diagonal stripes 3 units wide, a
+  // 1-unit gap and a 1-dot rule. A hole with a reinforcing ring sits under the
+  // band at the top, and a string runs through it to a knot and two ends
+  // above the tag. Figures in board dots: string zone 36, cut 44, hole centre
+  // 36 below the string zone, hole radius 6, ring radius 12.
+  function drawTag(canvas, dots) {
+    const tag = canvas.parentElement;
+    const w = tag.clientWidth;
+    const h = tag.clientHeight;
+    const s = dots / BOARD;
+    const u = unitDots(dots);
+    const top = Math.round(36 * s);
+    const cut = Math.round(44 * s);
+    const px = new Uint8Array(w * h);
+    const edge = u;
+    const bandFrom = 2 * u;
+    const bandTo = 8 * u;
+    const rule = 9 * u;
+    for (let y = top; y < h; y++) {
+      const ty = y - top;
+      const th = h - top;
+      for (let x = 0; x < w; x++) {
+        const xm = Math.min(x, w - 1 - x);
+        const depth = Math.min(xm, ty, th - 1 - ty, (xm + ty - cut) / Math.SQRT2);
+        let on = 0;
+        if (depth < 0) on = 0;
+        else if (depth < edge) on = 1;
+        else if (depth < bandFrom) on = 0;
+        else if (depth < bandTo) on = (Math.floor(x / u) + Math.floor(y / u)) % 6 < 3 ? 1 : 0;
+        else if (depth < rule) on = 0;
+        else if (depth < rule + 1) on = 1;
+        px[y * w + x] = on;
+      }
+    }
+
+    // The hole: white inside, a black ring around it, a white gap outside.
+    const cx = (w - 1) / 2;
+    const cy = top + Math.round(36 * s);
+    const hole = 6 * s;
+    const ring = 12 * s;
+    const clear = ring + u;
+    for (let y = Math.floor(cy - clear); y <= Math.ceil(cy + clear); y++) {
+      for (let x = Math.floor(cx - clear); x <= Math.ceil(cx + clear); x++) {
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const r = Math.hypot(x - cx, y - cy);
+        if (r < hole) px[y * w + x] = 0;
+        else if (r < ring) px[y * w + x] = 1;
+        else if (r < clear) px[y * w + x] = 0;
+      }
+    }
+
+    // The string: two strands from the hole up to a knot, and two loose ends
+    // from the knot, curling out above the tag. Each is stamped in squares a
+    // unit wide, over a white halo so it reads across the stripes.
+    const knot = [cx, Math.round(top * 0.55)];
+    const strands = [
+      [[cx - 2 * u, cy], [cx - 22 * s, cy - 40 * s], knot],
+      [[cx + 2 * u, cy], [cx + 22 * s, cy - 40 * s], knot],
+      [knot, [cx - 36 * s, knot[1] - 22 * s], [cx - 76 * s, 6 * s]],
+      [knot, [cx + 30 * s, knot[1] - 24 * s], [cx + 62 * s, 10 * s]],
+    ];
+    const stamp = (x, y, size, on) => {
+      const x0 = Math.round(x - size / 2);
+      const y0 = Math.round(y - size / 2);
+      for (let j = y0; j < y0 + size; j++) {
+        for (let i = x0; i < x0 + size; i++) {
+          if (i >= 0 && j >= 0 && i < w && j < h) px[j * w + i] = on;
+        }
+      }
+    };
+    const along = (fn) => {
+      for (const [a, b, c] of strands) {
+        for (let k = 0; k <= 400; k++) {
+          const t = k / 400;
+          const m = 1 - t;
+          fn(m * m * a[0] + 2 * m * t * b[0] + t * t * c[0], m * m * a[1] + 2 * m * t * b[1] + t * t * c[1]);
+        }
+      }
+    };
+    along((x, y) => stamp(x, y, 3 * u, 0));
+    along((x, y) => stamp(x, y, u, 1));
+    stamp(knot[0], knot[1], 3 * u, 1);
+
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(w, h);
+    for (let i = 0; i < px.length; i++) {
+      const v = px[i] ? 0 : 255;
+      img.data[i * 4] = v;
+      img.data[i * 4 + 1] = v;
+      img.data[i * 4 + 2] = v;
+      img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
   // The sender's link as a QR code: ECC level M, the smallest version that
   // holds it, alphanumeric mode when the text allows, a 4-module quiet zone,
   // and a whole number of device dots per module: 6 at 384 dots (3 units).
@@ -699,8 +896,13 @@
     let tti = null;
     for (const el of Array.from(sheet.querySelectorAll(".tti"))) tti = fitTti(el, v, pixel.tti);
     for (const c of sheet.querySelectorAll("canvas.chart")) drawChart(c, dots);
+    for (const c of sheet.querySelectorAll("canvas.icons")) drawIcons(c, dots);
     let qr = null;
-    for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) qr = drawQr(c, v.link, dots);
+    // A form may name its own QR target in data-qr-text; the link text under
+    // it still prints the sender's link (13 Gift tag).
+    for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) {
+      qr = drawQr(c, v.link ? c.getAttribute("data-qr-text") || v.link : null, dots);
+    }
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
       // A photo is as wide as the sheet: one dot of the photo per dot of the
@@ -713,6 +915,8 @@
     }
 
     snapPixelText(sheet);
+    // The tag's frame fills its box, so it is drawn once the box is laid out.
+    for (const c of sheet.querySelectorAll("canvas.tag-frame")) drawTag(c, dots);
 
     const height = Math.ceil(sheet.getBoundingClientRect().height);
     sheet.style.height = `${height}px`;

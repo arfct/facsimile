@@ -1,0 +1,52 @@
+<!-- 13 Gift tag: a holiday gift tag on its string. Not on the board yet.
+     The tag is drawn by render.js (drawTag): a shape with its top corners cut,
+     a 2-dot edge, a band of diagonal stripes, a 1-dot inner rule, a reinforced
+     hole and the string through it. HAPPY HOLIDAYS sits between two strips of
+     holiday icons (drawIcons). TO over the recipient's fitted name, FROM over
+     the sender's name at the value size. Check boxes: wait (DO NOT OPEN UNTIL 25 DEC), care (HANDLE WITH
+     CARE), reply (PLEASE FAX BACK).
+     The reply check box prints the sender's link, as on 01, 10 and 12. The
+     link text is the sender's link; the QR code above it opens a video of
+     Let It Go instead (data-qr-text), an Easter egg asked for by Ty. -->
+<template>
+<div class="tti" data-text="{tti}"></div>
+<div class="g8"></div>
+<div class="tag">
+<canvas class="tag-frame"></canvas>
+<div><canvas class="icons"></canvas></div>
+<div class="g10"></div>
+<div class="fit" data-fit="HAPPY HOLIDAYS" data-wght="900" data-size="44" data-opsz="144"></div>
+<div class="g10"></div>
+<div><canvas class="icons"></canvas></div>
+<div class="g14"></div>
+<div class="kicker">TO</div>
+<div class="g6"></div>
+<div class="fit" data-fit="{to.name}" data-wght="700" data-size="96" data-grow="150" data-max-wdth="90"></div>
+<div class="g12"></div>
+<div class="kicker">FROM</div>
+<div class="g6"></div>
+<div class="value from" data-text="{from.name}"></div>
+<div class="g6"></div>
+<div class="mono-line" data-text="{day}  /  {pages} {pages.unit}"></div>
+<div class="g10"></div>
+<div class="r1"></div>
+<div class="field" data-if="re"><span class="label">RE</span><span class="value" data-slot="re"></span></div>
+<div class="r1" data-if="re"></div>
+<div class="g12"></div>
+<div class="message" data-slot="message"></div>
+<div class="g14"></div>
+<div class="r1"></div>
+<div class="g10"></div>
+<div class="checks">
+<div class="check" data-check="wait"><span>DO NOT OPEN UNTIL 25 DEC</span></div>
+<div class="check" data-check="care"><span>HANDLE WITH CARE</span></div>
+<div class="check" data-check="reply"><span>PLEASE FAX BACK</span></div>
+</div>
+</div>
+<div class="g16"></div>
+<div class="link" data-if="link"><canvas class="qr" data-qr-text="https://youtu.be/YVVTZgwYwVo"></canvas><div class="link-text" data-text="{link.text}"></div></div>
+<div class="g16" data-if="link"></div>
+<div><canvas class="chart"></canvas></div>
+<div class="g5"></div>
+<div class="caption" data-text="END OF COVER  /  PAGE {page} OF {pages}"></div>
+</template>
