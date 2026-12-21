@@ -5,7 +5,8 @@ enum PrintSent: String, Codable, Sendable {
     case nothing, part, all
 }
 
-/// One received fax's print job. docs/plans/2026-12-19-print-once-nearest.md.
+/// One fax's print job, received or sent. docs/plans/2026-12-19-print-once-nearest.md,
+/// docs/plans/2026-12-21-print-and-delete.md.
 struct PrintJob: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable {
         case waiting, printing, printed, unconfirmed, failed
@@ -162,6 +163,15 @@ struct PrintJobs: Codable, Equatable, Sendable {
     }
 
     /// Keeps the jobs of faxes still on the roll.
+    /// The fax deleted from the roll: its job goes, unless it is printing,
+    /// when DELETE is not offered (print-and-delete plan, decision 3).
+    func deleted(_ fax: String) -> PrintJobs {
+        guard let job = jobs[fax], job.state != .printing else { return self }
+        var out = self
+        out.jobs[fax] = nil
+        return out
+    }
+
     func kept(_ faxes: Set<String>) -> PrintJobs {
         PrintJobs(jobs: jobs.filter { faxes.contains($0.key) })
     }

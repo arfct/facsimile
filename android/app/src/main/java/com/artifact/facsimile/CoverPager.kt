@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -581,14 +580,14 @@ private fun SheetPhoto(photo: AttachedPhoto, index: Int, fit: DotFit, edit: Shee
             CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.Center), color = Color.Black, strokeWidth = 2.dp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("CROP") }, onClick = {
+            MenuItem("CROP", R.drawable.ic_menu_crop, {
                 menu = false
                 edit.onCropPhoto(index)
             })
-            DropdownMenuItem(text = { Text("REMOVE") }, onClick = {
+            MenuItem("REMOVE", R.drawable.ic_menu_delete, {
                 menu = false
                 edit.onRemovePhoto(index)
-            })
+            }, destructive = true)
         }
     }
 }

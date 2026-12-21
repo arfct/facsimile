@@ -902,7 +902,17 @@ class Printer private constructor(private val app: Context) {
      * has it, or it is done. The job is settled by how much was sent, whatever happens. With
      * [only] (MYSELF) it is claimed for [address] whatever its state and stays with it.
      */
-    private suspend fun printOne(address: String, fax: SavedFax, only: Boolean = false): Ended? {
+    private suspend fun printOne(address: String, fax: SavedFax, only: Boolean = false): Ended? =
+        printOne(address, Printable.Received(fax), only)
+
+    /** A fax a print job is for: received, or sent (docs/plans/2026-12-21-print-and-delete.md). */
+    private sealed interface Printable {
+        val id: String
+        data class Received(val fax: SavedFax) : Printable { override val id get() = fax.id }
+        data class Sent(val fax: SentFax) : Printable { override val id get() = fax.id }
+    }
+
+    private suspend fun printOne(address: String, fax: Printable, only: Boolean = false): Ended? {
         val machine = Machine.get(app)
         val u = unit(address)
         val name = printer(address)?.name ?: address
@@ -918,7 +928,10 @@ class Printer private constructor(private val app: Context) {
         var ended: Ended? = null
         try {
             val image = try {
-                PrintWidth.rows(app, fax, printDots(address), machine.store)
+                when (fax) {
+                    is Printable.Received -> PrintWidth.rows(app, fax.fax, printDots(address), machine.store)
+                    is Printable.Sent -> PrintWidth.rows(app, fax.fax, printDots(address), machine.sentStore, machine.store)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -983,7 +996,9 @@ class Printer private constructor(private val app: Context) {
     private suspend fun drain() = drainLock.withLock {
         val machine = Machine.get(app)
         machine.reload()
-        val faxes = machine.faxes.value.sortedBy { it.receivedAt }
+        // Received, then sent, oldest first: a sent fax prints from the same jobs (print-and-delete plan, decision 1).
+        val faxes = machine.faxes.value.sortedBy { it.receivedAt }.map { Printable.Received(it) } +
+            machine.sent.value.sortedBy { it.sentAt }.map { Printable.Sent(it) }
         val byId = faxes.associateBy { it.id }
         // A fax deleted from the roll has nothing to print.
         if (_jobs.value.jobs.keys.any { it !in byId }) changeJobs { it.kept(byId.keys) }
@@ -1034,6 +1049,19 @@ class Printer private constructor(private val app: Context) {
         changeJobs { it.again(fax.id) }
         syncUnprinted(listOf(fax.id))
         scope.launch { printPasses() }
+    }
+
+    /** PRINT from a sent fax's menu: its drawn sheet, once, on the nearest printer, through the same jobs. */
+    fun printLater(fax: SentFax) {
+        if (PrinterBook.receivers(_printers.value, _default.value).isEmpty() || !fax.isRendered) return
+        changeJobs { it.again(fax.id) }
+        scope.launch { printPasses() }
+    }
+
+    /** DELETE on either roll: a print job waiting for [id] is dropped (print-and-delete plan, decision 3). */
+    fun deleted(id: String) {
+        if (_jobs.value.jobs[id] == null) return
+        changeJobs { it.deleted(id) }
     }
 
     /**

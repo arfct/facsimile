@@ -164,6 +164,18 @@ export class Machine extends DurableObject<Env> {
     return true;
   }
 
+  // Ends `tid` as FAIL with `reason` if it is still queued here, never
+  // offered again: the sender deleted the fax. False when it is out to the
+  // machine (which has the fax and finishes it as it would) or not here.
+  async cancel(tid: string, reason: string): Promise<boolean> {
+    const it = this.item("tid = ? AND state = 'queued'", tid);
+    if (!it) return false;
+    this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);
+    await finish(this.env, tid, "FAIL", reason);
+    log("cancelled", { transmission: tid, attempt: it.attempts });
+    return true;
+  }
+
   // Ends a transmission held too long as FAIL, whether queued or out.
   async expire(tid: string): Promise<void> {
     this.ctx.storage.sql.exec("DELETE FROM queue WHERE tid = ?", tid);

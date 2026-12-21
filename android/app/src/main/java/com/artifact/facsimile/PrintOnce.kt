@@ -136,6 +136,19 @@ data class PrintJobs(val jobs: Map<String, PrintJob> = emptyMap()) {
     fun count(printer: String): Int =
         jobs.values.count { it.isOpen && (it.isOn(printer) || (it.state == PrintJob.State.WAITING && !it.held)) }
 
+    /**
+     * The fax deleted from the roll: its job goes, unless it is printing, when DELETE is not
+     * offered (docs/plans/2026-12-21-print-and-delete.md, decision 3).
+     */
+    fun deleted(fax: String): PrintJobs {
+        val job = jobs[fax] ?: return this
+        if (job.state == PrintJob.State.PRINTING) return this
+        return PrintJobs(jobs - fax)
+    }
+
+    /** Whether [fax] is on a printer now: no DELETE then. */
+    fun isPrinting(fax: String): Boolean = jobs[fax]?.state == PrintJob.State.PRINTING
+
     /** Keeps the jobs of faxes still on the roll. */
     fun kept(faxes: Set<String>): PrintJobs = PrintJobs(jobs.filterKeys { it in faxes })
 

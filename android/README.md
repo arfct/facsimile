@@ -239,7 +239,22 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   `people.json` in the app's storage and the PEOPLE section of the recipient
   picker; a fax to one is sent to `~HANDLE`. Long press on a fax whose sender
   has a handle offers REPLY and ADD SENDER, in one menu with PRINT when a
-  printer is attached.
+  printer is attached and DELETE last, in red. On SENT a long press offers
+  PRINT (a printer attached and the sheet drawn) and DELETE
+  (docs/plans/2026-12-21-print-and-delete.md). DELETE acts at once: the fax
+  and its files go, with a print job waiting for it and a receipt not yet
+  sent; it is not offered while the fax is printing. A sent fax with a
+  recipient not final, or within the 99-hour hold, is deleted on the server
+  too (`DELETE /api/v1/faxes/{id}`, `SentDeletes.kt`); one that fails is kept
+  in the `sent-deletes` preferences and tried again on the next poll or
+  resume, until the server answers `200` or `404` or the hold is over. To
+  see the menus:
+
+  ```sh
+  adb shell am start -n com.artifact.facsimile/.MainActivity \
+    -e reset 1 -e fake_machine 1 -e fake_printers 1 -e sent_fixtures 1 -e roll sent
+  adb shell input swipe 540 1000 540 1000 1500   # long press
+  ```
 
   ```sh
   adb shell am start -a android.intent.action.VIEW -d 'facsimile://to/7K3M9QXA2F/MARGOT'
@@ -271,7 +286,9 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   on the nearest printer that prints faxes (`PrintOnce.kt`,
   docs/plans/2026-12-19-print-once-nearest.md); a line under the fax on the
   roll says where its print stands, and one that did not print is tried
-  again, oldest first. A long press on a fax offers PRINT. The
+  again, oldest first. A long press on a fax offers PRINT, on either roll: a
+  sent fax is drawn again at the printer's width from its kept HTML and JPEGs
+  and joins the same queue, keyed by its id. The
   encoders (`CatProtocol.kt`, `EscPos.kt`) are ported from
   [CTP500-Print-Server](https://github.com/jamesccupps/CTP500-Print-Server)
   (MIT) and tested byte for byte against `tools/printer-fixtures`. Bluetooth

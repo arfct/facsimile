@@ -47,6 +47,10 @@ data class ReceiptOutbox(
         done = done + (report.transmission to (done[report.transmission].orEmpty() + report.event)),
     )
 
+    /** The fax deleted from the roll: a report still waiting for it is dropped (print-and-delete plan, decision 4). */
+    fun deleted(tid: String): ReceiptOutbox =
+        if (pending.none { it.transmission == tid }) this else copy(pending = pending.filter { it.transmission != tid })
+
     /** RECEIPTS turned off: what waits is not sent. */
     fun cleared(): ReceiptOutbox = copy(pending = emptyList())
 

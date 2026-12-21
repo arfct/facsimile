@@ -310,11 +310,28 @@ class SentStore(val root: File) {
 
     fun html(fax: SentFax): String? = htmlFile(fax).takeIf { it.exists() }?.readText()
 
+    /** Its rows drawn [dots] wide for a printer, once drawn ([PrintWidth]). */
+    fun printRowsFile(fax: SentFax, dots: Int) = file(fax.id, "-print-$dots.rows")
+
+    /** What it was drawn from, for drawing it again at a printer's width; null when its HTML is gone. */
+    fun source(fax: SentFax): FaxSource? {
+        val html = html(fax) ?: return null
+        val photos = (0 until fax.photos).map { n ->
+            val f = photoFile(fax, n)
+            if (!f.exists()) return null
+            FaxSource.Photo(f.readBytes(), "image/jpeg")
+        }
+        return FaxSource(SentStatus.transmission(fax, html), photos)
+    }
+
+    /** Its record, HTML, JPEGs, PNG and the drawings kept at printers' widths. */
     fun remove(fax: SentFax) {
         file(fax.id, ".json").delete()
         htmlFile(fax).delete()
         imageFile(fax).delete()
         (0 until fax.photos).forEach { photoFile(fax, it).delete() }
+        val prefix = FaxStore.fileSafe(fax.id) + "-print-"
+        directory.listFiles { f -> f.name.startsWith(prefix) }?.forEach { it.delete() }
     }
 
     /** Deletes all but the newest [limit] sent faxes. */

@@ -97,6 +97,7 @@ class Machine private constructor(private val app: Context) {
         if (active) {
             changeReceipts { it.pruned() }
             sendReceipts()
+            sendDeletes()
         }
     }
 
@@ -145,6 +146,88 @@ class Machine private constructor(private val app: Context) {
     }
 
     internal fun debugOutbox(): ReceiptOutbox = synchronized(outboxLock) { outbox }
+
+    // Deleting (docs/plans/2026-12-21-print-and-delete.md)
+
+    private val deletePrefs = app.getSharedPreferences("sent-deletes", Context.MODE_PRIVATE)
+    private val deletesLock = Any()
+    private var deletes = SentDeletes.decode(deletePrefs.getString("pending", null)).pruned()
+    private var deleteJob: Job? = null
+
+    private fun changeDeletes(change: (SentDeletes) -> SentDeletes) {
+        synchronized(deletesLock) {
+            val next = change(deletes)
+            if (next == deletes) return
+            deletes = next
+            deletePrefs.edit().putString("pending", next.encode()).apply()
+        }
+    }
+
+    /**
+     * DELETE on RECEIVED: the fax and its image go from the phone, with a print job waiting for
+     * it and a receipt not yet sent. The server has nothing of it left (decision 4). Not while
+     * it is printing.
+     */
+    fun delete(fax: SavedFax) {
+        val printer = Printer.get(app)
+        if (printer.jobs.value.isPrinting(fax.id) || _printing.value?.id == fax.id) return
+        printer.deleted(fax.id)
+        changeReceipts { it.deleted(fax.id) }
+        store.remove(fax.id)
+        synchronized(images) { images.remove(fax.id) }
+        _queue.value = _queue.value.filter { it.id != fax.id }
+        onScreen.remove(fax.id)
+        updateViewing()
+        _faxes.value = store.listFaxes()
+        refreshWidgets()
+        FaxNotifications.refresh(app)
+        logInfo(Tag.MACHINE, "Deleted ${fax.id}")
+    }
+
+    /**
+     * DELETE on SENT: the record, HTML, JPEGs and PNG go from the phone and a print job waiting
+     * for it is dropped. A fax the server may still hold, or hold receipts for, is deleted there
+     * too, now or when the server next answers (decisions 5 and 7).
+     */
+    fun delete(fax: SentFax) {
+        val printer = Printer.get(app)
+        if (printer.jobs.value.isPrinting(fax.id)) return
+        printer.deleted(fax.id)
+        sentStore.remove(fax)
+        synchronized(sentImages) { sentImages.remove(fax.id) }
+        _sent.value = _sent.value.filter { it.id != fax.id }
+        changeDeletes { it.deleting(fax) }
+        val queued = synchronized(deletesLock) { deletes.pending.any { it.id == fax.id } }
+        logInfo(Tag.MACHINE, "Deleted sent ${fax.id}; server delete ${if (queued) "queued" else "not needed"}")
+        sendDeletes()
+    }
+
+    /** Makes the server deletes that wait, one at a time. A `200` or `404` is done; anything else waits for the next time. */
+    fun sendDeletes() {
+        if (deleteJob?.isActive == true) return
+        val config = _config.value?.takeIf { it.isRegistered } ?: return
+        changeDeletes { it.pruned() }
+        if (synchronized(deletesLock) { deletes.pending.isEmpty() }) return
+        val client = ApiClient(config.server, config.token)
+        deleteJob = scope.launch {
+            val failed = HashSet<String>()
+            while (true) {
+                val next = synchronized(deletesLock) { deletes.pending.firstOrNull { it.id !in failed } } ?: break
+                try {
+                    val found = withContext(Dispatchers.IO) { client.deleteFax(next.id) }
+                    logInfo(Tag.MACHINE, "Server delete of ${next.id}: ${if (found) "deleted" else "gone"}")
+                    changeDeletes { it.answered(next.id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(Tag.MACHINE, "Server delete of ${next.id} failed: ${e.message}")
+                    failed.add(next.id)
+                }
+            }
+        }
+    }
+
+    internal fun debugDeletes(): SentDeletes = synchronized(deletesLock) { deletes }
 
     // Setup
 
@@ -308,6 +391,7 @@ class Machine private constructor(private val app: Context) {
         store.removeAllFaxes()
         sentStore.removeAll()
         _sent.value = emptyList()
+        changeDeletes { SentDeletes() }
         store.forgetRecents()
         store.forgetPeople()
         _people.value = emptyList()
@@ -358,6 +442,7 @@ class Machine private constructor(private val app: Context) {
         val client = ApiClient(config.server, config.token)
         val poll = client.poll(id, wait)
         learnHandle(poll.handle)
+        sendDeletes()
         val text = poll.text ?: return false
         receive(text, client, config, printNow)
         true

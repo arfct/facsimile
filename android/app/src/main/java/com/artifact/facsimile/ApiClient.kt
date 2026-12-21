@@ -116,6 +116,14 @@ class ApiClient(server: String, private val token: String? = null) {
         return if (r.status == 404) null else r.text
     }
 
+    /**
+     * `DELETE /api/v1/faxes/{id}`: cancels what the server still holds of a sent fax and deletes
+     * its receipts. True for `200`, false for `404` (not this account's, or gone); both are done.
+     * docs/plans/2026-12-21-print-and-delete.md.
+     */
+    suspend fun deleteFax(faxId: String): Boolean =
+        request("DELETE", "/api/v1/faxes/$faxId", null, null, auth = true, expect = setOf(200, 404), readTimeoutMs = 15_000).status == 200
+
     // Receiving
 
     /** A poll's transmission JSON (null for `204`) and this machine's handle from the `Facsimile-Handle` header. */
