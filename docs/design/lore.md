@@ -37,8 +37,8 @@ true on every page:
 | March 2003 | *Faxaficionado* runs the bath photo | Figure 03 |
 | 2006 | "Smartphones" briefly attempt to take over. Home machines fall back to about 230 million and recover within months | History section, census chart |
 | 2010 | Portable machines pass home machines | Census chart |
-| 2020 to 2021 | The pandemic. People stockpile thermal paper alongside paper towels, and home fax use rises with it | History section, census chart |
-| 2026 | About 3,100 million pocket faxes in service, about 1,260 million home machines and about 490 million office machines | History section, census chart |
+| 2020 to 2021 | The pandemic. People stockpile thermal paper alongside paper towels, and home machines step up and stay up | History section, census chart |
+| 2026 | About 3,100 million pocket faxes in service, about 1,750 million home machines and about 490 million office machines | History section, census chart |
 
 ## Fax mania, 2000 to 2005
 
@@ -58,11 +58,12 @@ recovered within months. The site calls it a passing fad.
 ## The pandemic, 2020 to 2021
 
 During the pandemic, people stockpiled thermal paper alongside paper towels,
-and fax use went up at the same time. Shops brought back the two-roll limit
-from fax mania. Home machines rose from about 1,110
-million in 2019 to about 1,600 million in early 2021, then settled back to
-about 1,220 million by 2023. Office and portable machines held level through
-it. Added by Nicholas, 2026-12-21.
+and fax use went up at the same time. Shops rationed rolls again, as
+in fax mania. Home machines rose from about 1,110 million in 2019 to about
+1,670 million by mid 2021 and stayed there: the new habit kept, and growth
+carried on from the higher level. Office and portable machines held level
+through it. The census chart shows the step with no band or label. Added by
+Nicholas, 2026-12-21.
 
 ## The census
 
