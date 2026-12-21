@@ -58,7 +58,11 @@ recipients still waiting never get it.
 7. **Offline**: the phone deletes its copy at once and keeps the fax ID in
    a list of server deletes to make, retried as receipt reports are (on
    launch, on coming to the front, after a poll) until the server answers
-   `200` or `404`, or 99 hours after the fax was sent.
+   `200` or `404`, or 99 hours after the fax was sent. (Amended 2026-12-21:
+   a fax with a recipient not final is kept and asked about for the hour of
+   the server's expiry slack beyond the 99, 100 hours in all, as the sent
+   roll's own status checks are; after that the server has expired it and
+   no call is made.)
 8. **Pi** has no roll and no menu; nothing changes there.
 
 ## Not covered

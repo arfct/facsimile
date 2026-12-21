@@ -276,6 +276,20 @@ extension FaxStore {
     func sentHTMLURL(_ fax: SentFax) -> URL { sentURL(fax.id, ".html") }
     func sentImageURL(_ fax: SentFax) -> URL { sentURL(fax.id, ".png") }
     func sentPhotoURL(_ fax: SentFax, index: Int) -> URL { sentURL(fax.id, "-\(index).jpg") }
+    /// A drawing of it at a printer's width, kept (`PrintWidth`).
+    func sentPrintRowsURL(_ fax: SentFax, dots: Int) -> URL { sentURL(fax.id, "-print-\(dots).rows") }
+
+    /// What it was drawn from, for drawing it again at a printer's width;
+    /// nil when its HTML is gone.
+    func sentSource(_ fax: SentFax) -> FaxSource? {
+        guard let html = sentHTML(fax) else { return nil }
+        var photos: [FaxSource.Photo] = []
+        for n in 0..<max(fax.photos, 0) {
+            guard let data = try? Data(contentsOf: sentPhotoURL(fax, index: n)) else { return nil }
+            photos.append(FaxSource.Photo(data: data, type: "image/jpeg"))
+        }
+        return FaxSource(transmission: SentStatus.transmission(for: fax, html: html), photos: photos)
+    }
 
     private static let sentEncoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -330,6 +344,10 @@ extension FaxStore {
         var urls = [sentURL(fax.id, ".json"), sentHTMLURL(fax), sentImageURL(fax)]
         urls += (0..<max(fax.photos, 0)).map { sentPhotoURL(fax, index: $0) }
         for url in urls { try? fm.removeItem(at: url) }
+        // Drawings kept at printers' widths.
+        let prefix = Self.fileSafe(fax.id) + "-print-"
+        let files = (try? fm.contentsOfDirectory(at: sentDirectory, includingPropertiesForKeys: nil)) ?? []
+        for url in files where url.lastPathComponent.hasPrefix(prefix) { try? fm.removeItem(at: url) }
     }
 
     /// Deletes all but the newest `limit` sent faxes.

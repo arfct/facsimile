@@ -27,26 +27,46 @@ final class DeepLinkUITests: XCTestCase {
     }
 
     /// Long-presses the last fax on the roll and presses
-    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY or ADD SENDER) in its menu.
-    /// Launch the app with `FACSIMILE_FIXTURES=1` first: the fixtures' sender
-    /// has a handle.
+    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, PRINT or DELETE)
+    /// in its menu. Launch the app with `FACSIMILE_FIXTURES=1` first: the
+    /// fixtures' sender has a handle; on SENT (`FACSIMILE_SENT_FIXTURES=1
+    /// FACSIMILE_ROLL=sent`) set `TEST_RUNNER_FACSIMILE_ROLL=sent`.
+    /// `TEST_RUNNER_FACSIMILE_MENU_SHOT=/path.png` saves the open menu,
+    /// `TEST_RUNNER_FACSIMILE_AFTER_SHOT=/path.png` the screen after the press.
     @MainActor
     func testLongPressFax() throws {
         let env = ProcessInfo.processInfo.environment
         let action = env["FACSIMILE_LONG_PRESS"]
-        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY or ADD SENDER")
+        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY, ADD SENDER, PRINT or DELETE")
         let app = XCUIApplication(bundleIdentifier: "com.artifact.facsimile")
         app.activate()
-        let faxes = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'FAX FROM'"))
+        let prefix = env["FACSIMILE_ROLL"] == "sent" ? "FAX SENT" : "FAX FROM"
+        let faxes = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
         XCTAssertTrue(faxes.firstMatch.waitForExistence(timeout: 10), "no fax on the roll")
+        sleep(1)
         // The middle of the screen is on the roll's paper.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 1.5)
         let button = app.buttons[action!]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(action!) in the menu")
+        sleep(1)
+        save(env["FACSIMILE_MENU_SHOT"])
         // Time to screenshot the open menu.
         sleep(env["FACSIMILE_MENU_HOLD"].flatMap(UInt32.init) ?? 0)
         button.tap()
+        sleep(2)
+        save(env["FACSIMILE_AFTER_SHOT"])
         sleep(env["FACSIMILE_LINK_HOLD"].flatMap(UInt32.init) ?? 5)
+    }
+
+    /// The screen as a PNG at `path`, when set.
+    @MainActor
+    private func save(_ path: String?) {
+        guard let path, !path.isEmpty else { return }
+        let shot = XCUIScreen.main.screenshot()
+        XCTAssertNoThrow(try shot.pngRepresentation.write(to: URL(fileURLWithPath: path)))
+        let keep = XCTAttachment(screenshot: shot)
+        keep.lifetime = .keepAlways
+        add(keep)
     }
 
     @MainActor

@@ -64,6 +64,15 @@ struct ReceiptOutbox: Codable, Equatable, Sendable {
         return out
     }
 
+    /// The fax deleted from the roll: a report still waiting for it is
+    /// dropped (docs/plans/2026-12-21-print-and-delete.md, decision 4).
+    func deleted(_ tid: String) -> ReceiptOutbox {
+        guard pending.contains(where: { $0.transmission == tid }) else { return self }
+        var out = self
+        out.pending.removeAll { $0.transmission == tid }
+        return out
+    }
+
     /// RECEIPTS turned off: what waits is not sent.
     func cleared() -> ReceiptOutbox {
         var out = self

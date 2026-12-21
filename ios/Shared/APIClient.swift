@@ -188,6 +188,16 @@ struct APIClient: Sendable {
         return status == 404 ? nil : data
     }
 
+    /// `DELETE /api/v1/faxes/{id}`: cancels what the server still holds of
+    /// a sent fax and deletes its receipts. True for `200`, false for `404`
+    /// (not this account's, or gone); both are done.
+    /// docs/plans/2026-12-21-print-and-delete.md.
+    func deleteFax(id: String) async throws -> Bool {
+        var request = makeRequest("DELETE", "/api/v1/faxes/\(id)", auth: true)
+        request.timeoutInterval = 15
+        return try await perform(request, expect: [200, 404]).1 == 200
+    }
+
     // MARK: Receiving
 
     /// The transmission's raw JSON, or nil for `204`, and this machine's

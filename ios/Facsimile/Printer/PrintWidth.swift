@@ -26,11 +26,24 @@ enum PrintWidth {
     /// The rows to print `fax` on a printer `dots` wide, or nil when its
     /// picture cannot be read.
     static func rows(for fax: SavedFax, dots: Int, store: FaxStore, render: Render = renderer) async -> PrintRows? {
-        let png = store.imageURL(for: fax)
+        await rows(id: fax.id, png: store.imageURL(for: fax), width: fax.width, dots: dots,
+                   cache: store.printRowsURL(id: fax.id, dots: dots), source: store.source(id: fax.id), render: render)
+    }
+
+    /// The rows to print a sent fax: drawn again at `dots` from its kept
+    /// HTML and JPEGs, as a received fax is (print-and-delete plan,
+    /// decision 1). Nil when it has not been drawn yet.
+    static func rows(for fax: SentFax, dots: Int, store: FaxStore, render: Render = renderer) async -> PrintRows? {
+        guard let width = fax.width else { return nil }
+        return await rows(id: fax.id, png: store.sentImageURL(fax), width: width, dots: dots,
+                          cache: store.sentPrintRowsURL(fax, dots: dots), source: store.sentSource(fax), render: render)
+    }
+
+    static func rows(id: String, png: URL, width: Int, dots: Int, cache: URL, source: FaxSource?, render: Render) async -> PrintRows? {
+        let fax = (id: id, width: width)
         if dots == fax.width { return PrintRows(contentsOf: png, width: dots) }
-        let cache = store.printRowsURL(id: fax.id, dots: dots)
         if let drawn = read(cache, width: dots) { return drawn }
-        if let source = store.source(id: fax.id) {
+        if let source {
             do {
                 let bitmap = try await render(source.transmission, source.dataURLs, dots)
                 if bitmap.width == dots, bitmap.height > 0 {

@@ -48,6 +48,9 @@ final class Machine {
     /// The RECEIPTS setting, on by default.
     private(set) var receiptsOn = ReceiptsSetting.isOn()
     @ObservationIgnored private var receiptTask: Task<Void, Never>?
+    /// Sent faxes deleted here, still to delete on the server (`SentDeletes.swift`).
+    @ObservationIgnored private var deletes = SentDeletes()
+    @ObservationIgnored private var deleteTask: Task<Void, Never>?
     /// Received faxes whose sheet is on screen, and the app in front.
     @ObservationIgnored private var onScreen: Set<String> = []
     @ObservationIgnored private var isActive = false
@@ -59,8 +62,9 @@ final class Machine {
         self.config = store.loadConfig()
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
-        self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes)
+        self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes, sent: Set(sent.map(\.id)))
         self.outbox = store.loadReceipts().pruned()
+        self.deletes = store.loadSentDeletes().pruned()
         printer.onReady = { [weak self] id in self?.printerReady(id) }
         printer.onListChange = { [store] list, d in
             store.saveLocalPrinters(list.map(\.local))
@@ -245,6 +249,7 @@ final class Machine {
         guard let config, let id = config.machineID, let client = APIClient(config: config) else { return false }
         let (data, handle) = try await client.poll(machineID: id, wait: wait)
         learn(handle: handle)
+        sendDeletes()
         guard let data else { return false }
         await receive(data, client: client)
         return true
@@ -407,14 +412,17 @@ final class Machine {
     func reload() {
         faxes = store.listFaxes()
         sent = store.listSent()
-        changeJobs { $0.kept(Set(faxes.map(\.id))) }
+        changeJobs { $0.kept(onRoll) }
     }
+
+    /// Every fax a print job may be for: received and sent.
+    private var onRoll: Set<String> { Set(faxes.map(\.id) + sent.map(\.id)) }
 
     /// The print jobs. The first time, what waited in the per-printer queues
     /// of printers that are on; a job the app was killed in the middle of
     /// waits for its printer again.
-    private static func loadJobs(store: FaxStore, printer: PrinterService, faxes: [SavedFax]) -> PrintJobs {
-        let onRoll = Set(faxes.map(\.id))
+    private static func loadJobs(store: FaxStore, printer: PrinterService, faxes: [SavedFax], sent: Set<String>) -> PrintJobs {
+        let onRoll = Set(faxes.map(\.id)).union(sent)
         if store.hasJobs {
             let jobs = store.loadJobs().recovered().kept(onRoll).released(keeping: Set(printer.receivers.map(\.id)))
             store.saveJobs(jobs)
@@ -532,12 +540,46 @@ final class Machine {
 
     /// The line under a fax on the roll: where its print job stands.
     func printStatus(_ fax: SavedFax) -> String? { PrintOnce.line(jobs[fax.id]) }
+    func printStatus(_ fax: SentFax) -> String? { PrintOnce.line(jobs[fax.id]) }
 
     /// PRINT in a fax's menu: prints it again, once, on the nearest printer.
     func sendToPrinter(_ fax: SavedFax) {
         guard !printer.receivers.isEmpty else { return }
         changeJobs { $0.again(fax.id) }
         printWaiting()
+    }
+
+    /// PRINT in a sent fax's menu: its drawn sheet, once, on the nearest
+    /// printer, through the same jobs (print-and-delete plan, decision 1).
+    func sendToPrinter(_ fax: SentFax) {
+        guard !printer.receivers.isEmpty, fax.isRendered else { return }
+        changeJobs { $0.again(fax.id) }
+        printWaiting()
+    }
+
+    /// Whether a fax's print job is on a printer now: no DELETE then.
+    func isPrintingJob(_ id: String) -> Bool { jobs[id]?.state == .printing }
+
+    /// A fax a print job is for.
+    private enum Printable {
+        case received(SavedFax)
+        case sent(SentFax)
+
+        var id: String {
+            switch self {
+            case .received(let f): f.id
+            case .sent(let f): f.id
+            }
+        }
+    }
+
+    /// The order waiting faxes print in: received, then sent, oldest first.
+    private var printOrder: [String] { faxes.map(\.id) + sent.map(\.id) }
+
+    private func printable(_ id: String) -> Printable? {
+        if let f = faxes.first(where: { $0.id == id }) { return .received(f) }
+        if let f = sent.first(where: { $0.id == id }) { return .sent(f) }
+        return nil
     }
 
     /// The printers a fax can go to now, nearest first: those that print
@@ -558,7 +600,7 @@ final class Machine {
     func printWaiting() {
         guard jobs.waitingCount > 0 else { return }
         let available = availablePrinters()
-        let order = faxes.map(\.id)
+        let order = printOrder
         for id in available where !draining.contains(id) {
             if PrintOnce.next(for: id, faxes: order, jobs: jobs, available: available) != nil { drain(id) }
         }
@@ -606,14 +648,14 @@ final class Machine {
         }
     }
 
-    private func nextFax(for id: UUID) -> SavedFax? {
+    private func nextFax(for id: UUID) -> Printable? {
         guard printer.receivers.contains(where: { $0.id == id }) else { return nil }
-        let next = PrintOnce.next(for: id, faxes: faxes.map(\.id), jobs: jobs, available: availablePrinters())
-        return next.flatMap { n in faxes.first { $0.id == n } }
+        let next = PrintOnce.next(for: id, faxes: printOrder, jobs: jobs, available: availablePrinters())
+        return next.flatMap(printable)
     }
 
     /// Sends a claimed fax to its printer and records how it ended.
-    private func printClaimed(_ fax: SavedFax, on id: UUID) async {
+    private func printClaimed(_ fax: Printable, on id: UUID) async {
         let name = printer.printer(id)?.name ?? "-"
         guard let rows = await printRows(fax, on: id) else {
             Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public): \(PrinterError.badImage.localizedDescription, privacy: .public)")
@@ -624,7 +666,7 @@ final class Machine {
             try await printer.print(rows, on: id)
             Log.machine.info("Printed \(fax.id, privacy: .public) on \(name, privacy: .public)")
             changeJobs { $0.settle(fax.id, sent: .all, error: nil) }
-            await dismissNotifications(for: fax)
+            if case .received(let f) = fax { await dismissNotifications(for: f) }
         } catch {
             let sent = printer.sent[id] ?? .nothing
             Log.machine.error("\(fax.id, privacy: .public) did not print on \(name, privacy: .public), \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
@@ -638,6 +680,15 @@ final class Machine {
     private func printRows(_ fax: SavedFax, on id: UUID) async -> PrintRows? {
         let dots = printer.printer(id)?.printDots ?? PrintRows.dots
         return await PrintWidth.rows(for: fax, dots: dots, store: store)
+    }
+
+    private func printRows(_ fax: Printable, on id: UUID) async -> PrintRows? {
+        switch fax {
+        case .received(let f): return await printRows(f, on: id)
+        case .sent(let f):
+            let dots = printer.printer(id)?.printDots ?? PrintRows.dots
+            return await PrintWidth.rows(for: f, dots: dots, store: store)
+        }
     }
 
     /// A printer has connected and answered: it takes what waits. Out of
@@ -741,6 +792,8 @@ final class Machine {
         if active {
             changeReceipts { $0.pruned() }
             sendReceipts()
+            changeDeletes { $0.pruned() }
+            sendDeletes()
         }
     }
 
@@ -795,6 +848,74 @@ final class Machine {
     func debugReceipts() -> ReceiptOutbox { outbox }
     #endif
 
+    // MARK: Deleting
+    // docs/plans/2026-12-21-print-and-delete.md.
+
+    /// DELETE on RECEIVED: the fax and its image go from the phone, with a
+    /// print job waiting for it and a receipt not yet sent. The server has
+    /// nothing of it left (decision 4). Not while it is printing.
+    func delete(_ fax: SavedFax) {
+        guard !isPrintingJob(fax.id), printing?.id != fax.id else { return }
+        changeJobs { $0.deleted(fax.id) }
+        changeReceipts { $0.deleted(fax.id) }
+        store.removeFax(id: fax.id)
+        faxes.removeAll { $0.id == fax.id }
+        printQueue.removeAll { $0.id == fax.id }
+        imageCache[fax.id] = nil
+        onScreen.remove(fax.id)
+        updateViewing()
+        WidgetCenter.shared.reloadAllTimelines()
+        Log.machine.info("Deleted \(fax.id, privacy: .public)")
+    }
+
+    /// DELETE on SENT: the record, HTML, JPEGs and PNG go from the phone and
+    /// a print job waiting for it is dropped. A fax the server may still
+    /// hold, or hold receipts for, is deleted there too, now or when the
+    /// server next answers (decisions 5 and 7).
+    func delete(_ fax: SentFax) {
+        guard !isPrintingJob(fax.id) else { return }
+        changeJobs { $0.deleted(fax.id) }
+        store.removeSent(fax)
+        sent.removeAll { $0.id == fax.id }
+        sentImageCache[fax.id] = nil
+        changeDeletes { $0.deleting(fax) }
+        Log.machine.info("Deleted sent \(fax.id, privacy: .public); server delete \(self.deletes.pending.contains { $0.id == fax.id } ? "queued" : "not needed", privacy: .public)")
+        sendDeletes()
+    }
+
+    private func changeDeletes(_ change: (SentDeletes) -> SentDeletes) {
+        let next = change(deletes)
+        guard next != deletes else { return }
+        deletes = next
+        store.saveSentDeletes(next)
+    }
+
+    /// Makes the server deletes that wait, one at a time. A `200` or `404`
+    /// is done; anything else waits for the next time.
+    func sendDeletes() {
+        guard deleteTask == nil, !deletes.pending.isEmpty, let client = config.flatMap(APIClient.init(config:)) else { return }
+        deleteTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.deleteTask = nil }
+            self.changeDeletes { $0.pruned() }
+            var failed: Set<String> = []
+            while let next = self.deletes.pending.first(where: { !failed.contains($0.id) }) {
+                do {
+                    let found = try await client.deleteFax(id: next.id)
+                    Log.machine.info("Server delete of \(next.id, privacy: .public): \(found ? "deleted" : "gone", privacy: .public)")
+                    self.changeDeletes { $0.answered(next.id) }
+                } catch {
+                    Log.machine.error("Server delete of \(next.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                    failed.insert(next.id)
+                }
+            }
+        }
+    }
+
+    #if DEBUG
+    func debugSentDeletes() -> SentDeletes { deletes }
+    #endif
+
     /// Ends stale print activities with no open job (live-activities plan,
     /// decision 5), and syncs the rest.
     func endStaleActivities() {
@@ -805,8 +926,15 @@ final class Machine {
     /// The print Live Activities follow the jobs (live-activities plan,
     /// decision 2).
     func syncActivities() {
-        LiveActivities.shared.syncPrints(jobs: jobs, faxes: faxes) { fax in
-            FaxActivity.from(handle: fax?.from?.handle, name: fax?.from?.name)
+        // A sent fax printing shows as TO its first recipient.
+        let sentTo = Dictionary(sent.map { ($0.id, $0.recipients.first?.display ?? "") }, uniquingKeysWith: { a, _ in a })
+        let sentFaxes = sent.compactMap { f in
+            f.isRendered ? SavedFax(id: f.id, ref: f.ref, from: nil, date: nil, width: f.width ?? 0, height: f.height ?? 0,
+                                    receivedAt: f.sentAt, file: "") : nil
+        }
+        LiveActivities.shared.syncPrints(jobs: jobs, faxes: faxes + sentFaxes) { fax in
+            if let fax, let to = sentTo[fax.id] { return to.isEmpty ? "" : FaxActivity.to(to) }
+            return FaxActivity.from(handle: fax?.from?.handle, name: fax?.from?.name)
         }
     }
 

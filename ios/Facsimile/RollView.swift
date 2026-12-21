@@ -112,7 +112,8 @@ struct RollView: View {
     // MARK: Sent
 
     /// The faxes this phone sent, on the same paper, newest nearest the slot.
-    /// They do not print: no feed, no menu.
+    /// No feed; a long press offers PRINT and DELETE
+    /// (docs/plans/2026-12-21-print-and-delete.md).
     private func sentPaper(pt: CGFloat) -> some View {
         let width = CGFloat(Self.paperDots) * pt
         return VStack(spacing: 0) {
@@ -133,6 +134,9 @@ struct RollView: View {
         let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
         let shape = TornPaper(top: true, bottom: true)
         let inset = CGFloat(Self.marginDots) * pt
+        // Where its print job stands, as on RECEIVED, above the TO lines (decision 2).
+        let printStatus = machine.printStatus(fax)
+        let printingJob = machine.isPrintingJob(fax.id)
         return VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -155,7 +159,25 @@ struct RollView: View {
                 Palette.paper.frame(width: width, height: Self.tailDots * pt)
             }
         }
+        .contentShape(.contextMenuPreview, shape)
+        .contextMenu {
+            if machine.printer.hasEnabled, fax.isRendered, !printingJob {
+                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            }
+            if !printingJob {
+                Button("DELETE", systemImage: "trash", role: .destructive) { machine.delete(fax) }
+            }
+        }
         .modifier(PieceTop(id: "sent-\(fax.id)"))
+        if let printStatus {
+            Text(printStatus)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(width: width)
+                .padding(.top, Self.statusGap)
+                .accessibilityIdentifier("roll-print-status")
+        }
         // Under the paper, not on it: who it went to and how far it got.
         VStack(spacing: 3) {
             ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
@@ -267,6 +289,11 @@ struct RollView: View {
             }
             if machine.printer.hasEnabled, !isPrinting {
                 Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            }
+            // Last, at once, with no confirmation; not while it prints
+            // (docs/plans/2026-12-21-print-and-delete.md, decision 3).
+            if !isPrinting, !machine.isPrintingJob(fax.id) {
+                Button("DELETE", systemImage: "trash", role: .destructive) { machine.delete(fax) }
             }
         }
         .modifier(PieceTop(id: "fax-\(fax.id)"))
