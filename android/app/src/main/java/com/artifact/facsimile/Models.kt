@@ -255,6 +255,7 @@ enum class FaxForm(val dataForm: String?, val label: String) {
     STAMP("stamp", "STAMP"),
     ROUTING("routing", "ROUTING SLIP"),
     PHONE("phone", "WHILE YOU WERE OUT"),
+    GIFT("gift", "GIFT TAG"),
     ;
 
     /**
@@ -269,6 +270,7 @@ enum class FaxForm(val dataForm: String?, val label: String) {
             URGENT -> listOf("reply")
             STAMP -> listOf("keep", "reply", "pass-on", "shred")
             PHONE -> listOf("faxed", "reply", "again", "urgent")
+            GIFT -> listOf("wait", "care", "reply")
             else -> emptyList()
         }
 

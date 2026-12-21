@@ -168,6 +168,7 @@ enum FaxForm: String, CaseIterable, Sendable, Identifiable {
     case stamp
     case routing
     case phone
+    case gift
 
     var id: String { rawValue }
 
@@ -184,6 +185,7 @@ enum FaxForm: String, CaseIterable, Sendable, Identifiable {
         case .urgent: ["reply"]
         case .stamp: ["keep", "reply", "pass-on", "shred"]
         case .phone: ["faxed", "reply", "again", "urgent"]
+        case .gift: ["wait", "care", "reply"]
         default: []
         }
     }
@@ -206,6 +208,7 @@ enum FaxForm: String, CaseIterable, Sendable, Identifiable {
         case .stamp: "STAMP"
         case .routing: "ROUTING SLIP"
         case .phone: "WHILE YOU WERE OUT"
+        case .gift: "GIFT TAG"
         }
     }
 }

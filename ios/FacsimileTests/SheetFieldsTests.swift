@@ -55,7 +55,8 @@ struct SheetFieldsTests {
     @Test func pagesNearTheOneShown() {
         #expect(CoverPreviews.near(.none) == [.none, .standard])
         #expect(CoverPreviews.near(.banner) == [.banner, .urgent, .standard])
-        #expect(CoverPreviews.near(.phone) == [.phone, .routing])
+        #expect(CoverPreviews.near(.phone) == [.phone, .gift, .routing])
+        #expect(CoverPreviews.near(.gift) == [.gift, .phone])
     }
 
     private func slot(y: Double, h: Double) -> SheetFields.Slot {

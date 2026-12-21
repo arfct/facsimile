@@ -47,12 +47,12 @@ class PayloadTest {
     @Test fun formsInBoardOrder() {
         assertEquals(
             listOf("none", "standard", "banner", "urgent", "light", "addressed", "count",
-                "inverse", "attention", "poster", "stamp", "routing", "phone"),
+                "inverse", "attention", "poster", "stamp", "routing", "phone", "gift"),
             FaxForm.entries.map { it.raw },
         )
         assertEquals(
             listOf("NONE", "STANDARD", "BANNER", "URGENT", "LIGHT", "ADDRESSED", "PAGE COUNT",
-                "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT"),
+                "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT", "GIFT TAG"),
             FaxForm.entries.map { it.label },
         )
         assertEquals(null, FaxForm.NONE.dataForm)

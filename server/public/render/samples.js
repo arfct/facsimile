@@ -86,6 +86,22 @@
         `<article data-form="phone" data-checks="faxed reply"><h1>Dinner at ours</h1>${message}</article>`,
       ),
     },
+    gift: {
+      transmission: t(
+        "Nicholas",
+        `<article data-form="gift" data-checks="wait reply"><h1>Dinner at ours</h1>${message}</article>`,
+      ),
+    },
+    "gift-jo": {
+      transmission: t("Jo", `<article data-form="gift" data-checks="care"><p>For the long tables.</p></article>`),
+    },
+    "gift-long": {
+      transmission: t("Mary Elizabeth", `<article data-form="gift"><h1>Dinner at ours</h1>${message}</article>`, {
+        name: "Margot and Bartholomew Featherstone",
+        number: "+151****0188",
+        handle: "Z9Y8X7W6V5",
+      }),
+    },
     "stamp-long-link": {
       transmission: t(
         "Mike",

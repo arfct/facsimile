@@ -1,0 +1,37 @@
+/* 13 Gift tag. The tag's frame is a canvas behind its content, drawn by
+   render.js (drawTag) once the content is laid out. The padding clears it:
+   36 at the top for the string, the 19 of edge, band and rule, the hole
+   (centre 36 below the string zone, ring radius 12) and 10 more; 28 at the
+   sides and the bottom, which is the 19 of frame and 9 inside it. */
+#sheet[data-form="gift"] .tag {
+  position: relative;
+  padding: round(calc(94 * var(--d)), 1px) round(calc(28 * var(--d)), 1px) round(calc(28 * var(--d)), 1px);
+}
+#sheet[data-form="gift"] .tag-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  image-rendering: pixelated;
+}
+
+/* The sender's name: a value, centred, wrapping inside the tag. */
+#sheet[data-form="gift"] .from {
+  display: block;
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+/* A strip of holiday icons, 11 by 11 units each, 2 units above and below. */
+#sheet[data-form="gift"] .icons {
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* One check box to a row: the labels are too long for two. */
+#sheet[data-form="gift"] .checks {
+  grid-template-columns: 1fr;
+}
