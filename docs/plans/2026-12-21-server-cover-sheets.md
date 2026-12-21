@@ -203,6 +203,9 @@ All by Nicholas in #a-facsimile on 2026-12-21.
   serving the last package built for each older `api`, at
   `/render/api/<n>/manifest.json` with its files beside it. An app asks for
   the manifest of the highest `api` it supports.
+- **Seasonal forms by deploy.** A seasonal form is offered or withdrawn by a
+  deploy that edits `forms.json`. Its template may stay in the package while
+  `forms.json` does not list it as offered; the manifest carries no dates.
 - **No staged rollout.** A deploy's package goes to every app on its next
   check.
 - **Forms are named by id, not by number.** Each layout has a standard
@@ -293,8 +296,5 @@ PR #150 did.
 - **Background refresh budget.** How often iOS background refresh actually
   runs for this app is not measured; a package may reach a phone only when
   the app is next opened or a fax names a form it lacks.
-- **Seasonal forms.** With order and `offered` in `forms.json`, a form can
-  be offered for part of the year by a deploy. Whether the manifest should
-  carry dates so it turns on and off by itself is not decided.
 - **Web sender.** If Facsimile gets a web sender, it would load
   `/render/` live, as the Pi does, and read the same manifest.
