@@ -106,7 +106,7 @@ and posts to FCM HTTP v1. Tests generate throwaway keys; no key is committed.
 | `public/render/`            | The renderer; see its README                                                                            |
 | `public/forms/`             | Form templates, bundled into `public/render/bundle.js`                                                  |
 | `test/`                     | Vitest in the Workers runtime (`@cloudflare/vitest-plugin`)                                             |
-| `scripts/assemble-site.mjs` | Puts `public/`, `../site`, the CrossPoint plugin and `../pi`'s installer in `.assets/`, which is served |
+| `scripts/assemble-site.mjs` | Puts `public/`, `../site`, the CrossPoint plugin, `../pi`'s installer and `../tools/fax-line` in `.assets/`, which is served |
 | `scripts/site-images.py`    | Remakes the site's pictures and textures from the store captures                                        |
 | `test/site.test.ts`         | The pages, their headers, the 404 page and the print host                                               |
 | `test/links.test.ts`        | Handles, `~` recipients, the link page and the `.well-known` files                                      |
@@ -133,8 +133,10 @@ HTML and CSS with no build step. This Worker serves them at `facsimile.fyi`.
   JSON error.
 - `../site/_headers` sets the response headers on every static file: a
   Content-Security-Policy that allows this origin only, Referrer-Policy,
-  X-Content-Type-Options and Permissions-Policy. `/render/*` is left out of
-  the policy, because the renderer runs scripts.
+  X-Content-Type-Options and Permissions-Policy. `/render/*` and `/fax-line/*`
+  are left out of the policy, because their pages run scripts.
+- `/fax-line/` is the fax line sound simulator, copied from `../tools/fax-line`.
+  Nothing on the site links to it, and it is marked `noindex`.
 
 ### Links to a person
 
