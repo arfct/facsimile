@@ -258,6 +258,12 @@ active package. A complete folder is made active, the previous one is kept,
 and older ones are deleted. Debug builds take another manifest URL:
 `FACSIMILE_RENDER_MANIFEST` on iOS, the `render_manifest` extra on Android.
 
+A received fax whose `data-form` the active package does not draw triggers
+one manifest check before it is drawn, for at most 8 seconds of the render's
+20 on iOS and 10 of its 30 on Android. A package that is active by then
+draws it; otherwise it draws plain, and the check finishes for the next fax.
+The app logs the form id and both versions either way.
+
 `api` goes up only when a package would break what the native side calls
 (`render()`, `window.facsimile.last`, `pixelSize`, the fields script's DOM
 reads, the message handler and the Android bridge) or needs native support a

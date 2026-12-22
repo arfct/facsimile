@@ -268,7 +268,8 @@ final class RendererStore: @unchecked Sendable {
 }
 
 /// When the app checks for a new package: at launch, on foreground and in
-/// background refresh.
+/// background refresh, and once for a received form the active package
+/// lacks (plan 5).
 enum RendererUpdates {
     /// The share extension never downloads; only the app sets this.
     nonisolated(unsafe) static var enabled = false
@@ -290,5 +291,46 @@ enum RendererUpdates {
         let outcome = await store.updateSerially(manifestURL: url, fetch: fetch)
         Log.render.info("Renderer check (\(reason, privacy: .public)): \(String(describing: outcome), privacy: .public), active \(store.activeVersion ?? "bundled", privacy: .public)")
         return outcome
+    }
+
+    /// Resumes a continuation once, for whichever finishes first.
+    private final class First: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done: CheckedContinuation<Void, Never>?
+        init(_ done: CheckedContinuation<Void, Never>) { self.done = done }
+        func resume() {
+            lock.lock()
+            let next = done
+            done = nil
+            lock.unlock()
+            next?.resume()
+        }
+    }
+
+    /// Before a received fax is drawn: when its form is one the active
+    /// package does not draw, checks the server once, for at most `budget`
+    /// of the render's time, so a new package that arrives in time draws it.
+    /// The check itself goes on past the budget.
+    /// Logs the form id and both versions either way. Returns true when it
+    /// checked.
+    @discardableResult
+    static func prepare(forHTML html: String?, budget: Duration = .seconds(8),
+                        check: @escaping @Sendable () async -> Void) async -> Bool {
+        guard let form = RendererPackage.form(ofHTML: html),
+              let manifest = RendererPackage.activeManifest, !manifest.draws(form)
+        else { return false }
+        let before = manifest.version
+        // The check runs on past the budget, so a package that arrives late
+        // is there for the next fax.
+        let checking = Task { await check() }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let first = First(done)
+            Task { await checking.value; first.resume() }
+            Task { try? await Task.sleep(for: budget); first.resume() }
+        }
+        let after = RendererPackage.activeManifest
+        let drawn = after?.draws(form) == true
+        Log.render.info("Unknown form \(form, privacy: .public) on receipt: package \(before, privacy: .public) -> \(after?.version ?? "none", privacy: .public), \(drawn ? "drawn with its form" : "drawn plain", privacy: .public)")
+        return true
     }
 }

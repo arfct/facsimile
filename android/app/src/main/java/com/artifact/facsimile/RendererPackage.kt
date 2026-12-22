@@ -7,7 +7,11 @@ import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -304,5 +308,35 @@ object RendererPackage {
         if (outcome is RendererStore.Outcome.Activated) activeManifest = s.activeManifest() ?: bundledManifest
         logInfo(Tag.RENDER, "Renderer check ($reason): $outcome, active ${s.activeVersion ?: "bundled"}")
         return outcome
+    }
+
+    /** The `data-form` of a transmission's HTML, or null for none. */
+    fun formOf(html: String?): String? =
+        html?.let { Regex("""data-form="([a-z0-9-]+)"""").find(it)?.groupValues?.get(1) }
+
+    /** Where an unknown-form check runs, so it goes on past the render's budget. */
+    private val checks = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Before a received fax is drawn: when its form is one the active package
+     * does not draw, checks the server once, for at most [budgetMs] of the
+     * render's time, so a new package that arrives in time draws it (plan 5).
+     * The check itself goes on past the budget. Logs the form id and both
+     * versions either way. Returns true when it checked.
+     */
+    suspend fun prepare(html: String?, budgetMs: Long = 10_000, check: suspend () -> Unit): Boolean {
+        val form = formOf(html) ?: return false
+        val manifest = activeManifest ?: return false
+        if (manifest.draws(form)) return false
+        val running = checks.async { check() }
+        withTimeoutOrNull(budgetMs) { running.await() }
+        val after = activeManifest
+        val drawn = after?.draws(form) == true
+        logInfo(
+            Tag.RENDER,
+            "Unknown form $form on receipt: package ${manifest.version} -> ${after?.version ?: "none"}, " +
+                if (drawn) "drawn with its form" else "drawn plain",
+        )
+        return true
     }
 }
