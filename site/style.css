@@ -682,6 +682,14 @@ figure.wide .sheet.strip {
   font-weight: 700;
 }
 
+.table .device {
+  display: block;
+  width: 120px;
+  height: 120px;
+  margin-bottom: 8px;
+  image-rendering: pixelated;
+}
+
 .table .note {
   display: block;
   margin-top: 4px;
