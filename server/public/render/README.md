@@ -248,6 +248,16 @@ The manifest is served at `/render/manifest.json` and at
 `Cache-Control: no-cache` (`site/_headers`). The apps ask for the highest
 `api` they support.
 
+The apps check the manifest at launch, on each return to the foreground and
+in background refresh. A new `version` with a supported `api` is built in
+`renderer/<version>/` (iOS: the app group container, so the share extension
+reads it; Android: the app's files dir). A file whose hash matches one in the
+bundle or the active package is copied from there; the rest are downloaded
+and checked against `files`. One wrong hash discards the folder and keeps the
+active package. A complete folder is made active, the previous one is kept,
+and older ones are deleted. Debug builds take another manifest URL:
+`FACSIMILE_RENDER_MANIFEST` on iOS, the `render_manifest` extra on Android.
+
 `api` goes up only when a package would break what the native side calls
 (`render()`, `window.facsimile.last`, `pixelSize`, the fields script's DOM
 reads, the message handler and the Android bridge) or needs native support a

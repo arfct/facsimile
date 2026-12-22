@@ -8,6 +8,7 @@ import WidgetKit
 ///
 ///     FACSIMILE_RESET=1            forget the machine and every saved fax
 ///     FACSIMILE_SERVER=url         the server to register with
+///     FACSIMILE_RENDER_MANIFEST=url  the renderer manifest to check instead of the server's
 ///     FACSIMILE_MACHINE_NAME=…     with _NUMBER: ask for a code and claim
 ///     FACSIMILE_MACHINE_NUMBER=…   with FACSIMILE_CODE, without the sheet
 ///     FACSIMILE_CODE=digits        the code to claim with; on the simulator

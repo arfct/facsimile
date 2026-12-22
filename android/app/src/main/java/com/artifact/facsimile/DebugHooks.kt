@@ -58,6 +58,8 @@ import org.json.JSONObject
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
+ *     render_manifest=url  check this renderer manifest instead of the server's
+ *                          /render/api/<n>/manifest.json (a `wrangler dev` with a test form)
  *     form=stamp           open the FAX sheet on that form (a form id)
  *     re=… message=…       fill the FAX sheet's RE and MESSAGE
  *     to=NUMBER to_name=…  open the FAX sheet to that recipient
@@ -175,6 +177,7 @@ object DebugHooks {
             logInfo(Tag.DEBUG, "Reset the machine and the roll")
         }
         skipSetup = e("skip_setup") == "1"
+        e("render_manifest")?.let { RendererPackage.manifestOverride = it }
         Compose.form = FaxForm.of(e("form"))
         Compose.re = e("re")
         Compose.message = e("message")

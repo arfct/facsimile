@@ -41,6 +41,9 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             logInfo(Tag.MACHINE, "Worker polled${if (push) " for a push" else ""}; ${received.size} faxes")
             printReceived(received.size)
             if (push) FaxNotifications.post(applicationContext, received)
+            // The periodic poll also looks for a new renderer package, after
+            // the faxes, so it never delays a print.
+            if (!push) RendererPackage.check(applicationContext, machine.config.value?.server, "background refresh")
             Result.success()
         } catch (e: Exception) {
             logError(Tag.MACHINE, "Worker poll failed: ${e.message}")

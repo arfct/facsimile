@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Log.machine.info("Launched to restore Bluetooth: \(centrals.joined(separator: ", "), privacy: .public)")
         }
         FaxRenderer.windowProvider = { AppWindow.find() }
+        // The app downloads renderer packages; the share extension only
+        // reads the active one.
+        RendererUpdates.enabled = true
         _ = machine
         UNUserNotificationCenter.current().delegate = self
         // iOS gives the token on every launch; it is sent only when new.
@@ -102,6 +105,10 @@ struct FacsimileApp: App {
                 Task { await machine.syncPush() }
                 // A machine claimed before push is asked here, once.
                 machine.askForNotifications()
+                // At launch and on each return: a new renderer package, if
+                // a deploy made one.
+                let server = machine.config?.server
+                Task { await RendererUpdates.check(server: server, reason: "foreground") }
             case .background:
                 machine.setActive(false)
                 machine.stopPolling()
@@ -117,6 +124,7 @@ struct FacsimileApp: App {
             // connect. A silent push does the same.
             await Self.scheduleRefresh()
             _ = await machine.fetchInBackground("Background refresh")
+            await RendererUpdates.check(server: await machine.config?.server, reason: "background refresh")
         }
     }
 

@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -47,6 +48,13 @@ object FaxRenderer {
 
     private const val ORIGIN = "https://appassets.androidplatform.net"
     const val PAGE = "$ORIGIN/assets/public/render/index.html"
+
+    /**
+     * The page of the active package: a downloaded one under `/pkg/`, served
+     * from `files/renderer/` on the same origin, or the bundled one. Read for
+     * each render, so a render after an activation loads the new package.
+     */
+    fun page(): String = RendererPackage.activeVersion?.let { "$ORIGIN/pkg/$it/render/index.html" } ?: PAGE
 
     private val mutex = Mutex()
     private var hostRef: WeakReference<ViewGroup>? = null
@@ -130,8 +138,11 @@ object FaxRenderer {
         val host: ViewGroup? = hostRef?.get()?.takeIf { it.isAttachedToWindow }
 
         init {
+            RendererPackage.load(context)
+            val packages = File(context.filesDir, RendererPackage.DIR).apply { mkdirs() }
             val loader = WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+                .addPathHandler("/pkg/", WebViewAssetLoader.InternalStoragePathHandler(context, packages))
                 .build()
             webView.settings.apply {
                 javaScriptEnabled = true
@@ -191,7 +202,7 @@ object FaxRenderer {
         }
 
         suspend fun load() {
-            webView.loadUrl(PAGE)
+            webView.loadUrl(page())
             loaded.await()
         }
 
