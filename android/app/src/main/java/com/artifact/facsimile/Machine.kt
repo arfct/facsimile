@@ -492,7 +492,13 @@ class Machine private constructor(private val app: Context) {
             // Kept with the fax, so a wider printer draws it again at its own width.
             val source = FaxSource(t.raw, kept)
             val photos = source.dataUrls
-            val result = FaxRenderer.render(app, t.raw, photos, config.width)
+            // A form the active package does not draw: one manifest check,
+            // inside the render's 30 seconds, before it draws plain.
+            val started = System.currentTimeMillis()
+            RendererPackage.load(app)
+            RendererPackage.prepare(t.raw.optString("html")) { RendererPackage.check(app, config.server, "unknown form") }
+            val left = 30_000L - (System.currentTimeMillis() - started)
+            val result = FaxRenderer.render(app, t.raw, photos, config.width, timeoutMs = left)
             val saved = store.saveFax(t.id, result.png, result.bitmap.width, result.bitmap.height, t.ref, t.from, t.date, source = source)
             logInfo(Tag.MACHINE, "Saved ${t.id} as ${saved.width}x${saved.height} PNG")
             // Queued for its printer before the server is told: a confirmation that fails does not
@@ -695,8 +701,13 @@ class Machine private constructor(private val app: Context) {
     companion object {
         @Volatile private var instance: Machine? = null
 
-        fun get(context: Context): Machine = instance ?: synchronized(this) {
-            instance ?: Machine(context.applicationContext).also { instance = it }
+        fun get(context: Context): Machine {
+            // Every entry point (activities, workers, push) gets the machine
+            // first, so the renderer package is read here before any picker.
+            RendererPackage.load(context.applicationContext)
+            return instance ?: synchronized(this) {
+                instance ?: Machine(context.applicationContext).also { instance = it }
+            }
         }
 
         fun newId(): String = UUID.randomUUID().toString().lowercase()

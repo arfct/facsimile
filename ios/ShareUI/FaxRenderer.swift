@@ -45,10 +45,9 @@ final class FaxRenderer: NSObject {
         var fields: SheetFields?
     }
 
-    /// The bundled `public` folder and its renderer page.
-    static var publicFolder: URL? {
-        Bundle.main.url(forResource: "public", withExtension: nil)
-    }
+    /// The active package's folder (`RendererPackage`), or the bundle's
+    /// `public` folder, and its renderer page.
+    static var publicFolder: URL? { RendererPackage.activeFolder }
 
     static var pageURL: URL? {
         publicFolder?.appendingPathComponent("render/index.html")

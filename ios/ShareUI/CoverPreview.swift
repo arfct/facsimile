@@ -163,8 +163,7 @@ final class CoverPreviews {
     }
 
     /// The forms within reach of `current`, `current` first.
-    static func near(_ current: FaxForm) -> [FaxForm] {
-        let all = FaxForm.allCases
+    static func near(_ current: FaxForm, in all: [FaxForm] = FaxForm.all) -> [FaxForm] {
         let i = all.firstIndex(of: current) ?? 0
         var order = [current]
         for d in 1...max(1, reach) {
@@ -214,7 +213,7 @@ final class CoverPreviews {
                 in: window, fields: true)
             drawnFrom[form] = input
             guard let fields = result.fields else {
-                Log.share.error("Page of \(form.rawValue, privacy: .public) has no fields")
+                Log.share.error("Page of \(form.id, privacy: .public) has no fields")
                 failed.insert(form)
                 return
             }
@@ -222,7 +221,7 @@ final class CoverPreviews {
             guard wanted.contains(form) else { return }
             sheets[form] = CoverSheet(fields: fields, bitmap: result.bitmap)
         } catch {
-            Log.share.error("Page of \(form.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            Log.share.error("Page of \(form.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             drawnFrom[form] = input
             failed.insert(form)
         }
@@ -279,12 +278,15 @@ struct CoverPager: View {
         _position = State(initialValue: ScrollPosition(id: composer.form))
     }
 
+    /// The pages, in picker order, read once from the active manifest.
+    private let forms = FaxForm.all
+
     var body: some View {
         let input = CoverInput(composer: composer)
         GeometryReader { geo in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
-                    ForEach(FaxForm.allCases) { form in
+                    ForEach(forms) { form in
                         SheetPage(composer: composer, previews: previews, form: form, sheet: previews.sheets[form],
                                   failed: previews.failed.contains(form), pageWidth: geo.size.width,
                                   focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto, onCropPhoto: onCropPhoto)
@@ -338,6 +340,7 @@ struct CoverPager: View {
 /// dot goes to its page.
 struct FormIndicator: View {
     @Bindable var composer: Composer
+    private let forms = FaxForm.all
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 5) {
@@ -346,7 +349,7 @@ struct FormIndicator: View {
                 .lineLimit(1)
                 .accessibilityLabel("FORM \(composer.form.label)")
             HStack(spacing: 6) {
-                ForEach(FaxForm.allCases) { form in
+                ForEach(forms) { form in
                     Circle()
                         .fill(form == composer.form ? Color.primary : Color.secondary.opacity(0.35))
                         .frame(width: 6, height: 6)
@@ -355,7 +358,7 @@ struct FormIndicator: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("PAGE \((FaxForm.allCases.firstIndex(of: composer.form) ?? 0) + 1) OF \(FaxForm.allCases.count)")
+            .accessibilityLabel("PAGE \((forms.firstIndex(of: composer.form) ?? 0) + 1) OF \(forms.count)")
         }
     }
 }

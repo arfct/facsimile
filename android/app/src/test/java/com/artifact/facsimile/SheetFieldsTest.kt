@@ -4,9 +4,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class SheetFieldsTest {
+    @Before fun useBundledManifest() = BundledManifest.use()
+
+    /** The bundled manifest's checks and RE line for each form say what its template has. */
+    @Test fun manifestNamesEachTemplatesSlots() {
+        val forms = BundledManifest.manifest.faxForms
+        assertTrue(forms.isNotEmpty())
+        for (form in forms) {
+            val html = BundledManifest.template(form.id)
+            val found = Regex("""data-check="([a-z-]+)"""").findAll(html).map { it.groupValues[1] }.toList()
+            assertEquals(form.id, found, form.checks)
+            assertEquals(form.id, html.contains("data-slot=\"re\""), form.printsRe)
+        }
+    }
+
+    @Test fun pagesNearTheOneShown() {
+        val list = listOf("a", "b", "c", "d").map { FaxForm(it, it) }
+        val (a, b, c, d) = list
+        assertEquals(listOf(a, b), CoverPreviews.near(a, list))
+        assertEquals(listOf(b, c, a), CoverPreviews.near(b, list))
+        assertEquals(listOf(d, c), CoverPreviews.near(d, list))
+    }
+
     private val json = """
         {"width":384,"height":600,"slack":40,
          "message":{"box":{"x":16,"y":300,"w":352,"h":0},"style":{"size":13,"line":20,"weight":400,"mono":false,"pixel":13,"white":false,"align":"left","upper":false}},
@@ -91,20 +114,20 @@ class SheetFieldsTest {
         val input = CoverInput("MARGOT", null, null, null, null, checks = setOf("reply", "shred", "urgent"))
         assertEquals(
             "<article data-form=\"stamp\" data-checks=\"reply shred\">\n<h1>\u200B</h1>\n</article>",
-            input.html(FaxForm.STAMP),
+            input.html(FaxForm.form("stamp")),
         )
         // A form with no RE line, and the sheet with no form, get none.
-        assertEquals("<article data-form=\"routing\">\n</article>", input.html(FaxForm.ROUTING))
+        assertEquals("<article data-form=\"routing\">\n</article>", input.html(FaxForm.form("routing")))
         assertEquals("<article>\n</article>", input.html(FaxForm.NONE))
     }
 
     @Test fun checksGoInTheFormsOrderAndOnlyItsOwn() {
-        val html = Payload.html(FaxForm.STANDARD, null, "Hi", emptyList(), setOf("no-reply", "urgent", "shred"))
+        val html = Payload.html(FaxForm.form("standard"), null, "Hi", emptyList(), setOf("no-reply", "urgent", "shred"))
         assertTrue(html.startsWith("<article data-form=\"standard\" data-checks=\"urgent no-reply\">"))
         assertEquals("<article>\n<p>Hi</p>\n</article>", Payload.html(FaxForm.NONE, null, "Hi", emptyList(), setOf("urgent")))
-        for (form in FaxForm.entries) assertEquals(form.checks, form.checks.distinct())
-        assertFalse(FaxForm.PHONE.printsRe)
-        assertFalse(FaxForm.ROUTING.printsRe)
-        assertTrue(FaxForm.STANDARD.printsRe)
+        for (form in FaxForm.all) assertEquals(form.checks, form.checks.distinct())
+        assertFalse(FaxForm.form("phone").printsRe)
+        assertFalse(FaxForm.form("routing").printsRe)
+        assertTrue(FaxForm.form("standard").printsRe)
     }
 }

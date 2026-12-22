@@ -8,6 +8,7 @@ import WidgetKit
 ///
 ///     FACSIMILE_RESET=1            forget the machine and every saved fax
 ///     FACSIMILE_SERVER=url         the server to register with
+///     FACSIMILE_RENDER_MANIFEST=url  the renderer manifest to check instead of the server's
 ///     FACSIMILE_MACHINE_NAME=…     with _NUMBER: ask for a code and claim
 ///     FACSIMILE_MACHINE_NUMBER=…   with FACSIMILE_CODE, without the sheet
 ///     FACSIMILE_CODE=digits        the code to claim with; on the simulator
@@ -395,11 +396,11 @@ enum DebugHooks {
             (SentFax(id: "sent-fixture-1", ref: "FX-000101", sentAt: now.addingTimeInterval(-7200), from: from, photos: 0,
                      recipients: [SentRecipient(to: "+14155550188", name: "Dan", status: .printed,
                                                 viewedAt: now.addingTimeInterval(-7000), printedAt: now.addingTimeInterval(-6900))]),
-             Payload.html(form: .standard, re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
+             Payload.html(form: .form("standard"), re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
             (SentFax(id: "sent-fixture-2", ref: "FX-000102", sentAt: now.addingTimeInterval(-1800), from: from, photos: jpeg.count,
                      recipients: [SentRecipient(to: "~7K3M9QXA2F", name: "Margot", status: .viewed, viewedAt: now.addingTimeInterval(-1500)),
                                   SentRecipient(to: "+14155550123", name: "Studio", status: .ok)]),
-             Payload.html(form: .stamp, re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
+             Payload.html(form: .form("stamp"), re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
             (SentFax(id: "sent-fixture-3", ref: "FX-000103", sentAt: now.addingTimeInterval(-60), from: from, photos: 0,
                      recipients: [SentRecipient(to: "+14155550199", name: nil, status: .unclaimed),
                                   SentRecipient(to: "~4QP7ZX2M9K", name: "Kitchen", status: .waiting)]),
@@ -468,7 +469,7 @@ enum DebugHooks {
         }
         do {
             let sent = try await Sender(config: config).send(
-                to: [number], form: .standard, re: "TEST <& \"QUOTES\">",
+                to: [number], form: .form("standard"), re: "TEST <& \"QUOTES\">",
                 message: "A test from the debug hook.\nSecond line.\n\nhttps://example.com/a?b=1&c=2",
                 images: [image])
             store.rememberRecipient(Recipient(name: nil, number: number, label: nil))

@@ -7,12 +7,13 @@ import UIKit
 @MainActor
 struct SheetFieldsTests {
     private func template(_ form: FaxForm) throws -> String {
-        let folder = try #require(FaxRenderer.publicFolder)
-        return try String(contentsOf: folder.appendingPathComponent("forms/\(form.rawValue).html"), encoding: .utf8)
+        let folder = try #require(RendererPackage.bundledFolder)
+        return try String(contentsOf: folder.appendingPathComponent("forms/\(form.id).html"), encoding: .utf8)
     }
 
-    /// `FaxForm.checks` and `printsRE` say what each bundled template has.
-    @Test(arguments: FaxForm.allCases.filter { $0 != .none })
+    /// The bundled manifest's checks and RE line for each form say what its
+    /// template has.
+    @Test(arguments: RendererPackage.bundledFolder.flatMap(RendererPackage.manifest(in:))?.faxForms ?? [])
     func formsNameTheirTemplatesSlots(form: FaxForm) throws {
         let html = try template(form)
         let found = html.matches(of: /data-check="([a-z-]+)"/).map { String($0.1) }
@@ -26,37 +27,40 @@ struct SheetFieldsTests {
     }
 
     @Test func payloadCarriesTheFormsChecksInItsOrder() {
-        let html = Payload.html(form: .standard, re: nil, message: "Hi", photos: [], checks: ["reply", "urgent", "shred"])
+        let html = Payload.html(form: .form("standard"), re: nil, message: "Hi", photos: [], checks: ["reply", "urgent", "shred"])
         #expect(html.hasPrefix("<article data-form=\"standard\" data-checks=\"urgent reply\">"))
-        #expect(Payload.html(form: .standard, re: nil, message: "Hi", photos: []).hasPrefix("<article data-form=\"standard\">"))
-        #expect(Payload.html(form: .light, re: nil, message: "Hi", photos: [], checks: ["reply"]).hasPrefix("<article data-form=\"light\">"))
+        #expect(Payload.html(form: .form("standard"), re: nil, message: "Hi", photos: []).hasPrefix("<article data-form=\"standard\">"))
+        #expect(Payload.html(form: .form("light"), re: nil, message: "Hi", photos: [], checks: ["reply"]).hasPrefix("<article data-form=\"light\">"))
         #expect(Payload.html(form: .none, re: nil, message: "Hi", photos: [], checks: ["reply"]).hasPrefix("<article>\n"))
     }
 
     @Test func pageIsDrawnWithABlankREAndNoMessage() {
         let input = CoverInput(toName: "B", checks: ["reply", "keep"])
-        let standard = input.html(form: .standard)
+        let standard = input.html(form: .form("standard"))
         #expect(standard.contains("<h1>\(CoverInput.blankRE)</h1>"))
         #expect(standard.contains("data-checks=\"reply\""))
         #expect(!standard.contains("<p>"))
         // No RE row to keep on a form without one, or on a sheet with no form.
-        #expect(!input.html(form: .phone).contains("<h1>"))
+        #expect(!input.html(form: .form("phone")).contains("<h1>"))
         #expect(!input.html(form: .none).contains("<h1>"))
     }
 
     @Test func aPageRedrawsOnlyForItsOwnChecks() {
         let a = CoverInput(toName: "B", checks: ["keep"])
         let b = CoverInput(toName: "B", checks: ["keep", "urgent"])
-        #expect(a.narrowed(to: .stamp) == b.narrowed(to: .stamp))
-        #expect(a.narrowed(to: .standard) != b.narrowed(to: .standard))
-        #expect(a.narrowed(to: .light).checks.isEmpty)
+        #expect(a.narrowed(to: .form("stamp")) == b.narrowed(to: .form("stamp")))
+        #expect(a.narrowed(to: .form("standard")) != b.narrowed(to: .form("standard")))
+        #expect(a.narrowed(to: .form("light")).checks.isEmpty)
     }
 
     @Test func pagesNearTheOneShown() {
-        #expect(CoverPreviews.near(.none) == [.none, .standard])
-        #expect(CoverPreviews.near(.banner) == [.banner, .urgent, .standard])
-        #expect(CoverPreviews.near(.phone) == [.phone, .gift, .routing])
-        #expect(CoverPreviews.near(.gift) == [.gift, .phone])
+        let list = ["a", "b", "c", "d"].map { FaxForm(id: $0, label: $0) }
+        let (a, b, c, d) = (list[0], list[1], list[2], list[3])
+        #expect(CoverPreviews.near(a, in: list) == [a, b])
+        #expect(CoverPreviews.near(b, in: list) == [b, c, a])
+        #expect(CoverPreviews.near(d, in: list) == [d, c])
+        // A form not in the list draws alone with the first.
+        #expect(CoverPreviews.near(FaxForm(id: "x", label: "X"), in: list).first?.id == "x")
     }
 
     private func slot(y: Double, h: Double) -> SheetFields.Slot {

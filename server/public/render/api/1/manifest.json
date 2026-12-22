@@ -1,0 +1,208 @@
+{
+  "version": "21d43896cda5",
+  "api": 1,
+  "root": "/",
+  "forms": [
+    {
+      "id": "standard",
+      "label": "STANDARD",
+      "re": true,
+      "checks": [
+        {
+          "name": "urgent",
+          "label": "URGENT"
+        },
+        {
+          "name": "reply",
+          "label": "PLEASE REPLY"
+        },
+        {
+          "name": "review",
+          "label": "FOR REVIEW"
+        },
+        {
+          "name": "no-reply",
+          "label": "NO REPLY NEEDED"
+        }
+      ]
+    },
+    {
+      "id": "banner",
+      "label": "BANNER",
+      "re": true,
+      "checks": [
+        {
+          "name": "urgent",
+          "label": "URGENT"
+        },
+        {
+          "name": "reply",
+          "label": "PLEASE REPLY"
+        },
+        {
+          "name": "review",
+          "label": "FOR REVIEW"
+        },
+        {
+          "name": "comment",
+          "label": "PLEASE COMMENT"
+        }
+      ]
+    },
+    {
+      "id": "urgent",
+      "label": "URGENT",
+      "re": true,
+      "checks": [
+        {
+          "name": "reply",
+          "label": "REPLY REQUESTED"
+        }
+      ]
+    },
+    {
+      "id": "light",
+      "label": "LIGHT",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "addressed",
+      "label": "ADDRESSED",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "count",
+      "label": "PAGE COUNT",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "inverse",
+      "label": "INVERSE",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "attention",
+      "label": "ATTENTION",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "poster",
+      "label": "POSTER",
+      "re": true,
+      "checks": []
+    },
+    {
+      "id": "stamp",
+      "label": "STAMP",
+      "re": true,
+      "checks": [
+        {
+          "name": "keep",
+          "label": "READ AND KEEP"
+        },
+        {
+          "name": "reply",
+          "label": "READ AND REPLY"
+        },
+        {
+          "name": "pass-on",
+          "label": "READ AND PASS ON"
+        },
+        {
+          "name": "shred",
+          "label": "READ AND SHRED"
+        }
+      ]
+    },
+    {
+      "id": "routing",
+      "label": "ROUTING SLIP",
+      "re": false,
+      "checks": []
+    },
+    {
+      "id": "phone",
+      "label": "WHILE YOU WERE OUT",
+      "re": false,
+      "checks": [
+        {
+          "name": "faxed",
+          "label": "FAXED"
+        },
+        {
+          "name": "reply",
+          "label": "PLEASE FAX BACK"
+        },
+        {
+          "name": "again",
+          "label": "WILL FAX AGAIN"
+        },
+        {
+          "name": "urgent",
+          "label": "URGENT"
+        }
+      ]
+    },
+    {
+      "id": "gift",
+      "label": "GIFT TAG",
+      "re": true,
+      "checks": [
+        {
+          "name": "wait",
+          "label": "DO NOT OPEN UNTIL 25 DEC"
+        },
+        {
+          "name": "care",
+          "label": "HANDLE WITH CARE"
+        },
+        {
+          "name": "reply",
+          "label": "PLEASE FAX BACK"
+        }
+      ]
+    }
+  ],
+  "templates": [
+    "addressed",
+    "attention",
+    "banner",
+    "count",
+    "gift",
+    "inverse",
+    "light",
+    "phone",
+    "poster",
+    "routing",
+    "stamp",
+    "standard",
+    "urgent"
+  ],
+  "files": {
+    "forms/addressed.css": "sha256-392cc595f39d86d08bf322ac2274b064fa8614c51427b948797b8cee1f11828c",
+    "forms/attention.css": "sha256-cc8e2e7b445317a98366e0a0366c235fcb43e4b8417537c430836bd5abd75877",
+    "forms/banner.css": "sha256-54746589a36f14467181bf163103f833ce947fadf29574cee11ff588d684d89d",
+    "forms/count.css": "sha256-757ce424ebce4ab79774f70a6506ead11ddef0dddd36fb94715f533b11e6ee7a",
+    "forms/gift.css": "sha256-e813df71e06a9b846cc15c28e6521635e1a60c23f1cc3abce4dd0ed3d63e7df5",
+    "forms/inverse.css": "sha256-7eabb12c0bbf0560dfc20fc3e3e3034a0ca5c82445d073de1295843d97d2bb8c",
+    "forms/light.css": "sha256-70cab12e6b2b173526d14ca916a379b1ad6092533ab77f68914ade37a86b2651",
+    "forms/phone.css": "sha256-1d27b9637de40520b0150fe74e023794ea2651b6717b41a6207e8ffa0d9b3978",
+    "forms/poster.css": "sha256-d2c8491e82284c71bce11959fb798fe72e3e29245d92932fa88c94215cb39b32",
+    "forms/routing.css": "sha256-a7aaeeb51e02a4a73895f265e3994acad9d4305e69e6a860500f978aea2c11bf",
+    "forms/stamp.css": "sha256-e750a8924953b5640f3931f572e253e320fa446633790503368afa7f508d9b74",
+    "forms/standard.css": "sha256-ce87bda451b8a6406ef1e5f5d87aa75db6a5a46ad58557fe058d5d8d5a7fc28e",
+    "forms/urgent.css": "sha256-80138f4b64ceb8b08555618becb70ad7420be2b2748ae20b23ab97996860aa95",
+    "render/base.css": "sha256-d2c34b0efc603bb784738ffdcb22b59ac6f74ced935adade488455eae18b1cb7",
+    "render/bundle.js": "sha256-2fcc112c5838c8fb276c0879851596abe472248e900fce1db1f4fe7c26e7c506",
+    "render/dither.js": "sha256-4a86a0f51ca20798ebf03f8120ea9793ff0f8b0aa917544a0b251436c98d862a",
+    "render/index.html": "sha256-32c15577b3e28696cf32b73cacb53e168682ab34c65c5e5f69446bb6b5b63a98",
+    "render/qrcodegen.js": "sha256-e1b326d2690ee69ad127137771b4c932811a06a8a4e8598ab5f90d70e33c7680",
+    "render/render.js": "sha256-09712a0d164a9b5f4aa780565a3d6b5ba866d84e41566a188b5fb0922379dee3",
+    "render/samples.js": "sha256-4d29e618eb6ab7174678824a21b38a46a73cff95b70ca4a22b01dc198b40f0f2"
+  }
+}

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -44,30 +45,30 @@ class ContactsFilterTest {
 
 /** The same cases as ios/FacsimileTests. Numbers are 555 numbers. */
 class PayloadTest {
-    @Test fun formsInBoardOrder() {
-        assertEquals(
-            listOf("none", "standard", "banner", "urgent", "light", "addressed", "count",
-                "inverse", "attention", "poster", "stamp", "routing", "phone", "gift"),
-            FaxForm.entries.map { it.raw },
-        )
-        assertEquals(
-            listOf("NONE", "STANDARD", "BANNER", "URGENT", "LIGHT", "ADDRESSED", "PAGE COUNT",
-                "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT", "GIFT TAG"),
-            FaxForm.entries.map { it.label },
-        )
+    @Before fun useBundledManifest() = BundledManifest.use()
+
+    /** The pickers offer no form, then the bundled manifest's forms in its order (forms.json's), with its labels. */
+    @Test fun formsInManifestOrder() {
+        val manifest = BundledManifest.manifest
+        assertEquals(RendererPackage.SUPPORTED_API, manifest.api)
+        assertEquals(listOf("none") + manifest.forms.map { it.id }, FaxForm.all.map { it.id })
+        assertEquals(listOf("NONE") + manifest.forms.map { it.label }, FaxForm.all.map { it.label })
         assertEquals(null, FaxForm.NONE.dataForm)
-        assertEquals(FaxForm.PHONE, FaxForm.of("phone"))
+        assertEquals("phone", FaxForm.of("phone")?.id)
+        assertEquals(null, FaxForm.of("telegram"))
+        assertEquals(FaxForm("gift", "GIFT"), FaxForm.form("gift"))
+        for (form in manifest.forms) assertTrue(form.id, form.id in manifest.templates)
     }
 
     @Test fun everyFormNamesItsSheet() {
-        for (form in FaxForm.entries.filter { it != FaxForm.NONE }) {
+        for (form in FaxForm.all.filter { it != FaxForm.NONE }) {
             val html = Payload.html(form, "Re", "Hi", 0)
-            assertTrue(form.raw, html.startsWith("<article data-form=\"${form.raw}\">"))
+            assertTrue(form.id, html.startsWith("<article data-form=\"${form.id}\">"))
         }
     }
 
     @Test fun escapesText() {
-        val html = Payload.html(FaxForm.STAMP, "Fish & <chips>", "\"Hi\" it's\n<b>me</b>", 0)
+        val html = Payload.html(FaxForm.form("stamp"), "Fish & <chips>", "\"Hi\" it's\n<b>me</b>", 0)
         assertTrue(html.contains("<article data-form=\"stamp\">"))
         assertTrue(html.contains("<h1>Fish &amp; &lt;chips&gt;</h1>"))
         assertTrue(html.contains("<p>&quot;Hi&quot; it&#39;s<br>&lt;b&gt;me&lt;/b&gt;</p>"))
@@ -108,7 +109,7 @@ class PayloadTest {
 
     @Test fun urlGoesInAsText() {
         val message = Payload.message("Look", "https://example.com/?a=1&b=2")
-        val html = Payload.html(FaxForm.STANDARD, null, message, 0)
+        val html = Payload.html(FaxForm.form("standard"), null, message, 0)
         assertTrue(html.contains("<p>https://example.com/?a=1&amp;b=2</p>"))
         assertFalse(html.contains("href"))
     }

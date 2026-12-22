@@ -16,7 +16,7 @@ enum SheetFont {
     /// Roboto Flex Compact once. False when any is missing; the fields then use the
     /// system's faces.
     static let registered: Bool = {
-        guard let folder = FaxRenderer.publicFolder?.appendingPathComponent("fonts") else { return false }
+        guard let folder = RendererPackage.bundledFolder?.appendingPathComponent("fonts") else { return false }
         var all = true
         for name in ["RobotoMono", "RobotoFlex", "IntegerRobotoFlex-VF", "IntegerRobotoFlexCompact-VF"] {
             let url = folder.appendingPathComponent("\(name).woff2") as CFURL

@@ -1,6 +1,8 @@
 package com.artifact.facsimile
 
 import android.content.Intent
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -205,6 +207,9 @@ class MainActivity : ComponentActivity() {
         machine.reload()
         machine.startPolling()
         machine.setActive(true)
+        // At launch and on each return: a new renderer package, if a deploy made one.
+        val server = machine.config.value?.server
+        lifecycleScope.launch { RendererPackage.check(this@MainActivity, server, "foreground") }
         // A fax that did not print is printed now if the printer is there.
         val printer = Printer.get(this)
         printer.connectIfWaiting()

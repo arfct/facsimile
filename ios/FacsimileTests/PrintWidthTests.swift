@@ -20,7 +20,7 @@ struct PrintWidthTests {
     /// a heading, a message line, the `standard` form's bands and checks
     /// (with REPLY, the sender's link as a QR code) unless `form` is none,
     /// and with `photo`, the test photo in halftone.
-    private func source(id: String, photo: Bool, form: FaxForm = .standard) throws -> FaxSource {
+    private func source(id: String, photo: Bool, form: FaxForm = .form("standard")) throws -> FaxSource {
         var photos: [FaxSource.Photo] = []
         var styles: [PhotoStyle] = []
         if photo {

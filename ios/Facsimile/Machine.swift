@@ -353,7 +353,15 @@ final class Machine {
             // Kept with the fax, so a wider printer draws it again at its own width.
             let source = FaxSource(transmission: raw, photos: kept)
             let photos = source.dataURLs
-            let result = try await FaxRenderer.shared.render(transmission: raw, photos: photos, dots: config?.width ?? 384)
+            // A form the active package does not draw: one manifest check,
+            // inside the render's 20 seconds, before it draws plain.
+            let started = ContinuousClock.now
+            let server = config?.server
+            await RendererUpdates.prepare(forHTML: raw["html"] as? String) {
+                await RendererUpdates.check(server: server, reason: "unknown form")
+            }
+            let left = Duration.seconds(20) - (ContinuousClock.now - started)
+            let result = try await FaxRenderer.shared.render(transmission: raw, photos: photos, dots: config?.width ?? 384, timeout: left)
             let saved = try store.saveFax(
                 id: tid, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
                 ref: transmission.ref, from: transmission.from, date: transmission.date, source: source)

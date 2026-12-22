@@ -1,21 +1,44 @@
 #!/usr/bin/env node
-// Builds public/render/bundle.js from src/allow.json and public/forms/*.html.
+// Builds public/render/bundle.js from src/allow.json and public/forms/*.html,
+// and public/render/manifest.json, the renderer package's manifest.
 //
 // The renderer has to work from a file:// URL inside a WKWebView, where it
 // cannot fetch() the form templates. So the templates are copied into one
 // classic script that the page loads with <script src>. Run `npm run forms`
-// after editing a form; `--check` fails if bundle.js is out of date or if a
-// form's stylesheet is not linked from render/index.html.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+// after editing a form or public/forms/forms.json.
+//
+// The manifest (docs/plans/2026-12-21-server-cover-sheets.md) lists the forms
+// the pickers offer, in the order of forms.json, every form the package can
+// draw, and the sha256 of every file the page loads. The apps download a
+// package by it. It is written twice, with the same content:
+// render/manifest.json and render/api/<api>/manifest.json, the path an app
+// asks for.
+//
+// `--check` fails if bundle.js or a manifest is out of date, if a form's
+// stylesheet is not linked from render/index.html, if a template is missing
+// from forms.json or forms.json lists a form with no template, or if a
+// package file names a font the font library (public/fonts) lacks.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The native contract's version, as window.facsimile.version in render.js.
+// It goes up only when a package would break what the apps call (plan,
+// point 7); see render/README.md, "The package", for what to keep then.
+const API = 1;
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const formsDir = join(root, "public/forms");
-const out = join(root, "public/render/bundle.js");
-const index = join(root, "public/render/index.html");
+const publicDir = join(root, "public");
+const formsDir = join(publicDir, "forms");
+const fontsDir = join(publicDir, "fonts");
+const out = join(publicDir, "render/bundle.js");
+const index = join(publicDir, "render/index.html");
+const manifestPaths = ["render/manifest.json", `render/api/${API}/manifest.json`];
 
 const allow = JSON.parse(readFileSync(join(root, "src/allow.json"), "utf8"));
+const namePattern = new RegExp(allow.namePattern ?? "^[a-z0-9][a-z0-9-]{0,31}$");
+const indexText = readFileSync(index, "utf8");
 const forms = {};
 const problems = [];
 for (const file of readdirSync(formsDir).sort()) {
@@ -29,7 +52,7 @@ for (const file of readdirSync(formsDir).sort()) {
   }
   forms[name] = m[1].replace(/\n\s*/g, "\n").trim();
   const css = `../forms/${name}.css`;
-  if (!name.startsWith("_") && !readFileSync(index, "utf8").includes(`href="${css}"`)) {
+  if (!name.startsWith("_") && !indexText.includes(`href="${css}"`)) {
     problems.push(`render/index.html does not link ${css}`);
   }
 }
@@ -39,20 +62,129 @@ const body =
   "// Do not edit; run `npm run forms`.\n" +
   `window.facsimileBundle = ${JSON.stringify({ allow, forms }, null, 1)};\n`;
 
+// --- The manifest ---
+
+/** A template's check boxes, in printed order, and whether it prints an RE line. */
+function readTemplate(template) {
+  const checks = [];
+  for (const m of template.matchAll(/<(\w+)[^>]*\sdata-check="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)) {
+    const label = m[3]
+      .replace(/<[^>]*>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    checks.push({ name: m[2], label });
+  }
+  return { re: template.includes('data-slot="re"'), checks };
+}
+
+const list = JSON.parse(readFileSync(join(formsDir, "forms.json"), "utf8"));
+const templates = Object.keys(forms).filter((n) => !n.startsWith("_"));
+const listed = new Set();
+const offered = [];
+for (const entry of list.forms ?? []) {
+  const { id, label } = entry;
+  if (typeof id !== "string" || !namePattern.test(id)) {
+    problems.push(`forms.json: ${JSON.stringify(id)} is not a form id (${namePattern})`);
+    continue;
+  }
+  if (listed.has(id)) problems.push(`forms.json lists ${id} twice`);
+  listed.add(id);
+  if (typeof label !== "string" || !label.trim()) problems.push(`forms.json: ${id} has no label`);
+  if (!(id in forms)) {
+    problems.push(`forms.json lists ${id}, which has no template (forms/${id}.html)`);
+    continue;
+  }
+  if (entry.offered === false) continue;
+  offered.push({ id, label, ...readTemplate(forms[id]) });
+}
+for (const name of templates) {
+  if (!listed.has(name)) problems.push(`forms/${name}.html is not in forms/forms.json`);
+}
+
+// Every file the page loads, from the page's own links: the page, its
+// scripts and stylesheets. Fonts are not in the package: the apps ship the
+// font library and copy it beside the package (plan, "Decided").
+const loaded = ["render/index.html"];
+for (const m of indexText.matchAll(/\s(?:href|src)="([^"#:]+)"/g)) {
+  loaded.push(posix.normalize(posix.join("render", m[1])));
+}
+
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+const files = {};
+for (const path of [...new Set(loaded)].sort()) {
+  if (path.startsWith("fonts/")) continue;
+  if (path === "render/bundle.js") {
+    files[path] = `sha256-${sha256(body)}`;
+  } else if (existsSync(join(publicDir, path))) {
+    files[path] = `sha256-${sha256(readFileSync(join(publicDir, path)))}`;
+  } else {
+    problems.push(`render/index.html loads ${path}, which is missing`);
+  }
+}
+
+// Fonts: every font file a package file names must be in the library, and
+// every family a stylesheet names must be declared by an @font-face.
+const library = new Set(readdirSync(fontsDir));
+const declared = new Set();
+const named = [];
+const generic = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|inherit|initial|unset)$/;
+for (const path of Object.keys(files)) {
+  const text = path === "render/bundle.js" ? body : readFileSync(join(publicDir, path), "utf8");
+  for (const m of text.matchAll(/["'(]((?:\.\.\/)+fonts\/[^"')]+)["')]/g)) {
+    const font = posix.basename(m[1]);
+    if (!library.has(font))
+      problems.push(`${path} names the font ${font}, which is not in the font library (public/fonts)`);
+  }
+  if (!path.endsWith(".css")) continue;
+  for (const m of text.matchAll(/@font-face\s*{[^}]*font-family:\s*["']([^"']+)["']/g)) declared.add(m[1]);
+  // A family named where a font is chosen: font-family, or a custom property
+  // holding a font stack (one that ends in a generic family).
+  const rules = text.replace(/@font-face\s*{[^}]*}/g, "");
+  for (const m of rules.matchAll(/(?:^|[;{\s])(font-family|--[\w-]+)\s*:\s*([^;}]+)/g)) {
+    if (m[1].startsWith("--") && !/(serif|monospace|cursive|fantasy|system-ui)\s*$/.test(m[2].trim())) continue;
+    for (const part of m[2].split(",")) {
+      const family = part.trim();
+      if (!family || family.startsWith("var(") || generic.test(family)) continue;
+      named.push([path, family.replace(/^["']|["']$/g, "")]);
+    }
+  }
+}
+for (const [path, family] of named) {
+  if (!declared.has(family))
+    problems.push(`${path} names the font family "${family}", which no @font-face in the package declares`);
+}
+
+// The version hashes everything else in the manifest, so a change to the
+// files or to the forms offered makes a new version.
+const content = { api: API, root: "/", forms: offered, templates, files };
+const version = sha256(JSON.stringify(content)).slice(0, 12);
+const manifest = `${JSON.stringify({ version, ...content }, null, 2)}\n`;
+
 if (process.argv.includes("--check")) {
   let current = "";
   try {
     current = readFileSync(out, "utf8");
   } catch {}
   if (current !== body) problems.push("public/render/bundle.js is out of date: run npm run forms");
+  for (const path of manifestPaths) {
+    let text = "";
+    try {
+      text = readFileSync(join(publicDir, path), "utf8");
+    } catch {}
+    if (text !== manifest) problems.push(`public/${path} is out of date: run npm run forms`);
+  }
   if (problems.length) {
     for (const p of problems) console.error(p);
     process.exit(1);
   }
-  console.log(`forms bundle is current (${Object.keys(forms).join(", ")})`);
+  console.log(`forms bundle and manifest ${version} are current (${offered.map((f) => f.id).join(", ")})`);
 } else {
   writeFileSync(out, body);
+  for (const path of manifestPaths) {
+    mkdirSync(dirname(join(publicDir, path)), { recursive: true });
+    writeFileSync(join(publicDir, path), manifest);
+  }
   for (const p of problems) console.error(p);
-  console.log(`wrote ${out} (${Object.keys(forms).join(", ")})`);
+  console.log(`wrote ${out} and manifest ${version} (${offered.map((f) => f.id).join(", ")})`);
   if (problems.length) process.exit(1);
 }

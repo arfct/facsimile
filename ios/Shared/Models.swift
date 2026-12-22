@@ -151,64 +151,45 @@ struct SavedFax: Codable, Sendable, Identifiable, Equatable {
     var file: String
 }
 
-/// The cover sheets the compose sheet offers, in the board's order
-/// (docs/design/cover-sheets.md). The raw value is `data-form`; a form the
-/// renderer does not know yet falls back to the plain sheet.
-enum FaxForm: String, CaseIterable, Sendable, Identifiable {
-    case none
-    case standard
-    case banner
-    case urgent
-    case light
-    case addressed
-    case count
-    case inverse
-    case attention
-    case poster
-    case stamp
-    case routing
-    case phone
-    case gift
+/// A cover sheet the compose sheet offers, named by its id, the payload's
+/// `data-form` (`standard`, `banner`, `gift`). The list and its order come
+/// from the renderer package's manifest (`RendererManifest`), never from the
+/// board's numbers; code names a form by id, never by position. A form the
+/// receiver's renderer does not know draws as the plain sheet.
+struct FaxForm: Sendable, Identifiable, Hashable {
+    /// The `data-form` value; "none" for the sheet with no form.
+    var id: String
+    /// The picker's name for the form, from `forms.json`.
+    var label: String
+    /// The form's check boxes, in the order its template prints them. They go
+    /// in the payload's `data-checks`.
+    var checks: [String] = []
+    /// False for a form whose template has no RE line: an RE is not printed.
+    var printsRE: Bool = true
 
-    var id: String { rawValue }
+    /// The payload with no `data-form`, drawn on the plain sheet. Always first
+    /// in the pickers, and in no manifest.
+    static let none = FaxForm(id: "none", label: "NONE")
 
     /// The value for `data-form`, or nil for a sheet with no form.
-    var dataForm: String? { self == .none ? nil : rawValue }
+    var dataForm: String? { id == Self.none.id ? nil : id }
 
-    /// The form's check boxes, in the order its template prints them
-    /// (`server/public/render/README.md`, "Forms"). They go in the payload's
-    /// `data-checks`.
-    var checks: [String] {
-        switch self {
-        case .standard: ["urgent", "reply", "review", "no-reply"]
-        case .banner: ["urgent", "reply", "review", "comment"]
-        case .urgent: ["reply"]
-        case .stamp: ["keep", "reply", "pass-on", "shred"]
-        case .phone: ["faxed", "reply", "again", "urgent"]
-        case .gift: ["wait", "care", "reply"]
-        default: []
-        }
+    /// The same form whatever its label: a form is its id.
+    static func == (a: FaxForm, b: FaxForm) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    /// The forms the pickers offer: `none`, then the active package's forms in
+    /// its manifest's order.
+    static var all: [FaxForm] { [.none] + (RendererPackage.activeManifest?.faxForms ?? []) }
+
+    /// The offered form with this id, or nil.
+    static func named(_ id: String?, in forms: [FaxForm] = all) -> FaxForm? {
+        forms.first { $0.id == id }
     }
 
-    /// False for a form whose template has no RE line: an RE is not printed.
-    var printsRE: Bool { self != .phone && self != .routing }
-
-    var label: String {
-        switch self {
-        case .none: "NONE"
-        case .standard: "STANDARD"
-        case .banner: "BANNER"
-        case .urgent: "URGENT"
-        case .light: "LIGHT"
-        case .addressed: "ADDRESSED"
-        case .count: "PAGE COUNT"
-        case .inverse: "INVERSE"
-        case .attention: "ATTENTION"
-        case .poster: "POSTER"
-        case .stamp: "STAMP"
-        case .routing: "ROUTING SLIP"
-        case .phone: "WHILE YOU WERE OUT"
-        case .gift: "GIFT TAG"
-        }
+    /// The form with this id: the offered one, or one with no checks for an
+    /// id the active manifest does not offer.
+    static func form(_ id: String) -> FaxForm {
+        id == none.id ? .none : named(id) ?? FaxForm(id: id, label: id.uppercased())
     }
 }

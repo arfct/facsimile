@@ -236,52 +236,42 @@ data class SavedFax(
 }
 
 /**
- * The cover sheets the compose sheet offers, in the board's order
- * (docs/design/cover-sheets.md), as ios/Shared/Models.swift. [dataForm] is the
- * `data-form` value; a form the renderer does not know yet falls back to the
- * plain sheet.
+ * A cover sheet the compose sheet offers, named by its [id], the payload's
+ * `data-form` (`standard`, `banner`, `gift`), as ios/Shared/Models.swift. The
+ * list and its order come from the renderer package's manifest
+ * ([RendererPackage]), never from the board's numbers; code names a form by
+ * id, never by position. A form the receiver's renderer does not know draws
+ * as the plain sheet. Two forms are equal when their ids are.
  */
-enum class FaxForm(val dataForm: String?, val label: String) {
-    NONE(null, "NONE"),
-    STANDARD("standard", "STANDARD"),
-    BANNER("banner", "BANNER"),
-    URGENT("urgent", "URGENT"),
-    LIGHT("light", "LIGHT"),
-    ADDRESSED("addressed", "ADDRESSED"),
-    COUNT("count", "PAGE COUNT"),
-    INVERSE("inverse", "INVERSE"),
-    ATTENTION("attention", "ATTENTION"),
-    POSTER("poster", "POSTER"),
-    STAMP("stamp", "STAMP"),
-    ROUTING("routing", "ROUTING SLIP"),
-    PHONE("phone", "WHILE YOU WERE OUT"),
-    GIFT("gift", "GIFT TAG"),
-    ;
-
-    /**
-     * The form's check boxes, in the order its template prints them
-     * (server/public/render/README.md, "Forms"). They go in the payload's
-     * `data-checks`.
-     */
-    val checks: List<String>
-        get() = when (this) {
-            STANDARD -> listOf("urgent", "reply", "review", "no-reply")
-            BANNER -> listOf("urgent", "reply", "review", "comment")
-            URGENT -> listOf("reply")
-            STAMP -> listOf("keep", "reply", "pass-on", "shred")
-            PHONE -> listOf("faxed", "reply", "again", "urgent")
-            GIFT -> listOf("wait", "care", "reply")
-            else -> emptyList()
-        }
-
+class FaxForm(
+    val id: String,
+    val label: String,
+    /** The form's check boxes, in the order its template prints them. They go in the payload's `data-checks`. */
+    val checks: List<String> = emptyList(),
     /** False for a form whose template has no RE line: an RE is not printed. */
-    val printsRe: Boolean get() = this != PHONE && this != ROUTING
+    val printsRe: Boolean = true,
+) {
+    /** The `data-form` value, or null for the sheet with no form. */
+    val dataForm: String? get() = if (id == NONE_ID) null else id
 
-    /** The raw value, as iOS's `FaxForm.rawValue`. */
-    val raw: String get() = dataForm ?: "none"
+    override fun equals(other: Any?): Boolean = other is FaxForm && other.id == id
+    override fun hashCode(): Int = id.hashCode()
+    override fun toString(): String = id
 
     companion object {
-        fun of(raw: String?): FaxForm? = entries.firstOrNull { it.raw == raw }
+        private const val NONE_ID = "none"
+
+        /** The payload with no `data-form`, drawn on the plain sheet; always first in the pickers. */
+        val NONE = FaxForm(NONE_ID, "NONE")
+
+        /** The forms the pickers offer: [NONE], then the active package's forms in its manifest's order. */
+        val all: List<FaxForm> get() = listOf(NONE) + (RendererPackage.activeManifest?.faxForms ?: emptyList())
+
+        /** The offered form with this id, or null. */
+        fun of(id: String?): FaxForm? = all.firstOrNull { it.id == id }
+
+        /** The form with this id: the offered one, or one with no checks for an id the active manifest does not offer. */
+        fun form(id: String): FaxForm = if (id == NONE_ID) NONE else of(id) ?: FaxForm(id, id.uppercase())
     }
 }
 
