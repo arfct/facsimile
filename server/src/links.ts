@@ -163,7 +163,7 @@ export function personPage(name: string): Response {
     kicker: "Fax",
     h1: who,
     body: `<p>This link adds ${name ? who : "a person"} to Facsimile, an app that sends faxes from one phone to another. The fax prints down their screen on a strip of receipt paper.</p>
-<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is not on the App Store or Google Play yet; it is being tested before release.</p>`,
+<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is for iOS on <a href="https://testflight.apple.com/join/mpBa86KZ">TestFlight</a> and Android on <a href="https://play.google.com/apps/testing/com.artifact.facsimile">Play Store testing</a>.</p>`,
   });
 }
 

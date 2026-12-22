@@ -396,50 +396,22 @@ main > section:nth-of-type(4n + 1)::after {
   font-weight: 700;
 }
 
-.boxes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  max-width: 34em;
-  margin: 14px 0 22px;
-  padding: 0;
-  list-style: none;
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.boxes li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.boxes li::before {
-  content: "";
-  width: 15px;
-  height: 15px;
-  border: 2px solid var(--ink);
-  transform: rotate(-2deg);
-}
-
-.boxes li.x::before {
-  background:
-    linear-gradient(45deg, transparent 42%, var(--ink) 42% 58%, transparent 58%),
-    linear-gradient(-45deg, transparent 42%, var(--ink) 42% 58%, transparent 58%);
+/* Where a platform's build is hosted, second to the platform itself. */
+.cover .host {
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 .cta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 26px;
-  margin: 0;
+  margin: 22px 0 0;
 }
 
-/* The beta buttons: a solid block of ink to press, and a dashed outline for
-   the one that is not open yet. */
-.beta {
+/* The platform buttons: a solid block of ink to press, with the platform's
+   name large and its host small below. */
+.platforms {
   display: flex;
   flex-wrap: wrap;
   gap: 14px 18px;
@@ -474,16 +446,6 @@ main > section:nth-of-type(4n + 1)::after {
 a.button:hover {
   background: var(--paper);
   color: var(--ink);
-}
-
-.button.off {
-  border-style: dashed;
-  border-width: 2px;
-  padding: 14px 23px 13px;
-  background: none;
-  color: var(--ink);
-  font-weight: 400;
-  cursor: not-allowed;
 }
 
 /* Figures: a capture taped to the page, with a dot screen for its shadow. */
