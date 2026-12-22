@@ -58,7 +58,7 @@ import org.json.JSONObject
  *     sent_fixtures=1      keep three made-up sent faxes, as Sender keeps them,
  *                          with each status (no server)
  *     roll=sent            open the roll on SENT
- *     form=stamp           open the FAX sheet on that form (a FaxForm raw value)
+ *     form=stamp           open the FAX sheet on that form (a form id)
  *     re=… message=…       fill the FAX sheet's RE and MESSAGE
  *     to=NUMBER to_name=…  open the FAX sheet to that recipient
  *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
@@ -350,12 +350,12 @@ object DebugHooks {
             Triple(
                 SentFax("sent-fixture-1", "FX-000101", now - 7_200_000, from, 0,
                     listOf(SentRecipient("+14155550188", "Dan", DeliveryStatus.PRINTED, viewedAt = now - 7_000_000, printedAt = now - 6_900_000))),
-                Payload.html(FaxForm.STANDARD, "Lunch", "Noon at the usual place.\nBring the map.", 0), emptyList(),
+                Payload.html(FaxForm.form("standard"), "Lunch", "Noon at the usual place.\nBring the map.", 0), emptyList(),
             ),
             Triple(
                 SentFax("sent-fixture-2", "FX-000102", now - 1_800_000, from, jpeg.size,
                     listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Studio", DeliveryStatus.OK))),
-                Payload.html(FaxForm.STAMP, "Bars", "Nine bars of black.", jpeg.size), jpeg,
+                Payload.html(FaxForm.form("stamp"), "Bars", "Nine bars of black.", jpeg.size), jpeg,
             ),
             Triple(
                 SentFax("sent-fixture-3", "FX-000103", now - 60_000, from, 0,
@@ -446,7 +446,7 @@ object DebugHooks {
             for (i in 0 until 9) drawRect(40f + i * 95, 60f + i * 50, 100f + i * 95, 540f, paint)
         }
         try {
-            val sent = Sender(machine.config.value, machine.sentStore).send(listOf(number), FaxForm.STAMP, "TEST", "A TEST FROM THE ANDROID MACHINE.", listOf(image))
+            val sent = Sender(machine.config.value, machine.sentStore).send(listOf(number), FaxForm.form("stamp"), "TEST", "A TEST FROM THE ANDROID MACHINE.", listOf(image))
             machine.remember(Recipient(null, number))
             machine.reloadSent()
             logInfo(Tag.DEBUG, "send_test sent ref ${sent.ref}, recipients ${sent.recipients.map { it.status }}")

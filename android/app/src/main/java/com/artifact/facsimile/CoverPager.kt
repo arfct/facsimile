@@ -171,13 +171,7 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     /** Asks for [current] and its neighbours to be drawn from [input]. */
     fun show(current: FaxForm, input: CoverInput) {
-        val all = FaxForm.entries
-        val i = current.ordinal
-        val order = mutableListOf(current)
-        for (d in 1..REACH) {
-            if (i + d < all.size) order += all[i + d]
-            if (i - d >= 0) order += all[i - d]
-        }
+        val order = near(current)
         wanted = order
         this.input = input
         for (f in sheets.keys.toList()) if (f !in order) { sheets.remove(f); drawnFrom.remove(f) }
@@ -219,7 +213,7 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logError(Tag.SHARE, "Preview of ${form.raw} failed: ${e.message}")
+            logError(Tag.SHARE, "Preview of ${form.id} failed: ${e.message}")
             drawnFrom[form] = input
             failed[form] = true
         }
@@ -228,6 +222,17 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
     companion object {
         /** How many pages either side of the one shown are drawn ahead. */
         const val REACH = 1
+
+        /** The forms within reach of [current] in [all], [current] first. */
+        fun near(current: FaxForm, all: List<FaxForm> = FaxForm.all): List<FaxForm> {
+            val i = all.indexOf(current).coerceAtLeast(0)
+            val order = mutableListOf(current)
+            for (d in 1..REACH) {
+                if (i + d < all.size) order += all[i + d]
+                if (i - d >= 0) order += all[i - d]
+            }
+            return order.distinct()
+        }
     }
 }
 
@@ -268,23 +273,26 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val previews = remember(dots) { CoverPreviews(context.applicationContext, scope, dots) }
-    val pager = rememberPagerState(initialPage = form.ordinal) { FaxForm.entries.size }
+    // The pages, in picker order, read once from the active manifest.
+    val forms = remember { FaxForm.all }
+    val pager = rememberPagerState(initialPage = forms.indexOf(form).coerceAtLeast(0)) { forms.size }
     val latestInput by rememberUpdatedState(input)
 
     // The page shown is the form; a page change draws it (and its neighbours) at once.
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage }.collect { page ->
-            val f = FaxForm.entries[page]
+            val f = forms[page]
             onForm(f)
             previews.show(f, latestInput)
         }
     }
     // A new recipient or a ticked box draws the forms again.
     LaunchedEffect(input) {
-        previews.show(FaxForm.entries[pager.currentPage], input)
+        previews.show(forms[pager.currentPage], input)
     }
     LaunchedEffect(form) {
-        if (pager.currentPage != form.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(form.ordinal)
+        val page = forms.indexOf(form)
+        if (page >= 0 && pager.currentPage != page && !pager.isScrollInProgress) pager.animateScrollToPage(page)
     }
     if (BuildConfig.DEBUG) {
         LaunchedEffect(Unit) {
@@ -298,10 +306,10 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
         state = pager,
         beyondViewportPageCount = 0,
         verticalAlignment = Alignment.Top,
-        key = { FaxForm.entries[it].raw },
+        key = { forms[it].id },
         modifier = modifier.fillMaxWidth(),
     ) { page ->
-        val f = FaxForm.entries[page]
+        val f = forms[page]
         val drawn = previews.sheets[f]
         Box(Modifier.fillMaxSize().semantics { contentDescription = "FORM ${f.label}" }) {
             when {

@@ -108,7 +108,7 @@ final class Composer {
         // and FACSIMILE_MESSAGE fill those fields; FACSIMILE_TO (a number)
         // and FACSIMILE_TO_NAME pick the recipient, for screenshots.
         let env = ProcessInfo.processInfo.environment
-        if let form = env["FACSIMILE_FORM"].flatMap(FaxForm.init(rawValue:)) { self.form = form }
+        if let form = env["FACSIMILE_FORM"].flatMap({ FaxForm.named($0) }) { self.form = form }
         if let to = env["FACSIMILE_TO"] { self.recipient = Recipient(name: env["FACSIMILE_TO_NAME"], number: to) }
         if let re = env["FACSIMILE_RE"] { self.re = re }
         if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }

@@ -201,6 +201,8 @@ fun ComposeSheet(
     // A debug build opens on the form, RE and message of the launch extras (DebugHooks.Compose).
     val debug = if (BuildConfig.DEBUG) DebugHooks.Compose else null
     var form by remember { mutableStateOf(debug?.form ?: FaxForm.NONE) }
+    // The forms in picker order, read once from the active manifest.
+    val forms = remember { FaxForm.all }
     var re by remember { mutableStateOf(debug?.re.orEmpty()) }
     var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
     // The check boxes ticked, by name. A form sends only the ones it has.
@@ -483,12 +485,12 @@ fun ComposeSheet(
             Spacer(Modifier.weight(1f))
             if (!isSelf) {
                 Text(
-                    "${form.label} ${form.ordinal + 1}/${FaxForm.entries.size}",
+                    "${form.label} ${forms.indexOf(form) + 1}/${forms.size}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 16.dp).semantics {
-                        contentDescription = "FORM ${form.label}, PAGE ${form.ordinal + 1} OF ${FaxForm.entries.size}"
+                        contentDescription = "FORM ${form.label}, PAGE ${forms.indexOf(form) + 1} OF ${forms.size}"
                     },
                 )
             }

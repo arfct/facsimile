@@ -182,7 +182,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_NET_FOUND=host:port` | Run ADD MACHINE's network search on that host only |
 | `FACSIMILE_FOUND=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service |
 | `FACSIMILE_DEFAULT=screen\|name` | Make ON SCREEN or the saved printer of that name the default machine, which sets the FAX sheet's preview width (with `FACSIMILE_FAKE_PRINTERS=1`, `M02 Pro` is 576 dots) |
-| `FACSIMILE_FORM=raw` | Open the FAX sheet on that cover sheet (`standard`, `stamp`, … `FaxForm`'s raw values) |
+X
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
 | `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's form pages that far towards the next page, as if held mid-swipe |

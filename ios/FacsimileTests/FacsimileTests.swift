@@ -4,7 +4,7 @@ import Testing
 
 struct PayloadTests {
     @Test func escapesText() {
-        let html = Payload.html(form: .stamp, re: "Fish & <chips>", message: "\"Hi\" it's\n<b>me</b>", photoCount: 0)
+        let html = Payload.html(form: .form("stamp"), re: "Fish & <chips>", message: "\"Hi\" it's\n<b>me</b>", photoCount: 0)
         #expect(html.contains("<article data-form=\"stamp\">"))
         #expect(html.contains("<h1>Fish &amp; &lt;chips&gt;</h1>"))
         #expect(html.contains("<p>&quot;Hi&quot; it&#39;s<br>&lt;b&gt;me&lt;/b&gt;</p>"))
@@ -42,27 +42,35 @@ struct PayloadTests {
         #expect(html.contains(images))
     }
 
-    @Test func formsInBoardOrder() {
-        #expect(FaxForm.allCases.map(\.rawValue) == [
-            "none", "standard", "banner", "urgent", "light", "addressed", "count",
-            "inverse", "attention", "poster", "stamp", "routing", "phone", "gift",
-        ])
-        #expect(FaxForm.allCases.map(\.label) == [
-            "NONE", "STANDARD", "BANNER", "URGENT", "LIGHT", "ADDRESSED", "PAGE COUNT",
-            "INVERSE", "ATTENTION", "POSTER", "STAMP", "ROUTING SLIP", "WHILE YOU WERE OUT", "GIFT TAG",
-        ])
+    /// The pickers offer no form, then the bundled manifest's forms in its
+    /// order (forms.json's), with its labels.
+    @Test func formsInManifestOrder() throws {
+        let folder = try #require(RendererPackage.bundledFolder)
+        let manifest = try #require(RendererPackage.manifest(in: folder))
+        #expect(manifest.api == RendererPackage.supportedAPI)
+        #expect(FaxForm.all.map(\.id) == ["none"] + manifest.forms.map(\.id))
+        #expect(FaxForm.all.map(\.label) == ["NONE"] + manifest.forms.map(\.label))
         #expect(FaxForm.none.dataForm == nil)
+        // Each offered form has a template in the package.
+        for form in manifest.forms { #expect(manifest.templates.contains(form.id)) }
     }
 
-    @Test(arguments: FaxForm.allCases.filter { $0 != .none })
+    @Test func formsAreTheirIds() {
+        #expect(FaxForm(id: "gift", label: "GIFT TAG") == FaxForm(id: "gift", label: "GIFT"))
+        #expect(FaxForm.form("gift").label == "GIFT TAG")
+        #expect(FaxForm.form("none") == .none)
+        #expect(FaxForm.named("telegram") == nil)
+    }
+
+    @Test(arguments: FaxForm.all.filter { $0 != .none })
     func everyFormNamesItsSheet(form: FaxForm) {
         let html = Payload.html(form: form, re: "Re", message: "Hi", photoCount: 0)
-        #expect(html.hasPrefix("<article data-form=\"\(form.rawValue)\">"))
+        #expect(html.hasPrefix("<article data-form=\"\(form.id)\">"))
     }
 
     @Test func urlGoesInAsText() {
         let message = Payload.message(text: "Look", url: URL(string: "https://example.com/?a=1&b=2"))
-        let html = Payload.html(form: .standard, re: nil, message: message, photoCount: 0)
+        let html = Payload.html(form: .form("standard"), re: nil, message: message, photoCount: 0)
         #expect(html.contains("<p>https://example.com/?a=1&amp;b=2</p>"))
         #expect(!html.contains("href"))
     }

@@ -695,8 +695,13 @@ class Machine private constructor(private val app: Context) {
     companion object {
         @Volatile private var instance: Machine? = null
 
-        fun get(context: Context): Machine = instance ?: synchronized(this) {
-            instance ?: Machine(context.applicationContext).also { instance = it }
+        fun get(context: Context): Machine {
+            // Every entry point (activities, workers, push) gets the machine
+            // first, so the renderer package is read here before any picker.
+            RendererPackage.load(context.applicationContext)
+            return instance ?: synchronized(this) {
+                instance ?: Machine(context.applicationContext).also { instance = it }
+            }
         }
 
         fun newId(): String = UUID.randomUUID().toString().lowercase()

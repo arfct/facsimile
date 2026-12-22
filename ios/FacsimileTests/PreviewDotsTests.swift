@@ -93,13 +93,13 @@ struct PreviewDotsTests {
     func pagesAndPhotosAreDrawnAtTheDots(_ dots: Int) async throws {
         let previews = CoverPreviews(dots: dots)
         let input = CoverInput(toName: "NICHOLAS", toNumber: "+141****0142", fromName: "MARGOT", fromNumber: "+151****0188")
-        previews.show(.standard, input: input)
+        previews.show(.form("standard"), input: input)
         var waited = 0
-        while previews.sheets[.standard] == nil && !previews.failed.contains(.standard) && waited < 300 {
+        while previews.sheets[.form("standard")] == nil && !previews.failed.contains(.form("standard")) && waited < 300 {
             try await Task.sleep(for: .milliseconds(100))
             waited += 1
         }
-        let sheet = try #require(previews.sheets[.standard])
+        let sheet = try #require(previews.sheets[.form("standard")])
         #expect(sheet.fields.width == Double(dots))
         let top = try #require(sheet.top?.cgImage)
         #expect(top.width == dots)
