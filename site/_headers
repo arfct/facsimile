@@ -11,6 +11,10 @@
 /render/*
   ! Content-Security-Policy
 
+# So does the fax line sound demo, from tools/fax-line.
+/fax-line/*
+  ! Content-Security-Policy
+
 # The renderer package's manifest (server/public/render/README.md, "The
 # package"). The apps revalidate it with its ETag on every check, so a deploy
 # reaches them at once.
