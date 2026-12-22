@@ -3,10 +3,11 @@ title: Facsimile
 date: 2026-12
 status: beta
 category: product
-tags: [ios, print, widget]
+tags: [ios, android, print, widget]
 url: https://facsimile.fyi
 links:
   testflight: https://testflight.apple.com/join/mpBa86KZ
+  play_testing: https://play.google.com/apps/testing/com.artifact.facsimile
 media:
   - src: fired.png
     caption: A fax on CUSCO letterhead, from Hill Valley
@@ -29,6 +30,6 @@ Facsimile is a pocket fax machine, a phone and a small receipt printer on one ph
 
 Its site is written from a world in which fax machines never went out of use. Fax mania ran from 2000 to 2005 there, households bought a third machine for the bathroom, and "smartphones" proved a passing fad. The site also cites Kevin Kelly, who wrote in Wired in September 1997 that the first fax machine "was worth nothing" until a second gave it someone to fax to, and who called this the fax effect. Each friend who claims a number in Facsimile is one more machine that everyone already there can fax.
 
-There is a cover sheet for any occasion. ADDRESSED puts the recipient's name across the sheet, STAMP takes a word of the sender's own, and STANDARD is what a landlord sends. Photos are dithered into black dots, which the site calls the new Pointillism. The newest fax also appears as a torn piece of paper in a Home Screen widget and on the sleep screen of a CrossPoint e-reader. The iPhone beta is open on TestFlight.
+There is a cover sheet for any occasion. ADDRESSED puts the recipient's name across the sheet, STAMP takes a word of the sender's own, and STANDARD is what a landlord sends. Photos are dithered into black dots, which the site calls the new Pointillism. The newest fax also appears as a torn piece of paper in a Home Screen widget and on the sleep screen of a CrossPoint e-reader. It runs on iOS through TestFlight and on Android through Play Store testing.
 
 Swift, Kotlin, TypeScript, Cloudflare Workers, Durable Objects, D1, R2. 2026.

@@ -18,7 +18,8 @@ and numbers below. A new piece of lore is added here first, then to the site.
 The fiction covers the world, not the product's facts. These are true and stay
 true on every page:
 
-- Status: what is in testing, TestFlight, which stores, which OS versions.
+- Availability: the platforms, their OS versions, and where each is hosted
+  (TestFlight, Play Store testing).
 - Printers: the five supported printers, their paper, connections and notes.
 - Limits: what the app does not do.
 - How it works: claiming a number by text, printing over Bluetooth or the
