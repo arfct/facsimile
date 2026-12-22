@@ -5,17 +5,19 @@
   Renders a whole call (this machine sending, or answering) from the ITU-T
   numbers, draws its spectrogram with the parts of the call labelled, and plays
   it. "Reference" loads a real recording from Wikimedia Commons for comparison.
-  Serve the folder (python3 -m http.server) or open it through previewer; ES
-  modules don't load from file://.
+  The server's scripts/assemble-site.mjs publishes this file and fax.js at
+  https://facsimile.fyi/fax-line/. Locally, serve the repo's root (python3 -m
+  http.server); ES modules don't load from file://.
 -->
 <html lang="en">
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src https://upload.wikimedia.org; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Fax line sounds</title>
 <style>
-@font-face { font-family: Flex; src: url(fonts/RobotoFlex.woff2), url(../../server/public/fonts/RobotoFlex.woff2); font-weight: 100 1000; }
-@font-face { font-family: Mono; src: url(fonts/RobotoMono.woff2), url(../../server/public/fonts/RobotoMono.woff2); font-weight: 100 700; }
+@font-face { font-family: Flex; src: url(/fonts/RobotoFlex.woff2), url(../../server/public/fonts/RobotoFlex.woff2); font-weight: 100 1000; }
+@font-face { font-family: Mono; src: url(/fonts/RobotoMono.woff2), url(../../server/public/fonts/RobotoMono.woff2); font-weight: 100 700; }
 :root {
   --paper: #fff; --ink: #000; --dim: #0008; --line: #0002; --heat: rgb(132 92 178);
   --local: rgb(132 92 178 / 0.22); --remote: rgb(0 0 0 / 0.08);
@@ -135,7 +137,7 @@ input[type=range] { width: 100%; accent-color: var(--heat); }
     </fieldset>
   </div>
 
-  <p class="note">Reference: <a href="https://commons.wikimedia.org/wiki/File:Faxhellorp.ogg">Faxhellorp.ogg</a>, an answering fax machine recorded by Anton, CC BY-SA 2.5, loaded from Wikimedia Commons when you pick it. Its labels are measured from the recording. In it the caller never replies, so the answerer repeats its frames after the three-second T.30 timeout. Timings and sources: <code>docs/research/2026-12-16-fax-sounds.md</code>.</p>
+  <p class="note">Reference: <a href="https://commons.wikimedia.org/wiki/File:Faxhellorp.ogg">Faxhellorp.ogg</a>, an answering fax machine recorded by Anton, CC BY-SA 2.5, loaded from Wikimedia Commons when you pick it. Its labels are measured from the recording. In it the caller never replies, so the answerer repeats its frames after the three-second T.30 timeout. Timings and sources: <a href="https://github.com/arfct/facsimile/blob/main/docs/research/2026-12-16-fax-sounds.md">the research note</a>.</p>
 </main>
 
 <script type="module">

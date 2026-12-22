@@ -76,6 +76,15 @@ describe("the site", () => {
     await render.arrayBuffer();
   });
 
+  it("serves the fax line sound demo under its own policy", async () => {
+    for (const path of ["/fax-line/", "/fax-line/fax.js"]) {
+      const r = await file(path);
+      expect(r.status, path).toBe(200);
+      expect(r.headers.get("content-security-policy")).toBeNull();
+      await r.arrayBuffer();
+    }
+  });
+
   it("leaves the API as it was", async () => {
     const r = await get("/api/v1/nothing");
     expect(r.status).toBe(404);

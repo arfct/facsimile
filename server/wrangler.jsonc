@@ -30,7 +30,7 @@
   // static) and the two .well-known files are made by the Worker.
   "build": {
     "command": "node scripts/assemble-site.mjs",
-    "watch_dir": ["src", "public", "../site", "../crosspoint/plugin"]
+    "watch_dir": ["src", "public", "../site", "../crosspoint/plugin", "../tools/fax-line"]
   },
   "assets": {
     "directory": "./.assets",
