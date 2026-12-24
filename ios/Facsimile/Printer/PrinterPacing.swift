@@ -26,6 +26,8 @@ enum PrinterPacing: String, Equatable, Sendable {
     /// over the ISSC UART. The CTP500 and P1 keep their paths: their notes
     /// (receipt-printers.md, phomemo-netum.md) found buffers that overflow.
     static func choose(profile: CatProtocol.Profile, withoutResponse: Bool, withResponse: Bool, escPosLink: Bool) -> PrinterPacing {
+        // Bytes went missing on the NT-861 (2026-12-24), and a write without response reports no loss.
+        if profile == .nt861, withResponse { return .acknowledged }
         if profile.escPosOnly { return withoutResponse ? .fast : .acknowledged }
         if profile == .p1 { return .paced }
         if escPosLink, withResponse { return .acknowledged }

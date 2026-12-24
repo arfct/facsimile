@@ -23,10 +23,10 @@ struct FastPrintingTests {
         let expected: [UInt8] =
             [0x1D, 0x28, 0x4C, 0x0E, 0x00, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x10, 0x00, 0x02, 0x00]
             + [0xFF, 0x00, 0x80, 0x01]
-            + [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
+            + RasterJobs.bandGuard + [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
             + [0x1D, 0x28, 0x4C, 0x0C, 0x00, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x10, 0x00, 0x01, 0x00]
             + [0xAA, 0x55]
-            + [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
+            + RasterJobs.bandGuard + [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
         #expect(RasterJobs.storedBands(rows: rows, rowBytes: 2, height: 3, bandRows: 2) == expected)
     }
 
@@ -35,10 +35,10 @@ struct FastPrintingTests {
     @Test func aFullNt861BandHeader() {
         let job = RasterJobs.storedBands(rows: [UInt8](repeating: 0, count: 72 * 1000), rowBytes: 72, height: 1000)
         #expect(Array(job[0..<15]) == [0x1D, 0x28, 0x4C, 0x4A, 0xFE, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x88, 0x03])
-        let second = 15 + 904 * 72 + 7
+        let second = 15 + 904 * 72 + 512 + 7
         #expect(Array(job[(second - 7)..<second]) == RasterJobs.printStored)
         #expect(Array(job[second..<(second + 15)]) == [0x1D, 0x28, 0x4C, 0x0A, 0x1B, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x60, 0x00])
-        #expect(job.count == 2 * (15 + 7) + 1000 * 72)
+        #expect(job.count == 2 * (15 + 512 + 7) + 1000 * 72)
     }
 
     /// CUT off feeds 7 lines and does not cut; BEEP adds ESC B 2 2 at the end.
@@ -75,7 +75,9 @@ struct FastPrintingTests {
 
     @Test func pacingPerProfile() {
         // His NT-861: 2AF1, write and write without response.
-        #expect(PrinterPacing.choose(profile: .nt861, withoutResponse: true, withResponse: true, escPosLink: true) == .fast)
+        #expect(PrinterPacing.choose(profile: .nt861, withoutResponse: true, withResponse: true, escPosLink: true) == .acknowledged)
+        #expect(PrinterPacing.choose(profile: .nt861, withoutResponse: true, withResponse: false, escPosLink: true) == .fast)
+        #expect(PrinterPacing.choose(profile: .m02, withoutResponse: true, withResponse: true, escPosLink: true) == .fast)
         #expect(PrinterPacing.choose(profile: .m02, withoutResponse: false, withResponse: true, escPosLink: true) == .acknowledged)
         // The CTP500 and P1 keep their paths.
         #expect(PrinterPacing.choose(profile: .ctp500, withoutResponse: true, withResponse: false, escPosLink: false) == .paced)

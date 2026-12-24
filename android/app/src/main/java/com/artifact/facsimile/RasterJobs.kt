@@ -132,15 +132,25 @@ object RasterJobs {
     val PRINT_STORED = bytes(0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32)
 
     /**
+     * NULs between a stored band and its print command. The printer counts a band's bytes, so when
+     * some are lost on the way it takes as many from what follows. Without these it took the 1D of
+     * [PRINT_STORED], printed the rest as `(L02`, and never printed the band (NT-861, 2026-12-24).
+     * Outside a command a NUL prints nothing. Two Low Energy writes and more. Same as iOS's
+     * `RasterJobs.bandGuard`.
+     */
+    val BAND_GUARD = ByteArray(512)
+
+    /**
      * Each band of [bandRows] rows stored whole in the print buffer (GS ( L fn 112: monochrome,
      * scale 1x1, colour 1), then printed (GS ( L fn 50), so the motor runs through it at full
      * speed however slowly the bytes come.
      *
      *     1D 28 4C pL pH 30 70 30 01 01 31 xL xH yL yH d...   p = 10 + bytes, x dots wide, y rows
+     *     00 ...                                              [BAND_GUARD]
      *     1D 28 4C 02 00 30 32
      */
     fun storedBands(rows: ByteArray, rowBytes: Int, height: Int, bandRows: Int = bandRows(rowBytes)): ByteArray {
-        val out = ByteArrayOutputStream(rows.size + (height / bandRows + 1) * 24)
+        val out = ByteArrayOutputStream(rows.size + (height / bandRows + 1) * (24 + BAND_GUARD.size))
         val dots = rowBytes * 8
         var top = 0
         while (top < height) {
@@ -150,6 +160,7 @@ object RasterJobs {
             out.write(bytes(0x1D, 0x28, 0x4C, p and 0xFF, p shr 8, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
                 dots and 0xFF, dots shr 8, lines and 0xFF, lines shr 8))
             out.write(rows, top * rowBytes, lines * rowBytes)
+            out.write(BAND_GUARD)
             out.write(PRINT_STORED)
             top += lines
         }

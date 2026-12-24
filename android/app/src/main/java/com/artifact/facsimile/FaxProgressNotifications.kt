@@ -112,7 +112,7 @@ object FaxProgressNotifications {
         val steps = FaxProgress.steps(kind)
         val text = listOf(party, state.status).filter { it.isNotEmpty() }.joinToString("\n")
         val b = Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(FaxProgress.label(kind, state.phase))
             .setContentText(if (party.isEmpty()) state.status else party)
             .setStyle(Notification.BigTextStyle().bigText(text))

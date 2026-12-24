@@ -1364,7 +1364,7 @@ final class PrinterLink: NSObject {
         service?.setSent(id, .part)
         switch pacing {
         case .fast: try await sendFast(bytes, to: p, via: w, xon: profile.xonXoff)
-        case .acknowledged: try await sendAcknowledged(bytes, to: p, via: w)
+        case .acknowledged: try await sendAcknowledged(bytes, to: p, via: w, profile: profile)
         case .paced: try await sendPaced(bytes, to: p, via: w, profile: .ctp500, flow: false)
         }
         service?.cutShort.remove(id)
@@ -1394,7 +1394,7 @@ final class PrinterLink: NSObject {
             let start = Date()
             switch pacing {
             case .fast: try await self.sendFast(job, to: p, via: w, xon: current.profile.xonXoff)
-            case .acknowledged: try await self.sendAcknowledged(job, to: p, via: w)
+            case .acknowledged: try await self.sendAcknowledged(job, to: p, via: w, profile: current.profile)
             case .paced: try await self.sendPaced(job, to: p, via: w, profile: .ctp500, flow: false)
             }
             let seconds = Date().timeIntervalSince(start)
@@ -1460,9 +1460,16 @@ final class PrinterLink: NSObject {
     /// printer is full, which leaves the printer waiting for the rest of an
     /// image. A write with response is held until the module takes it, so the
     /// module sets the pace. A few writes are kept in flight, with no pacing
-    /// of our own.
-    private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic) async throws {
-        let chunk = PrinterService.ackedChunk(max: p.maximumWriteValueLength(for: .withResponse))
+    /// of our own. The NT-861 gets writes of one packet each, since iOS
+    /// splits a longer one into a queued write, and its XOFF holds sending
+    /// until its XON.
+    private func sendAcknowledged(_ bytes: [UInt8], to p: CBPeripheral, via w: CBCharacteristic,
+                                  profile: CatProtocol.Profile) async throws {
+        let onePacket = profile == .nt861
+        let chunk = PrinterService.ackedChunk(max: p.maximumWriteValueLength(for: onePacket ? .withoutResponse : .withResponse))
+        let xon = onePacket && profile.xonXoff
+        if xon { paused = false }
+        var pausedFor = 0.0
         let start = writeAcks
         writeFailed = false
         var i = 0
@@ -1474,6 +1481,13 @@ final class PrinterLink: NSObject {
                 log.error("Write refused near byte \(i) of \(bytes.count)")
                 throw PrinterError.stalled
             }
+            if xon, paused, i < bytes.count {
+                guard pausedFor < 20 else { throw PrinterError.stalled }
+                try await Task.sleep(for: .milliseconds(5))
+                pausedFor += 0.005
+                continue
+            }
+            pausedFor = 0
             if i < bytes.count, sent - (writeAcks - start) < PrinterService.ackedInFlight {
                 let n = min(chunk, bytes.count - i)
                 p.writeValue(Data(bytes[i..<(i + n)]), for: w, type: .withResponse)

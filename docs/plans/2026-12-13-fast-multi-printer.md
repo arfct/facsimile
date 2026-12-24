@@ -211,6 +211,21 @@ the `printer` category on iOS):
 - ROTATE on a real M02: that bottom first is what he wants. It is one switch
   per printer to undo.
 
+**Bytes do go missing (2026-12-24).** From a Pixel over Bluetooth, two faxes
+came out with `(L02` printed at the right, the page cut off at the left, and
+images missing. `(L02` is the print command `1D 28 4C 02 00 30 32` without its
+`1D`: the stored band came up a byte short and took it. That band never
+printed, and the next one printed 4 characters (48 dots) over.
+
+- The NT-861 now gets acknowledged writes on Low Energy where the
+  characteristic allows them, on both phones. This replaces **fast** for it in
+  the table in section 1. The Phomemos stay fast.
+- 512 NULs (`BAND_GUARD`, `bandGuard`) follow each `GS ( L` band, so a loss of
+  up to 512 bytes no longer reaches the print command. The band then prints,
+  shifted from the loss on.
+
+Not tried on the printer yet, and neither is the acknowledged rate.
+
 ## 6. Machines (FAX NUMBER)
 
 Nicholas: "Phomemo should probably print bottom first. lets add an option for
