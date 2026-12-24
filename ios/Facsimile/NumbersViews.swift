@@ -63,8 +63,6 @@ struct NumberView: View {
                             .disabled(busy)
                             .accessibilityIdentifier("number-make-default")
                     }
-                } footer: {
-                    Text("FAXES GO OUT FROM THE DEFAULT.")
                 }
                 if numbers.count > 1 {
                     Section {

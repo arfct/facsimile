@@ -109,10 +109,6 @@ struct MachineView: View {
                         Button("MAKE DEFAULT") { printer.setDefault(nil) }
                             .accessibilityIdentifier("machine-make-default")
                     }
-                } header: {
-                    Text("THE ROLL ON \(ThisDevice.name)'S SCREEN. IT SHOWS EVERY FAX.")
-                } footer: {
-                    Text("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. THE NEAREST PRINTER WITH PRINTS FAXES ON STILL PRINTS THEM.")
                 }
             }
         }
@@ -164,15 +160,11 @@ struct MachineView: View {
             LabeledContent("STATUS", value: Self.statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))
                 .accessibilityIdentifier("machine-status")
         } footer: {
-            if p.isNetwork {
-                Text("PRINTS OVER WI-FI ON PORT 9100 WHILE THE APP RUNS: OPEN, OR CHECKING FOR FAXES IN THE BACKGROUND.")
-            } else if let failure = Self.failure(status), p.enabled { Text(failure) }
+            if !p.isNetwork, p.enabled, let failure = Self.failure(status) { Text(failure) }
         }
         Section {
             Toggle("ROTATE", isOn: Binding(get: { p.rotate }, set: { printer.setRotate(p.id, $0) }))
                 .accessibilityIdentifier("machine-rotate")
-        } footer: {
-            Text("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
         }
         if p.profile.isReceipt || p.profile.storesBands {
             Section {
@@ -190,8 +182,6 @@ struct MachineView: View {
                 }
             } header: {
                 Text("MORE SETTINGS")
-            } footer: {
-                Text(Self.moreSettingsNote(p.profile))
             }
         }
         #if DEBUG
@@ -266,15 +256,6 @@ struct MachineView: View {
     /// A printer's row under its name in MACHINES: its model, then OFF or how it is.
     static func brief(_ p: PrinterChoice, status: PrinterService.Status, isDefault: Bool, waiting: Int) -> String {
         "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))"
-    }
-
-    /// Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do.
-    static func moreSettingsNote(_ profile: CatProtocol.Profile) -> String {
-        var lines: [String] = []
-        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX.") }
-        if profile.beeps { lines.append("BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
-        if profile.storesBands { lines.append("STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.") }
-        return lines.joined(separator: " ")
     }
 
     static let localNetworkNote = "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS, PRIVACY, LOCAL NETWORK."
@@ -380,8 +361,6 @@ struct AddMachineView: View {
                 }
             } header: {
                 Text("NEARBY")
-            } footer: {
-                Text("A CTP500, A P1, AN M02 OR A NETUM. PRINTERS OF A KNOWN MODEL ARE LISTED FIRST, THEN OTHER LIKELY PRINTERS. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
             }
             NetworkSection()
         }
@@ -502,8 +481,6 @@ private struct NetworkSection: View {
             }
         } header: {
             Text("NETWORK")
-        } footer: {
-            Text("A PRINTER THAT TAKES ESC/POS ON PORT 9100, AS THE NETUM NT-861 DOES OVER ETHERNET.")
         }
         .onDisappear { printer.stopNetworkSearch() }
     }
@@ -558,7 +535,7 @@ private struct AddressView: View {
                 Button("SAVE", action: save)
                     .accessibilityIdentifier("machine-address-save")
             } footer: {
-                Text(refused ? "NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT." : "THE PRINTER'S IP ADDRESS OR NAME. PORT 9100 UNLESS GIVEN.")
+                if refused { Text("NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT.") }
             }
         }
         .font(.body.monospaced())

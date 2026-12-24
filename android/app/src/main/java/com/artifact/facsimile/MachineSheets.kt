@@ -180,7 +180,6 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
         SheetBar(title = p?.displayName?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
-                Note("THE ROLL ON ${thisDevice(context)}'S SCREEN. IT SHOWS EVERY FAX.")
                 Field("DEFAULT", if (default == null) "YES" else "NO", Modifier.testTag("machine-default"))
                 if (default != null) {
                     TextButton(
@@ -188,7 +187,6 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 8.dp).testTag("machine-make-default"),
                     ) { Text("MAKE DEFAULT") }
                 }
-                Note("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. THE NEAREST PRINTER WITH PRINTS FAXES ON STILL PRINTS THEM.")
                 return@Column
             }
             val isDefault = PrinterBook.isDefault(p, default)
@@ -217,7 +215,6 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
             )
             if (!network) Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
             Toggle("ROTATE", p.rotate, Modifier.testTag("machine-rotate")) { printer.setRotate(p.address, it) }
-            Note("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
             if (p.profile.isReceipt || p.profile.storesBands) {
                 SectionLabel("MORE SETTINGS", Modifier.testTag("machine-more"))
                 if (p.profile.isReceipt) {
@@ -227,7 +224,6 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 if (p.profile.storesBands) {
                     Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
                 }
-                Note(moreSettingsNote(p.profile))
             }
             if (!isDefault) {
                 TextButton(
@@ -246,14 +242,13 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 Note(LocalNetwork.DENIED)
                 TextButton(onClick = { if (access.denied) access.openSettings() else access.run {} }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(if (access.denied) "SETTINGS" else "ALLOW") }
             }
-            if (network) Note("A NETWORK PRINTER PRINTS WHEN THE APP IS OPEN OR CHECKS FOR FAXES IN THE BACKGROUND.")
             if (companion.isSupported && !background && p.enabled && !network) {
                 TextButton(
                     onClick = { turnOnBackground(p, false) },
                     enabled = !busy,
                     modifier = Modifier.padding(horizontal = 8.dp).testTag("machine-background-on"),
                 ) { Text("TURN ON BACKGROUND PRINTING") }
-                Note("WITH IT ON, A FAX THAT CAME WHILE THE APP WAS CLOSED PRINTS WHEN THE PRINTER IS SWITCHED ON NEARBY. THE PHONE ASKS TO FIND THE PRINTER: SWITCH IT ON FIRST.")
+                Note("SWITCH THE PRINTER ON FIRST.")
             }
         }
     }
@@ -328,7 +323,6 @@ fun AddMachineSheet(onReader: () -> Unit, onServer: () -> Unit, onDone: () -> Un
             // One reader per machine: a paired one is in the list, and its page pairs another.
             if (!reader) AddRow("ADD CROSSPOINT E-READER", "machine-add-reader", onReader)
             AddRow("ADD BY SERVER", "machine-add-by-server", onServer)
-            Note("A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN. TURN IT ON, NEAR THIS PHONE OR ON ITS NETWORK.")
             SectionLabel("NEARBY")
             when {
                 !printer.hasBluetooth -> Note("THIS PHONE HAS NO BLUETOOTH.")
@@ -350,7 +344,6 @@ fun AddMachineSheet(onReader: () -> Unit, onServer: () -> Unit, onDone: () -> Un
                         ) { Text(if (showOthers) "HIDE OTHER DEVICES" else "SHOW ${others.size} OTHER DEVICES") }
                         if (showOthers) for (d in others) FoundRow(d) { add(d) }
                     }
-                    Note("PRINTERS OF A KNOWN MODEL ARE LISTED FIRST, THEN OTHER LIKELY PRINTERS.")
                     Note("A CLASSIC PRINTER IS PAIRED IN THE PHONE'S BLUETOOTH SETTINGS FIRST, THEN SHOWS HERE.")
                 }
             }
@@ -494,7 +487,6 @@ private fun NetworkSection(onAdded: () -> Unit) {
         modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-net-add"),
     ) { Text(if (asking) "ASKING" else "ADD") }
     problem?.let { Note(it) }
-    Note("A NETWORK PRINTER TAKES ESC/POS ON PORT 9100, AS THE NETUM NT-861 DOES OVER ETHERNET.")
 }
 
 /** A network printer's ADDRESS, tapped to change. [save] returns false when the address is refused. */
@@ -547,13 +539,6 @@ private fun Field(label: String, value: String, modifier: Modifier = Modifier) {
         Text(value, modifier = Modifier.padding(start = 16.dp))
     }
 }
-
-/** Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do. Same text as iOS's MachineView.moreSettingsNote. */
-internal fun moreSettingsNote(profile: PrinterProfile): String = listOfNotNull(
-    "CUT CUTS THE PAPER AFTER EACH FAX.".takeIf { profile.isReceipt },
-    "BEEP SOUNDS THE PRINTER AFTER EACH FAX.".takeIf { profile.beeps },
-    "STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.".takeIf { profile.storesBands },
-).joinToString(" ")
 
 @Composable
 private fun Note(text: String) {

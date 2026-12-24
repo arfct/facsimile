@@ -62,11 +62,6 @@ struct EpsonTmM30iiiTests {
         #expect(saved.storeBands)
         let rows = PrintRows(rows: [UInt8](repeating: 0x55, count: 48), height: 1)
         #expect(!Self.contains(rows.escPosJob(for: saved.profile, storeBands: saved.storeBands, rotate: saved.rotate, cut: saved.cut, beep: saved.beep), [0x1B, 0x42]))
-        let note = MachineView.moreSettingsNote(.tmm30iii)
-        #expect(note.contains("CUT"))
-        #expect(!note.contains("BEEP"))
-        #expect(note.contains("STORE THEN PRINT"))
-        #expect(MachineView.moreSettingsNote(.nt861).contains("BEEP"))
     }
 
     @Test func savedProfilesAreKept() throws {

@@ -125,10 +125,6 @@ fun NumberSheet(machine: Machine, number: String, onDone: () -> Unit) {
             NumberField("NUMBER", PhoneNumber.display(n.number), Modifier.testTag("number-number"))
             NumberField("DEFAULT", if (n.isDefault) "YES" else "NO", Modifier.testTag("number-default"))
             n.handle?.let { NumberField("HANDLE", it) }
-            NumberNote(
-                if (n.isDefault) "FAXES GO OUT FROM THIS NUMBER. A FAX TO IT COMES OUT HERE."
-                else "A FAX TO THIS NUMBER COMES OUT HERE.",
-            )
             if (!n.isDefault) {
                 TextButton(
                     onClick = { change({ machine.makeDefault(n.number) }) },
@@ -260,12 +256,6 @@ fun AddNumberSheet(machine: Machine, onDone: () -> Unit) {
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                Text(
-                    "A CODE GOES TO IT. ONCE ADDED, A FAX TO IT COMES OUT HERE.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             } else {
                 OutlinedTextField(
                     value = code,
@@ -305,14 +295,4 @@ private fun NumberField(label: String, value: String, modifier: Modifier = Modif
         Text(label, color = MaterialTheme.colorScheme.secondary)
         Text(value, textAlign = TextAlign.End, softWrap = true, modifier = Modifier.weight(1f))
     }
-}
-
-@Composable
-private fun NumberNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
 }

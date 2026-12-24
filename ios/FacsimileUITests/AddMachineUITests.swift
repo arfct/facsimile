@@ -37,7 +37,7 @@ final class AddMachineUITests: XCTestCase {
         let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 0)
         if refuse.waitForExistence(timeout: 5) { refuse.tap() }
 
-        XCTAssertTrue(app.buttons["machine-add"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["FAX NUMBER"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["machine-add-by-server"].exists)
         shot("1-list")
         open("machine-add")

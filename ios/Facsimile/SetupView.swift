@@ -77,8 +77,6 @@ struct SetupView: View {
                         Section {
                             Toggle("READ RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
                                 .accessibilityIdentifier("setup-receipts")
-                        } footer: {
-                            Text("TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED")
                         }
                     }
                 }
@@ -321,7 +319,9 @@ private struct NotificationsSection: View {
             }))
             .accessibilityIdentifier("setup-notifications")
         } footer: {
-            Text(machine.notificationsAllowed == .denied ? "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS." : "SHOW AN ALERT WHEN A FAX ARRIVES. OFF, FAXES STILL PRINT.")
+            if machine.notificationsAllowed == .denied {
+                Text("NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS.")
+            }
         }
         .task {
             await machine.refreshNotifications()

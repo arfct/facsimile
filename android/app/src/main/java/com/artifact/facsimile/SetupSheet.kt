@@ -279,11 +279,11 @@ fun SetupSheet(
                 val blocked by FaxNotifications.blocked.collectAsState()
                 SwitchRow(
                     "NOTIFICATIONS",
-                    if (blocked) "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS." else "SHOW AN ALERT WHEN A FAX ARRIVES. OFF, FAXES STILL PRINT.",
+                    "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS.".takeIf { blocked },
                     notifications, !busy, "setup-notifications", onNotifications,
                 )
                 val receipts by machine.receiptsOn.collectAsState()
-                SwitchRow("READ RECEIPTS", "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED", receipts, !busy, "setup-receipts", machine::setReceipts)
+                SwitchRow("READ RECEIPTS", null, receipts, !busy, "setup-receipts", machine::setReceipts)
             }
             // The build number is the commit count; the commit follows it.
             Row(
@@ -297,9 +297,9 @@ fun SetupSheet(
     }
 }
 
-/** A labeled switch with a line under it. */
+/** A labeled switch, with [note] under it when there is one. */
 @Composable
-private fun SwitchRow(label: String, note: String, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -319,12 +319,14 @@ private fun SwitchRow(label: String, note: String, on: Boolean, enabled: Boolean
                 ),
             )
         }
-        Text(
-            note,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        if (note != null) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

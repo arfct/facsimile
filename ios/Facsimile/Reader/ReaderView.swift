@@ -42,7 +42,7 @@ struct ReaderView: View {
             } header: {
                 Text("CROSSPOINT READER")
             } footer: {
-                Text("EACH TIME THE READER SLEEPS IT SHOWS THE TOP OF THE NEWEST FAX. IT NEEDS A SAVED WI-FI NETWORK AND 20% BATTERY TO FETCH IT.")
+                Text("THE READER NEEDS A SAVED WI-FI NETWORK AND 20% BATTERY.")
             }
             Section {
                 TextField("CODE", text: $code, prompt: Text("XXXX-XXXX"))
