@@ -188,7 +188,7 @@ object PrintNotification {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("PRINTING FAXES")
             .setContentText(Printer.get(context).printers.value.filter { it.enabled }.let { on ->
                 if (on.size == 1) "ON ${on[0].name.uppercase()}" else "ON ${on.size} PRINTERS"
