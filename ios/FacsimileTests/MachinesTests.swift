@@ -118,9 +118,6 @@ struct MachinesTests {
         let again = PrinterBook.add([a], PrinterChoice(id: a.id, name: a.name))
         #expect(again.first?.cut == false)
         #expect(again.first?.beep == true)
-        #expect(MachineView.moreSettingsNote(.nt861).contains("CUT"))
-        #expect(MachineView.moreSettingsNote(.nt861).contains("STORE THEN PRINT"))
-        #expect(!MachineView.moreSettingsNote(.escpos80).contains("STORE THEN PRINT"))
     }
 
     @Test func rotatingWholeBytesIsByteExact() {

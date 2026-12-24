@@ -180,7 +180,7 @@ export function readerPairPage(code: string | null): Response {
     kicker: "E-reader",
     h1: shown ?? "Pair an e-reader",
     body: `<p>This code pairs a CrossPoint e-reader with a Facsimile machine, so the reader shows the newest fax the machine received each time it goes to sleep.</p>
-<p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
+<p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to FAX NUMBER, ADD MACHINE, ADD CROSSPOINT E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
   });
 }
 

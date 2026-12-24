@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
     private var machineShown by mutableStateOf<String?>(null)
     /** The printer by server shown; null is ADD BY SERVER. */
     private var serverPrinterShown by mutableStateOf<String?>(null)
+    /** ADD MACHINE opened the page shown, with this many printers by server then. Null from the list. */
+    private var addingFrom: Int? = null
     /** The address whose page is open (linked numbers). */
     private var numberShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
@@ -61,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 val people by machine.people.collectAsState()
                 val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     logInfo(Tag.PUSH, "Notifications ${if (granted) "allowed" else "not allowed"}")
+                    FaxNotifications.refreshSwitch(this@MainActivity)
                 }
                 // A link kept from before setup opens once the machine is claimed and setup is closed.
                 // Then, once, Android 13 and later ask to allow notifications (push decision 10).
@@ -91,10 +94,11 @@ class MainActivity : ComponentActivity() {
                         machine,
                         onMachine = { machineShown = it; sheet = Sheet.MACHINE },
                         onAddMachine = { sheet = Sheet.ADD_MACHINE },
-                        onReader = { sheet = Sheet.READER },
+                        onReader = { addingFrom = null; sheet = Sheet.READER },
                         onNumber = { numberShown = it; sheet = Sheet.NUMBER },
                         onAddNumber = { sheet = Sheet.ADD_NUMBER },
-                        onServerPrinter = { serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
+                        onServerPrinter = { addingFrom = null; serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
+                        onNotifications = { on -> FaxNotifications.setOn(this@MainActivity, on) { notifications.launch(it) } },
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
@@ -120,9 +124,17 @@ class MainActivity : ComponentActivity() {
                     Sheet.WIDGETS -> WidgetPreviews(machine) { sheet = Sheet.NONE }
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
                     Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
-                    Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
-                    Sheet.SERVER_PRINTER -> ServerPrinterSheet(machine, serverPrinterShown) { sheet = Sheet.SETUP }
-                    Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.ADD_MACHINE -> AddMachineSheet(
+                        onReader = { addingFrom = serverPrinterCount(); sheet = Sheet.READER },
+                        onServer = { addingFrom = serverPrinterCount(); serverPrinterShown = null; sheet = Sheet.SERVER_PRINTER },
+                    ) { sheet = Sheet.SETUP }
+                    Sheet.SERVER_PRINTER -> ServerPrinterSheet(machine, serverPrinterShown) {
+                        // Added, or from the list: the list. Cancelled: back to ADD MACHINE.
+                        sheet = if (addingFrom == serverPrinterCount()) Sheet.ADD_MACHINE else Sheet.SETUP
+                    }
+                    Sheet.READER -> ReaderSheet {
+                        sheet = if (addingFrom != null && !Reader.get(this@MainActivity).isSetUp.value) Sheet.ADD_MACHINE else Sheet.SETUP
+                    }
                     Sheet.PAIR_READER -> pairing?.let { code ->
                         ReaderPairSheet(code) {
                             pairing = null
@@ -133,6 +145,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun serverPrinterCount() = ServerPrinters.get(this).list.value.size
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -204,6 +218,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        FaxNotifications.refreshSwitch(this)
         machine.reload()
         machine.startPolling()
         machine.setActive(true)

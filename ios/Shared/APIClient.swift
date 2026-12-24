@@ -255,8 +255,9 @@ struct APIClient: Sendable {
     /// any earlier one (push plan, decision 2).
     /// `startToken` is the Live Activity push-to-start token; nil forgets
     /// one sent before (live-activities plan, decision 4).
-    func putPush(machineID: String, token: String, environment: String, startToken: String? = nil) async throws {
-        var body = ["platform": "ios", "token": token, "environment": environment]
+    func putPush(machineID: String, token: String, environment: String, startToken: String? = nil,
+                 alerts: Bool = true) async throws {
+        var body: [String: Any] = ["platform": "ios", "token": token, "environment": environment, "alerts": alerts]
         if let startToken { body["startToken"] = startToken }
         _ = try await send("PUT", "/v1/machines/\(machineID)/push", json: body, auth: true, expect: [204])
     }

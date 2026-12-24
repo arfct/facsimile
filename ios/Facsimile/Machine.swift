@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import WidgetKit
+import UserNotifications
 
 /// This phone as a machine: registers, long-polls while the app is open,
 /// renders each transmission, saves it, confirms it.
@@ -47,6 +48,12 @@ final class Machine {
     @ObservationIgnored private var outbox = ReceiptOutbox()
     /// The RECEIPTS setting, on by default.
     private(set) var receiptsOn = ReceiptsSetting.isOn()
+    /// The NOTIFICATIONS switch as the person left it, and what iOS allows
+    /// (`Push.swift`). It shows on only with both.
+    var notificationsWanted = NotificationsSetting.isWanted()
+    var notificationsAllowed: UNAuthorizationStatus = .notDetermined
+    /// The push token was sent since launch.
+    @ObservationIgnored var pushSentSinceLaunch = false
     @ObservationIgnored private var receiptTask: Task<Void, Never>?
     /// Sent faxes deleted here, still to delete on the server (`SentDeletes.swift`).
     @ObservationIgnored private var deletes = SentDeletes()
@@ -221,6 +228,12 @@ final class Machine {
             var backoff: Double = 1
             while !Task.isCancelled {
                 guard let self else { return }
+                // With no machine, pollOnce returns at once: the loop would
+                // hold the main thread.
+                guard self.config?.isRegistered == true else {
+                    self.pollTask = nil
+                    return
+                }
                 do {
                     let got = try await self.pollOnce(wait: 25)
                     backoff = 1
@@ -798,6 +811,7 @@ final class Machine {
         isActive = active
         updateViewing()
         if active {
+            Task { await refreshNotifications() }
             changeReceipts { $0.pruned() }
             sendReceipts()
             changeDeletes { $0.pruned() }

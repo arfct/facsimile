@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// FAX NUMBER's MACHINES section: ON SCREEN (this phone's roll) first, then
-/// each printer, the default marked; tapping one opens its page
-/// (`MachineView`), ADD MACHINE searches for a printer (`AddMachineView`).
+/// each printer, the default marked, then the printers by server and the
+/// paired e-reader; tapping one opens its page, ADD MACHINE adds one
+/// (`AddMachineView`).
 /// docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
 /// The on-screen machine's name: this device, as close to its kind as iOS
 /// tells an app without the device-name entitlement (`THIS IPHONE`, `THIS IPAD`).
@@ -37,22 +38,19 @@ struct MachinesSection: View {
                 }
                 .accessibilityIdentifier("server-printer-\(i)")
             }
+            if machine.config?.reader == true {
+                NavigationLink(value: SetupView.Page.reader) {
+                    MachineRow(name: "CROSSPOINT E-READER", brief: "PAIRED", isDefault: false)
+                }
+                .accessibilityIdentifier("machine-reader")
+            }
             NavigationLink(value: SetupView.Page.addMachine) {
                 Text("ADD MACHINE")
                     .foregroundStyle(Color.accentColor)
             }
             .accessibilityIdentifier("machine-add")
-            NavigationLink(value: SetupView.Page.addByServer) {
-                Text("ADD BY SERVER")
-                    .foregroundStyle(Color.accentColor)
-            }
-            .accessibilityIdentifier("machine-add-by-server")
         } header: {
             Text("FAX MACHINES")
-        } footer: {
-            Text(printer.defaultMachine == nil
-                 ? "EVERY FAX SHOWS ON \(ThisDevice.name). IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
-                 : "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
         }
         .task { await machine.refreshServerPrinters() }
     }
@@ -111,10 +109,6 @@ struct MachineView: View {
                         Button("MAKE DEFAULT") { printer.setDefault(nil) }
                             .accessibilityIdentifier("machine-make-default")
                     }
-                } header: {
-                    Text("THE ROLL ON \(ThisDevice.name)'S SCREEN. IT SHOWS EVERY FAX.")
-                } footer: {
-                    Text("AS THE DEFAULT, FAXES ARE SHOWN, NOT PRINTED. THE NEAREST PRINTER WITH PRINTS FAXES ON STILL PRINTS THEM.")
                 }
             }
         }
@@ -166,15 +160,11 @@ struct MachineView: View {
             LabeledContent("STATUS", value: Self.statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))
                 .accessibilityIdentifier("machine-status")
         } footer: {
-            if p.isNetwork {
-                Text("PRINTS OVER WI-FI ON PORT 9100 WHILE THE APP RUNS: OPEN, OR CHECKING FOR FAXES IN THE BACKGROUND.")
-            } else if let failure = Self.failure(status), p.enabled { Text(failure) }
+            if !p.isNetwork, p.enabled, let failure = Self.failure(status) { Text(failure) }
         }
         Section {
             Toggle("ROTATE", isOn: Binding(get: { p.rotate }, set: { printer.setRotate(p.id, $0) }))
                 .accessibilityIdentifier("machine-rotate")
-        } footer: {
-            Text("ROTATE PRINTS THE FAX UPSIDE DOWN, SO ITS BOTTOM COMES OUT FIRST.")
         }
         if p.profile.isReceipt || p.profile.storesBands {
             Section {
@@ -192,8 +182,6 @@ struct MachineView: View {
                 }
             } header: {
                 Text("MORE SETTINGS")
-            } footer: {
-                Text(Self.moreSettingsNote(p.profile))
             }
         }
         #if DEBUG
@@ -270,15 +258,6 @@ struct MachineView: View {
         "\(p.profile.label), \(statusText(status, enabled: p.enabled || isDefault, waiting: waiting, network: p.isNetwork))"
     }
 
-    /// Under MORE SETTINGS: what CUT, BEEP and STORE THEN PRINT do.
-    static func moreSettingsNote(_ profile: CatProtocol.Profile) -> String {
-        var lines: [String] = []
-        if profile.isReceipt { lines.append("CUT CUTS THE PAPER AFTER EACH FAX.") }
-        if profile.beeps { lines.append("BEEP SOUNDS THE PRINTER AFTER EACH FAX.") }
-        if profile.storesBands { lines.append("STORE THEN PRINT SENDS EACH PART OF THE FAX BEFORE PRINTING IT, SO THE PAPER MOVES WITHOUT STOPPING.") }
-        return lines.joined(separator: " ")
-    }
-
     static let localNetworkNote = "FACSIMILE MAY NOT USE THE LOCAL NETWORK. ALLOW IT IN SETTINGS, PRIVACY, LOCAL NETWORK."
 
     static func radioNote(_ radio: PrinterService.Radio) -> String? {
@@ -326,8 +305,8 @@ struct MachineView: View {
     }
 }
 
-/// ADD MACHINE: searches for printers nearby and adds the one picked; the
-/// page closes once it is added.
+/// ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a search for
+/// printers nearby; the page closes once one is added.
 struct AddMachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -340,6 +319,15 @@ struct AddMachineView: View {
         let likely = fresh.filter(\.likely)
         let others = fresh.filter { !$0.likely }
         Form {
+            Section {
+                // One reader per machine: a paired one is in the list, and its page pairs another.
+                if machine.config?.reader != true {
+                    NavigationLink("ADD CROSSPOINT E-READER", value: SetupView.Page.reader)
+                        .accessibilityIdentifier("machine-add-reader")
+                }
+                NavigationLink("ADD BY SERVER", value: SetupView.Page.addByServer)
+                    .accessibilityIdentifier("machine-add-by-server")
+            }
             if let note = MachineView.radioNote(printer.radio) {
                 Section {
                     Text(note)
@@ -373,8 +361,6 @@ struct AddMachineView: View {
                 }
             } header: {
                 Text("NEARBY")
-            } footer: {
-                Text("A CTP500, A P1, AN M02 OR A NETUM. PRINTERS OF A KNOWN MODEL ARE LISTED FIRST, THEN OTHER LIKELY PRINTERS. TURN IT ON AND KEEP IT NEAR THIS PHONE.")
             }
             NetworkSection()
         }
@@ -495,8 +481,6 @@ private struct NetworkSection: View {
             }
         } header: {
             Text("NETWORK")
-        } footer: {
-            Text("A PRINTER THAT TAKES ESC/POS ON PORT 9100, AS THE NETUM NT-861 DOES OVER ETHERNET.")
         }
         .onDisappear { printer.stopNetworkSearch() }
     }
@@ -551,7 +535,7 @@ private struct AddressView: View {
                 Button("SAVE", action: save)
                     .accessibilityIdentifier("machine-address-save")
             } footer: {
-                Text(refused ? "NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT." : "THE PRINTER'S IP ADDRESS OR NAME. PORT 9100 UNLESS GIVEN.")
+                if refused { Text("NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT.") }
             }
         }
         .font(.body.monospaced())

@@ -1367,13 +1367,19 @@ async function putPush(req: Request, env: Env, machineId: string): Promise<Respo
     }
     startToken = s;
   }
+  // The iOS app's NOTIFICATIONS switch. Absent: on, as before it existed.
+  if (b.alerts !== undefined && (b.platform !== "ios" || typeof b.alerts !== "boolean")) {
+    throw new HttpError(400, "bad-alerts");
+  }
+  const alerts = b.alerts === false ? 0 : 1;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM push_tokens WHERE token = ? AND machine != ?").bind(token, machineId),
     env.DB.prepare(
-      `INSERT INTO push_tokens (machine, platform, token, environment, start_token, updated) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO push_tokens (machine, platform, token, environment, start_token, alerts, updated) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (machine) DO UPDATE SET platform = excluded.platform, token = excluded.token,
-         environment = excluded.environment, start_token = excluded.start_token, updated = excluded.updated`,
-    ).bind(machineId, b.platform, token, environment, startToken, Date.now()),
+         environment = excluded.environment, start_token = excluded.start_token, alerts = excluded.alerts,
+         updated = excluded.updated`,
+    ).bind(machineId, b.platform, token, environment, startToken, alerts, Date.now()),
   ]);
   log("push-registered", { machine: machineId, platform: b.platform, liveActivity: startToken ? 1 : 0 });
   return empty(204);

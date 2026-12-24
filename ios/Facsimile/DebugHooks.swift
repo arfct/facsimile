@@ -58,7 +58,7 @@ import WidgetKit
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  number: the page of the account's second address; add-number: ADD NUMBER;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
-///     FACSIMILE_SETUP_SCROLL=end       with FACSIMILE_SHOW=setup: the sheet opens scrolled to its end (RECEIPTS)
+///     FACSIMILE_SETUP_SCROLL=end       with FACSIMILE_SHOW=setup: the sheet opens scrolled to its end (READ RECEIPTS)
 ///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
 ///     FACSIMILE_COMPOSE_PHOTO_FILE=path  and with this image file first (a path on the Mac works
 ///                                  in the simulator)

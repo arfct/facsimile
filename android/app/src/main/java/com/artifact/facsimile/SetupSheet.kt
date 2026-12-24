@@ -74,7 +74,8 @@ fun SetupSheet(
     onReader: () -> Unit,
     onNumber: (String) -> Unit = {},
     onAddNumber: () -> Unit = {},
-    onServerPrinter: (String?) -> Unit = {},
+    onServerPrinter: (String) -> Unit = {},
+    onNotifications: (Boolean) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
@@ -91,7 +92,6 @@ fun SetupSheet(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // The account's addresses, read again each time FAX NUMBER opens.
@@ -271,59 +271,61 @@ fun SetupSheet(
                 NumbersSection(c, enabled = !busy, onOpen = onNumber, onAdd = onAddNumber)
             }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
-            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter)
-            // The e-reader needs the machine's token, so only once it is claimed.
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter, onReader = onReader)
+            // NOTIFICATIONS: the INCOMING FAX notification (Push.kt).
+            // READ RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
             if (to == null && !needsSetup) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy, onClick = onReader)
-                        .padding(horizontal = 16.dp, vertical = 20.dp)
-                        .testTag("setup-reader"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("E-READER", color = MaterialTheme.colorScheme.secondary)
-                    Text(if (reader) "CROSSPOINT" else "NONE")
-                }
-            }
-            // RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
-            if (to == null && !needsSetup) {
+                val notifications by FaxNotifications.on.collectAsState()
+                val blocked by FaxNotifications.blocked.collectAsState()
+                SwitchRow(
+                    "NOTIFICATIONS",
+                    "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS.".takeIf { blocked },
+                    notifications, !busy, "setup-notifications", onNotifications,
+                )
                 val receipts by machine.receiptsOn.collectAsState()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = receipts, enabled = !busy, role = Role.Switch, onValueChange = machine::setReceipts)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("setup-receipts"),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("RECEIPTS", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = receipts,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = Palette.ink,
-                                checkedThumbColor = Palette.paper,
-                                checkedBorderColor = Palette.ink,
-                            ),
-                        )
-                    }
-                    Text(
-                        "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                SwitchRow("READ RECEIPTS", null, receipts, !busy, "setup-receipts", machine::setReceipts)
             }
             // The build number is the commit count; the commit follows it.
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-version"),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("setup-version"),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("VERSION", color = MaterialTheme.colorScheme.secondary)
                 Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
             }
+        }
+    }
+}
+
+/** A labeled switch, with [note] under it when there is one. */
+@Composable
+private fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(tag),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+            Switch(
+                checked = on,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Palette.ink,
+                    checkedThumbColor = Palette.paper,
+                    checkedBorderColor = Palette.ink,
+                ),
+            )
+        }
+        if (note != null) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }

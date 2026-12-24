@@ -92,9 +92,8 @@ Made by the agent, open to change.
    time. The lines sit under the paper, on the ground, like the received
    roll's print status, not on the sheet (Nicholas: "put those outside the
    actual printout").
-9. **Recipients can turn it off.** A setting on the machine, `RECEIPTS`, in
-   the settings sheet (the gear), on by default: `TELL SENDERS WHEN A FAX IS
-   VIEWED OR PRINTED`. Off, the machine reports neither event; DELIVERED is
+9. **Recipients can turn it off.** A setting on the machine, `READ RECEIPTS`,
+   in the settings sheet (the gear), on by default. Off, the machine reports neither event; DELIVERED is
    still recorded, because the delivery confirmation is how the queue works.
    The Pi and Epson machines have no setting: their PRINTED is the delivery.
 10. **The privacy policy says so.** `site/privacy.html` gains what a receipt

@@ -63,6 +63,16 @@ internal object BackgroundPrinting {
     /** A notification for faxes a push brought: only when some came and the app is not in the foreground. */
     fun shouldNotify(received: Int, foreground: Boolean): Boolean = received > 0 && !foreground
 
+    /** What turning NOTIFICATIONS on takes. */
+    enum class Step { NONE, ASK, OPEN_SETTINGS }
+
+    /** Turned [on]: nothing when [allowed], the system's question while it [canAsk], else its settings. */
+    fun turningOn(on: Boolean, allowed: Boolean, canAsk: Boolean): Step = when {
+        !on || allowed -> Step.NONE
+        canAsk -> Step.ASK
+        else -> Step.OPEN_SETTINGS
+    }
+
     /**
      * Of the faxes a run received, those the notification should name: the ones not printed. With
      * a printer on, a fax is printed once no printer has it waiting; with none, nothing printed.

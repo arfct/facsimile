@@ -32,7 +32,7 @@ struct ReaderPairView: View {
                     if !claimed {
                         Text("FINISH SETUP FIRST: CLAIM A FAX NUMBER, THEN SCAN THE READER'S CODE AGAIN.")
                     } else if !paired {
-                        Text("IT SHOWS THE NEWEST FAX EACH TIME IT SLEEPS. A READER PAIRED BEFORE IS REMOVED.")
+                        Text("A READER PAIRED BEFORE IS REMOVED.")
                     }
                 }
                 if let message {

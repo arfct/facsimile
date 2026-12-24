@@ -95,9 +95,6 @@ class MachinesTest {
         val again = PrinterBook.add(listOf(a), netum.copy(name = "TM-M30III"))
         assertFalse(again[0].cut)
         assertTrue(again[0].beep)
-        assertTrue("CUT" in moreSettingsNote(PrinterProfile.NT861))
-        assertTrue("STORE THEN PRINT" in moreSettingsNote(PrinterProfile.NT861))
-        assertFalse("STORE THEN PRINT" in moreSettingsNote(PrinterProfile.ESCPOS80))
     }
 
     @Test fun addingTheSamePrinterAgainKeepsRotate() {

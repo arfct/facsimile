@@ -1,6 +1,7 @@
 package com.artifact.facsimile
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -19,6 +21,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -124,18 +129,77 @@ class FaxMessagingService : FirebaseMessagingService() {
  * `faxes` channel, with the default sound, is deleted.
  */
 object FaxNotifications {
-    private const val ID = 4202
+    // 4201 is the print's and 4202 the send's (FaxProgressNotifications).
+    private const val ID = 4203
     private const val CHANNEL = "fax-line"
     private const val OLD_CHANNEL = "faxes"
     private const val ASKED = "notifications_asked"
 
     private const val NAMED = "named"
+    private const val WANTED = "notifications"
+
+    private val _on = MutableStateFlow(false)
+    /** Whether the NOTIFICATIONS switch shows on: wanted, and allowed by the system. */
+    val on: StateFlow<Boolean> = _on.asStateFlow()
+    private val _blocked = MutableStateFlow(false)
+    /** The system does not allow them, and only its settings can. */
+    val blocked: StateFlow<Boolean> = _blocked.asStateFlow()
+
+    private fun isWanted(context: Context) = prefs(context).getBoolean(WANTED, true)
+
+    private fun channelOff(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    private fun isAllowed(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() && !channelOff(context)
+
+    /** Whether the system would still show its question (Android 13 and later): not asked yet, or refused once. */
+    private fun canAsk(activity: Activity): Boolean =
+        Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            (!prefs(activity).getBoolean(ASKED, false) || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+
+    /** Reads what the system allows: on each return to the app, since it changes in Settings. */
+    fun refreshSwitch(activity: Activity) {
+        val allowed = isAllowed(activity)
+        _on.value = isWanted(activity) && allowed
+        _blocked.value = !allowed && !canAsk(activity)
+    }
+
+    /**
+     * The NOTIFICATIONS switch. On, it asks with [request], or opens the system's settings when
+     * the question is spent or the channel is off. Off, faxes still come and print.
+     */
+    fun setOn(activity: Activity, on: Boolean, request: (String) -> Unit) {
+        prefs(activity).edit().putBoolean(WANTED, on).apply()
+        when (BackgroundPrinting.turningOn(on, isAllowed(activity), canAsk(activity))) {
+            BackgroundPrinting.Step.NONE -> Unit
+            BackgroundPrinting.Step.ASK -> {
+                prefs(activity).edit().putBoolean(ASKED, true).apply()
+                request(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            BackgroundPrinting.Step.OPEN_SETTINGS -> activity.startActivity(settingsIntent(activity))
+        }
+        refreshSwitch(activity)
+    }
+
+    /** The app's notification settings, or the FAXES channel's when only it is off. */
+    private fun settingsIntent(context: Context): Intent {
+        val appOn = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        val intent = if (appOn && channelOff(context)) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }
+        return intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
 
     /**
      * Posts the notification for the faxes of [received] still unprinted, oldest first, unless the
      * app is in the foreground or may not notify. Nothing is posted when they all printed.
      */
     fun post(context: Context, received: List<SavedFax>) {
+        if (!isWanted(context)) return
         val printer = Printer.get(context)
         val unprinted = BackgroundPrinting.unprinted(received.map { it.id }, printer.waitingIds(), printer.hasEnabled).toSet()
         val received = received.filter { it.id in unprinted }
@@ -200,7 +264,7 @@ object FaxNotifications {
      * (decision 10): [request] launches the permission request it is given.
      */
     fun askOnce(context: Context, request: (String) -> Unit) {
-        if (Build.VERSION.SDK_INT < 33) return
+        if (Build.VERSION.SDK_INT < 33 || !isWanted(context)) return
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = context.getSharedPreferences("push", Context.MODE_PRIVATE)
         if (prefs.getBoolean(ASKED, false)) return

@@ -167,6 +167,8 @@ describe("push token routes", () => {
     expect(await bad({ platform: "ios", token: "abc", startToken: "a b" })).toBe(400);
     expect(await bad({ platform: "ios", token: "abc", startToken: 7 })).toBe(400);
     expect(await bad({ platform: "android", token: "abc", startToken: "abc" })).toBe(400);
+    expect(await bad({ platform: "ios", token: "abc", alerts: "no" })).toBe(400);
+    expect(await bad({ platform: "android", token: "abc", alerts: false })).toBe(400);
     expect(await rowOf(m)).toBeNull();
   });
 
@@ -357,6 +359,22 @@ describe("push on send", () => {
     for (const secret of [t, from.handle, from.number, to.number, SECRETS.APNS_KEY_P8]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("alerts off", () => {
+  it("sends only the background push, and the alert again once turned on", async () => {
+    const from = await claim("S");
+    const to = await claim("R");
+    const reg = { platform: "ios", token: hexToken(), startToken: hexToken() };
+    await register(to, { ...reg, alerts: false });
+    const seen = stubFetch();
+    await sendTo(from, to);
+    expect(seen.map((r) => r.headers.get("apns-push-type"))).toEqual(["background"]);
+    seen.length = 0;
+    await register(to, { ...reg, alerts: true });
+    await sendTo(from, to);
+    expect(seen.map((r) => r.headers.get("apns-push-type")).sort()).toEqual(["alert", "background", "liveactivity"]);
   });
 });
 

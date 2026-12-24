@@ -65,11 +65,6 @@ class EpsonTmM30iiiTest {
         assertEquals(p, decoded.profile)
         assertTrue(decoded.storeBands)
         assertFalse(RasterJobs.buildJob(ByteArray(48), 1, decoded.profile, decoded.storeBands, decoded.rotate, decoded.cut, decoded.beep).containsSequence(byteArrayOf(0x1B, 0x42)))
-        val note = moreSettingsNote(p)
-        assertTrue("CUT" in note)
-        assertFalse("BEEP" in note)
-        assertTrue("STORE THEN PRINT" in note)
-        assertTrue("BEEP" in moreSettingsNote(PrinterProfile.NT861))
     }
 
     @Test fun savedProfilesAreKept() {

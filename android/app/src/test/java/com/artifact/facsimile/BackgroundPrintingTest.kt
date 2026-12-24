@@ -122,4 +122,12 @@ class BackgroundPrintingTest {
         // A clock that went backwards (a reboot) does not lock it.
         assertTrue(gate.admit(5))
     }
+
+    @Test
+    fun turningNotificationsOnAsksThenOpensSettings() {
+        assertEquals(BackgroundPrinting.Step.NONE, BackgroundPrinting.turningOn(on = true, allowed = true, canAsk = false))
+        assertEquals(BackgroundPrinting.Step.ASK, BackgroundPrinting.turningOn(on = true, allowed = false, canAsk = true))
+        assertEquals(BackgroundPrinting.Step.OPEN_SETTINGS, BackgroundPrinting.turningOn(on = true, allowed = false, canAsk = false))
+        assertEquals(BackgroundPrinting.Step.NONE, BackgroundPrinting.turningOn(on = false, allowed = false, canAsk = true))
+    }
 }

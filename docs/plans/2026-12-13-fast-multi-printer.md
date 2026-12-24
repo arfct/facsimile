@@ -292,3 +292,17 @@ switches only some models have:
 
 Stored per printer as `cut` and `beep`, kept when the same printer is added
 again. Other models ignore both.
+
+## Addendum: everything is added from ADD MACHINE (2026-12-24)
+
+Asked for by Nicholas in Discord #a-facsimile.
+
+- ADD MACHINE starts with ADD CROSSPOINT E-READER and ADD BY SERVER, above the
+  printer search. FAX NUMBER no longer has a row for either.
+- A paired e-reader is listed under FAX MACHINES after the printers by server.
+  Its page removes it or pairs another. While one is paired, ADD MACHINE does
+  not offer ADD CROSSPOINT E-READER, because a machine has one reader.
+- Leaving either page after connecting goes to the list, and otherwise back to
+  ADD MACHINE.
+- The notes under NUMBERS and FAX MACHINES are gone. RECEIPTS is now READ
+  RECEIPTS.
