@@ -38,6 +38,8 @@ struct SetupView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var path: [Page] = []
+    /// `connected` when ADD MACHINE last opened a page of its own.
+    @State private var connectedBefore = 0
 
     enum Page: Hashable {
         /// A machine's page: a printer, or ON SCREEN with nil.
@@ -69,17 +71,11 @@ struct SetupView: View {
                 NumbersSection()
                 if step == .number {
                     MachinesSection()
-                    Section {
-                        NavigationLink(value: Page.reader) {
-                            LabeledContent("E-READER", value: machine.config?.reader == true ? "CROSSPOINT" : "NONE")
-                        }
-                        .accessibilityIdentifier("setup-reader")
-                    }
                     if !machine.needsSetup {
                         NotificationsSection()
                         // docs/plans/2026-12-20-viewed-printed.md, decision 9.
                         Section {
-                            Toggle("RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
+                            Toggle("READ RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
                                 .accessibilityIdentifier("setup-receipts")
                         } footer: {
                             Text("TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED")
@@ -94,7 +90,7 @@ struct SetupView: View {
                 }
             }
             #if DEBUG
-            // FACSIMILE_SETUP_SCROLL=end: opens at RECEIPTS and VERSION, for screenshots.
+            // FACSIMILE_SETUP_SCROLL=end: opens at READ RECEIPTS and VERSION, for screenshots.
             .task {
                 guard ProcessInfo.processInfo.environment["FACSIMILE_SETUP_SCROLL"] == "end" else { return }
                 try? await Task.sleep(for: .seconds(1))
@@ -112,6 +108,12 @@ struct SetupView: View {
                 case .number(let n): NumberView(number: n)
                 case .addNumber: AddNumberView()
                 }
+            }
+            .onChange(of: path) { old, new in
+                // Back from ADD BY SERVER or the e-reader's page: past ADD
+                // MACHINE to the list when one was connected there.
+                if old == [.addMachine], new.count == 2 { connectedBefore = connected }
+                if old.count == 2, new == [.addMachine], connected > connectedBefore { path = [] }
             }
             .font(.body.monospaced())
             .navigationTitle("FAX NUMBER")
@@ -233,6 +235,9 @@ struct SetupView: View {
             }
         }
     }
+
+    /// The machines in the list that ADD MACHINE's own pages connect.
+    private var connected: Int { machine.serverPrinters.list.count + (machine.config?.reader == true ? 1 : 0) }
 
     private var blankName: Bool { name.trimmingCharacters(in: .whitespaces).isEmpty }
 

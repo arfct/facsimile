@@ -74,7 +74,6 @@ fun NumbersSection(config: MachineConfig, enabled: Boolean, onOpen: (String) -> 
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onAdd).padding(horizontal = 16.dp, vertical = 14.dp).testTag("number-add"),
     ) { Text("ADD NUMBER", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-    NumberNote("A FAX TO ANY OF THESE COMES OUT HERE. FAXES GO OUT FROM THE DEFAULT.")
 }
 
 /** Pure choices for the NUMBERS section, tested. */

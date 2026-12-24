@@ -46,11 +46,11 @@ import kotlinx.coroutines.launch
 
 /**
  * The machines a fax comes out on, in FAX NUMBER: ON SCREEN (this phone's roll) first, then each
- * printer added, the default marked. Tapping one opens its page ([MachineSheet]); ADD MACHINE
- * searches for a printer ([AddMachineSheet]). docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
+ * printer added, the default marked, then the printers by server and the paired e-reader. Tapping
+ * one opens its page; ADD MACHINE adds one ([AddMachineSheet]). docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
  */
 @Composable
-fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Unit, onServer: (String?) -> Unit = {}) {
+fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Unit, onServer: (String) -> Unit = {}, onReader: () -> Unit = {}) {
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
     val serverPrinters = remember { ServerPrinters.get(context) }
@@ -59,6 +59,7 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
     val printers by printer.printers.collectAsState()
     val statuses by printer.statuses.collectAsState()
     val default by printer.defaultMachine.collectAsState()
+    val reader by remember { Reader.get(context) }.isSetUp.collectAsState()
 
     SectionLabel("FAX MACHINES")
     val self = thisDevice(context)
@@ -78,18 +79,11 @@ fun MachinesSection(enabled: Boolean, onOpen: (String?) -> Unit, onAdd: () -> Un
     byServer.forEachIndexed { i, p ->
         MachineRow(p.name.uppercase(), "BY SERVER", false, enabled, Modifier.testTag("server-printer-$i"), status = ServerPrinterSetup.status(seen[p.id])) { onServer(p.id) }
     }
+    if (reader) MachineRow("CROSSPOINT E-READER", "PAIRED", false, enabled, Modifier.testTag("machine-reader")) { onReader() }
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onAdd).padding(horizontal = 16.dp, vertical = 14.dp).testTag("machine-add"),
     ) { Text("ADD MACHINE", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onServer(null) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("machine-add-by-server"),
-    ) { Text("ADD BY SERVER", color = MaterialTheme.colorScheme.primary) }
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-    Note(
-        if (default == null) "EVERY FAX SHOWS ON $self. IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
-        else "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON $self.",
-    )
 }
 
 @Composable
@@ -266,13 +260,13 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
 }
 
 /**
- * ADD MACHINE: scans for printers. Low Energy printers are found by scanning; a Classic printer
+ * ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a scan for printers. Low Energy printers are found by scanning; a Classic printer
  * is paired in the phone's Bluetooth settings first and then listed here. Adding a printer also
  * asks the system to make it a companion device, which turns background printing on for it (see
  * [PrinterCompanion]); the page closes once that is answered.
  */
 @Composable
-fun AddMachineSheet(onDone: () -> Unit) {
+fun AddMachineSheet(onReader: () -> Unit, onServer: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
     val printers by printer.printers.collectAsState()
@@ -285,6 +279,7 @@ fun AddMachineSheet(onDone: () -> Unit) {
     var scanned by remember { mutableStateOf(false) }
     var showOthers by remember { mutableStateOf(false) }
     val companion = remember { PrinterCompanion.get(context) }
+    val reader by remember { Reader.get(context) }.isSetUp.collectAsState()
     val turnOnBackground = rememberBackgroundPrinting(after = onDone)
 
     fun add(d: FoundDevice) {
@@ -330,6 +325,9 @@ fun AddMachineSheet(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         SheetBar(title = "ADD MACHINE", leading = "CANCEL" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            // One reader per machine: a paired one is in the list, and its page pairs another.
+            if (!reader) AddRow("ADD CROSSPOINT E-READER", "machine-add-reader", onReader)
+            AddRow("ADD BY SERVER", "machine-add-by-server", onServer)
             Note("A RECEIPT PRINTER PRINTS EACH FAX AS IT COMES IN. TURN IT ON, NEAR THIS PHONE OR ON ITS NETWORK.")
             SectionLabel("NEARBY")
             when {
@@ -359,6 +357,19 @@ fun AddMachineSheet(onDone: () -> Unit) {
             NetworkSection(onAdded = onDone)
         }
     }
+}
+
+/** A row of ADD MACHINE that opens a page of its own. */
+@Composable
+private fun AddRow(label: String, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp).testTag(tag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.primary)
+        Text("›", color = MaterialTheme.colorScheme.secondary)
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 }
 
 /** The on-screen machine's name: `THIS TABLET` on a screen at least 600dp wide its short way, else `THIS PHONE`. */

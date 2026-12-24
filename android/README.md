@@ -259,7 +259,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   ```sh
   adb shell am start -a android.intent.action.VIEW -d 'facsimile://to/7K3M9QXA2F/MARGOT'
   ```
-- **E-reader.** FAX NUMBER > E-READER pairs a CrossPoint reader, which then
+- **E-reader.** ADD MACHINE > ADD CROSSPOINT E-READER pairs a CrossPoint reader, which then
   shows the newest fax each time it sleeps
   (`docs/plans/2026-12-13-reader-pairing.md`). The sheet lists the steps (copy
   the plugin, from DOWNLOAD THE PLUGIN, to `/plugins/facsimile/`; turn on
@@ -302,7 +302,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   unconfirmed (`Receipts.kt`, `ReceiptOutbox`), to
   `POST /v1/transmissions/{id}/receipt` once the delivery is confirmed; what
   waits is kept in the `receipts` preferences and sent again on resume.
-  RECEIPTS in the setup sheet, on by default, turns both off. A MYSELF fax
+  READ RECEIPTS in the setup sheet, on by default, turns both off. A MYSELF fax
   reports nothing.
 
 ## Debug hooks

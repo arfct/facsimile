@@ -29,8 +29,6 @@ struct NumbersSection: View {
                     .accessibilityIdentifier("setup-add-number")
             } header: {
                 Text("NUMBERS")
-            } footer: {
-                Text("A FAX TO ANY OF THESE COMES OUT HERE. FAXES GO OUT FROM THE DEFAULT.")
             }
         }
     }

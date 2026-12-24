@@ -194,7 +194,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_MYSELF=screen\|name` | Open the FAX sheet on that MYSELF device (`screen`: ON SCREEN; else a saved printer's or a made-up machine's name) |
 | `FACSIMILE_MYSELF_MACHINES=1` | OTHER MACHINES lists made-up machines (KITCHEN, STUDIO IPAD) instead of asking the server |
 | `FACSIMILE_MYSELF_NEARBY=name,…;address,…` | NEARBY's Bluetooth and network results without searching: each name as a found device (only clear printers show), each address as an ESC/POS host |
-| `FACSIMILE_SETUP_SCROLL=end` | With `FACSIMILE_SHOW=setup`, open the sheet scrolled to its end (RECEIPTS, VERSION) |
+| `FACSIMILE_SETUP_SCROLL=end` | With `FACSIMILE_SHOW=setup`, open the sheet scrolled to its end (READ RECEIPTS, VERSION) |
 | `FACSIMILE_COMPOSE_PHOTOS=n` | Open the FAX sheet with n sample photos attached (at most 4) |
 | `FACSIMILE_COMPOSE_PHOTO_FILE=path` | And attach this image file first (a path on the Mac works in the Simulator) |
 | `FACSIMILE_COMPOSE_DITHER=method` | Each attached photo's dithering method (`atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone`, `threshold`, `von-b`) |
@@ -338,7 +338,7 @@ What the sender sees under a sent sheet after delivery
   `POST /v1/transmissions/{id}/receipt` once the delivery is confirmed; what
   fails is sent again when the app comes to the front. They wait in
   `receipts.json` beside the roll. A MYSELF fax reports nothing.
-- **RECEIPTS** in the settings sheet, on by default: off, neither is
+- **READ RECEIPTS** in the settings sheet, on by default: off, neither is
   recorded and what waits is dropped.
 
 `FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` shows PRINTED, VIEWED,
@@ -378,7 +378,8 @@ asks PAIR THIS E-READER? with the code and the machine's name
 (`Facsimile/Reader/ReaderPairView.swift`). PAIR calls
 `POST /v1/machines/{id}/reader/pair` with the code as `XXXX-XXXX`, marks the
 reader set up and uploads the newest saved fax's page. An unclaimed machine
-gets SET UP instead. The E-READER page in FAX NUMBER lists the steps and takes
+gets SET UP instead. The E-READER page, from ADD MACHINE
+or a paired reader's row in FAX MACHINES, lists the steps and takes
 a typed CODE.
 
 - **Codes:** `Facsimile/Reader/ReaderCode.swift`. 8 characters of

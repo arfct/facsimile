@@ -74,7 +74,7 @@ fun SetupSheet(
     onReader: () -> Unit,
     onNumber: (String) -> Unit = {},
     onAddNumber: () -> Unit = {},
-    onServerPrinter: (String?) -> Unit = {},
+    onServerPrinter: (String) -> Unit = {},
     onNotifications: (Boolean) -> Unit = {},
     onDone: () -> Unit,
 ) {
@@ -92,7 +92,6 @@ fun SetupSheet(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // The account's addresses, read again each time FAX NUMBER opens.
@@ -272,23 +271,9 @@ fun SetupSheet(
                 NumbersSection(c, enabled = !busy, onOpen = onNumber, onAdd = onAddNumber)
             }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
-            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter)
-            // The e-reader needs the machine's token, so only once it is claimed.
-            if (to == null && !needsSetup) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy, onClick = onReader)
-                        .padding(horizontal = 16.dp, vertical = 20.dp)
-                        .testTag("setup-reader"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("E-READER", color = MaterialTheme.colorScheme.secondary)
-                    Text(if (reader) "CROSSPOINT" else "NONE")
-                }
-            }
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter, onReader = onReader)
             // NOTIFICATIONS: the INCOMING FAX notification (Push.kt).
-            // RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
+            // READ RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
             if (to == null && !needsSetup) {
                 val notifications by FaxNotifications.on.collectAsState()
                 val blocked by FaxNotifications.blocked.collectAsState()
@@ -298,11 +283,11 @@ fun SetupSheet(
                     notifications, !busy, "setup-notifications", onNotifications,
                 )
                 val receipts by machine.receiptsOn.collectAsState()
-                SwitchRow("RECEIPTS", "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED", receipts, !busy, "setup-receipts", machine::setReceipts)
+                SwitchRow("READ RECEIPTS", "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED", receipts, !busy, "setup-receipts", machine::setReceipts)
             }
             // The build number is the commit count; the commit follows it.
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-version"),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("setup-version"),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("VERSION", color = MaterialTheme.colorScheme.secondary)

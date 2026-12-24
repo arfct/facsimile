@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// FAX NUMBER's MACHINES section: ON SCREEN (this phone's roll) first, then
-/// each printer, the default marked; tapping one opens its page
-/// (`MachineView`), ADD MACHINE searches for a printer (`AddMachineView`).
+/// each printer, the default marked, then the printers by server and the
+/// paired e-reader; tapping one opens its page, ADD MACHINE adds one
+/// (`AddMachineView`).
 /// docs/plans/2026-12-13-fast-multi-printer.md, "Machines".
 /// The on-screen machine's name: this device, as close to its kind as iOS
 /// tells an app without the device-name entitlement (`THIS IPHONE`, `THIS IPAD`).
@@ -37,22 +38,19 @@ struct MachinesSection: View {
                 }
                 .accessibilityIdentifier("server-printer-\(i)")
             }
+            if machine.config?.reader == true {
+                NavigationLink(value: SetupView.Page.reader) {
+                    MachineRow(name: "CROSSPOINT E-READER", brief: "PAIRED", isDefault: false)
+                }
+                .accessibilityIdentifier("machine-reader")
+            }
             NavigationLink(value: SetupView.Page.addMachine) {
                 Text("ADD MACHINE")
                     .foregroundStyle(Color.accentColor)
             }
             .accessibilityIdentifier("machine-add")
-            NavigationLink(value: SetupView.Page.addByServer) {
-                Text("ADD BY SERVER")
-                    .foregroundStyle(Color.accentColor)
-            }
-            .accessibilityIdentifier("machine-add-by-server")
         } header: {
             Text("FAX MACHINES")
-        } footer: {
-            Text(printer.defaultMachine == nil
-                 ? "EVERY FAX SHOWS ON \(ThisDevice.name). IT ALSO PRINTS ONCE, ON THE NEAREST PRINTER WITH PRINTS FAXES ON."
-                 : "EACH FAX PRINTS ONCE, ON THE NEAREST OF THE DEFAULT AND THE PRINTERS WITH PRINTS FAXES ON. EVERY FAX ALSO SHOWS ON \(ThisDevice.name).")
         }
         .task { await machine.refreshServerPrinters() }
     }
@@ -326,8 +324,8 @@ struct MachineView: View {
     }
 }
 
-/// ADD MACHINE: searches for printers nearby and adds the one picked; the
-/// page closes once it is added.
+/// ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a search for
+/// printers nearby; the page closes once one is added.
 struct AddMachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -340,6 +338,15 @@ struct AddMachineView: View {
         let likely = fresh.filter(\.likely)
         let others = fresh.filter { !$0.likely }
         Form {
+            Section {
+                // One reader per machine: a paired one is in the list, and its page pairs another.
+                if machine.config?.reader != true {
+                    NavigationLink("ADD CROSSPOINT E-READER", value: SetupView.Page.reader)
+                        .accessibilityIdentifier("machine-add-reader")
+                }
+                NavigationLink("ADD BY SERVER", value: SetupView.Page.addByServer)
+                    .accessibilityIdentifier("machine-add-by-server")
+            }
             if let note = MachineView.radioNote(printer.radio) {
                 Section {
                     Text(note)
