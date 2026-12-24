@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 val people by machine.people.collectAsState()
                 val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     logInfo(Tag.PUSH, "Notifications ${if (granted) "allowed" else "not allowed"}")
+                    FaxNotifications.refreshSwitch(this@MainActivity)
                 }
                 // A link kept from before setup opens once the machine is claimed and setup is closed.
                 // Then, once, Android 13 and later ask to allow notifications (push decision 10).
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
                         onNumber = { numberShown = it; sheet = Sheet.NUMBER },
                         onAddNumber = { sheet = Sheet.ADD_NUMBER },
                         onServerPrinter = { serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
+                        onNotifications = { on -> FaxNotifications.setOn(this@MainActivity, on) { notifications.launch(it) } },
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        FaxNotifications.refreshSwitch(this)
         machine.reload()
         machine.startPolling()
         machine.setActive(true)

@@ -76,6 +76,7 @@ struct SetupView: View {
                         .accessibilityIdentifier("setup-reader")
                     }
                     if !machine.needsSetup {
+                        NotificationsSection()
                         // docs/plans/2026-12-20-viewed-printed.md, decision 9.
                         Section {
                             Toggle("RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
@@ -295,5 +296,32 @@ struct SetupView: View {
         code = CodeEntry.clean(drive.code)
         try? await Task.sleep(for: pause)
         await claim(sentTo)
+    }
+}
+
+/// NOTIFICATIONS: the INCOMING FAX alert. The switch keeps its own state so
+/// it goes back to off when iOS does not allow notifications.
+private struct NotificationsSection: View {
+    @Environment(Machine.self) private var machine
+    @State private var on = false
+
+    var body: some View {
+        Section {
+            Toggle("NOTIFICATIONS", isOn: Binding(get: { on }, set: { next in
+                on = next
+                Task {
+                    await machine.setNotifications(next)
+                    on = machine.notificationsOn
+                }
+            }))
+            .accessibilityIdentifier("setup-notifications")
+        } footer: {
+            Text(machine.notificationsAllowed == .denied ? "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS." : "SHOW AN ALERT WHEN A FAX ARRIVES. OFF, FAXES STILL PRINT.")
+        }
+        .task {
+            await machine.refreshNotifications()
+            on = machine.notificationsOn
+        }
+        .onChange(of: machine.notificationsOn) { _, now in on = now }
     }
 }

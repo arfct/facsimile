@@ -75,6 +75,7 @@ fun SetupSheet(
     onNumber: (String) -> Unit = {},
     onAddNumber: () -> Unit = {},
     onServerPrinter: (String?) -> Unit = {},
+    onNotifications: (Boolean) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
@@ -286,35 +287,18 @@ fun SetupSheet(
                     Text(if (reader) "CROSSPOINT" else "NONE")
                 }
             }
+            // NOTIFICATIONS: the INCOMING FAX notification (Push.kt).
             // RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
             if (to == null && !needsSetup) {
+                val notifications by FaxNotifications.on.collectAsState()
+                val blocked by FaxNotifications.blocked.collectAsState()
+                SwitchRow(
+                    "NOTIFICATIONS",
+                    if (blocked) "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS." else "SHOW AN ALERT WHEN A FAX ARRIVES. OFF, FAXES STILL PRINT.",
+                    notifications, !busy, "setup-notifications", onNotifications,
+                )
                 val receipts by machine.receiptsOn.collectAsState()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = receipts, enabled = !busy, role = Role.Switch, onValueChange = machine::setReceipts)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("setup-receipts"),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("RECEIPTS", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = receipts,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = Palette.ink,
-                                checkedThumbColor = Palette.paper,
-                                checkedBorderColor = Palette.ink,
-                            ),
-                        )
-                    }
-                    Text(
-                        "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                SwitchRow("RECEIPTS", "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED", receipts, !busy, "setup-receipts", machine::setReceipts)
             }
             // The build number is the commit count; the commit follows it.
             Row(
@@ -325,6 +309,37 @@ fun SetupSheet(
                 Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
             }
         }
+    }
+}
+
+/** A labeled switch with a line under it. */
+@Composable
+private fun SwitchRow(label: String, note: String, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(tag),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+            Switch(
+                checked = on,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Palette.ink,
+                    checkedThumbColor = Palette.paper,
+                    checkedBorderColor = Palette.ink,
+                ),
+            )
+        }
+        Text(
+            note,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
