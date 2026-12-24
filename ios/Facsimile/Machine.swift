@@ -228,6 +228,12 @@ final class Machine {
             var backoff: Double = 1
             while !Task.isCancelled {
                 guard let self else { return }
+                // With no machine, pollOnce returns at once: the loop would
+                // hold the main thread.
+                guard self.config?.isRegistered == true else {
+                    self.pollTask = nil
+                    return
+                }
                 do {
                     let got = try await self.pollOnce(wait: 25)
                     backoff = 1
