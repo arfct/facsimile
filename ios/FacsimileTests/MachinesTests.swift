@@ -49,6 +49,11 @@ struct MachinesTests {
         #expect(service.printer(netum.id)?.enabled == true)
         service.setDefault(stone.id)
         #expect(service.printer(stone.id)?.enabled == true)
+        // Giving the default to ON SCREEN leaves the printer on.
+        service.setDefault(nil)
+        #expect(service.defaultMachine == nil)
+        #expect(service.printer(stone.id)?.enabled == true)
+        service.setDefault(stone.id)
         // Removing the default falls back to ON SCREEN.
         service.remove(stone.id)
         #expect(service.defaultMachine == nil)

@@ -246,11 +246,16 @@ accessibility. Under the number, once claimed, a MACHINES section lists:
 
 The default is marked DEFAULT. Tapping a machine opens its page:
 
-- ON SCREEN: one line on what it is, DEFAULT YES/NO, MAKE DEFAULT.
-- A printer: DEFAULT, ALSO PRINTS FAXES (or PRINTS FAXES: EVERY FAX when it
-  is the default), MODEL, CONNECTION, KIND, STATUS, IN THE BACKGROUND
-  (Android), ROTATE, STORE THEN PRINT where the model takes it, MAKE
-  DEFAULT, CONNECT (Android), PRINT TEST SHEET, REMOVE.
+- ON SCREEN: DEFAULT.
+- A printer: DEFAULT, PRINTS FAXES, MODEL, CONNECTION, KIND, STATUS, IN THE
+  BACKGROUND (Android), ROTATE, STORE THEN PRINT where the model takes it,
+  CONNECT (Android), PRINT TEST SHEET, REMOVE.
+
+DEFAULT is a switch, on for one machine at a time (2026-12-27; it was YES/NO
+with a MAKE DEFAULT button). Turning it on takes the default from the machine
+that had it. Turning it off on a printer gives it to ON SCREEN, and the
+printer still prints faxes until PRINTS FAXES is off too. ON SCREEN's can't
+be turned off while it is the default.
 
 The separate PRINTER page and its row are gone. Debug hooks: `show=machine`
 / `FACSIMILE_SHOW=machine` opens the first printer's page (`printer` still
@@ -262,12 +267,10 @@ Printer that is off.
 printer.
 
 - The default gets every fax. A printer that is the default always prints;
-  its ALSO PRINTS FAXES switch is replaced by PRINTS FAXES: EVERY FAX, and
-  turning it off is refused. Making a printer the default turns it on.
+  its PRINTS FAXES switch is on and can't be turned off. Making a printer the default turns it on.
 - ON SCREEN as the default means faxes are only shown, not printed by it.
-- Every other printer prints every fax only if its own switch is on. The
-  switch (was PRINTS FAXES) reads ALSO PRINTS FAXES so it is clear next to
-  DEFAULT.
+- Every other printer prints every fax only if its own PRINTS FAXES switch is
+  on.
 - The roll shows every fax regardless.
 - Receivers of a fax = the default printer plus every printer that is on
   (`PrinterBook.receivers`), each with its own queue as before.

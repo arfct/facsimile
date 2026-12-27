@@ -299,7 +299,7 @@ fun SetupSheet(
 
 /** A labeled switch, with [note] under it when there is one. */
 @Composable
-private fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -312,10 +312,14 @@ private fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolea
             Switch(
                 checked = on,
                 onCheckedChange = null,
+                enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Palette.ink,
                     checkedThumbColor = Palette.paper,
                     checkedBorderColor = Palette.ink,
+                    disabledCheckedTrackColor = Palette.ink.copy(alpha = 0.38f),
+                    disabledCheckedThumbColor = Palette.paper,
+                    disabledCheckedBorderColor = Color.Transparent,
                 ),
             )
         }

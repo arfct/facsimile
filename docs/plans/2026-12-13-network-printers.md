@@ -110,7 +110,7 @@ For a network printer: DEFAULT, ALSO PRINTS FAXES, MODEL, **CONNECTION
 NETWORK**, **ADDRESS** (editable; the queue and default follow it),
 **STATUS** (ONLINE / OFFLINE / NO STATUS / CHECKING / PRINTING, with
 WAITING counts as before), ROTATE (off for the NT-861), STORE THEN PRINT
-(NT-861), MAKE DEFAULT, **CHECK**, PRINT TEST SHEET, REMOVE. Android's
+(NT-861), **CHECK**, PRINT TEST SHEET, REMOVE. Android's
 companion-device background printing does not apply to a network printer
 and is not offered.
 

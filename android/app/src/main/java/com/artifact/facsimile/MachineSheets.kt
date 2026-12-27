@@ -150,9 +150,9 @@ private fun rememberBackgroundPrinting(after: () -> Unit = {}): (SavedPrinter, B
 }
 
 /**
- * One machine's page. ON SCREEN ([address] null): what it is and MAKE DEFAULT. A printer: DEFAULT,
+ * One machine's page. ON SCREEN ([address] null): the DEFAULT switch. A printer: DEFAULT,
  * PRINTS FAXES, model, connection, kind, status, background printing, ROTATE, STORE THEN
- * PRINT where the model takes it, MAKE DEFAULT, CONNECT, PRINT TEST SHEET and REMOVE.
+ * PRINT where the model takes it, CONNECT, PRINT TEST SHEET and REMOVE.
  */
 @Composable
 fun MachineSheet(address: String?, onDone: () -> Unit) {
@@ -180,13 +180,8 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
         SheetBar(title = p?.displayName?.uppercase() ?: thisDevice(context), leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
-                Field("DEFAULT", if (default == null) "YES" else "NO", Modifier.testTag("machine-default"))
-                if (default != null) {
-                    TextButton(
-                        onClick = { printer.setDefault(null) },
-                        modifier = Modifier.padding(horizontal = 8.dp).testTag("machine-make-default"),
-                    ) { Text("MAKE DEFAULT") }
-                }
+                // On, it stays on: turning another machine's on moves the default there.
+                SwitchRow("DEFAULT", null, default == null, default != null, "machine-default") { if (it) printer.setDefault(null) }
                 return@Column
             }
             val isDefault = PrinterBook.isDefault(p, default)
@@ -194,12 +189,10 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
             val busy = status.phase == PrinterStatus.Phase.CONNECTING || status.phase == PrinterStatus.Phase.PRINTING
             val waiting = printer.waitingFor(p.address)
             val background = p.address.uppercase() in associated
-            Field("DEFAULT", if (isDefault) "YES" else "NO", Modifier.testTag("machine-default"))
-            if (isDefault) {
-                Field("PRINTS FAXES", "YES")
-            } else {
-                Toggle("PRINTS FAXES", p.enabled, Modifier.testTag("machine-on")) { printer.setEnabled(p.address, it) }
-            }
+            // One machine is the default: on takes it from the one that had it, off gives it to this device.
+            SwitchRow("DEFAULT", null, isDefault, true, "machine-default") { printer.setDefault(if (it) p.address else null) }
+            // The default prints every fax.
+            SwitchRow("PRINTS FAXES", null, p.enabled || isDefault, !isDefault, "machine-on") { printer.setEnabled(p.address, it) }
             val network = p.transport == PrinterTransport.NETWORK
             Field("MODEL", p.profile.label)
             Field("CONNECTION", p.transport.label, Modifier.testTag("machine-connection"))
@@ -214,22 +207,16 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
                 Modifier.testTag("machine-status"),
             )
             if (!network) Field("IN THE BACKGROUND", BackgroundPrinting.label(companion.isSupported, background), Modifier.testTag("machine-background"))
-            Toggle("ROTATE", p.rotate, Modifier.testTag("machine-rotate")) { printer.setRotate(p.address, it) }
+            SwitchRow("ROTATE", null, p.rotate, true, "machine-rotate") { printer.setRotate(p.address, it) }
             if (p.profile.isReceipt || p.profile.storesBands) {
                 SectionLabel("MORE SETTINGS", Modifier.testTag("machine-more"))
                 if (p.profile.isReceipt) {
-                    Toggle("CUT", p.cut, Modifier.testTag("machine-cut")) { printer.setCut(p.address, it) }
-                    if (p.profile.beeps) Toggle("BEEP", p.beep, Modifier.testTag("machine-beep")) { printer.setBeep(p.address, it) }
+                    SwitchRow("CUT", null, p.cut, true, "machine-cut") { printer.setCut(p.address, it) }
+                    if (p.profile.beeps) SwitchRow("BEEP", null, p.beep, true, "machine-beep") { printer.setBeep(p.address, it) }
                 }
                 if (p.profile.storesBands) {
-                    Toggle("STORE THEN PRINT", p.storeBands, Modifier.testTag("machine-bands")) { printer.setStoreBands(p.address, it) }
+                    SwitchRow("STORE THEN PRINT", null, p.storeBands, true, "machine-bands") { printer.setStoreBands(p.address, it) }
                 }
-            }
-            if (!isDefault) {
-                TextButton(
-                    onClick = { printer.setDefault(p.address) },
-                    modifier = Modifier.padding(horizontal = 8.dp).testTag("machine-make-default"),
-                ) { Text("MAKE DEFAULT") }
             }
             Row(Modifier.padding(horizontal = 8.dp)) {
                 // A network printer needs local network access first (Android 17, LocalNetwork.kt).
@@ -518,18 +505,6 @@ private fun AddressField(address: String, save: (String) -> Boolean) {
         TextButton(onClick = { text = address; editing = false; refused = false }) { Text("CANCEL") }
     }
     if (refused) Note("NOT AN ADDRESS, OR ANOTHER PRINTER HAS IT.")
-}
-
-/** A label and its ON or OFF, tapped to change. */
-@Composable
-private fun Toggle(label: String, value: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.secondary)
-        Text(if (value) "ON" else "OFF", color = if (value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
-    }
 }
 
 @Composable
