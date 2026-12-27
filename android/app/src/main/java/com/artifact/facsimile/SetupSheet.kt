@@ -299,7 +299,7 @@ fun SetupSheet(
 
 /** A labeled switch, with [note] under it when there is one. */
 @Composable
-private fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()

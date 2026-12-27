@@ -85,10 +85,10 @@ private struct MachineRow: View {
     }
 }
 
-/// One machine's page. ON SCREEN (`id` nil): what it is and MAKE DEFAULT. A
+/// One machine's page. ON SCREEN (`id` nil): the DEFAULT switch. A
 /// printer: DEFAULT, PRINTS FAXES, model, connection, kind, status,
 /// ROTATE; MORE SETTINGS for a receipt printer (CUT, BEEP) and where the
-/// model takes it STORE THEN PRINT; MAKE DEFAULT, PRINT TEST SHEET and REMOVE.
+/// model takes it STORE THEN PRINT; PRINT TEST SHEET and REMOVE.
 struct MachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
@@ -103,12 +103,10 @@ struct MachineView: View {
                 printerPage(p)
             } else {
                 Section {
-                    LabeledContent("DEFAULT", value: printer.defaultMachine == nil ? "YES" : "NO")
+                    // On, it stays on: turning another machine's on moves the default there.
+                    Toggle("DEFAULT", isOn: Binding(get: { printer.defaultMachine == nil }, set: { if $0 { printer.setDefault(nil) } }))
+                        .disabled(printer.defaultMachine == nil)
                         .accessibilityIdentifier("machine-default")
-                    if printer.defaultMachine != nil {
-                        Button("MAKE DEFAULT") { printer.setDefault(nil) }
-                            .accessibilityIdentifier("machine-make-default")
-                    }
                 }
             }
         }
@@ -135,14 +133,13 @@ struct MachineView: View {
             }
         }
         Section {
-            LabeledContent("DEFAULT", value: isDefault ? "YES" : "NO")
+            // One machine is the default: on takes it from the one that had it, off gives it to this device.
+            Toggle("DEFAULT", isOn: Binding(get: { isDefault }, set: { printer.setDefault($0 ? p.id : nil) }))
                 .accessibilityIdentifier("machine-default")
-            if isDefault {
-                LabeledContent("PRINTS FAXES", value: "YES")
-            } else {
-                Toggle("PRINTS FAXES", isOn: Binding(get: { p.enabled }, set: { machine.setPrinterEnabled(p.id, $0) }))
-                    .accessibilityIdentifier("machine-on")
-            }
+            // The default prints every fax.
+            Toggle("PRINTS FAXES", isOn: Binding(get: { p.enabled || isDefault }, set: { machine.setPrinterEnabled(p.id, $0) }))
+                .disabled(isDefault)
+                .accessibilityIdentifier("machine-on")
             LabeledContent("MODEL", value: p.profile.label)
             if p.isNetwork {
                 NavigationLink {
@@ -200,10 +197,6 @@ struct MachineView: View {
         }
         #endif
         Section {
-            if !isDefault {
-                Button("MAKE DEFAULT") { printer.setDefault(p.id) }
-                    .accessibilityIdentifier("machine-make-default")
-            }
             Button("PRINT TEST SHEET") { Task { await printTest(p.id) } }
                 .disabled((p.isNetwork ? status == .printing : status != .ready) || testing)
                 .accessibilityIdentifier("machine-test")
