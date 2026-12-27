@@ -312,10 +312,14 @@ fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: 
             Switch(
                 checked = on,
                 onCheckedChange = null,
+                enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Palette.ink,
                     checkedThumbColor = Palette.paper,
                     checkedBorderColor = Palette.ink,
+                    disabledCheckedTrackColor = Palette.ink.copy(alpha = 0.38f),
+                    disabledCheckedThumbColor = Palette.paper,
+                    disabledCheckedBorderColor = Color.Transparent,
                 ),
             )
         }
