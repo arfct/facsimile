@@ -21,7 +21,11 @@ export async function withPage(chrome, url, use) {
   const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run"];
   args.push("--no-default-browser-check", "--hide-scrollbars", "--force-device-scale-factor=1");
   args.push("--password-store=basic", "--use-mock-keychain", "about:blank");
-  const proc = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"] });
+  // Chrome on a Mac makes its default data folder in the home folder even when
+  // it is given another, and crashes where it cannot, as in CI's account. Its
+  // home is the profile folder here.
+  const env = { ...process.env, HOME: profile, CFFIXED_USER_HOME: profile };
+  const proc = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env });
   // What Chrome says, for the error when it does not start.
   let said = "";
   proc.stderr.on("data", (d) => {
