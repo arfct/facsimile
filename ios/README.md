@@ -245,7 +245,10 @@ claims any number.
   in the same menu as PRINT when a printer is chosen, and DELETE last, in red
   (docs/plans/2026-12-21-print-and-delete.md). A fax without a handle offers
   PRINT and DELETE, or DELETE alone without a printer. On SENT a long press
-  offers PRINT (a printer chosen and the sheet drawn) and DELETE. PRINT on a
+  offers PRINT (a printer chosen and the sheet drawn) and DELETE. PRINT shows
+  the printer it would go to under it, and PRINT TO…, with more than one
+  printer or the only one off, lists each to print on that one alone
+  (docs/plans/2026-12-29-print-to-menu.md). PRINT on a
   sent fax is one print job in the same queue as received faxes, keyed by its
   id; its status line sits under the paper above the TO lines. DELETE acts at
   once: it removes the fax and its files, drops a print job waiting for it and
@@ -270,13 +273,15 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `TEST_RUNNER_FACSIMILE_LINK_TAP` is ADD or FAX, or unset to leave the sheet up;
 `TEST_RUNNER_FACSIMILE_LINK_HOLD` is the seconds to stay for a screenshot.
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
-`ADD SENDER`, `PRINT`, `DELETE`) long-presses the roll; launch with
+`ADD SENDER`, `PRINT`, `PRINT TO…`, `DELETE`) long-presses the roll; launch with
 `FACSIMILE_FIXTURES=1` first (add `FACSIMILE_FAKE_PRINTERS=1` for PRINT). For
 SENT, launch with `FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` and set
 `TEST_RUNNER_FACSIMILE_ROLL=sent`. `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>`
 holds the menu open first; `TEST_RUNNER_FACSIMILE_MENU_SHOT=<path.png>` saves
 the open menu and `TEST_RUNNER_FACSIMILE_AFTER_SHOT=<path.png>` the screen two
-seconds after the item is pressed.
+seconds after the item is pressed. With `PRINT TO…`,
+`TEST_RUNNER_FACSIMILE_PRINT_TO=<NAME>` then picks that printer, and
+`TEST_RUNNER_FACSIMILE_PRINT_TO_SHOT=<path.png>` saves the screen after it.
 
 ## MYSELF
 

@@ -134,7 +134,7 @@ struct PrintOnceTests {
 
     @Test func aMyselfPrintClaimsItsOnePrinterDirectly() throws {
         // A fax with no job, one waiting for the nearest, or one printed: claimed for A, held.
-        let mine = PrintJob(state: .printing, printer: a, printerName: "A", held: true)
+        let mine = PrintJob(state: .printing, printer: a, printerName: "A", held: true, chosen: true)
         #expect(PrintJobs().claimOnly("f1", on: a, name: "A")?["f1"] == mine)
         #expect(PrintJobs().received("f1").claimOnly("f1", on: a, name: "A")?["f1"] == mine)
         let printed = PrintJobs().received("f1").claim("f1", on: b, name: "B")!.settle("f1", sent: .all, error: nil)
@@ -164,6 +164,53 @@ struct PrintOnceTests {
         }
         // Sent whole: not sent again, on or off.
         #expect(claimed.settleOnly("f1", sent: .all, error: "NO ANSWER", keep: false)["f1"]?.state == .unconfirmed)
+    }
+
+    // MARK: PRINT TO (docs/plans/2026-12-29-print-to-menu.md)
+
+    @Test func aChosenPrinterKeepsTheFaxThroughEveryFailure() {
+        var jobs = PrintJobs().claimOnly("f1", on: a, name: "A")!.settleOnly("f1", sent: .nothing, error: "NOT CONNECTED", keep: true)
+        // Claimed again by the queue, and failed again with nothing sent: still A's.
+        for _ in 0..<3 {
+            jobs = jobs.claim("f1", on: a, name: "A")!.settle("f1", sent: .nothing, error: "NO PAPER OR LID OPEN")
+            #expect(jobs["f1"]?.held == true)
+            #expect(jobs.holds(a))
+            #expect(jobs.claim("f1", on: b, name: "B") == nil)
+        }
+        #expect(PrintOnce.line(jobs["f1"]) == "NOT PRINTED ON A: NO PAPER OR LID OPEN. WILL RETRY")
+        // One no person chose is still freed for the nearest.
+        let free = PrintJobs().received("f2").claim("f2", on: a, name: "A")!.settle("f2", sent: .nothing, error: "NOT CONNECTED")
+        #expect(free["f2"]?.held == false)
+        // PRINT after it: any printer.
+        #expect(jobs.again("f1")["f1"] == PrintJob())
+    }
+
+    @Test func aChosenPrinterTurnedOffFailsTheFaxAndNoOtherTakesIt() {
+        let kept = PrintJobs().claimOnly("f1", on: a, name: "A")!.settleOnly("f1", sent: .nothing, error: "NOT CONNECTED", keep: true)
+        #expect(kept.released(keeping: [a, b]) == kept)
+        for left in [Set([b]), []] {
+            let off = kept.released(keeping: left)
+            #expect(off["f1"]?.state == .failed)
+            #expect(off.claim("f1", on: b, name: "B") == nil)
+        }
+    }
+
+    @Test func aJobSavedBeforePrintToStillDecodes() throws {
+        let old = Data(#"{"jobs":{"f1":{"state":"waiting","held":false,"tries":1}}}"#.utf8)
+        #expect(try JSONDecoder().decode(PrintJobs.self, from: old)["f1"] == PrintJob(tries: 1))
+    }
+
+    @Test func printNamesTheNearestAvailableOrTheOnlyPrinter() {
+        #expect(PrintOnce.target(available: [b, a], receivers: [a, b]) == b)
+        #expect(PrintOnce.target(available: [], receivers: [a]) == a)
+        #expect(PrintOnce.target(available: [], receivers: [a, b]) == nil)
+    }
+
+    @Test func printToIsOfferedWhenThereIsAChoice() {
+        #expect(!PrintOnce.offersChoice(printers: 0, receivers: 0))
+        #expect(!PrintOnce.offersChoice(printers: 1, receivers: 1))
+        #expect(PrintOnce.offersChoice(printers: 1, receivers: 0))
+        #expect(PrintOnce.offersChoice(printers: 2, receivers: 1))
     }
 
     // MARK: Nearest

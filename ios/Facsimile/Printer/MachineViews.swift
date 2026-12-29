@@ -269,6 +269,13 @@ struct MachineView: View {
         return text
     }
 
+    /// Under a printer in PRINT TO: how it is, and a network printer's
+    /// address, which tells two of one model apart.
+    static func printToDetail(_ p: PrinterChoice, status: PrinterService.Status, isDefault: Bool) -> String {
+        let text = statusText(status, enabled: p.enabled || isDefault, network: p.isNetwork)
+        return p.isNetwork ? "\(text), \(p.address ?? "")" : text
+    }
+
     static func statusText(_ status: PrinterService.Status) -> String {
         switch status {
         case .idle: "NOT CONNECTED"
