@@ -167,7 +167,8 @@ struct RootView: View {
             onSetup: { showSetup = true },
             onCompose: { compose(to: nil) },
             onReply: { compose(to: $0) },
-            onAddSender: { open($0) }
+            onAddSender: { open($0) },
+            onSendAgain: { sendAgain($0) }
         )
             .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
                 #if DEBUG
@@ -177,8 +178,9 @@ struct RootView: View {
                 #endif
             }
             .sheet(item: $composing) { request in
-                ComposeView(composer: Composer(content: Self.composeContent, recipient: request.recipient, phone: machine,
-                                                     activities: LiveActivities.shared)) { composing = nil }
+                ComposeView(composer: Composer(content: request.attachment == nil ? Self.composeContent : SharedContent(),
+                                               attachment: request.attachment, recipient: request.recipient, phone: machine,
+                                               activities: LiveActivities.shared)) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
                 if let r = afterAdd {
@@ -218,7 +220,7 @@ struct RootView: View {
                 debugStarted = true
                 #if DEBUG
                 await DebugHooks.run(machine: machine, showSetup: { showSetup = true }, showCompose: { compose(to: nil) },
-                                     showPrinter: { showSetup = true }, openLink: { openURL($0) })
+                                     showPrinter: { showSetup = true }, openLink: { openURL($0) }, sendAgain: { sendAgain($0) })
                 #endif
                 var skip = false
                 #if DEBUG
@@ -241,6 +243,15 @@ struct RootView: View {
 
     private func compose(to recipient: Recipient?) {
         composing = ComposeRequest(recipient: recipient)
+    }
+
+    /// The FAX sheet with a sent fax attached, to its first recipient.
+    private func sendAgain(_ fax: SentFax) {
+        guard let source = machine.store.sentSource(fax) else {
+            Log.machine.error("Sent \(fax.id, privacy: .public) has no source to send again")
+            return
+        }
+        composing = ComposeRequest(recipient: fax.recipients.first?.recipient, attachment: FaxAttachment(source: source))
     }
 
     /// A link to a person or to a reader's code; anything else is ignored.
@@ -299,4 +310,6 @@ struct RootView: View {
 struct ComposeRequest: Identifiable {
     let id = UUID()
     var recipient: Recipient?
+    /// The fax sent as it is (SEND AGAIN).
+    var attachment: FaxAttachment?
 }

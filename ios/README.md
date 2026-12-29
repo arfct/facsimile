@@ -80,6 +80,10 @@ extension.
   keyboard does not cover.
 - **MYSELF.** A self send prints the content alone: one bare sheet, no pages,
   typed on in the same way.
+- **An attached fax** (SEND AGAIN; `ShareUI/AttachedFax.swift`). The sheet
+  shows it as it prints if sent now, with today's date, the TO picked and this
+  machine as the sender, and nothing on it can be changed: no form pages, no
+  fields, no ADD PHOTOS. See "SEND AGAIN".
 - Text or a link shared from another app starts the message and can be typed
   over.
 
@@ -186,6 +190,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FORM=id` | Open the FAX sheet on that cover sheet, by its id in the renderer manifest (`standard`, `stamp`, `gift`) |
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
+| `FACSIMILE_SEND_AGAIN=id` | Open the FAX sheet on that sent fax, as SEND AGAIN does (with `FACSIMILE_SENT_FIXTURES=1`: `sent-fixture-1` to `-3`). `FACSIMILE_TO` and `FACSIMILE_MYSELF` change its TO |
 | `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's form pages that far towards the next page, as if held mid-swipe |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
@@ -245,7 +250,8 @@ claims any number.
   in the same menu as PRINT when a printer is chosen, and DELETE last, in red
   (docs/plans/2026-12-21-print-and-delete.md). A fax without a handle offers
   PRINT and DELETE, or DELETE alone without a printer. On SENT a long press
-  offers PRINT (a printer chosen and the sheet drawn) and DELETE. PRINT shows
+  offers SEND AGAIN (its HTML and photos still kept), PRINT (a printer chosen
+  and the sheet drawn) and DELETE. PRINT shows
   the printer it would go to under it, and PRINT TO…, with more than one
   printer or the only one off, lists each to print on that one alone
   (docs/plans/2026-12-29-print-to-menu.md). PRINT on a
@@ -273,7 +279,7 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `TEST_RUNNER_FACSIMILE_LINK_TAP` is ADD or FAX, or unset to leave the sheet up;
 `TEST_RUNNER_FACSIMILE_LINK_HOLD` is the seconds to stay for a screenshot.
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
-`ADD SENDER`, `PRINT`, `PRINT TO…`, `DELETE`) long-presses the roll; launch with
+`ADD SENDER`, `SEND AGAIN`, `PRINT`, `PRINT TO…`, `DELETE`) long-presses the roll; launch with
 `FACSIMILE_FIXTURES=1` first (add `FACSIMILE_FAKE_PRINTERS=1` for PRINT). For
 SENT, launch with `FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` and set
 `TEST_RUNNER_FACSIMILE_ROLL=sent`. `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>`
@@ -282,6 +288,23 @@ the open menu and `TEST_RUNNER_FACSIMILE_AFTER_SHOT=<path.png>` the screen two
 seconds after the item is pressed. With `PRINT TO…`,
 `TEST_RUNNER_FACSIMILE_PRINT_TO=<NAME>` then picks that printer, and
 `TEST_RUNNER_FACSIMILE_PRINT_TO_SHOT=<path.png>` saves the screen after it.
+
+## SEND AGAIN
+
+`docs/plans/2026-12-29-forward-and-resend.md`, step 1. A sent fax's long-press
+menu, and VoiceOver's actions, offer SEND AGAIN in every delivery state while
+its HTML and every photo are still kept (`FaxStore.hasSentSource`). It opens
+the FAX sheet with the fax attached (`FaxAttachment`) and TO set to its first
+recipient, which can be changed. SEND posts the kept HTML and JPEGs as they
+are, under a new fax ID and new photo IDs, through the same `Sender` code as
+any fax, and keeps a new record in SENT. Nothing on the paper says it is a
+repeat. To MYSELF it goes or prints as a typed fax does, the content alone. A
+fax first sent to one machine under MYSELF opens on this machine's number, not
+on that machine: the record does not say which it was. Sent so, it goes to
+every machine of the account.
+
+There is no cover yet, and a received fax has no FORWARD: step 3 of the plan.
+`FacsimileTests/SendAgainTests` sends to a stand-in server on 127.0.0.1.
 
 ## MYSELF
 

@@ -73,6 +73,8 @@ final class Composer {
     }
 
     var content: SharedContent
+    /// The fax sent as it is, in place of a form, a message and photos.
+    let attachment: FaxAttachment?
     var recipient: Recipient?
     /// The device picked under MYSELF; the recipient is then this machine.
     var device: MyselfDevice?
@@ -93,9 +95,10 @@ final class Composer {
     /// which cannot start one (live-activities plan, decision 3).
     let activities: (any FaxActivityStarter)?
 
-    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil,
-         activities: (any FaxActivityStarter)? = nil) {
+    init(content: SharedContent, attachment: FaxAttachment? = nil, recipient: Recipient? = nil, store: FaxStore = .shared,
+         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil) {
         self.content = content
+        self.attachment = attachment
         self.store = store
         self.phone = phone
         self.activities = activities
@@ -240,10 +243,16 @@ final class Composer {
         do {
             var machines: [String]?
             if case .machine(let m) = device { machines = [m.id] }
-            let sent = try await Sender(config: config, store: store).send(
-                to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
-                re: re, message: message, images: content.images, styles: content.photos.map(\.style),
-                checks: isSelf ? [] : checks)
+            let sender = Sender(config: config, store: store)
+            let sent = if let attachment {
+                try await sender.send(to: [recipient.address], names: [recipient.name], machines: machines,
+                                      html: attachment.html, jpegs: attachment.photos.map(\.data))
+            } else {
+                try await sender.send(
+                    to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
+                    re: re, message: message, images: content.images, styles: content.photos.map(\.style),
+                    checks: isSelf ? [] : checks)
+            }
             if device == nil { store.rememberRecipient(recipient) }
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -272,12 +281,8 @@ final class Composer {
     private func printHere(on device: MyselfDevice, config: MachineConfig) async {
         state = .sending
         do {
-            let html = Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
-            var jpegs: [FaxSource.Photo] = []
-            for image in content.images {
-                guard let jpeg = ImageScaler.jpeg(image) else { throw Sender.Failure.photoTooLarge }
-                jpegs.append(FaxSource.Photo(data: jpeg, type: "image/jpeg"))
-            }
+            let html = attachment?.html ?? Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
+            let jpegs = try attachment?.photos ?? Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
             let photos = jpegs.map { "data:\($0.type);base64,\($0.data.base64EncodedString())" }
             let id = UUID().uuidString.lowercased()
             let now = Date()
@@ -388,7 +393,12 @@ struct ComposeView: View {
             VStack(spacing: 0) {
                 toRow
                 Divider()
-                if composer.isSelf {
+                if let attachment = composer.attachment {
+                    GeometryReader { geo in
+                        AttachedSheet(composer: composer, previews: composer.previews, attachment: attachment,
+                                      pageWidth: geo.size.width)
+                    }
+                } else if composer.isSelf {
                     // A self send prints the content alone: one bare sheet, no forms.
                     GeometryReader { geo in
                         SheetPage(composer: composer, previews: composer.previews, form: .none,
@@ -403,7 +413,10 @@ struct ComposeView: View {
                                onCropPhoto: crop)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // An attached fax has nothing to add to: only what happened.
+                if composer.attachment == nil || status != nil { bar }
+            }
             .font(.body.monospaced())
             .navigationTitle("FAX")
             .navigationBarTitleDisplayMode(.inline)
@@ -524,8 +537,8 @@ struct ComposeView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
-    /// Under the sheet, and above the keyboard: what happened, ADD PHOTOS,
-    /// the form shown, and a button that puts the keyboard away.
+    /// Under the sheet, and above the keyboard: what happened, then the
+    /// controls for a sheet that can be typed on.
     private var bar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let status {
@@ -535,43 +548,48 @@ struct ComposeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 12) {
-                // The system picker runs outside the app, so it needs no
-                // photo library permission and sees only what is chosen.
-                PhotosPicker(
-                    selection: $pickedPhotos,
-                    maxSelectionCount: max(1, composer.photosLeft),
-                    selectionBehavior: .ordered,
-                    matching: .images
-                ) {
-                    Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
-                        .font(.footnote.monospaced().weight(.semibold))
-                }
-                .disabled(composer.photosLeft == 0 || composer.state == .sending || composer.isFinished)
-                .onChange(of: pickedPhotos) { _, items in
-                    guard !items.isEmpty else { return }
-                    Task {
-                        await composer.add(items)
-                        pickedPhotos = []
-                    }
-                }
-                Spacer(minLength: 0)
-                if !composer.isSelf {
-                    FormIndicator(composer: composer)
-                }
-                if focus != nil {
-                    Button { focus = nil } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                    }
-                    .accessibilityLabel("HIDE KEYBOARD")
-                }
-            }
+            if composer.attachment == nil { controls }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    /// ADD PHOTOS, the form shown, and HIDE KEYBOARD.
+    private var controls: some View {
+        HStack(spacing: 12) {
+            // The system picker runs outside the app, so it needs no
+            // photo library permission and sees only what is chosen.
+            PhotosPicker(
+                selection: $pickedPhotos,
+                maxSelectionCount: max(1, composer.photosLeft),
+                selectionBehavior: .ordered,
+                matching: .images
+            ) {
+                Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
+                    .font(.footnote.monospaced().weight(.semibold))
+            }
+            .disabled(composer.photosLeft == 0 || composer.state == .sending || composer.isFinished)
+            .onChange(of: pickedPhotos) { _, items in
+                guard !items.isEmpty else { return }
+                Task {
+                    await composer.add(items)
+                    pickedPhotos = []
+                }
+            }
+            Spacer(minLength: 0)
+            if !composer.isSelf {
+                FormIndicator(composer: composer)
+            }
+            if focus != nil {
+                Button { focus = nil } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                }
+                .accessibilityLabel("HIDE KEYBOARD")
+            }
+        }
     }
 
     private var status: String? {

@@ -74,6 +74,11 @@ struct SentRecipient: Codable, Sendable, Equatable {
         }
     }
 
+    /// The same person as the FAX sheet's TO takes them.
+    var recipient: Recipient {
+        to.hasPrefix("~") ? Recipient(person: String(to.dropFirst()), name: name) : Recipient(name: name, number: to)
+    }
+
     /// What the roll prints after TO: the name, if any, then the address.
     var display: String {
         Recipient.display(name: name, address: to.hasPrefix("~") ? to : PhoneNumber.display(to))
@@ -286,6 +291,13 @@ extension FaxStore {
             photos.append(FaxSource.Photo(data: data, type: "image/jpeg"))
         }
         return FaxSource(transmission: SentStatus.transmission(for: fax, html: html), photos: photos)
+    }
+
+    /// Whether `sentSource` has all it needs, without reading it: SEND AGAIN
+    /// is offered.
+    func hasSentSource(_ fax: SentFax) -> Bool {
+        let urls = [sentHTMLURL(fax)] + (0..<max(fax.photos, 0)).map { sentPhotoURL(fax, index: $0) }
+        return urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private static let sentEncoder: JSONEncoder = {

@@ -60,6 +60,11 @@ struct CoverInput: Equatable, Sendable {
     /// The transmission `render()` takes, for `form`. The ref is empty: the
     /// server gives one only when the fax is sent.
     func transmission(form: FaxForm, date: Date) -> [String: Any] {
+        transmission(html: html(form: form), photos: 0, date: date)
+    }
+
+    /// The same for a payload already made. `isSelf` draws the content alone.
+    func transmission(html: String, photos: Int, isSelf: Bool = false, date: Date) -> [String: Any] {
         func party(_ name: String?, _ number: String?, _ handle: String? = nil) -> [String: Any] {
             var o: [String: Any] = [:]
             if let name { o["name"] = name }
@@ -67,15 +72,17 @@ struct CoverInput: Equatable, Sendable {
             if let handle { o["handle"] = handle }
             return o
         }
-        return [
+        var t: [String: Any] = [
             "id": "preview",
             "ref": "",
             "from": party(fromName, fromNumber, fromHandle),
             "to": party(toName, toNumber),
             "date": ISO8601DateFormatter().string(from: date),
-            "html": html(form: form),
-            "photos": 0,
+            "html": html,
+            "photos": photos,
         ]
+        if isSelf { t["self"] = true }
+        return t
     }
 }
 
@@ -128,6 +135,9 @@ final class CoverPreviews {
     private(set) var failed: Set<FaxForm> = []
     /// Each photo as it prints, by the photo and its style.
     private(set) var dithered: [PhotoKey: UIImage] = [:]
+    /// The attached fax as it prints, one pixel per dot; nil until drawn.
+    private(set) var attached: UIImage?
+    private(set) var attachedFailed = false
 
     /// The photo, its crop and its style: an image's address can be reused
     /// once a crop replaces it, so the image itself is not the key.
@@ -200,13 +210,36 @@ final class CoverPreviews {
         }
     }
 
-    private func draw(_ form: FaxForm, input: CoverInput) async {
-        // The extension has no app window to lend; wait for the sheet's own.
+    /// The extension has no app window to lend; wait for the sheet's own.
+    private func waitForWindow() async {
         var tries = 0
         while window == nil && FaxRenderer.windowProvider == nil && tries < 50 {
             try? await Task.sleep(for: .milliseconds(100))
             tries += 1
         }
+    }
+
+    /// Draws the attached fax as it prints if sent now. A drawing for a TO
+    /// since changed is dropped: its task is cancelled.
+    func draw(_ attachment: FaxAttachment, input: CoverInput, isSelf: Bool) async {
+        await waitForWindow()
+        do {
+            let result = try await FaxRenderer.shared.render(
+                transmission: input.transmission(html: attachment.html, photos: attachment.photos.count, isSelf: isSelf, date: date),
+                photos: attachment.source.dataURLs, dots: dots, in: window)
+            guard !Task.isCancelled else { return }
+            attached = Threshold.cgImage(result.bitmap).map { UIImage(cgImage: $0) }
+            attachedFailed = attached == nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            Log.share.error("Attached fax not drawn: \(error.localizedDescription, privacy: .public)")
+            attached = nil
+            attachedFailed = true
+        }
+    }
+
+    private func draw(_ form: FaxForm, input: CoverInput) async {
+        await waitForWindow()
         do {
             let result = try await FaxRenderer.shared.render(
                 transmission: input.transmission(form: form, date: date), photos: [], dots: dots,

@@ -41,28 +41,42 @@ struct Sender: Sendable {
     /// form's check boxes ticked.
     func send(to numbers: [String], names: [String?] = [], machines: [String]? = nil, form: FaxForm, re: String?, message: String?,
               images: [UIImage], styles: [PhotoStyle] = [], checks: Set<String> = []) async throws -> APIClient.Sent {
+        let jpegs = try Self.jpegs(images)
+        let photoStyles = jpegs.indices.map { styles.indices.contains($0) ? styles[$0] : PhotoStyle() }
+        let html = Payload.html(form: form, re: re, message: message, photos: photoStyles, checks: checks)
+        return try await send(to: numbers, names: names, machines: machines, html: html, jpegs: jpegs)
+    }
+
+    /// Sends a payload already made, its `photo:0` the first of `jpegs`: a new
+    /// fax, with new IDs for it and its photos. The HTML and the JPEGs go as
+    /// they are, so a fax sent again is the same content.
+    func send(to numbers: [String], names: [String?] = [], machines: [String]? = nil,
+              html: String, jpegs: [Data]) async throws -> APIClient.Sent {
         guard config.isRegistered else { throw Failure.notRegistered }
         let to = numbers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !to.isEmpty else { throw Failure.noRecipient }
         guard let client = APIClient(config: config) else { throw Failure.badServer }
 
         var photoIDs: [String] = []
-        var jpegs: [Data] = []
-        for image in images {
-            guard let jpeg = ImageScaler.jpeg(image) else { throw Failure.photoTooLarge }
+        for jpeg in jpegs {
             let id = UUID().uuidString.lowercased()
             try await client.uploadPhoto(id: id, jpeg: jpeg)
             Log.share.info("Uploaded photo \(id, privacy: .public), \(jpeg.count) bytes")
             photoIDs.append(id)
-            jpegs.append(jpeg)
         }
-        let photoStyles = photoIDs.indices.map { styles.indices.contains($0) ? styles[$0] : PhotoStyle() }
-        let html = Payload.html(form: form, re: re, message: message, photos: photoStyles, checks: checks)
         let faxID = UUID().uuidString.lowercased()
         let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs, machines: machines)
         Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")
         keep(id: faxID, sent: sent, to: to, names: names, html: html, jpegs: jpegs)
         return sent
+    }
+
+    /// Each image as the JPEG that is uploaded.
+    static func jpegs(_ images: [UIImage]) throws -> [Data] {
+        try images.map {
+            guard let jpeg = ImageScaler.jpeg($0) else { throw Failure.photoTooLarge }
+            return jpeg
+        }
     }
 
     /// Writes the SENT copy. A failure here is logged; the fax is sent.
