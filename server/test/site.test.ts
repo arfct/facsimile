@@ -19,7 +19,9 @@ describe("the site", () => {
     const r = await get(path);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("text/html");
-    expect(await r.text()).toContain(text);
+    const html = await r.text();
+    expect(html).toContain(text);
+    expect(html).toContain('<a class="eyebrow" href="https://artifact.com/" aria-label="Artifact"><svg ');
     const csp = r.headers.get("content-security-policy") ?? "";
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain("unsafe");

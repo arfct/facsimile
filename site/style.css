@@ -235,6 +235,26 @@ h3 {
   padding: 18px var(--pad);
 }
 
+/* The Artifact eyebrow, as a fax would print it: the shared drawing redrawn as
+   a 1-bit bitmap, 13 dots high. At 13px a dot is one CSS pixel, so keep the
+   height at 13px and the eyebrow unrotated, or the dots blur. */
+.logo {
+  flex: none;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 29px;
+}
+
+.eyebrow svg {
+  display: block;
+  width: auto;
+  height: 13px;
+}
+
 /* The wordmark is a mask, so it prints in ink in either appearance. */
 .mark {
   display: block;
