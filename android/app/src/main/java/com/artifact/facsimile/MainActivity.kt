@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,6 +96,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
                 )
+                // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
+                val onRoll = sheet == Sheet.NONE
+                SystemBars(lightTop = !onRoll || !isSystemInDarkTheme(), lightBottom = !onRoll)
                 when (sheet) {
                     Sheet.NONE -> Unit
                     Sheet.SETUP -> SetupSheet(

@@ -34,6 +34,7 @@ class ShareActivity : ComponentActivity() {
         }
         setContent {
             FacsimileTheme {
+                SystemBars(lightTop = true)
                 content?.let { c -> ComposeSheet(machine, c, to) { finish() } }
             }
         }

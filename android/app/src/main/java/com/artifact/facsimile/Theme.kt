@@ -1,9 +1,8 @@
 package com.artifact.facsimile
 
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.foundation.layout.size
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,21 +11,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 
 /** Colours shared by the roll and the widget. The paper is white. */
 object Palette {
@@ -88,6 +95,31 @@ fun FacsimileTheme(content: @Composable () -> Unit) {
         typography = typography,
         content = content,
     )
+}
+
+/**
+ * Sets the clock and icons of the system's bars to show on what is under them: dark ones on a
+ * light ground, light ones on a dark. By what is drawn, not by the phone's dark theme, which
+ * only the roll follows. In a dialog it sets the dialog's own window.
+ */
+@Composable
+fun SystemBars(lightTop: Boolean, lightBottom: Boolean = lightTop) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window ?: return@SideEffect
+        // The app draws to the edge under both bars, so the system adds no band of its own.
+        window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightTop
+            isAppearanceLightNavigationBars = lightBottom
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** A sheet's bar: a button on each side and the title in the middle, as on iOS. */
