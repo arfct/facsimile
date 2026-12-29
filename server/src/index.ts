@@ -30,7 +30,7 @@ import {
 import { MAX_WAIT_SECONDS } from "./machine";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
-import { MAX_BYTES, sanitize } from "./sanitize";
+import { articleBytes, MAX_BYTES, sanitize } from "./sanitize";
 import {
   deleteFaxIfDone,
   type Env,
@@ -61,6 +61,10 @@ const MAX_RECIPIENTS = 32;
 const MAX_PHOTOS = 8;
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 64 * 1024;
+// A fax's whole request, before its HTML is filtered: four times what its
+// articles (allow.json, `maxArticles`) may hold after it, for JSON's escapes
+// and whatever the filter removes.
+const MAX_FAX_BODY_BYTES = 256 * 1024;
 const CODE = /^[0-9]{4,10}$/;
 const HOUR_MS = 60 * 60 * 1000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
@@ -141,11 +145,11 @@ async function requireSender(req: Request, env: Env): Promise<MachineRow> {
   return s;
 }
 
-async function body(req: Request): Promise<Record<string, unknown>> {
+async function body(req: Request, max = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  if (len > max) throw new HttpError(413, "too-large");
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  if (text.length > max) throw new HttpError(413, "too-large");
   try {
     const v = JSON.parse(text);
     if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
@@ -699,7 +703,7 @@ interface Recipient {
 
 async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const me = await requireSender(req, env);
-  const b = await body(req);
+  const b = await body(req, MAX_FAX_BODY_BYTES);
   const id = b.id;
   if (typeof id !== "string" || !UUID.test(id)) throw new HttpError(400, "bad-id");
 
@@ -765,7 +769,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
   if (typeof b.html !== "string") throw new HttpError(400, "bad-html");
   const html = await sanitize(b.html, photoIds.length);
-  if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
+  if (articleBytes(html).some((n) => n > MAX_BYTES)) throw new HttpError(413, "html-too-large");
 
   // The review account (src/review.ts) faxes only itself, and only the
   // sending machine receives it; nobody else can fax it.
