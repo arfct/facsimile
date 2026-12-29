@@ -83,10 +83,10 @@ struct ReceiptsTests {
         #expect(SentStatus.applying(report: Data(report.utf8), to: viewed).recipients[0].status == .viewed)
     }
 
-    @Test func deliveredWaitsForEveryMachineButViewedDoesNot() {
+    @Test func deliveredToAnyMachineIsDelivered() {
         let f = fax([SentRecipient(to: "+141****0188", name: nil, status: .sending)])
         let delivered = body([["to": "+141****0188", "delivered": "2026-12-20T10:00:00.000Z", "viewed": nil, "printed": nil]])
-        #expect(SentStatus.applying(receipts: delivered, to: f).recipients[0].status == .sending)
+        #expect(SentStatus.applying(receipts: delivered, to: f).recipients[0].status == .ok)
         let viewed = body([["to": "+141****0188", "delivered": "2026-12-20T10:00:00.000Z", "viewed": "2026-12-20T10:00:09.000Z", "printed": nil]])
         #expect(SentStatus.applying(receipts: viewed, to: f).recipients[0].status == .viewed)
     }

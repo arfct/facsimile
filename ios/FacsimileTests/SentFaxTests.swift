@@ -82,9 +82,11 @@ struct SentFaxTests {
         #expect(SentStatus.aggregate([]) == nil)
         #expect(SentStatus.aggregate([("queued", nil)]) == .waiting)
         #expect(SentStatus.aggregate([("queued", nil), ("sent", nil)]) == .sending)
-        #expect(SentStatus.aggregate([("done", "OK"), ("sent", nil)]) == .sending)
+        #expect(SentStatus.aggregate([("done", "OK"), ("sent", nil)]) == .ok)
         #expect(SentStatus.aggregate([("done", "OK"), ("done", "OK")]) == .ok)
-        #expect(SentStatus.aggregate([("done", "OK"), ("done", "FAIL")]) == .fail)
+        #expect(SentStatus.aggregate([("done", "OK"), ("done", "FAIL")]) == .ok)
+        #expect(SentStatus.aggregate([("queued", nil), ("done", "FAIL")]) == .waiting)
+        #expect(SentStatus.aggregate([("done", "FAIL"), ("done", "FAIL")]) == .fail)
     }
 
     @Test func appliesReport() throws {
@@ -101,7 +103,7 @@ struct SentFaxTests {
         ]}
         """
         let next = SentStatus.applying(report: Data(report.utf8), to: f)
-        #expect(next.recipients.map(\.status) == [.sending, .ok, .unclaimed])
+        #expect(next.recipients.map(\.status) == [.ok, .ok, .unclaimed])
         #expect(next.checkedAt != nil)
         // Junk leaves the statuses alone.
         #expect(SentStatus.applying(report: Data("nope".utf8), to: f).recipients == f.recipients)

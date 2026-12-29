@@ -13,7 +13,7 @@ after the name. Changes decisions 1, 2, 7 and 8 of
 |---|---|---|
 | `TRANSMITTING` | The phone is sending to the server | compose sheet, Live Activity |
 | `WAITING FOR RECEIVER` | The server holds it | `waiting`, `sending` |
-| `DELIVERED` | A recipient's machine downloaded it | `ok` |
+| `DELIVERED` | Any one of the recipient's machines downloaded it | `ok` |
 | `PRINTED` and the time | A machine reported a print | `printed` |
 | `SEEN` and the time | It was on screen in a recipient's app | `viewed` |
 | `ERROR: UNCLAIMED` | No machine has the address | `unclaimed` |
@@ -30,6 +30,16 @@ after the name. Changes decisions 1, 2, 7 and 8 of
   unchanged, so older records and builds keep working.
 - The Dynamic Island's compact view and Android's status chip keep `SENDING`:
   `TRANSMITTING` does not fit.
+
+## Recipients, not machines
+
+Nicholas, 2026-12-29: "We should just know that it was delivered to any one
+recipient, independent of which devices they have."
+
+The server answered a sender with one entry per machine of the recipient, which
+told how many they have, and with the machine's own failure text. The send, the
+report, the receipts and the delete now answer per recipient: delivered once any
+machine has it, failed only when all have, each time the first on any machine.
 
 ## Notifications
 

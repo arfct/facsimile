@@ -877,9 +877,42 @@ async function sendResult(env: Env, faxId: string) {
   return {
     id: faxId,
     ref: ref(fax?.seq ?? 0),
-    transmissions: rows.results.map((r) => ({ id: r.id, to: sentTo(r) })),
+    transmissions: byRecipient(rows.results, sentTo).map(([to, [first]]) => ({ id: first.id, to })),
   };
 }
+
+// What a sender is told is per recipient, never per machine: how many
+// machines the recipient has, and which of them did what, is not the
+// sender's to know (docs/plans/2026-12-29-fax-states.md).
+function byRecipient<T>(rows: T[], to: (row: T) => string): [string, [T, ...T[]]][] {
+  const groups = new Map<string, [T, ...T[]]>();
+  for (const r of rows) {
+    const group = groups.get(to(r));
+    if (group) group.push(r);
+    else groups.set(to(r), [r]);
+  }
+  return [...groups];
+}
+
+// The earliest time in `times`, or null.
+function earliest(times: (number | null)[]): number | null {
+  const set = times.filter((t) => t !== null);
+  return set.length === 0 ? null : Math.min(...set);
+}
+
+// Of a recipient's transmissions, the one that says how far the fax got:
+// delivered to any machine, else out, else queued, else failed on them all.
+function furthest<T extends { state: string; result: string | null; finish: number | null }>(rows: [T, ...T[]]): T {
+  const rank = (r: T) => (r.result === "OK" ? 0 : r.state === "sent" ? 1 : r.state === "done" ? 3 : 2);
+  return rows.reduce((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) < rank(b) ? a : b;
+    return (b.finish ?? Infinity) < (a.finish ?? Infinity) ? b : a;
+  });
+}
+
+// The server's own reasons. Anything else came from the recipient's machine
+// and may name its printer or its address.
+const SENDER_REASONS = ["expired", "deleted"];
 
 // What a sender is told a transmission went to: what they gave. A handle is
 // never turned back into its address.
@@ -921,23 +954,27 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
     id: faxId,
     ref: ref(fax.seq),
     pending: waiting.results.map((r) => ({ to: r.number })),
-    transmissions: rows.results.map((r) => ({
-      id: r.id,
-      to: sentTo(r),
-      start: iso(r.start),
-      duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
-      state: r.state,
-      result: r.result,
-      reason: r.reason,
-      attempts: r.attempts,
-    })),
+    transmissions: byRecipient(rows.results, sentTo).map(([to, group]) => {
+      const r = furthest(group);
+      return {
+        id: group[0].id,
+        to,
+        start: iso(r.start),
+        duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
+        state: r.state,
+        result: r.result,
+        reason: r.reason !== null && SENDER_REASONS.includes(r.reason) ? r.reason : null,
+        attempts: r.attempts,
+      };
+    }),
   });
 }
 
-// GET /api/v1/faxes/{id}/receipts: how far each transmission of the fax got
+// GET /api/v1/faxes/{id}/receipts: how far the fax got with each recipient
 // after it was delivered (docs/plans/2026-12-20-viewed-printed.md), for any
 // machine of the account it was sent from, whether or not the fax itself
-// still exists. One entry per delivered transmission; an empty list while
+// still exists. One entry per recipient any machine of whose has it, with the
+// first time of each event on any of them; an empty list while
 // the fax exists and none is delivered yet. 404 when the fax was not sent
 // from this account, or it and its receipts are gone (HOLD_MS after it was
 // sent).
@@ -959,11 +996,11 @@ async function receipts(req: Request, env: Env, faxId: string): Promise<Response
   }
   return json({
     id: faxId,
-    receipts: rows.results.map((r) => ({
-      to: r.to,
-      delivered: iso(r.delivered),
-      viewed: iso(r.viewed),
-      printed: iso(r.printed),
+    receipts: byRecipient(rows.results, (r) => r.to).map(([to, group]) => ({
+      to,
+      delivered: iso(earliest(group.map((r) => r.delivered))),
+      viewed: iso(earliest(group.map((r) => r.viewed))),
+      printed: iso(earliest(group.map((r) => r.printed))),
     })),
   });
 }
@@ -974,8 +1011,8 @@ async function receipts(req: Request, env: Env, faxId: string): Promise<Response
 // ends FAIL `deleted` and leaves its machine's queue; each address it is
 // held for (pending) is dropped. One out to a machine cannot be recalled and
 // finishes as it would. The fax's receipts are deleted, and the fax with
-// them once nothing is out. `deleted` counts what was cancelled (queued
-// transmissions and held addresses), `out` what is still out. 404 when the
+// them once nothing is out. `deleted` counts the recipients it was
+// cancelled for, `out` those a machine of whose still has it out. 404 when the
 // fax was not sent from this account, or it and its receipts are gone.
 async function deleteFax(req: Request, env: Env, faxId: string): Promise<Response> {
   const me = await requireMachine(req, env);
@@ -985,21 +1022,25 @@ async function deleteFax(req: Request, env: Env, faxId: string): Promise<Respons
     .bind(faxId)
     .first<{ account: string | null }>();
   const mine = fax !== null && fax.account === me.account;
-  let deleted = 0;
-  let out = 0;
+  const cancelled = new Set<string>();
+  const still = new Set<string>();
   if (mine) {
     const held = await env.DB.prepare("DELETE FROM pending WHERE fax_id = ? RETURNING number")
       .bind(faxId)
       .all<{ number: string }>();
-    deleted += held.results.length;
-    const open = await env.DB.prepare("SELECT id, machine FROM transmissions WHERE fax_id = ? AND state != 'done'")
+    for (const h of held.results) cancelled.add(h.number);
+    const open = await env.DB.prepare(
+      "SELECT id, machine, to_number, to_handle FROM transmissions WHERE fax_id = ? AND state != 'done'",
+    )
       .bind(faxId)
-      .all<{ id: string; machine: string }>();
+      .all<{ id: string; machine: string; to_number: string; to_handle: string | null }>();
     for (const t of open.results) {
-      if (await stub(env, t.machine).cancel(t.id, "deleted")) deleted++;
-      else out++;
+      if (await stub(env, t.machine).cancel(t.id, "deleted")) cancelled.add(sentTo(t));
+      else still.add(sentTo(t));
     }
   }
+  const out = still.size;
+  const deleted = [...cancelled].filter((to) => !still.has(to)).length;
   const gone = await env.DB.prepare("DELETE FROM receipts WHERE fax_id = ? AND sender_account = ?")
     .bind(faxId, me.account)
     .run();

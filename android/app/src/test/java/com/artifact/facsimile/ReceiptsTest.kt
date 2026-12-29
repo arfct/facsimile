@@ -91,10 +91,10 @@ class ReceiptsTest {
         assertEquals(DeliveryStatus.VIEWED, SentStatus.applying(report, viewed).recipients[0].status)
     }
 
-    @Test fun deliveredWaitsForEveryMachineButViewedDoesNot() {
+    @Test fun deliveredToAnyMachineIsDelivered() {
         val f = fax(listOf(SentRecipient("+141****0188", null, DeliveryStatus.SENDING)))
         val delivered = body(mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to null, "printed" to null))
-        assertEquals(DeliveryStatus.SENDING, SentStatus.applyingReceipts(receipts = delivered, fax = f).recipients[0].status)
+        assertEquals(DeliveryStatus.OK, SentStatus.applyingReceipts(receipts = delivered, fax = f).recipients[0].status)
         val viewed = body(mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to "2026-12-20T10:00:09.000Z", "printed" to null))
         assertEquals(DeliveryStatus.VIEWED, SentStatus.applyingReceipts(receipts = viewed, fax = f).recipients[0].status)
     }

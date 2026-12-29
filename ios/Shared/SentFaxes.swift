@@ -12,7 +12,7 @@ enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
     /// Handed to a machine, not yet confirmed: the server still holds it, so
     /// it reads as WAITING does.
     case sending
-    /// DELIVERED: every machine has it. Its raw value is older than the
+    /// DELIVERED: a machine of the recipient's has it, whichever. Its raw value is older than the
     /// name, kept for the records saved before. Final for the report; the
     /// receipts may still move it to PRINTED or SEEN.
     case ok
@@ -126,11 +126,12 @@ enum SentStatus {
         }
     }
 
-    /// One status from a recipient's transmissions (`{ state, result }`).
+    /// One status from a recipient's transmissions (`{ state, result }`):
+    /// delivered once any machine of theirs has it, failed when all have.
     static func aggregate(_ transmissions: [(state: String, result: String?)]) -> DeliveryStatus? {
         guard !transmissions.isEmpty else { return nil }
-        if transmissions.contains(where: { $0.result == "FAIL" }) { return .fail }
-        if transmissions.allSatisfy({ $0.state == "done" && $0.result == "OK" }) { return .ok }
+        if transmissions.contains(where: { $0.result == "OK" }) { return .ok }
+        if transmissions.allSatisfy({ $0.result == "FAIL" }) { return .fail }
         if transmissions.contains(where: { $0.state == "sent" }) { return .sending }
         return .waiting
     }
@@ -181,9 +182,6 @@ enum SentStatus {
             let printed = got.compactMap(\.printed).min()
             let viewed = got.compactMap(\.viewed).min()
             let status: DeliveryStatus = viewed != nil ? .viewed : printed != nil ? .printed : .ok
-            // A delivered entry while another machine still has it to go
-            // leaves it WAITING until the report says every one is done.
-            if status == .ok, !r.status.isFinal { continue }
             if status.step >= r.status.step {
                 r.status = status
                 r.viewedAt = viewed ?? r.viewedAt

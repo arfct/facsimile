@@ -16,7 +16,7 @@ enum class DeliveryStatus(val label: String, val isFinal: Boolean) {
     WAITING("WAITING FOR RECEIVER", false),
     /** Handed to a machine, not yet confirmed: the server still holds it, so it reads as WAITING does. */
     SENDING("WAITING FOR RECEIVER", false),
-    /** DELIVERED: every machine has it. Stored as `ok`, as before; the receipts may move it on. */
+    /** DELIVERED: a machine of the recipient's has it, whichever. Stored as `ok`, as before; the receipts may move it on. */
     OK("DELIVERED", true),
     /** SEEN: the sheet was on screen in a recipient's app. The last step. */
     VIEWED("SEEN", true),
@@ -159,11 +159,11 @@ object SentStatus {
             SentRecipient(to, names.getOrNull(i), if (unclaimed) DeliveryStatus.UNCLAIMED else DeliveryStatus.WAITING)
         }
 
-    /** One status from a recipient's transmissions (state, result). */
+    /** One status from a recipient's transmissions (state, result): delivered once any machine of theirs has it, failed when all have. */
     fun aggregate(transmissions: List<Pair<String, String?>>): DeliveryStatus? {
         if (transmissions.isEmpty()) return null
-        if (transmissions.any { it.second == "FAIL" }) return DeliveryStatus.FAIL
-        if (transmissions.all { it.first == "done" && it.second == "OK" }) return DeliveryStatus.OK
+        if (transmissions.any { it.second == "OK" }) return DeliveryStatus.OK
+        if (transmissions.all { it.second == "FAIL" }) return DeliveryStatus.FAIL
         if (transmissions.any { it.first == "sent" }) return DeliveryStatus.SENDING
         return DeliveryStatus.WAITING
     }
@@ -212,8 +212,6 @@ object SentStatus {
                 printed != null -> DeliveryStatus.PRINTED
                 else -> DeliveryStatus.OK
             }
-            // Delivered to one machine while another still has it to go: WAITING until the report says done.
-            if (status == DeliveryStatus.OK && !r.status.isFinal) return@map r
             if (status.step >= r.status.step) r.copy(status = status, viewedAt = viewed ?: r.viewedAt, printedAt = printed ?: r.printedAt)
             else r
         }

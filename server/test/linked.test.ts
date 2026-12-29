@@ -139,7 +139,7 @@ describe("receiving on linked addresses", () => {
       { to: margot.number, status: 201 },
       { to: addr, status: 201 },
     ]);
-    expect(sent.body.transmissions).toHaveLength(2);
+    expect(sent.body.transmissions).toHaveLength(1);
     expect(await printAll(margot)).toHaveLength(1);
     expect(await printAll(second)).toHaveLength(1);
   });
@@ -161,7 +161,7 @@ describe("receiving on linked addresses", () => {
     expect(await printAll(other)).toHaveLength(2);
     // After: a fax to any of the three reaches both machines.
     const sent = await send(nicholas, [a.numbers[2]?.number as string], HTML);
-    expect(sent.body.transmissions).toHaveLength(2);
+    expect(sent.body.transmissions).toHaveLength(1);
     // The merged account sends from the caller's default.
     await send(other, [nicholas.number], HTML);
     const [t] = await printAll(nicholas);
