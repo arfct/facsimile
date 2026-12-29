@@ -27,7 +27,7 @@ final class DeepLinkUITests: XCTestCase {
     }
 
     /// Long-presses the last fax on the roll and presses
-    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, SEND AGAIN, PRINT, PRINT TO… or DELETE)
+    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, FORWARD, SEND AGAIN, PRINT, PRINT TO… or DELETE)
     /// in its menu. Launch the app with `FACSIMILE_FIXTURES=1` first: the
     /// fixtures' sender has a handle; on SENT (`FACSIMILE_SENT_FIXTURES=1
     /// FACSIMILE_ROLL=sent`) set `TEST_RUNNER_FACSIMILE_ROLL=sent`.

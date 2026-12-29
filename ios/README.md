@@ -80,10 +80,12 @@ extension.
   keyboard does not cover.
 - **MYSELF.** A self send prints the content alone: one bare sheet, no pages,
   typed on in the same way.
-- **An attached fax** (SEND AGAIN; `ShareUI/AttachedFax.swift`). The sheet
-  shows it as it prints if sent now, with today's date, the TO picked and this
-  machine as the sender, and nothing on it can be changed: no form pages, no
-  fields, no ADD PHOTOS. See "SEND AGAIN".
+- **An attached fax** (FORWARD and SEND AGAIN; `ShareUI/AttachedFax.swift`).
+  The sheet shows it as it prints if sent now, with today's date, the TO picked
+  and this machine as the sender, and nothing on it can be changed. ADD COVER,
+  under TO, brings the form pages, fields and photos, and the attached fax
+  prints on under each page's form, scrolled with it. See "FORWARD" and
+  "SEND AGAIN".
 - Text or a link shared from another app starts the message and can be typed
   over.
 
@@ -191,6 +193,8 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_RE=text`, `FACSIMILE_MESSAGE=text` | Fill the FAX sheet's RE and MESSAGE |
 | `FACSIMILE_TO=number`, `FACSIMILE_TO_NAME=name` | Open the FAX sheet to that recipient |
 | `FACSIMILE_SEND_AGAIN=id` | Open the FAX sheet on that sent fax, as SEND AGAIN does (with `FACSIMILE_SENT_FIXTURES=1`: `sent-fixture-1` to `-3`). `FACSIMILE_TO` and `FACSIMILE_MYSELF` change its TO |
+| `FACSIMILE_FORWARD=id` | Open the FAX sheet on that received fax, as FORWARD does; `last` is the newest. Its source must be kept, which the fixtures' is not |
+| `FACSIMILE_COVER=1` | Press ADD COVER on that sheet, or on SEND AGAIN's |
 | `FACSIMILE_FORM_SWIPE=0.5` | Leave the FAX sheet's form pages that far towards the next page, as if held mid-swipe |
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
@@ -249,7 +253,8 @@ claims any number.
   sheet on `~HANDLE` with the sender's name) and ADD SENDER (the add sheet),
   in the same menu as PRINT when a printer is chosen, and DELETE last, in red
   (docs/plans/2026-12-21-print-and-delete.md). A fax without a handle offers
-  PRINT and DELETE, or DELETE alone without a printer. On SENT a long press
+  PRINT and DELETE, or DELETE alone without a printer. Either has FORWARD too,
+  above PRINT, when its source is kept and it is not printing. On SENT a long press
   offers SEND AGAIN (its HTML and photos still kept), PRINT (a printer chosen
   and the sheet drawn) and DELETE. PRINT shows
   the printer it would go to under it, and PRINT TO…, with more than one
@@ -279,7 +284,7 @@ xcodebuild … test-without-building -only-testing:FacsimileUITests/DeepLinkUITe
 `TEST_RUNNER_FACSIMILE_LINK_TAP` is ADD or FAX, or unset to leave the sheet up;
 `TEST_RUNNER_FACSIMILE_LINK_HOLD` is the seconds to stay for a screenshot.
 `testLongPressFax` with `TEST_RUNNER_FACSIMILE_LONG_PRESS=REPLY` (or
-`ADD SENDER`, `SEND AGAIN`, `PRINT`, `PRINT TO…`, `DELETE`) long-presses the roll; launch with
+`ADD SENDER`, `FORWARD`, `SEND AGAIN`, `PRINT`, `PRINT TO…`, `DELETE`) long-presses the roll; launch with
 `FACSIMILE_FIXTURES=1` first (add `FACSIMILE_FAKE_PRINTERS=1` for PRINT). For
 SENT, launch with `FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` and set
 `TEST_RUNNER_FACSIMILE_ROLL=sent`. `TEST_RUNNER_FACSIMILE_MENU_HOLD=<seconds>`
@@ -288,6 +293,35 @@ the open menu and `TEST_RUNNER_FACSIMILE_AFTER_SHOT=<path.png>` the screen two
 seconds after the item is pressed. With `PRINT TO…`,
 `TEST_RUNNER_FACSIMILE_PRINT_TO=<NAME>` then picks that printer, and
 `TEST_RUNNER_FACSIMILE_PRINT_TO_SHOT=<path.png>` saves the screen after it.
+
+## FORWARD
+
+`docs/plans/2026-12-29-forward-and-resend.md`, step 3. A received fax's
+long-press menu, and VoiceOver's actions, offer FORWARD while its source is
+kept (`FaxStore.hasSource`) and it is not printing. It opens the FAX sheet with
+the fax attached and TO empty: SEND waits for one to be picked.
+
+- **The payload** is made by `Shared/AttachedPayload.swift` alone: the cover's
+  `article`, or an empty one, then the fax with who sent it, to whom, when and
+  its REF, from the kept transmission. Numbers go masked or not at all. The
+  received HTML is read tag by tag and written again from the server's
+  allowlist, so nothing in it leaves its own `article`. A fax that carries
+  others is flattened, four `article`s at most. An `article` over 16,384 bytes
+  is not sent: NOT SENT. ATTACHED FAX OVER 16 KB, or COVER OVER 16 KB.
+- **The cover** starts on the first form after NONE. With NONE and nothing
+  typed or attached there is no cover. REMOVE COVER keeps what was typed for
+  ADD COVER again. It takes four photos, or what the attached fax leaves of the
+  server's eight.
+- **Photos** of the attached fax go up unchanged, each as its own type; the
+  sent record keeps the types (`SentFax.photoTypes`).
+- **MYSELF** prints it with no header of this machine and no FORWARDED BY. The
+  original's own header stays.
+
+`docs/fixtures/forward` holds the payload cases Android and the server test
+too (`AttachedPayloadTests`, `server/test/forward-fixtures.test.ts`).
+`FacsimileTests/ForwardTests` sends to a stand-in server on 127.0.0.1.
+`FacsimileUITests/ComposeSheetUITests/testForwardWithCover` sends one from the
+sheet, with the app claimed on a local `wrangler dev`.
 
 ## SEND AGAIN
 
@@ -303,7 +337,7 @@ fax first sent to one machine under MYSELF opens on this machine's number, not
 on that machine: the record does not say which it was. Sent so, it goes to
 every machine of the account.
 
-There is no cover yet, and a received fax has no FORWARD: step 3 of the plan.
+With a cover the fax goes attached under it, marked `again`, as FORWARD's does.
 `FacsimileTests/SendAgainTests` sends to a stand-in server on 127.0.0.1.
 
 ## MYSELF
