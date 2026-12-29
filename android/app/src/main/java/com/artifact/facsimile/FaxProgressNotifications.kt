@@ -59,7 +59,7 @@ object FaxProgressNotifications {
                 jobs.jobs.entries.firstOrNull { it.value.state == PrintJob.State.PRINTING && it.key != now?.id }?.let { (id, job) ->
                     val fax = faxes.firstOrNull { it.id == id }
                     val c = FaxProgress.change(job, null) as? FaxProgress.Change.Start
-                    if (c != null) out = Shown(id, FaxProgress.from(fax?.from?.handle, fax?.from?.name), c.state, false).also { shown = it }
+                    if (c != null) out = Shown(id, FaxProgress.from(fax?.from?.name, fax?.from?.number), c.state, false).also { shown = it }
                 }
             }
             if (cancel && out == null) Shown("", "", FaxProgress.dialing(), true) else out

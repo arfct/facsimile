@@ -621,12 +621,7 @@ async function deliverHeld(
     // One push for each machine, about the newest of its faxes, whatever
     // their address. It runs after the response.
     const newest = d.faxes[d.faxes.length - 1] as Held;
-    const sender = await env.DB.prepare(
-      "SELECT h.handle FROM faxes f LEFT JOIN handles h ON h.number = f.sender_number WHERE f.id = ?",
-    )
-      .bind(newest.id)
-      .first<{ handle: string | null }>();
-    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.handle ?? null }));
+    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq) }));
   }
   const queued = deliveries.flatMap((d) => d.tids);
   if (queued.length > 0) ctx.waitUntil(drawForEpsonAll(env, queued));
@@ -817,7 +812,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     .bind(me.account)
     .first<{ send_from: string }>();
   const senderNumber = sendFrom?.send_from ?? me.number;
-  const fromHandle = await ensureHandle(env, senderNumber);
+  await ensureHandle(env, senderNumber);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
     env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
@@ -860,7 +855,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       pushFax(
         env,
         targets.map((t) => t.machine),
-        { fax: id, ref: result.ref, from: fromHandle },
+        { fax: id, ref: result.ref },
       ),
     );
   }

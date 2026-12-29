@@ -125,7 +125,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   send. `FaxMessagingService` hands it to `PrintService` (a `connectedDevice`
   foreground service, which a high-priority message may start from the
   background), which polls, prints what came and posts INCOMING FAX
-  (`FROM ~HANDLE`, or a count) on the FAXES channel; with no printer to print
+  (`FROM` the sender's name, else their number, or a count) on the FAXES channel; with no printer to print
   on, an expedited `PollWorker` run polls and notifies. Only faxes still unprinted
   after the run are named; none, no notification. A later print that leaves every
   fax the notification named printed removes it (`FaxNotifications.refresh`).

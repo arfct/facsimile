@@ -65,10 +65,10 @@ object FaxProgress {
 
     fun to(name: String) = "TO ${name.uppercase()}"
 
-    fun from(handle: String?, name: String?): String = when {
-        !handle.isNullOrEmpty() -> "FROM ~$handle"
-        !name.isNullOrEmpty() -> "FROM ${name.uppercase()}"
-        else -> ""
+    /** `FROM` the sender's name, else their number, else nothing. Never the handle, which names no one to a reader. */
+    fun from(name: String?, number: String?): String {
+        val who = name?.trim()?.ifEmpty { null } ?: number?.trim()?.ifEmpty { null } ?: return ""
+        return "FROM ${who.uppercase()}"
     }
 
     /** The print notification's state for a fax's job: the roll's print line, without the time. */

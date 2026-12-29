@@ -207,7 +207,7 @@ stored until it prints.
 
 Notes on these answers:
 
-- **What Firebase Cloud Messaging is sent:** the token and a data message, `{ "kind": "fax" }`. No sender, address, text or photo. The app then fetches the fax from our server and posts the notification itself: `INCOMING FAX`, with `FROM ~HANDLE`, a name, or a count.
+- **What Firebase Cloud Messaging is sent:** the token and a data message, `{ "kind": "fax" }`. No sender, address, text or photo. The app then fetches the fax from our server and posts the notification itself: `INCOMING FAX`, with the sender's name, their number, or a count.
 - **The Firebase SDK.** The app links `firebase-messaging` and nothing else from Firebase (`android/gradle/libs.versions.toml`): no Analytics, no Crashlytics. Google's own data disclosure for the messaging SDK, which names the Firebase installation ID, was not read against these answers.
 - **The privacy policy is behind.** `site/privacy.html` names Cloudflare and Twilio and says nothing of push, the token or Google.
 

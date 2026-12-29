@@ -989,7 +989,7 @@ final class Machine {
         }
         LiveActivities.shared.syncPrints(jobs: jobs, faxes: faxes + sentFaxes) { fax in
             if let fax, let to = sentTo[fax.id] { return to.isEmpty ? "" : FaxActivity.to(to) }
-            return FaxActivity.from(handle: fax?.from?.handle, name: fax?.from?.name)
+            return FaxActivity.from(name: fax?.from?.name, number: fax?.from?.number)
         }
     }
 

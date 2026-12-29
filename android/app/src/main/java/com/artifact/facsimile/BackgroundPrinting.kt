@@ -85,15 +85,14 @@ internal object BackgroundPrinting {
         named.isNotEmpty() && (!hasPrinter || named.any { it in waiting })
 
     /**
-     * The notification's text for the faxes that came, oldest first: who sent the newest (its
-     * handle, else its name or number), or how many came when several did.
+     * The notification's text for the faxes that came, oldest first: who sent the newest (their
+     * name, else their number), or how many came when several did.
      */
     fun notificationBody(senders: List<Party?>): String? {
         if (senders.isEmpty()) return null
         if (senders.size > 1) return "${senders.size} FAXES"
         val from = senders.last()
-        val who = from?.handle?.let { "~$it" } ?: from?.name?.takeIf { it.isNotBlank() } ?: from?.number?.takeIf { it.isNotBlank() }
-        return who?.let { "FROM ${it.trim().uppercase()}" } ?: "1 FAX"
+        return FaxProgress.from(from?.name, from?.number).ifEmpty { "1 FAX" }
     }
 
     /** The Printer page's line for background printing. */

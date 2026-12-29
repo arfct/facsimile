@@ -36,10 +36,11 @@ extension FaxActivity {
     }
 
     /// `current` is the shown activity's state, nil when there is none (or
-    /// it ended).
-    static func change(job: PrintJob?, current: State?) -> Change {
+    /// it ended). `party` is who the fax is from, nil or empty when not known.
+    static func change(job: PrintJob?, party: String? = nil, current: State?) -> Change {
         guard let job else { return current == nil ? .none : .endNow }
-        let next = state(for: job)
+        var next = state(for: job)
+        if let party, !party.isEmpty { next.party = party }
         if job.isOpen {
             if let current { return current == next ? .none : .update(next) }
             // Only a print under way starts one; a fax that waits for a
@@ -132,7 +133,7 @@ final class LiveActivities {
             let fax = byID[id]
             let key = FaxActivity.key(for: fax, id: id)
             let shown = activity(key)
-            switch FaxActivity.change(job: jobs[id], current: shown?.content.state) {
+            switch FaxActivity.change(job: jobs[id], party: party(fax), current: shown?.content.state) {
             case .none: break
             case .start(let s): start(.print, party: party(fax), key: key, state: s)
             case .update(let s): update(key, s)

@@ -31,10 +31,14 @@ struct FaxActivityAttributes: ActivityAttributes {
         var status: String
         /// How far it got, 1 to `FaxActivity.steps(kind)`.
         var step: Int
+        /// The other party, once the app knows it. An activity a push started
+        /// has none in its attributes, which can't change after the start.
+        var party: String?
     }
 
     var kind: Kind
-    /// `TO <NAME>` or `FROM ~HANDLE`; empty when there is no one to name.
+    /// `TO <NAME>` or `FROM <NAME>`; empty when there is no one to name yet.
+    /// Read it through `FaxActivity.party`.
     var party: String
     /// The fax's ref, or its ID when it has none. One activity per key.
     var key: String
@@ -123,10 +127,17 @@ enum FaxActivity {
     /// `TO <NAME>` for a send.
     static func to(_ name: String) -> String { "TO \(name.uppercased())" }
 
-    /// `FROM ~HANDLE`, or the sender's name, or nothing, for a print.
-    static func from(handle: String?, name: String?) -> String {
-        if let handle, !handle.isEmpty { return "FROM ~\(handle)" }
-        if let name, !name.isEmpty { return "FROM \(name.uppercased())" }
+    /// `FROM` the sender's name, else their number, else nothing, for a
+    /// print. Never the handle, which names no one to a reader.
+    static func from(name: String?, number: String?) -> String {
+        for who in [name, number] {
+            if let who = who?.trimmingCharacters(in: .whitespaces), !who.isEmpty { return "FROM \(who.uppercased())" }
+        }
         return ""
+    }
+
+    /// The party line as shown: the state's, else the one it started with.
+    static func party(_ attributes: FaxActivityAttributes, _ state: State) -> String {
+        state.party ?? attributes.party
     }
 }

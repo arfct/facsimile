@@ -87,32 +87,28 @@ export interface FaxPush {
   // The fax's reference, `FX-000025`. It rides in the alert as a custom `ref`
   // key so the app can remove the alert once the fax prints.
   ref: string;
-  // The sender's handle, as `FROM ~HANDLE` in the alert. Null reads `NEW FAX`.
-  from: string | null;
 }
 
-// The title and body of a fax's alert, and of its Live Activity's.
-function alertText(push: FaxPush): { title: string; body: string } {
-  return { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" };
-}
+// The title and body of a fax's alert, and of its Live Activity's. It says
+// nothing of the sender: the app names them once it has the fax.
+const ALERT = { title: "INCOMING FAX", body: "NEW FAX" };
 
-// The push-to-start payload for a print activity: the kind, the sender and
-// the ref as the key, waiting for the printer, as FaxActivityAttributes in
+// The push-to-start payload for a print activity: the kind, no
+// party (the app fills it in) and the ref as the key, waiting for the printer, as FaxActivityAttributes in
 // ios/Shared/FaxActivity.swift decodes it. The alert has no sound: the alert
 // push plays the fax line's. docs/plans/2026-12-20-live-activities.md,
 // decision 4.
 export function liveActivityStart(push: FaxPush, now: number): Record<string, unknown> {
   const seconds = Math.floor(now / 1000);
-  const alert = alertText(push);
   return {
     aps: {
       timestamp: seconds,
       event: "start",
       "attributes-type": "FaxActivityAttributes",
-      attributes: { kind: "print", party: push.from ? `FROM ~${push.from}` : "", key: push.ref },
+      attributes: { kind: "print", party: "", key: push.ref },
       "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
       "stale-date": seconds + LIVE_ACTIVITY_STALE_S,
-      alert,
+      alert: ALERT,
     },
   };
 }
@@ -158,7 +154,7 @@ async function sendApns(
         headers: { ...common, "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": push.fax },
         body: JSON.stringify({
           aps: {
-            alert: alertText(push),
+            alert: ALERT,
             // The fax line's receive sound at a quarter level (tools/fax-line/bake.mjs);
             // an install without the file plays the default sound.
             sound: "fax_notify.wav",

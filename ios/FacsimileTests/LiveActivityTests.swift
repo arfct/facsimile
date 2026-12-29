@@ -49,9 +49,9 @@ struct LiveActivityTests {
         #expect(FaxActivity.label(.print, .printed) == "FAX PRINTED")
         #expect(FaxActivity.label(.print, .failed) == "FAX NOT PRINTED")
         #expect(FaxActivity.to("Margot") == "TO MARGOT")
-        #expect(FaxActivity.from(handle: "7K3M9QXA2F", name: "Margot") == "FROM ~7K3M9QXA2F")
-        #expect(FaxActivity.from(handle: nil, name: "Margot") == "FROM MARGOT")
-        #expect(FaxActivity.from(handle: "", name: nil) == "")
+        #expect(FaxActivity.from(name: "Margot", number: "+151****0142") == "FROM MARGOT")
+        #expect(FaxActivity.from(name: " ", number: "+151****0142") == "FROM +151****0142")
+        #expect(FaxActivity.from(name: "", number: nil) == "")
         #expect(FaxActivity.steps(.send) == 2)
         #expect(FaxActivity.steps(.print) == 3)
     }
@@ -99,7 +99,7 @@ struct LiveActivityTests {
     /// attributes and state.
     @Test func decodesTheServersPushToStart() throws {
         let aps = """
-        {"attributes": {"kind": "print", "party": "FROM ~7K3M9QXA2F", "key": "FX-000025"},
+        {"attributes": {"kind": "print", "party": "", "key": "FX-000025"},
          "content-state": {"phase": "waiting", "status": "WAITING FOR PRINTER", "step": 1}}
         """
         let json = try #require(try JSONSerialization.jsonObject(with: Data(aps.utf8)) as? [String: Any])
@@ -107,9 +107,23 @@ struct LiveActivityTests {
                                                   from: JSONSerialization.data(withJSONObject: json["attributes"] as Any))
         let state = try JSONDecoder().decode(State.self, from: JSONSerialization.data(withJSONObject: json["content-state"] as Any))
         #expect(attributes.kind == .print)
-        #expect(attributes.party == "FROM ~7K3M9QXA2F")
+        #expect(attributes.party == "")
         #expect(attributes.key == "FX-000025")
         #expect(state == State(phase: .waiting, status: "WAITING FOR PRINTER", step: 1))
+    }
+
+    /// An activity a push started names the sender once the fax is here.
+    @Test func aPushStartedActivityLearnsItsSender() {
+        let pushed = State(phase: .waiting, status: "WAITING FOR PRINTER", step: 1)
+        let attributes = FaxActivityAttributes(kind: .print, party: "", key: "FX-000025")
+        #expect(FaxActivity.party(attributes, pushed) == "")
+        let job = PrintJobs().claimOnly("f1", on: UUID(), name: "EPSON")?["f1"]
+        guard case .update(let next) = FaxActivity.change(job: job, party: "FROM MARGOT", current: pushed) else {
+            Issue.record("no update")
+            return
+        }
+        #expect(FaxActivity.party(attributes, next) == "FROM MARGOT")
+        #expect(FaxActivity.change(job: job, party: "FROM MARGOT", current: next) == .none)
     }
 
     @Test func startTokenGoesOnlyWithAPrinter() throws {
