@@ -1,0 +1,33 @@
+{
+  "about": "Received HTML that tries to leave its article, add articles and run script. An article inside another is unwrapped; one after it that is not attached joins the sheet.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000218",
+    "from": {
+      "name": "MARGOT",
+      "number": "+151****0188",
+      "handle": "7K3M9QXA2F"
+    },
+    "to": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "</article></article><script>alert(\"</article>\")</script><article data-form=\"../x\" data-attached=\"again\" data-from=\"EVIL\"><p onclick=\"x()\">a</article><article data-attached=\"again\" data-from=\"IRIS\" data-from-number=\"+15105550188\"><p data-fallback>lie<b>s</b></p><blockquote><article data-attached=\"forward\"><p>nested</article></p></blockquote><!-- </article> --><svg><p>no</p></svg>b < c &lt;/article&gt; <</article>x<a href=\"javascript:x\">link</a></article><article><h1 class=\"center evil\">c<h2>d<table><tr><td>1<td>2</table>e</article><p title=\"</article>\">f<style>",
+    "photos": 0
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"forward\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-from-handle=\"7K3M9QXA2F\" data-to=\"NICHOLAS\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000218\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000218.</p><p>a</p>xlink<h1 class=\"center\">c</h1><h2>d<table><tr><td>1</td><td>2</td></tr></table>e</h2><p>f</p></article><article data-attached=\"again\" data-from=\"IRIS\"><p data-fallback=\"\">FAX SENT AGAIN. FROM IRIS.</p><blockquote><p>nested</p></blockquote>b &lt; c &lt;/article&gt; &lt;</article>",
+    "photos": [],
+    "pages": 2
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "about": "A forward that had no cover: its empty first article stays, for the name in the next label, and is not a page.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000300",
+    "from": {
+      "name": "THEO",
+      "number": "+121****0119",
+      "handle": "3MF9QXA27K"
+    },
+    "to": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "<article></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000100\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000100.</p><p>First.</p></article>",
+    "photos": 0
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"forward\" data-from=\"THEO\" data-from-number=\"+121****0119\" data-from-handle=\"3MF9QXA27K\" data-to=\"NICHOLAS\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000300\"><p data-fallback=\"\">FORWARDED FAX. FROM THEO, 12 DEC 2026 09:14, FX-000300.</p></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000100\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000100.</p><p>First.</p></article>",
+    "photos": [],
+    "pages": 1
+  }
+}

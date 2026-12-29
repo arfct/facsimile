@@ -163,10 +163,12 @@ android {
 }
 
 // The printer encoder tests read the expected bytes from tools/printer-fixtures,
-// the dither tests the expected dots from tools/dither-fixtures.
+// the dither tests the expected dots from tools/dither-fixtures, and the forward
+// tests the payloads iOS and the server test too from docs/fixtures/forward.
 tasks.withType<Test>().configureEach {
     inputs.dir(repo.dir("tools/printer-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(repo.dir("tools/dither-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(repo.dir("docs/fixtures/forward")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 androidComponents {
