@@ -13,6 +13,8 @@ struct RollView: View {
     /// Long press on a fax with a sender's handle: REPLY and ADD SENDER.
     var onReply: (Recipient) -> Void = { _ in }
     var onAddSender: (DeepLink) -> Void = { _ in }
+    /// Long press on a received fax whose source is kept: FORWARD.
+    var onForward: (SavedFax) -> Void = { _ in }
     /// Long press on a sent fax: SEND AGAIN.
     var onSendAgain: (SentFax) -> Void = { _ in }
 
@@ -319,6 +321,9 @@ struct RollView: View {
         // Where its print job stands: under the paper, not on it.
         let status = isPrinting ? nil : machine.printStatus(fax)
         let shape = TornPaper(top: true, bottom: !isPrinting)
+        // Not while it prints, nor for a fax kept before sources were, which
+        // is only a picture.
+        let forwards = !isPrinting && !machine.isPrintingJob(fax.id) && machine.store.hasSource(id: fax.id)
         VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -345,6 +350,9 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
+            if forwards {
+                Button("FORWARD", systemImage: "arrowshape.turn.up.right") { onForward(fax) }
+            }
             if !isPrinting, !machine.isPrintingJob(fax.id) {
                 printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
@@ -358,6 +366,9 @@ struct RollView: View {
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
         .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
+        .accessibilityActions {
+            if forwards { Button("FORWARD") { onForward(fax) } }
+        }
         if let status {
             Text(status)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))

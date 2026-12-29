@@ -43,6 +43,8 @@ import WidgetKit
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
 ///     FACSIMILE_SEND_AGAIN=id      open the FAX sheet on that sent fax, as SEND AGAIN does
 ///                                  (with FACSIMILE_SENT_FIXTURES=1: sent-fixture-1 to -3)
+///     FACSIMILE_FORWARD=id|last    open the FAX sheet on that received fax, as FORWARD does
+///     FACSIMILE_COVER=1            and press ADD COVER, there or on SEND AGAIN's
 ///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
 ///                                  default and first (127.0.0.1:port is the Mac)
 ///     FACSIMILE_NET_TEST=1         then print a test sheet on it
@@ -115,7 +117,7 @@ enum DebugHooks {
 
     static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
                     showPrinter: @escaping () -> Void, openLink: @escaping (URL) -> Void,
-                    sendAgain: @escaping (SentFax) -> Void) async {
+                    sendAgain: @escaping (SentFax) -> Void, forward: @escaping (SavedFax) -> Void) async {
         let env = env
         let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
@@ -280,6 +282,13 @@ enum DebugHooks {
                 sendAgain(fax)
             } else {
                 Log.debug.error("FACSIMILE_SEND_AGAIN: no sent fax \(id, privacy: .public)")
+            }
+        }
+        if let id = env["FACSIMILE_FORWARD"] {
+            if let fax = id == "last" ? machine.faxes.last : machine.faxes.first(where: { $0.id == id }) {
+                forward(fax)
+            } else {
+                Log.debug.error("FACSIMILE_FORWARD: no received fax \(id, privacy: .public)")
             }
         }
         switch env["FACSIMILE_SHOW"] {

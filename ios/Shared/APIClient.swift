@@ -139,10 +139,10 @@ struct APIClient: Sendable {
 
     // MARK: Sending
 
-    func uploadPhoto(id: String, jpeg: Data) async throws {
+    func uploadPhoto(id: String, data: Data, type: String) async throws {
         var request = makeRequest("PUT", "/api/v1/photos/\(id)", auth: true)
-        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-        request.httpBody = jpeg
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
         _ = try await perform(request, expect: [200, 201, 204])
     }
 

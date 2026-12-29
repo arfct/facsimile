@@ -205,7 +205,7 @@ struct SendAgainTests {
         let store = try tempStore()
         let c = try composer(try kept(in: store).fax, store: store)
         await c.previews.draw(try #require(c.attachment), input: CoverInput(composer: c), isSelf: false)
-        #expect(!c.previews.attachedFailed)
+        #expect(c.previews.attachedProblem == nil)
         let whole = try #require(c.previews.attached)
         #expect(Int(whole.size.width) == c.previews.dots)
         // To MYSELF it is the content alone, with no form: shorter.
@@ -216,7 +216,7 @@ struct SendAgainTests {
 
 /// This phone's printers, recording what is kept and printed.
 @MainActor
-private final class StubPhone: PhonePrinters {
+final class StubPhone: PhonePrinters {
     var localPrinters: [LocalPrinter] = []
     var nearbyPrinters: [NearbyPrinter] = []
     var searchingNearby = false
@@ -229,20 +229,22 @@ private final class StubPhone: PhonePrinters {
     func printSelf(_ fax: SavedFax, on device: MyselfDevice) async throws { printed.append(device) }
 }
 
-private extension FakeIpp {
+extension FakeIpp {
     /// The same stand-in on 127.0.0.1, answering the API: `body` to every request.
     static func api(_ body: String, status: String = "200 OK") async throws -> FakeIpp {
         try await FakeIpp(Array("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)".utf8))
     }
 
-    /// Each request's method, path and body.
-    var calls: [(method: String, path: String, body: Data)] {
+    /// Each request's method, path, content type and body.
+    var calls: [(method: String, path: String, type: String?, body: Data)] {
         requests.compactMap { bytes in
             let data = Data(bytes)
             guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
-            let line = String(decoding: data[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")[0].split(separator: " ")
+            let head = String(decoding: data[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            let line = head[0].split(separator: " ")
+            let type = head.first { $0.lowercased().hasPrefix("content-type: ") }.map { String($0.dropFirst(14)) }
             guard line.count > 1 else { return nil }
-            return (String(line[0]), String(line[1]), Data(data[end.upperBound...]))
+            return (String(line[0]), String(line[1]), type, Data(data[end.upperBound...]))
         }
     }
 }

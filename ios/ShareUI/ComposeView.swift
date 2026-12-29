@@ -53,6 +53,8 @@ struct SharedContent: Sendable {
     /// The most photos one fax carries: the share sheet's limit
     /// (`NSExtensionActivationSupportsImageWithMaxCount`), and the picker's.
     static let maxPhotos = 4
+    /// The most the server takes in one fax, an attached fax's with them.
+    static let maxFaxPhotos = 8
 
     var message: String { Payload.message(text: text, url: url) }
 }
@@ -73,8 +75,12 @@ final class Composer {
     }
 
     var content: SharedContent
-    /// The fax sent as it is, in place of a form, a message and photos.
+    /// The fax forwarded or sent again, locked. The form, message and photos
+    /// are then its cover's, with `hasCover`.
     let attachment: FaxAttachment?
+    /// ADD COVER was pressed. Off, what was typed is kept and not sent.
+    private(set) var hasCover = false
+    @ObservationIgnored private var hadCover = false
     var recipient: Recipient?
     /// The device picked under MYSELF; the recipient is then this machine.
     var device: MyselfDevice?
@@ -103,7 +109,8 @@ final class Composer {
         self.phone = phone
         self.activities = activities
         self.config = store.loadConfig()
-        self.recipient = recipient ?? store.recentRecipients().first
+        // A forward's TO is chosen, never guessed.
+        self.recipient = recipient ?? (attachment?.kind == .forward ? nil : store.recentRecipients().first)
         self.previews = CoverPreviews(dots: store.previewDots())
         self.typed = content.message
         #if DEBUG
@@ -117,6 +124,8 @@ final class Composer {
         if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }
         // FACSIMILE_CHECKS=urgent,reply ticks those boxes.
         if let checks = env["FACSIMILE_CHECKS"] { self.checks = Set(checks.split(separator: ",").map(String.init)) }
+        // FACSIMILE_COVER=1 presses ADD COVER.
+        if env["FACSIMILE_COVER"] == "1", attachment != nil { addCover() }
         // FACSIMILE_MYSELF=screen, or a printer's or made-up machine's name,
         // picks that device under MYSELF.
         if let name = env["FACSIMILE_MYSELF"], let config {
@@ -133,8 +142,47 @@ final class Composer {
         PhoneNumber.region(ofE164: config?.number) ?? PhoneNumber.localeRegion
     }
 
+    /// ADD COVER: the form pages, on the first cover sheet the first time.
+    func addCover() {
+        hasCover = true
+        guard !hadCover else { return }
+        hadCover = true
+        if form == .none, let first = FaxForm.all.first(where: { $0 != .none }) { form = first }
+    }
+
+    /// REMOVE COVER: what was typed stays, for ADD COVER again.
+    func removeCover() { hasCover = false }
+
+    /// There is a form to type on: always, but for an attached fax with no cover.
+    var hasSheet: Bool { attachment == nil || hasCover }
+
+    /// The form that goes: a self send has none.
+    private var formSent: FaxForm { isSelf ? .none : form }
+
+    /// No form and nothing typed or attached: no cover prints.
+    var coverIsEmpty: Bool {
+        formSent == .none && content.photos.isEmpty && Payload.paragraphs(message).isEmpty
+            && re.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// How many photos the sheet takes: `SharedContent.maxPhotos`, or what
+    /// an attached fax leaves of the server's limit.
+    var photoLimit: Int {
+        min(SharedContent.maxPhotos, max(0, SharedContent.maxFaxPhotos - (attachment?.photos.count ?? 0)))
+    }
+
     /// How many more photos the picker may add.
-    var photosLeft: Int { max(0, SharedContent.maxPhotos - content.photos.count) }
+    var photosLeft: Int { max(0, photoLimit - content.photos.count) }
+
+    /// The payload and its photos, as SEND posts them and PRINT draws them.
+    func outgoing() throws -> FaxContent {
+        if let attachment, !hasCover || coverIsEmpty { return try attachment.content() }
+        let photos = try Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
+        let html = Payload.html(form: formSent, re: re, message: message, photos: content.photos.map(\.style),
+                                checks: isSelf ? [] : checks)
+        guard let attachment else { return FaxContent(html: html, photos: photos) }
+        return try attachment.content(cover: AttachedPayload.Cover(html: html, photos: photos.count), coverPhotos: photos)
+    }
 
     /// Adds photos chosen from the library, scaled as the share sheet scales them.
     func add(_ items: [PhotosPickerItem]) async {
@@ -244,15 +292,9 @@ final class Composer {
             var machines: [String]?
             if case .machine(let m) = device { machines = [m.id] }
             let sender = Sender(config: config, store: store)
-            let sent = if let attachment {
-                try await sender.send(to: [recipient.address], names: [recipient.name], machines: machines,
-                                      html: attachment.html, jpegs: attachment.photos.map(\.data))
-            } else {
-                try await sender.send(
-                    to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
-                    re: re, message: message, images: content.images, styles: content.photos.map(\.style),
-                    checks: isSelf ? [] : checks)
-            }
+            let content = try outgoing()
+            let sent = try await sender.send(to: [recipient.address], names: [recipient.name], machines: machines,
+                                             html: content.html, photos: content.photos)
             if device == nil { store.rememberRecipient(recipient) }
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -281,18 +323,16 @@ final class Composer {
     private func printHere(on device: MyselfDevice, config: MachineConfig) async {
         state = .sending
         do {
-            let html = attachment?.html ?? Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
-            let jpegs = try attachment?.photos ?? Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
-            let photos = jpegs.map { "data:\($0.type);base64,\($0.data.base64EncodedString())" }
+            let content = try outgoing()
             let id = UUID().uuidString.lowercased()
             let now = Date()
             let from = Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle)
-            let transmission = Myself.transmission(id: id, html: html, from: from, date: now, photos: photos.count)
-            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos,
+            let transmission = Myself.transmission(id: id, html: content.html, from: from, date: now, photos: content.photos.count)
+            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: content.dataURLs,
                                                              dots: config.width, in: previews.window)
             let saved = try store.saveFax(id: id, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
                                           ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now,
-                                          source: FaxSource(transmission: transmission, photos: jpegs))
+                                          source: FaxSource(transmission: transmission, photos: content.photos))
             Log.share.info("Drew \(id, privacy: .public) for MYSELF, \(saved.width)x\(saved.height)")
             if let phone {
                 phone.keep(saved)
@@ -393,10 +433,13 @@ struct ComposeView: View {
             VStack(spacing: 0) {
                 toRow
                 Divider()
-                if let attachment = composer.attachment {
+                if composer.attachment != nil {
+                    coverRow
+                    Divider()
+                }
+                if !composer.hasSheet {
                     GeometryReader { geo in
-                        AttachedSheet(composer: composer, previews: composer.previews, attachment: attachment,
-                                      pageWidth: geo.size.width)
+                        AttachedSheet(previews: composer.previews, pageWidth: geo.size.width)
                     }
                 } else if composer.isSelf {
                     // A self send prints the content alone: one bare sheet, no forms.
@@ -414,8 +457,13 @@ struct ComposeView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // An attached fax has nothing to add to: only what happened.
-                if composer.attachment == nil || status != nil { bar }
+                // An attached fax alone has nothing to add to: only what happened.
+                if composer.hasSheet || status != nil { bar }
+            }
+            .task(id: composer.attachment == nil ? nil : AttachedKey(composer: composer)) {
+                guard let attachment = composer.attachment else { return }
+                let key = AttachedKey(composer: composer)
+                await composer.previews.draw(attachment, input: key.input, isSelf: key.isSelf, covered: key.covered)
             }
             .font(.body.monospaced())
             .navigationTitle("FAX")
@@ -537,6 +585,24 @@ struct ComposeView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
+    /// ADD COVER or REMOVE COVER, over an attached fax.
+    private var coverRow: some View {
+        Button {
+            focus = nil
+            if composer.hasCover { composer.removeCover() } else { composer.addCover() }
+        } label: {
+            Text(composer.hasCover ? "REMOVE COVER" : "ADD COVER")
+                .foregroundStyle(.tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(composer.state == .sending || composer.isFinished)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
     /// Under the sheet, and above the keyboard: what happened, then the
     /// controls for a sheet that can be typed on.
     private var bar: some View {
@@ -548,7 +614,7 @@ struct ComposeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if composer.attachment == nil { controls }
+            if composer.hasSheet { controls }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

@@ -12,9 +12,12 @@ struct CoverInput: Equatable, Sendable {
     var fromNumber: String?
     var fromHandle: String?
     var checks: Set<String>
+    /// The fax's pages: the cover, and those of a fax attached under it.
+    var pages = 1
 
     @MainActor
     init(composer: Composer) {
+        if composer.hasCover, let attachment = composer.attachment { pages += attachment.pages }
         if let r = composer.recipient {
             toName = r.name?.uppercased()
             toNumber = r.handle != nil ? r.address.uppercased() : SentStatus.mask(r.number)
@@ -60,7 +63,11 @@ struct CoverInput: Equatable, Sendable {
     /// The transmission `render()` takes, for `form`. The ref is empty: the
     /// server gives one only when the fax is sent.
     func transmission(form: FaxForm, date: Date) -> [String: Any] {
-        transmission(html: html(form: form), photos: 0, date: date)
+        var t = transmission(html: html(form: form), photos: 0, date: date)
+        // The renderer counts them itself when the attached fax is in the
+        // payload; the cover is drawn without it.
+        if pages > 1 { t["pages"] = pages }
+        return t
     }
 
     /// The same for a payload already made. `isSelf` draws the content alone.
@@ -137,7 +144,8 @@ final class CoverPreviews {
     private(set) var dithered: [PhotoKey: UIImage] = [:]
     /// The attached fax as it prints, one pixel per dot; nil until drawn.
     private(set) var attached: UIImage?
-    private(set) var attachedFailed = false
+    /// Why it is not drawn.
+    private(set) var attachedProblem: String?
 
     /// The photo, its crop and its style: an image's address can be reused
     /// once a crop replaces it, so the image itself is not the key.
@@ -158,7 +166,7 @@ final class CoverPreviews {
     @ObservationIgnored private var wanted: [FaxForm] = []
     @ObservationIgnored private var running = false
     @ObservationIgnored private var dithering: Set<PhotoKey> = []
-    @ObservationIgnored private let date = Date()
+    @ObservationIgnored let date = Date()
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
 
@@ -220,21 +228,31 @@ final class CoverPreviews {
     }
 
     /// Draws the attached fax as it prints if sent now. A drawing for a TO
-    /// since changed is dropped: its task is cancelled.
-    func draw(_ attachment: FaxAttachment, input: CoverInput, isSelf: Bool) async {
+    /// since changed is dropped: its task is cancelled. `covered`, it is
+    /// drawn under a cover of one word, which is then cut off: the cover's
+    /// own words change nothing under it, and typing redraws nothing.
+    func draw(_ attachment: FaxAttachment, input: CoverInput, isSelf: Bool, covered: Bool = false) async {
         await waitForWindow()
         do {
+            let cover = covered ? AttachedPayload.Cover(html: "<article><p>COVER</p></article>", photos: 0) : nil
+            let content = try attachment.content(cover: cover)
             let result = try await FaxRenderer.shared.render(
-                transmission: input.transmission(html: attachment.html, photos: attachment.photos.count, isSelf: isSelf, date: date),
-                photos: attachment.source.dataURLs, dots: dots, in: window)
+                transmission: input.transmission(html: content.html, photos: content.photos.count, isSelf: isSelf, date: date),
+                photos: content.dataURLs, dots: dots, in: window, fields: covered)
             guard !Task.isCancelled else { return }
-            attached = Threshold.cgImage(result.bitmap).map { UIImage(cgImage: $0) }
-            attachedFailed = attached == nil
+            var image = Threshold.cgImage(result.bitmap)
+            if covered {
+                // The fields are the first sheet's: its height is the cover's.
+                let top = Int((result.fields?.height ?? 0).rounded())
+                image = image?.cropping(to: CGRect(x: 0, y: top, width: result.bitmap.width, height: result.bitmap.height - top))
+            }
+            attached = image.map { UIImage(cgImage: $0) }
+            attachedProblem = attached == nil ? "FAX NOT DRAWN" : nil
         } catch {
             guard !Task.isCancelled else { return }
             Log.share.error("Attached fax not drawn: \(error.localizedDescription, privacy: .public)")
             attached = nil
-            attachedFailed = true
+            attachedProblem = (error as? AttachedPayload.Failure)?.errorDescription ?? "FAX NOT DRAWN"
         }
     }
 

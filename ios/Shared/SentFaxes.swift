@@ -103,6 +103,14 @@ struct SentFax: Codable, Sendable, Identifiable, Equatable {
     /// Sent only to this account's own addresses: drawn as it prints, with
     /// no header. Nil on faxes kept before self sends.
     var isSelf: Bool? = nil
+    /// Each photo's MIME type, when one is not a JPEG: a forwarded photo
+    /// keeps its own. The files are named `.jpg` whatever they are.
+    var photoTypes: [String]? = nil
+
+    func photoType(_ n: Int) -> String {
+        guard let photoTypes, photoTypes.indices.contains(n) else { return "image/jpeg" }
+        return photoTypes[n]
+    }
 
     var isRendered: Bool { width != nil && height != nil }
     /// Nothing more to learn: every recipient is final and none is
@@ -288,7 +296,7 @@ extension FaxStore {
         var photos: [FaxSource.Photo] = []
         for n in 0..<max(fax.photos, 0) {
             guard let data = try? Data(contentsOf: sentPhotoURL(fax, index: n)) else { return nil }
-            photos.append(FaxSource.Photo(data: data, type: "image/jpeg"))
+            photos.append(FaxSource.Photo(data: data, type: fax.photoType(n)))
         }
         return FaxSource(transmission: SentStatus.transmission(for: fax, html: html), photos: photos)
     }
