@@ -621,7 +621,10 @@ async function deliverHeld(
     // One push for each machine, about the newest of its faxes, whatever
     // their address. It runs after the response.
     const newest = d.faxes[d.faxes.length - 1] as Held;
-    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq) }));
+    const sender = await env.DB.prepare("SELECT s.name FROM faxes f JOIN machines s ON s.id = f.sender WHERE f.id = ?")
+      .bind(newest.id)
+      .first<{ name: string }>();
+    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.name ?? null }));
   }
   const queued = deliveries.flatMap((d) => d.tids);
   if (queued.length > 0) ctx.waitUntil(drawForEpsonAll(env, queued));
@@ -855,7 +858,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       pushFax(
         env,
         targets.map((t) => t.machine),
-        { fax: id, ref: result.ref },
+        { fax: id, ref: result.ref, from: me.name },
       ),
     );
   }

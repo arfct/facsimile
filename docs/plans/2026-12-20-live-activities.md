@@ -76,8 +76,7 @@ Made by the agent, open to change.
      `0012_live_activities.sql`) and sends a third push per iOS install with
      one: `apns-topic: com.artifact.facsimile.push-type.liveactivity`,
      priority 10, `aps.event: start`, `attributes-type: FaxActivityAttributes`,
-     the print kind, an empty party (the app puts the sender's name in the
-     state once it has the fax), the ref as key, phase waiting, a stale date
+     the print kind, `FROM <NAME>`, the ref as key, phase waiting, a stale date
      10 minutes on, and the same alert title and body as the alert push, with
      no sound (the alert push plays the fax line's sound).
    - The app, when the silent push or the printer's connect wakes it, finds the

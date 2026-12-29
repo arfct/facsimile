@@ -207,7 +207,7 @@ describe("push on send", () => {
     expect(alert.headers.get("apns-collapse-id")).toBe(faxId);
     expect(JSON.parse(alert.body)).toEqual({
       aps: {
-        alert: { title: "INCOMING FAX", body: "NEW FAX" },
+        alert: { title: "INCOMING FAX", body: "FROM S" },
         sound: "fax_notify.wav",
         "thread-id": "faxes",
       },
@@ -403,19 +403,19 @@ describe("Live Activity push-to-start", () => {
         timestamp: body.aps.timestamp,
         event: "start",
         "attributes-type": "FaxActivityAttributes",
-        attributes: { kind: "print", party: "", key: faxRef },
+        attributes: { kind: "print", party: "FROM S", key: faxRef },
         "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
         "stale-date": body.aps["stale-date"],
-        alert: { title: "INCOMING FAX", body: "NEW FAX" },
+        alert: { title: "INCOMING FAX", body: "FROM S" },
       },
     });
     // The other two go to the push token as before.
     expect(seen.filter((r) => r.url.endsWith(t))).toHaveLength(2);
   });
 
-  it("builds a payload that says nothing of the sender", async () => {
+  it("builds a payload with no party for a fax with no sender", async () => {
     const { liveActivityStart } = await import("../src/push");
-    const p = liveActivityStart({ fax: "f", ref: "FX-000001" }, 1_700_000_000_500) as {
+    const p = liveActivityStart({ fax: "f", ref: "FX-000001", from: null }, 1_700_000_000_500) as {
       aps: Record<string, unknown>;
     };
     expect(p.aps.timestamp).toBe(1_700_000_000);
@@ -513,7 +513,7 @@ describe("push on a claim that delivers held faxes", () => {
     const to = await claim("R");
     await register(to, { platform: "android", token: "fcm-once" });
     const seen = stubFetch();
-    await pushFax({ ...env, ...SECRETS }, [to.id, to.id], { fax: crypto.randomUUID(), ref: "FX-000001" });
+    await pushFax({ ...env, ...SECRETS }, [to.id, to.id], { fax: crypto.randomUUID(), ref: "FX-000001", from: null });
     expect(seen.filter((r) => r.url.includes("messages:send"))).toHaveLength(1);
   });
 });

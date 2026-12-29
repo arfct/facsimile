@@ -206,7 +206,7 @@ The server's logs carry IDs and counts, not addresses, names or content
 Notes on these answers:
 
 - **The device token is declared as Device ID.** Apple's type is "the device's advertising identifier, or other device-level ID". A push token names an install, not a device, which argues against. It is declared because it is kept on the server beyond the request and tied to a machine.
-- **What Apple's push service is sent:** the token, the title `INCOMING FAX`, the body `NEW FAX`, the fax's ID as the collapse ID, and its reference (`FX-000025`) so the app can remove the alert. No name, address, text or photo. A second, silent push carries nothing but `content-available`.
+- **What Apple's push service is sent:** the token, the title `INCOMING FAX`, the body `FROM ~HANDLE` (or `NEW FAX`), the fax's ID as the collapse ID, and its reference (`FX-000025`) so the app can remove the alert. No name, address, text or photo. A second, silent push carries nothing but `content-available`.
 - **The verification code** is not kept. The server makes it, mails it, and keeps a hash for ten minutes.
 - **Contacts is a judgement call.** The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
 - **Fax content is declared** although it is deleted once printed, because it is held for longer than the request that carries it.

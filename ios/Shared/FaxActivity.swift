@@ -31,8 +31,8 @@ struct FaxActivityAttributes: ActivityAttributes {
         var status: String
         /// How far it got, 1 to `FaxActivity.steps(kind)`.
         var step: Int
-        /// The other party, once the app knows it. An activity a push started
-        /// has none in its attributes, which can't change after the start.
+        /// The other party, once the app has the fax. It replaces the one in
+        /// the attributes, which can't change after the start.
         var party: String?
     }
 
