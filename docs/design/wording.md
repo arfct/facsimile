@@ -117,6 +117,22 @@ spaces, the number, three spaces, the page of pages.
 
 The footer caption is `END OF COVER  /  PAGE 01 OF 03`.
 
+### Over an attached fax
+
+A fax that is forwarded, or sent again under a cover, prints whole under a
+header of its own: the TTI line of the transmission it came in, then one
+centred line.
+
+| Line | When |
+|---|---|
+| `FORWARDED BY NICHOLAS` | The fax was forwarded. The name is the display name of whoever forwarded it, upper case. With no name, `FORWARDED`. |
+| `SENT AGAIN` | The sender sent a fax of their own again |
+
+The line reports what was done, as the rest of the fixed text does. It has no
+full stop, and nothing on the original sheet under it is reworded. The page of
+pages in this TTI line counts the cover and each attached fax; the original's
+own TTI line keeps the count it had.
+
 ## Length
 
 A line of fixed text is written to a budget. The figures are for the 368-dot

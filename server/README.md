@@ -17,8 +17,12 @@ cp .dev.vars.example .dev.vars   # VERIFY_DEV_CODE=000000, no Twilio
 npm install
 npm run dev     # applies D1 migrations locally, then wrangler dev on :8791
 PORT=8797 npm run dev            # the same on another port
-npm run check   # Biome, tsc, forms bundle up to date, Vitest
+npm run check   # Biome, tsc, forms bundle up to date, renderer, Vitest
 ```
+
+Part of the renderer's check draws sheets in a headless Chrome
+(`scripts/check-render.mjs`): the Mac app, one on the `PATH`, or the path in
+`CHROME`. With none it says it skipped that part, and passes.
 
 ## Secrets
 
@@ -337,8 +341,21 @@ Review and App Review and Google Play's review. In `src/review.ts`:
   under the first form given.
 - `id` is the client's UUID. Sending the same `id` again returns `200` with
   the first result (without `recipients`); a different sender gets `409`.
-- `html` is filtered to the allowlist; over 16 KB after filtering is `413`.
+- `html` is filtered to the allowlist (`src/allow.json`); an `article` over
+  16 KB after filtering is `413` `html-too-large`. A request over 256 KB is
+  `413` `too-large` before that.
   `img src` must be `photo:N` with N below the number of `photos`.
+- `html` may hold up to four `article` elements. The first is the sender's own
+  sheet, empty for none; each later one is an attached fax, forwarded or sent
+  again ([the payload](../docs/plans/2026-12-29-forward-and-resend.md#the-payload-exactly)).
+  An attached one needs `data-attached` (`forward` or `again`) and may not be
+  inside another; any other later `article`, and a fifth, is removed and its
+  content kept. Its other attributes (`attached` in `src/allow.json`) are each
+  dropped alone when malformed: a number must be masked as a poll gives it, or
+  `~` and a handle; a handle and a `ref` in the form the server writes; a date
+  ISO 8601 with a time zone; a name 96 characters at most, since a 32-character
+  name can grow in upper case. The server does not check that the attached
+  fax was ever sent.
 
 #### Receipts
 

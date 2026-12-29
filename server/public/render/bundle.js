@@ -83,9 +83,23 @@ window.facsimileBundle = {
    "threshold",
    "von-b"
   ],
-  "maxChecks": 16
+  "maxChecks": 16,
+  "maxArticles": 4,
+  "attached": {
+   "data-attached": "^(?:forward|again)$",
+   "data-from": "^(?=\\S)(?=.*\\S$)[^\\u0000-\\u001f\\u007f]{1,96}$",
+   "data-from-number": "^(?:\\+[1-9][0-9]{2}\\*{1,8}[0-9]{4}|\\+[1-9][0-9]{6}|[^@\\s]\\*{3}@[a-z0-9.-]{1,253}|~[0-9A-HJKMNP-TV-Z]{10}|FACSIMILE\\.FYI)$",
+   "data-from-handle": "^[0-9A-HJKMNP-TV-Z]{10}$",
+   "data-to": "^(?=\\S)(?=.*\\S$)[^\\u0000-\\u001f\\u007f]{1,96}$",
+   "data-to-number": "^(?:\\+[1-9][0-9]{2}\\*{1,8}[0-9]{4}|\\+[1-9][0-9]{6}|[^@\\s]\\*{3}@[a-z0-9.-]{1,253}|~[0-9A-HJKMNP-TV-Z]{10}|FACSIMILE\\.FYI)$",
+   "data-to-handle": "^[0-9A-HJKMNP-TV-Z]{10}$",
+   "data-date": "^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\\.[0-9]{1,9})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+   "data-ref": "^FX-[0-9]{6,12}$",
+   "data-self": "^$"
+  }
  },
  "forms": {
+  "_attached": "<div class=\"tti\" data-text=\"{tti}\"></div>\n<div class=\"g16\"></div>\n<div class=\"message\"><p class=\"center\" data-text=\"{attached}\"></p></div>",
   "_bare": "<div class=\"message\" data-slot=\"message\"></div>",
   "_plain": "<div class=\"tti\" data-text=\"{tti}\"></div>\n<div class=\"g16\"></div>\n<div class=\"message\" data-slot=\"message\"></div>",
   "addressed": "<div class=\"tti\" data-text=\"{tti}\"></div>\n<div class=\"g16\"></div>\n<div class=\"fit\" data-fit=\"A FAX FOR\" data-wght=\"700\" data-size=\"24\" data-opsz=\"60\"></div>\n<div class=\"g12\"></div>\n<div class=\"fit\" data-fit=\"{to.name}\" data-wght=\"700\" data-size=\"96\" data-grow=\"150\"></div>\n<div class=\"g12\"></div>\n<div class=\"fit\" data-fit=\"FROM {from.name}\" data-wght=\"400\" data-size=\"30\"></div>\n<div class=\"g14\"></div>\n<div class=\"r3\"></div>\n<div class=\"field\"><span class=\"label\">DATE</span><span class=\"value\" data-text=\"{date}\"></span></div>\n<div class=\"r1\"></div>\n<div class=\"field\"><span class=\"label\">PAGES</span><span class=\"value\" data-text=\"{pages} INCL. COVER\"></span></div>\n<div class=\"r1\"></div>\n<div class=\"field\" data-if=\"re\"><span class=\"label\">RE</span><span class=\"value\" data-slot=\"re\"></span></div>\n<div class=\"r1\" data-if=\"re\"></div>\n<div class=\"g12\"></div>\n<div class=\"message indent\" data-slot=\"message\"></div>\n<div class=\"g16\"></div>\n<div><canvas class=\"chart\"></canvas></div>\n<div class=\"g5\"></div>\n<div class=\"caption\" data-text=\"END OF COVER  /  PAGE {page} OF {pages}\"></div>",

@@ -221,6 +221,42 @@ form, whatever `data-form` the payload names. The sheet's `data-form` is
 `bare`. Only the server sets `self` on a poll; a phone sets it on a sheet it
 draws itself for one of its own printers. `?sample=self` shows one.
 
+### Attached faxes
+
+A payload may carry faxes that are forwarded or sent again, each a later
+`article` with `data-attached`
+([the payload](../../../docs/plans/2026-12-29-forward-and-resend.md#the-payload-exactly)).
+`render()` draws them down one strip:
+
+1. The sender's own sheet, unless its `article` is empty: no `data-form` and
+   no text or image.
+2. For each attached fax that is not empty, `_attached.html` (the current
+   transmission's TTI line, then `FORWARDED BY <NAME>` or `SENT AGAIN`), then
+   the original sheet, drawn from the article's own attributes.
+
+- **An original is drawn as it is alone,** dot for dot. Each sheet is laid out
+  at the top of the page, fixed to a whole number of dots and then put under
+  the one before.
+- **Pages are counted here** when a fax is attached, and `pages` and `page` in
+  the transmission are not used: one for the sender's sheet and one for each
+  attached fax drawn. An original keeps its own count, which is itself and the
+  faxes attached after it.
+- **The name in the label** is the transmission's sender for the first
+  attached fax and the `data-from` of the one before for the others. With no
+  name there it says `FORWARDED`.
+- **`p[data-fallback]`** directly in an attached `article` is not drawn. It is
+  for a renderer older than this, which runs the articles together.
+- **A self send** draws the attached sheets with no header over them. An
+  original with `data-self` is drawn on `_bare.html`.
+- If every `article` is empty, the sender's sheet is drawn.
+
+Every sheet's element has the id `sheet`. A form's `#sheet[data-form="..."]`
+rules select each of them, and `getElementById("sheet")` gives the first,
+which is the only one when nothing is attached. The apps' fields scripts read
+that one, so with a fax attached they report the cover and its height, not
+the strip's. `window.facsimile.last.fits` has every sheet's lines; `qr` and
+`tti` are the first drawn.
+
 ## The package
 
 The apps draw with a copy of this folder: the one in their bundle, or a
