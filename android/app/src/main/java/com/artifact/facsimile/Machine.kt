@@ -76,7 +76,7 @@ class Machine private constructor(private val app: Context) {
         if (!on) changeReceipts { it.cleared() }
     }
 
-    /** The print jobs changed (`Printer.changeJobs`): a job now printed or unconfirmed is PRINTED (decision 2). */
+    /** The print jobs changed (`Printer.changeJobs`): a job now printed is PRINTED for the sender. */
     fun jobsChanged(before: PrintJobs, after: PrintJobs) {
         val printed = ReceiptOutbox.newlyPrinted(before, after)
         if (printed.isEmpty()) return

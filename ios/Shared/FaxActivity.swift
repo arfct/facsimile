@@ -70,7 +70,7 @@ enum FaxActivity {
         switch (kind, phase) {
         case (.send, .sent): "FAX SENT"
         case (.send, .failed): "FAX NOT SENT"
-        case (.send, _): "SENDING FAX"
+        case (.send, _): "TRANSMITTING FAX"
         case (.print, .waiting), (.print, .dialing): "INCOMING FAX"
         case (.print, .printing): "PRINTING FAX"
         case (.print, .printed), (.print, .sent): "FAX PRINTED"
@@ -79,7 +79,8 @@ enum FaxActivity {
         }
     }
 
-    /// The short word for the compact Dynamic Island and Android's chip.
+    /// The short word for the compact Dynamic Island and Android's chip, where
+    /// TRANSMITTING does not fit.
     static func short(_ phase: Phase) -> String {
         switch phase {
         case .dialing: "SENDING"
@@ -111,7 +112,7 @@ enum FaxActivity {
 
     // MARK: Sending
 
-    static func dialing() -> State { State(phase: .dialing, status: "SENDING", step: 1) }
+    static func dialing() -> State { State(phase: .dialing, status: "TRANSMITTING", step: 1) }
 
     static func sent(ref: String?) -> State {
         State(phase: .sent, status: ref.map { "SENT. REF \($0)" } ?? "SENT", step: 2)

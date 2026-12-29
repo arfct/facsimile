@@ -200,7 +200,7 @@ final class Composer {
     var toLabel: String? {
         if let device { return device.toLabel }
         guard let r = recipient else { return nil }
-        return r.name.map { $0.uppercased() } ?? r.displayAddress
+        return r.display
     }
 
     /// Sent or printed: DONE closes the sheet.
@@ -224,7 +224,7 @@ final class Composer {
         state = .sending
         // A Live Activity while it sends, from the app only (decision 3).
         let activity = UUID().uuidString
-        activities?.started(.send, party: FaxActivity.to(recipient.name ?? recipient.displayAddress), key: activity,
+        activities?.started(.send, party: FaxActivity.to(recipient.display), key: activity,
                             state: FaxActivity.dialing())
         defer {
             switch state {
@@ -578,7 +578,7 @@ struct ComposeView: View {
         if composer.config?.isRegistered != true { return "THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST." }
         switch composer.state {
         case .editing: return nil
-        case .sending: return composer.device?.isLocal == true ? "PRINTING" : "SENDING"
+        case .sending: return composer.device?.isLocal == true ? "PRINTING" : "TRANSMITTING"
         case .sent(let ref): return ref.isEmpty ? "SENT" : "SENT. REF \(ref)"
         case .printed(let text): return text
         case .failed(let message): return message

@@ -124,7 +124,7 @@ describe("receipts", () => {
     expect((await receipts(other, sent.id)).list).toHaveLength(1);
   });
 
-  it("gives one entry per transmission, by what the sender gave", async () => {
+  it("gives one entry per recipient, by what the sender gave", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const second = await claim("Nicholas 2", nicholas.number, nicholas.token);
@@ -134,10 +134,12 @@ describe("receipts", () => {
     expect(to).toMatch(/^~/);
     let r = await receipts(margot, sent.id);
     expect(r.list).toEqual([expect.objectContaining({ to })]);
+    const first = r.list[0]?.delivered;
     await deliver(second);
     r = await receipts(margot, sent.id);
-    expect(r.list).toHaveLength(2);
-    expect(new Set(r.list.map((x) => x.to)).size).toBe(1);
+    // The second machine changes nothing the sender sees.
+    expect(r.list).toHaveLength(1);
+    expect(r.list[0]).toMatchObject({ to, delivered: first });
   });
 
   it("records a Pi's confirmation as delivered and printed", async () => {
@@ -150,10 +152,9 @@ describe("receipts", () => {
     expect(r.list).toHaveLength(1);
     expect(r.list[0]?.printed).toEqual(expect.any(String));
     expect(r.list[0]?.printed).toBe(r.list[0]?.delivered);
-    // A phone's confirmation is delivered only.
+    // A phone's confirmation after it takes nothing back.
     await deliver(nicholas);
-    const both = (await receipts(margot, sent.id)).list;
-    expect(both.filter((x) => x.printed === null)).toHaveLength(1);
+    expect((await receipts(margot, sent.id)).list).toEqual(r.list);
   });
 
   it("records an Epson printer's success as printed, and a job settled unconfirmed as delivered", async () => {

@@ -354,7 +354,8 @@ exists; until then they outlive the fax, which the report does not.
 
 - `GET /api/v1/faxes/{id}/receipts`, any machine of the sending account:
   `{ id, receipts: [{ to, delivered, viewed, printed }] }`, times ISO 8601 or
-  null, one entry per transmission that was delivered (`[]` while the fax
+  null, one entry per recipient delivered to on any machine, each time the
+  first on any of them (`[]` while the fax
   exists and none is yet). `404` when the fax was not sent from this account,
   or it and its receipts are gone. Linking addresses moves the receipts of
   the merged account along with it.
@@ -370,7 +371,11 @@ exists; until then they outlive the fax, which the report does not.
   settled as `sent-unconfirmed` is delivered only. A phone confirms once the
   fax is on its roll and reports viewed and printed itself, unless its
   RECEIPTS setting is off.
-- The report is unchanged, and a transmission without a receipt (ended
+- What a sender reads is per recipient, never per machine. The send's and the
+  report's `transmissions` have one entry per `to`: `OK` once any machine has
+  it, `FAIL` only when all failed. `reason` is `expired`, `deleted` or null: a
+  machine's own reason, which may name its printer, is not passed on.
+- A transmission without a receipt (ended
   before this) reads as delivered on the phone.
 
 #### Deleting a sent fax
@@ -390,8 +395,8 @@ that was sent less than 99 hours ago.
 - The fax's receipts are deleted. Then the fax is deleted as any fax whose
   deliveries are over (`deleteFaxIfDone`); with a transmission still out,
   that happens when it finishes.
-- `200` `{ deleted, out }`: `deleted` counts the queued transmissions and
-  held addresses cancelled, `out` the transmissions still out. `404` when
+- `200` `{ deleted, out }`: `deleted` counts the recipients cancelled, `out`
+  those with a transmission still out. `404` when
   the fax was not sent from this account, or it and its receipts are gone;
   the phone takes that as done.
 

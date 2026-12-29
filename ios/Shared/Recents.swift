@@ -31,6 +31,16 @@ struct Recipient: Codable, Sendable, Hashable, Identifiable {
     /// The address as a row shows it.
     var displayAddress: String { handle.map { "~" + $0 } ?? PhoneNumber.display(number) }
 
+    /// The name, if any, then the address: `DAN +1 415 555 0188`.
+    var display: String { Self.display(name: name, address: displayAddress) }
+
+    static func display(name: String?, address: String) -> String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+        let address = address.uppercased()
+        return [name, address].filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            .joined(separator: " ")
+    }
+
     /// The name of the picker's first row, this machine's own number.
     static let myselfName = "Myself"
 }

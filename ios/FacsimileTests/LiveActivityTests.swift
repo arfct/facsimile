@@ -34,14 +34,14 @@ struct LiveActivityTests {
     }
 
     @Test func sendStates() {
-        #expect(FaxActivity.dialing() == State(phase: .dialing, status: "SENDING", step: 1))
+        #expect(FaxActivity.dialing() == State(phase: .dialing, status: "TRANSMITTING", step: 1))
         #expect(FaxActivity.sent(ref: "FX-000025") == State(phase: .sent, status: "SENT. REF FX-000025", step: 2))
         #expect(FaxActivity.sent(ref: nil).status == "SENT")
         #expect(FaxActivity.sendFailed("NOT SENT. OFFLINE") == State(phase: .failed, status: "NOT SENT. OFFLINE", step: 1))
     }
 
     @Test func labelsAndParties() {
-        #expect(FaxActivity.label(.send, .dialing) == "SENDING FAX")
+        #expect(FaxActivity.label(.send, .dialing) == "TRANSMITTING FAX")
         #expect(FaxActivity.label(.send, .sent) == "FAX SENT")
         #expect(FaxActivity.label(.send, .failed) == "FAX NOT SENT")
         #expect(FaxActivity.label(.print, .waiting) == "INCOMING FAX")

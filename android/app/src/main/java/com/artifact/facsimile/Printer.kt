@@ -392,7 +392,7 @@ class Printer private constructor(private val app: Context) {
             _jobs.value = change(_jobs.value)
             persist()
         }
-        // Printed or unconfirmed: PRINTED for the sender (viewed-printed plan, decision 2).
+        // Printed: PRINTED for the sender (fax-states plan).
         Machine.get(app).jobsChanged(before, _jobs.value)
         // The print notification follows the jobs (live-activities plan, decision 2).
         FaxProgressNotifications.syncPrints(app, _jobs.value, Machine.get(app).faxes.value)

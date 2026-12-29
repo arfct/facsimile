@@ -399,11 +399,11 @@ enum DebugHooks {
              Payload.html(form: .form("standard"), re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
             (SentFax(id: "sent-fixture-2", ref: "FX-000102", sentAt: now.addingTimeInterval(-1800), from: from, photos: jpeg.count,
                      recipients: [SentRecipient(to: "~7K3M9QXA2F", name: "Margot", status: .viewed, viewedAt: now.addingTimeInterval(-1500)),
-                                  SentRecipient(to: "+14155550123", name: "Studio", status: .ok)]),
+                                  SentRecipient(to: "+14155550123", name: "Theo", status: .ok)]),
              Payload.html(form: .form("stamp"), re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
             (SentFax(id: "sent-fixture-3", ref: "FX-000103", sentAt: now.addingTimeInterval(-60), from: from, photos: 0,
                      recipients: [SentRecipient(to: "+14155550199", name: nil, status: .unclaimed),
-                                  SentRecipient(to: "~4QP7ZX2M9K", name: "Kitchen", status: .waiting)]),
+                                  SentRecipient(to: "~4QP7ZX2M9K", name: "June", status: .waiting)]),
              Payload.html(form: .none, re: nil, message: "Is this thing on?", photoCount: 0), []),
         ]
         for (fax, html, jpegs) in fixtures where !store.listSent().contains(where: { $0.id == fax.id }) {

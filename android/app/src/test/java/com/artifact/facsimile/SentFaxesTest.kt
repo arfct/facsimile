@@ -78,9 +78,11 @@ class SentFaxesTest {
         assertNull(SentStatus.aggregate(emptyList()))
         assertEquals(DeliveryStatus.WAITING, SentStatus.aggregate(listOf("queued" to null)))
         assertEquals(DeliveryStatus.SENDING, SentStatus.aggregate(listOf("queued" to null, "sent" to null)))
-        assertEquals(DeliveryStatus.SENDING, SentStatus.aggregate(listOf("done" to "OK", "sent" to null)))
+        assertEquals(DeliveryStatus.OK, SentStatus.aggregate(listOf("done" to "OK", "sent" to null)))
         assertEquals(DeliveryStatus.OK, SentStatus.aggregate(listOf("done" to "OK", "done" to "OK")))
-        assertEquals(DeliveryStatus.FAIL, SentStatus.aggregate(listOf("done" to "OK", "done" to "FAIL")))
+        assertEquals(DeliveryStatus.OK, SentStatus.aggregate(listOf("done" to "OK", "done" to "FAIL")))
+        assertEquals(DeliveryStatus.WAITING, SentStatus.aggregate(listOf("queued" to null, "done" to "FAIL")))
+        assertEquals(DeliveryStatus.FAIL, SentStatus.aggregate(listOf("done" to "FAIL", "done" to "FAIL")))
     }
 
     @Test fun appliesReport() {
@@ -97,7 +99,7 @@ class SentFaxesTest {
             ]}
         """.trimIndent()
         val next = SentStatus.applying(report, f, now = 5L)
-        assertEquals(listOf(DeliveryStatus.SENDING, DeliveryStatus.OK, DeliveryStatus.UNCLAIMED), next.recipients.map { it.status })
+        assertEquals(listOf(DeliveryStatus.OK, DeliveryStatus.OK, DeliveryStatus.UNCLAIMED), next.recipients.map { it.status })
         assertEquals(5L, next.checkedAt)
         // Junk leaves the statuses alone.
         assertEquals(f.recipients, SentStatus.applying("nope", f).recipients)
@@ -144,7 +146,7 @@ class SentFaxesTest {
             DeliveryStatus.entries.filter { it.isFinal },
         )
         assertEquals("7K3M9QXA2F", SentRecipient("~7k3m9qxa2f", null, DeliveryStatus.OK).display.removePrefix("~"))
-        assertEquals("DAN", SentRecipient("+14155550188", "Dan", DeliveryStatus.OK).display)
+        assertEquals("DAN +1 415 555 0188", SentRecipient("+14155550188", "Dan", DeliveryStatus.OK).display)
         assertEquals("+1 415 555 0188", SentRecipient("+14155550188", null, DeliveryStatus.OK).display)
         assertEquals(DeliveryStatus.ENDED, DeliveryStatus.parse("ended"))
         assertEquals(DeliveryStatus.WAITING, DeliveryStatus.parse(null))

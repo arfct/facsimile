@@ -357,12 +357,12 @@ object DebugHooks {
             ),
             Triple(
                 SentFax("sent-fixture-2", "FX-000102", now - 1_800_000, from, jpeg.size,
-                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Studio", DeliveryStatus.OK))),
+                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Theo", DeliveryStatus.OK))),
                 Payload.html(FaxForm.form("stamp"), "Bars", "Nine bars of black.", jpeg.size), jpeg,
             ),
             Triple(
                 SentFax("sent-fixture-3", "FX-000103", now - 60_000, from, 0,
-                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED), SentRecipient("~4QP7ZX2M9K", "Kitchen", DeliveryStatus.WAITING))),
+                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED), SentRecipient("~4QP7ZX2M9K", "June", DeliveryStatus.WAITING))),
                 Payload.html(FaxForm.NONE, null, "Is this thing on?", 0), emptyList(),
             ),
         )

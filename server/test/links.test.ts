@@ -63,7 +63,7 @@ describe("handles", () => {
     expect(sent.status).toBe(201);
     expect(sent.body.recipients).toEqual([{ to: `~${h}`, status: 201 }]);
     const tx = sent.body.transmissions as { to: string }[];
-    expect(tx.map((t) => t.to)).toEqual([`~${h}`, `~${h}`]);
+    expect(tx.map((t) => t.to)).toEqual([`~${h}`]);
     for (const s of [nicholas, second]) {
       const r = await poll(s);
       expect(r.status).toBe(200);
