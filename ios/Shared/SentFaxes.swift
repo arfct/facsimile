@@ -74,6 +74,11 @@ struct SentRecipient: Codable, Sendable, Equatable {
         }
     }
 
+    /// The same person as the FAX sheet's TO takes them.
+    var recipient: Recipient {
+        to.hasPrefix("~") ? Recipient(person: String(to.dropFirst()), name: name) : Recipient(name: name, number: to)
+    }
+
     /// What the roll prints after TO: the name, if any, then the address.
     var display: String {
         Recipient.display(name: name, address: to.hasPrefix("~") ? to : PhoneNumber.display(to))
@@ -98,6 +103,14 @@ struct SentFax: Codable, Sendable, Identifiable, Equatable {
     /// Sent only to this account's own addresses: drawn as it prints, with
     /// no header. Nil on faxes kept before self sends.
     var isSelf: Bool? = nil
+    /// Each photo's MIME type, when one is not a JPEG: a forwarded photo
+    /// keeps its own. The files are named `.jpg` whatever they are.
+    var photoTypes: [String]? = nil
+
+    func photoType(_ n: Int) -> String {
+        guard let photoTypes, photoTypes.indices.contains(n) else { return "image/jpeg" }
+        return photoTypes[n]
+    }
 
     var isRendered: Bool { width != nil && height != nil }
     /// Nothing more to learn: every recipient is final and none is
@@ -283,9 +296,16 @@ extension FaxStore {
         var photos: [FaxSource.Photo] = []
         for n in 0..<max(fax.photos, 0) {
             guard let data = try? Data(contentsOf: sentPhotoURL(fax, index: n)) else { return nil }
-            photos.append(FaxSource.Photo(data: data, type: "image/jpeg"))
+            photos.append(FaxSource.Photo(data: data, type: fax.photoType(n)))
         }
         return FaxSource(transmission: SentStatus.transmission(for: fax, html: html), photos: photos)
+    }
+
+    /// Whether `sentSource` has all it needs, without reading it: SEND AGAIN
+    /// is offered.
+    func hasSentSource(_ fax: SentFax) -> Bool {
+        let urls = [sentHTMLURL(fax)] + (0..<max(fax.photos, 0)).map { sentPhotoURL(fax, index: $0) }
+        return urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private static let sentEncoder: JSONEncoder = {

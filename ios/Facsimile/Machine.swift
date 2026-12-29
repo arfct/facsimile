@@ -490,7 +490,7 @@ final class Machine {
             var photos: [String] = []
             for n in 0..<fax.photos {
                 guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
-                photos.append("data:image/jpeg;base64,\(data.base64EncodedString())")
+                photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
             }
             do {
                 let result = try await FaxRenderer.shared.render(

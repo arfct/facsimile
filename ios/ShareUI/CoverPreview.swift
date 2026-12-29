@@ -12,9 +12,12 @@ struct CoverInput: Equatable, Sendable {
     var fromNumber: String?
     var fromHandle: String?
     var checks: Set<String>
+    /// The fax's pages: the cover, and those of a fax attached under it.
+    var pages = 1
 
     @MainActor
     init(composer: Composer) {
+        if composer.hasCover, let attachment = composer.attachment { pages += attachment.pages }
         if let r = composer.recipient {
             toName = r.name?.uppercased()
             toNumber = r.handle != nil ? r.address.uppercased() : SentStatus.mask(r.number)
@@ -60,6 +63,15 @@ struct CoverInput: Equatable, Sendable {
     /// The transmission `render()` takes, for `form`. The ref is empty: the
     /// server gives one only when the fax is sent.
     func transmission(form: FaxForm, date: Date) -> [String: Any] {
+        var t = transmission(html: html(form: form), photos: 0, date: date)
+        // The renderer counts them itself when the attached fax is in the
+        // payload; the cover is drawn without it.
+        if pages > 1 { t["pages"] = pages }
+        return t
+    }
+
+    /// The same for a payload already made. `isSelf` draws the content alone.
+    func transmission(html: String, photos: Int, isSelf: Bool = false, date: Date) -> [String: Any] {
         func party(_ name: String?, _ number: String?, _ handle: String? = nil) -> [String: Any] {
             var o: [String: Any] = [:]
             if let name { o["name"] = name }
@@ -67,15 +79,17 @@ struct CoverInput: Equatable, Sendable {
             if let handle { o["handle"] = handle }
             return o
         }
-        return [
+        var t: [String: Any] = [
             "id": "preview",
             "ref": "",
             "from": party(fromName, fromNumber, fromHandle),
             "to": party(toName, toNumber),
             "date": ISO8601DateFormatter().string(from: date),
-            "html": html(form: form),
-            "photos": 0,
+            "html": html,
+            "photos": photos,
         ]
+        if isSelf { t["self"] = true }
+        return t
     }
 }
 
@@ -128,6 +142,10 @@ final class CoverPreviews {
     private(set) var failed: Set<FaxForm> = []
     /// Each photo as it prints, by the photo and its style.
     private(set) var dithered: [PhotoKey: UIImage] = [:]
+    /// The attached fax as it prints, one pixel per dot; nil until drawn.
+    private(set) var attached: UIImage?
+    /// Why it is not drawn.
+    private(set) var attachedProblem: String?
 
     /// The photo, its crop and its style: an image's address can be reused
     /// once a crop replaces it, so the image itself is not the key.
@@ -148,7 +166,7 @@ final class CoverPreviews {
     @ObservationIgnored private var wanted: [FaxForm] = []
     @ObservationIgnored private var running = false
     @ObservationIgnored private var dithering: Set<PhotoKey> = []
-    @ObservationIgnored private let date = Date()
+    @ObservationIgnored let date = Date()
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
 
@@ -200,13 +218,46 @@ final class CoverPreviews {
         }
     }
 
-    private func draw(_ form: FaxForm, input: CoverInput) async {
-        // The extension has no app window to lend; wait for the sheet's own.
+    /// The extension has no app window to lend; wait for the sheet's own.
+    private func waitForWindow() async {
         var tries = 0
         while window == nil && FaxRenderer.windowProvider == nil && tries < 50 {
             try? await Task.sleep(for: .milliseconds(100))
             tries += 1
         }
+    }
+
+    /// Draws the attached fax as it prints if sent now. A drawing for a TO
+    /// since changed is dropped: its task is cancelled. `covered`, it is
+    /// drawn under a cover of one word, which is then cut off: the cover's
+    /// own words change nothing under it, and typing redraws nothing.
+    func draw(_ attachment: FaxAttachment, input: CoverInput, isSelf: Bool, covered: Bool = false) async {
+        await waitForWindow()
+        do {
+            let cover = covered ? AttachedPayload.Cover(html: "<article><p>COVER</p></article>", photos: 0) : nil
+            let content = try attachment.content(cover: cover)
+            let result = try await FaxRenderer.shared.render(
+                transmission: input.transmission(html: content.html, photos: content.photos.count, isSelf: isSelf, date: date),
+                photos: content.dataURLs, dots: dots, in: window, fields: covered)
+            guard !Task.isCancelled else { return }
+            var image = Threshold.cgImage(result.bitmap)
+            if covered {
+                // The fields are the first sheet's: its height is the cover's.
+                let top = Int((result.fields?.height ?? 0).rounded())
+                image = image?.cropping(to: CGRect(x: 0, y: top, width: result.bitmap.width, height: result.bitmap.height - top))
+            }
+            attached = image.map { UIImage(cgImage: $0) }
+            attachedProblem = attached == nil ? "FAX NOT DRAWN" : nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            Log.share.error("Attached fax not drawn: \(error.localizedDescription, privacy: .public)")
+            attached = nil
+            attachedProblem = (error as? AttachedPayload.Failure)?.errorDescription ?? "FAX NOT DRAWN"
+        }
+    }
+
+    private func draw(_ form: FaxForm, input: CoverInput) async {
+        await waitForWindow()
         do {
             let result = try await FaxRenderer.shared.render(
                 transmission: input.transmission(form: form, date: date), photos: [], dots: dots,

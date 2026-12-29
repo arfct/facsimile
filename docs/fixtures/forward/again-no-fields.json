@@ -1,0 +1,20 @@
+{
+  "about": "The same for one sent again.",
+  "kind": "again",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "html": "<article><p>x</p></article>"
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"again\"><p data-fallback=\"\">FAX SENT AGAIN.</p><p>x</p></article>",
+    "photos": [],
+    "pages": 1
+  }
+}

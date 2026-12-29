@@ -180,6 +180,11 @@ fun unclaimed(recipient: Recipient): String =
  * bars stay put above and below; the page between them shrinks for the
  * keyboard and scrolls the field being typed in clear of it. The fax itself
  * is rendered by the receiving machine.
+ *
+ * With [attached] (FORWARD, SEND AGAIN) the page is that fax, locked, drawn as it
+ * will print now ([AttachedSheet]), and only TO can be changed. ADD COVER puts the
+ * usual sheet over it, on the first form that is not NONE; the fax follows under
+ * the cover on the same paper. REMOVE COVER keeps what was typed for the next one.
  */
 @Composable
 fun ComposeSheet(
@@ -187,6 +192,7 @@ fun ComposeSheet(
     content: SharedContent,
     initialTo: String?,
     initial: Recipient? = null,
+    attached: AttachedFax? = null,
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
@@ -195,16 +201,22 @@ fun ComposeSheet(
     val recents = remember { machine.store.recentRecipients() }
     var recipient by remember {
         mutableStateOf(
-            initial ?: (if (BuildConfig.DEBUG) DebugHooks.Compose.to else null) ?: initialTo?.let { to ->
+            if (attached != null) attached.to
+            else initial ?: (if (BuildConfig.DEBUG) DebugHooks.Compose.to else null) ?: initialTo?.let { to ->
                 recents.firstOrNull { it.number == to } ?: machine.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
             } ?: recents.firstOrNull(),
         )
     }
     // A debug build opens on the form, RE and message of the launch extras (DebugHooks.Compose).
     val debug = if (BuildConfig.DEBUG) DebugHooks.Compose else null
-    var form by remember { mutableStateOf(debug?.form ?: FaxForm.NONE) }
     // The forms in picker order, read once from the active manifest.
     val forms = remember { FaxForm.all }
+    // A cover starts on the first form that is one.
+    var form by remember { mutableStateOf(debug?.form ?: (if (attached != null) forms.firstOrNull { it != FaxForm.NONE } else null) ?: FaxForm.NONE) }
+    // Whether the attached fax has a cover: off at first.
+    var covered by remember { mutableStateOf(attached != null && debug?.cover == true) }
+    // The most photos the sheet takes: a cover has what the attached fax leaves.
+    val photoLimit = attached?.photosLeft ?: SharedContent.MAX_PHOTOS
     val formPager = rememberPagerState(initialPage = forms.indexOf(form).coerceAtLeast(0)) { forms.size }
     val formScope = rememberCoroutineScope()
     var re by remember { mutableStateOf(debug?.re.orEmpty()) }
@@ -220,7 +232,7 @@ fun ComposeSheet(
     // on the device list rather than guessing a device: the person picks where it prints.
     var choosingDevice by remember { mutableStateOf(recipient?.number?.let { it == machine.config.value?.number } == true) }
     var photos by remember {
-        mutableStateOf(content.images.take(SharedContent.MAX_PHOTOS).map { AttachedPhoto(it, crop = DebugHooks.composeCrop(it), dither = DebugHooks.composeDither) })
+        mutableStateOf(content.images.take(photoLimit).map { AttachedPhoto(it, crop = DebugHooks.composeCrop(it), dither = DebugHooks.composeDither) })
     }
     var previewing by remember { mutableStateOf(DebugHooks.composePreview?.takeIf { it in photos.indices }) }
     // The photo on the CROP screen, from 0.
@@ -241,9 +253,9 @@ fun ComposeSheet(
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            val left = SharedContent.MAX_PHOTOS - photos.size
+            val left = photoLimit - photos.size
             val picked = withContext(Dispatchers.IO) { uris.take(left).mapNotNull { ImageScaler.load(context, it) }.map { AttachedPhoto(it) } }
-            photos = (photos + picked).take(SharedContent.MAX_PHOTOS)
+            photos = (photos + picked).take(photoLimit)
             if (picked.isNotEmpty()) appended++
             logInfo(Tag.SHARE, "Photos attached: ${photos.size}")
         }
@@ -294,6 +306,14 @@ fun ComposeSheet(
     }
     BackHandler(onBack = onDone)
 
+    /** The cover typed over the attached fax; null for none, or for one with nothing on it. */
+    suspend fun cover(): Outgoing? {
+        if (!covered) return null
+        val images = photos
+        val jpegs = withContext(Dispatchers.Default) { images.map { ImageScaler.jpeg(it.image) ?: throw Sender.Failure("PHOTO OVER 2 MB") } }
+        return Outgoing.of(if (isSelf) FaxForm.NONE else form, re, if (typesMessage) typed else content.message, jpegs, images.map { it.dither }, checks)
+    }
+
     fun send() {
         val r = recipient ?: return
         val t = target?.takeIf { isMyself }
@@ -303,7 +323,8 @@ fun ComposeSheet(
             val c = config ?: return
             scope.launch {
                 state = try {
-                    val error = SelfPrint.print(
+                    val error = if (attached != null) SelfPrint.print(context, c, t, attached.outgoing(cover()))
+                    else SelfPrint.print(
                         context,
                         c,
                         t,
@@ -330,7 +351,11 @@ fun ComposeSheet(
         FaxProgressNotifications.sending(context, party)
         scope.launch {
             state = try {
-                val sent = Sender(config, machine.sentStore).send(
+                val sender = Sender(config, machine.sentStore)
+                // Another machine of the account picked under MYSELF: it alone receives it.
+                val machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) }
+                val sent = if (attached != null) sender.sendAttached(attached, listOf(r.number), listOf(r.name), machines, cover())
+                else sender.send(
                     to = listOf(r.number),
                     names = listOf(r.name),
                     form = if (isSelf) FaxForm.NONE else form,
@@ -338,8 +363,7 @@ fun ComposeSheet(
                     message = if (typesMessage) typed else content.message,
                     images = photos.map { it.image },
                     dithers = photos.map { it.dither },
-                    // Another machine of the account picked under MYSELF: it alone receives it.
-                    machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) },
+                    machines = machines,
                     checks = checks,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
@@ -396,6 +420,16 @@ fun ComposeSheet(
             }
         }
         HorizontalDivider()
+        if (attached != null) {
+            val changes = state == SendState.Editing || state is SendState.Failed
+            Text(
+                if (covered) "REMOVE COVER" else "ADD COVER",
+                fontWeight = FontWeight.SemiBold,
+                color = if (changes) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = changes, role = Role.Button) { covered = !covered }.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+            HorizontalDivider()
+        }
         val edit = SheetEdit(
             re = re,
             onRe = { re = it },
@@ -417,14 +451,16 @@ fun ComposeSheet(
             enabled = state == SendState.Editing || state is SendState.Failed,
         )
         // The sheet takes the room between the bars, and gives it up to the keyboard.
-        if (isSelf) {
-            BareSheet(edit, dots, Modifier.weight(1f))
+        if (attached != null && !covered) {
+            AttachedSheet(attached, CoverInput.of(recipient, config), isSelf, dots, Modifier.weight(1f))
+        } else if (isSelf) {
+            BareSheet(edit, dots, Modifier.weight(1f), attached?.let { CoverInput.of(recipient, config, attached = it) })
         } else {
             CoverPager(
                 pager = formPager,
                 form = form,
                 onForm = { form = it },
-                input = CoverInput.of(recipient, config, checks),
+                input = CoverInput.of(recipient, config, checks, attached),
                 edit = edit,
                 dots = dots,
                 modifier = Modifier.weight(1f),
@@ -475,10 +511,12 @@ fun ComposeSheet(
             SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
             is SendState.Failed -> Notice(s.message)
         }
+        // Nothing to add to a locked fax with no cover.
+        if (attached != null && !covered) return@Column
         HorizontalDivider()
         // The bar under the sheet: photos on the left, the forms on the right.
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            val photosLeft = SharedContent.MAX_PHOTOS - photos.size
+            val photosLeft = photoLimit - photos.size
             val canPick = photosLeft > 0 && edit.enabled
             Text(
                 if (photos.isEmpty()) "ADD PHOTOS" else "ADD MORE PHOTOS",

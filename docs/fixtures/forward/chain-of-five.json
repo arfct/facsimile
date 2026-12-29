@@ -1,0 +1,45 @@
+{
+  "about": "Five sheets with the new cover: the articles just before the oldest go, and the oldest stays. Photos of those left out are not sent.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": {
+    "html": "<article data-form=\"standard\"><h1>Dinner</h1><p>You should come too.</p></article>",
+    "photos": 0
+  },
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000104",
+    "from": {
+      "name": "THEO",
+      "number": "+121****0119",
+      "handle": "3MF9QXA27K"
+    },
+    "to": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "<article data-form=\"memo\"><p>Fourth.</p></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"THEO\" data-from-number=\"+151****0188\" data-date=\"2026-12-14T17:14:00.000Z\" data-ref=\"FX-000103\"><p data-fallback=\"\">FORWARDED FAX. FROM THEO, 14 DEC 2026 09:14, FX-000103.</p><p>Third.</p><img src=\"photo:0\"></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"IRIS\" data-from-number=\"+151****0188\" data-date=\"2026-12-13T17:14:00.000Z\" data-ref=\"FX-000102\"><p data-fallback=\"\">FORWARDED FAX. FROM IRIS, 13 DEC 2026 09:14, FX-000102.</p><p>Second.</p><img src=\"photo:1\"></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000101\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000101.</p><p>First.</p><img src=\"photo:2\"></article>",
+    "photos": 3
+  },
+  "expected": {
+    "html": "<article data-form=\"standard\"><h1>Dinner</h1><p>You should come too.</p></article><article data-attached=\"forward\" data-form=\"memo\" data-from=\"THEO\" data-from-number=\"+121****0119\" data-from-handle=\"3MF9QXA27K\" data-to=\"NICHOLAS\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000104\"><p data-fallback=\"\">FORWARDED FAX. FROM THEO, 12 DEC 2026 09:14, FX-000104.</p><p>Fourth.</p></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"THEO\" data-from-number=\"+151****0188\" data-date=\"2026-12-14T17:14:00.000Z\" data-ref=\"FX-000103\"><p data-fallback=\"\">FORWARDED FAX. FROM THEO, 14 DEC 2026 09:14, FX-000103.</p><p>Third.</p><img src=\"photo:0\"></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000101\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000101.</p><p>First.</p><img src=\"photo:1\"></article>",
+    "photos": [
+      {
+        "from": "attached",
+        "index": 0
+      },
+      {
+        "from": "attached",
+        "index": 2
+      }
+    ],
+    "pages": 3
+  }
+}

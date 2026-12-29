@@ -1,0 +1,34 @@
+{
+  "about": "An original that was a self send.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000218",
+    "from": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "to": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "<article><p>Milk.</p></article>",
+    "photos": 0,
+    "self": true
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"forward\" data-from=\"NICHOLAS\" data-from-number=\"+141****0142\" data-from-handle=\"9QXA27K3MF\" data-to=\"NICHOLAS\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000218\" data-self=\"\"><p data-fallback=\"\">FORWARDED FAX. FROM NICHOLAS, 12 DEC 2026 09:14, FX-000218.</p><p>Milk.</p></article>",
+    "photos": [],
+    "pages": 1
+  }
+}

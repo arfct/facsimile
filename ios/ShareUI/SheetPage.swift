@@ -135,7 +135,13 @@ struct SheetPage: View {
                 } else {
                     placeholder
                 }
+                // The attached fax prints on under the cover, locked.
+                if composer.attachment != nil {
+                    AttachedPaper(previews: previews, width: paperWidth)
+                }
             }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
             // Centred on a whole device pixel, so each dot falls on whole pixels.
             .padding(.leading, DotScale.inset(centring: paperWidth, in: pageWidth, displayScale: displayScale))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,8 +204,6 @@ struct SheetPage: View {
         .frame(width: paperWidth)
         .background(Color.white)
         .environment(\.colorScheme, .light)
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
     }
 
     /// A drawn part of the form, `height` points tall; a bitmap is as tall as

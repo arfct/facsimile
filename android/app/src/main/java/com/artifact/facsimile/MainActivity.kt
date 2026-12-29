@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.view.ViewGroup
@@ -18,6 +20,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +48,8 @@ class MainActivity : ComponentActivity() {
     /** The code of the reader a pairing link asks to pair, normalized. */
     private var pairing by mutableStateOf<String?>(null)
     private var composeTo by mutableStateOf<Recipient?>(null)
+    /** The fax the FAX sheet opens with, locked (FORWARD, SEND AGAIN). */
+    private var composeAttached by mutableStateOf<AttachedFax?>(null)
     private lateinit var machine: Machine
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,14 +96,14 @@ class MainActivity : ComponentActivity() {
                 RollScreen(
                     machine,
                     onSetup = { sheet = Sheet.SETUP },
-                    onCompose = { composeTo = null; sheet = Sheet.COMPOSE },
+                    onCompose = { compose(null) },
                     onReply = { from ->
                         val handle = from.handle ?: return@RollScreen
-                        composeTo = machine.people.value.firstOrNull { it.handle == handle }?.recipient
-                            ?: Recipient(from.name, "~$handle")
-                        sheet = Sheet.COMPOSE
+                        compose(machine.people.value.firstOrNull { it.handle == handle }?.recipient ?: Recipient(from.name, "~$handle"))
                     },
                     onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
+                    onSendAgain = { sendAgain(it) },
+                    onForward = { forward(it) },
                 )
                 // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
                 val onRoll = sheet == Sheet.NONE
@@ -119,7 +124,14 @@ class MainActivity : ComponentActivity() {
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
-                    Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
+                    // A sheet of its own for each fax attached: TO starts again with it.
+                    Sheet.COMPOSE -> key(composeAttached) {
+                        ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo, composeAttached) {
+                            composeTo = null
+                            composeAttached = null
+                            sheet = Sheet.NONE
+                        }
+                    }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
                             link = link,
@@ -132,8 +144,7 @@ class MainActivity : ComponentActivity() {
                             onFax = { person ->
                                 machine.save(person)
                                 adding = null
-                                composeTo = person.recipient
-                                sheet = Sheet.COMPOSE
+                                compose(person.recipient)
                             },
                             onCancel = { adding = null; sheet = Sheet.NONE },
                         )
@@ -196,6 +207,28 @@ class MainActivity : ComponentActivity() {
         open(link)
     }
 
+    private fun compose(to: Recipient?, attached: AttachedFax? = null) {
+        composeTo = to
+        composeAttached = attached
+        sheet = Sheet.COMPOSE
+    }
+
+    /** Opens the FAX sheet with a sent fax attached, once its HTML and photos are read. */
+    private fun sendAgain(fax: SentFax) {
+        lifecycleScope.launch {
+            val attached = withContext(Dispatchers.IO) { AttachedFax.again(fax, machine.sentStore) }
+            if (attached == null) logError(Tag.SHARE, "Nothing kept of ${fax.id} to send again") else compose(null, attached)
+        }
+    }
+
+    /** Opens the FAX sheet with a received fax attached, to nobody yet, once its source is read. */
+    private fun forward(fax: SavedFax) {
+        lifecycleScope.launch {
+            val attached = withContext(Dispatchers.IO) { AttachedFax.forward(fax, machine.store) }
+            if (attached == null) logError(Tag.SHARE, "Nothing kept of ${fax.id} to forward") else compose(null, attached)
+        }
+    }
+
     private fun open(link: DeepLink) {
         adding = link
         sheet = Sheet.ADD
@@ -206,7 +239,15 @@ class MainActivity : ComponentActivity() {
         DebugHooks.run(this, machine, intent) { show ->
             sheet = when (show) {
                 "setup" -> Sheet.SETUP
-                "compose" -> Sheet.COMPOSE
+                "compose" -> { composeAttached = null; Sheet.COMPOSE }
+                "send_again" -> {
+                    DebugHooks.sendAgain?.let { machine.sent.value.getOrNull(it) }?.let { sendAgain(it) }
+                    sheet
+                }
+                "forward" -> {
+                    DebugHooks.forward?.let { machine.faxes.value.getOrNull(it) }?.let { forward(it) }
+                    sheet
+                }
                 "widgets" -> Sheet.WIDGETS
                 "widgets_short" -> Sheet.WIDGETS_SHORT
                 "machine", "printer" -> {

@@ -13,6 +13,10 @@ struct RollView: View {
     /// Long press on a fax with a sender's handle: REPLY and ADD SENDER.
     var onReply: (Recipient) -> Void = { _ in }
     var onAddSender: (DeepLink) -> Void = { _ in }
+    /// Long press on a received fax whose source is kept: FORWARD.
+    var onForward: (SavedFax) -> Void = { _ in }
+    /// Long press on a sent fax: SEND AGAIN.
+    var onSendAgain: (SentFax) -> Void = { _ in }
 
     /// Rows of the printing fax out of the slot so far, and blank rows fed after it.
     @State private var printedRows: CGFloat = 0
@@ -123,8 +127,9 @@ struct RollView: View {
     // MARK: Sent
 
     /// The faxes this phone sent, on the same paper, newest nearest the slot.
-    /// No feed; a long press offers PRINT and DELETE
-    /// (docs/plans/2026-12-21-print-and-delete.md).
+    /// No feed; a long press offers SEND AGAIN, PRINT and DELETE
+    /// (docs/plans/2026-12-29-forward-and-resend.md,
+    /// docs/plans/2026-12-21-print-and-delete.md).
     private func sentPaper(pt: CGFloat) -> some View {
         let width = CGFloat(Self.paperDots) * pt
         return VStack(spacing: 0) {
@@ -148,6 +153,8 @@ struct RollView: View {
         // Where its print job stands, as on RECEIVED, above the TO lines (decision 2).
         let printStatus = machine.printStatus(fax)
         let printingJob = machine.isPrintingJob(fax.id)
+        // In every delivery state, while what it was sent from is still here.
+        let sendsAgain = machine.store.hasSentSource(fax)
         return VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -172,6 +179,9 @@ struct RollView: View {
         }
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
+            if sendsAgain {
+                Button("SEND AGAIN", systemImage: "arrow.clockwise") { onSendAgain(fax) }
+            }
             if fax.isRendered, !printingJob {
                 printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
@@ -221,6 +231,9 @@ struct RollView: View {
         .padding(.bottom, Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
+        .accessibilityActions {
+            if sendsAgain { Button("SEND AGAIN") { onSendAgain(fax) } }
+        }
     }
 
     /// PRINT, with the printer it would go to now under it, and PRINT TO,
@@ -308,6 +321,9 @@ struct RollView: View {
         // Where its print job stands: under the paper, not on it.
         let status = isPrinting ? nil : machine.printStatus(fax)
         let shape = TornPaper(top: true, bottom: !isPrinting)
+        // Not while it prints, nor for a fax kept before sources were, which
+        // is only a picture.
+        let forwards = !isPrinting && !machine.isPrintingJob(fax.id) && machine.store.hasSource(id: fax.id)
         VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -334,6 +350,9 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
+            if forwards {
+                Button("FORWARD", systemImage: "arrowshape.turn.up.right") { onForward(fax) }
+            }
             if !isPrinting, !machine.isPrintingJob(fax.id) {
                 printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
@@ -347,6 +366,9 @@ struct RollView: View {
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
         .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
+        .accessibilityActions {
+            if forwards { Button("FORWARD") { onForward(fax) } }
+        }
         if let status {
             Text(status)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))

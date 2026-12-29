@@ -101,7 +101,11 @@ data class SentFax(
     val checkedAt: Long? = null,
     /** Sent only to this account's own addresses: drawn as it prints, with no header. */
     val isSelf: Boolean = false,
+    /** The photos' MIME types, in order. A forward keeps those it was received with; one not named is a JPEG. */
+    val photoTypes: List<String> = emptyList(),
 ) {
+    fun photoType(index: Int): String = photoTypes.getOrNull(index) ?: "image/jpeg"
+
     val isRendered: Boolean get() = width != null && height != null
     /** Nothing more to learn: every recipient final and none delivered but not yet seen. */
     val isSettled: Boolean get() = recipients.all { it.status.isFinal && !it.status.awaitsReceipt }
@@ -122,6 +126,7 @@ data class SentFax(
         height?.let { put("height", it) }
         checkedAt?.let { put("checkedAt", it) }
         if (isSelf) put("self", true)
+        if (photoTypes.isNotEmpty()) put("photoTypes", JSONArray(photoTypes))
     }
 
     companion object {
@@ -138,6 +143,7 @@ data class SentFax(
                 height = if (o.has("height")) o.getInt("height") else null,
                 checkedAt = if (o.has("checkedAt")) o.getLong("checkedAt") else null,
                 isSelf = o.optBoolean("self", false),
+                photoTypes = o.optJSONArray("photoTypes")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
         }.getOrNull()
     }
@@ -270,7 +276,7 @@ object SentStatus {
  *
  *     sent/<id>.json      the SentFax record
  *     sent/<id>.html      the HTML as posted
- *     sent/<id>-<n>.jpg   the JPEGs as uploaded
+ *     sent/<id>-<n>.jpg   the photos as uploaded, JPEGs unless the record says otherwise
  *     sent/<id>.png       the rendered sheet, once drawn
  */
 class SentStore(val root: File) {
@@ -317,13 +323,17 @@ class SentStore(val root: File) {
     /** Its rows drawn [dots] wide for a printer, once drawn ([PrintWidth]). */
     fun printRowsFile(fax: SentFax, dots: Int) = file(fax.id, "-print-$dots.rows")
 
+    /** Whether its HTML and every photo are still here: [source] would give them. */
+    fun hasSource(fax: SentFax): Boolean =
+        htmlFile(fax).exists() && (0 until fax.photos).all { photoFile(fax, it).exists() }
+
     /** What it was drawn from, for drawing it again at a printer's width; null when its HTML is gone. */
     fun source(fax: SentFax): FaxSource? {
         val html = html(fax) ?: return null
         val photos = (0 until fax.photos).map { n ->
             val f = photoFile(fax, n)
             if (!f.exists()) return null
-            FaxSource.Photo(f.readBytes(), "image/jpeg")
+            FaxSource.Photo(f.readBytes(), fax.photoType(n))
         }
         return FaxSource(SentStatus.transmission(fax, html), photos)
     }

@@ -150,6 +150,20 @@ object FaxRenderer {
         return context.createDisplayContext(d.display)
     }
 
+    /**
+     * Keeps every canvas in memory. Chromium moves one of more than about 128 x 128 pixels to the
+     * GPU, and a WebView drawn into a bitmap ([Page.capture]) leaves those blank: the QR code, and
+     * at 576 dots the chart. A context made to be read often stays off the GPU.
+     */
+    private val SOFTWARE_CANVAS = """
+        (function () {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, options) {
+            return getContext.call(this, type, type === "2d" ? Object.assign({}, options, { willReadFrequently: true }) : options);
+          };
+        })();
+    """.trimIndent()
+
     /** One WebView, used for one render. */
     @SuppressLint("SetJavaScriptEnabled")
     private class Page(val context: Context, val dots: Int) {
@@ -226,6 +240,7 @@ object FaxRenderer {
         suspend fun load() {
             webView.loadUrl(page())
             loaded.await()
+            webView.evaluateJavascript(SOFTWARE_CANVAS, null)
         }
 
         suspend fun call(expression: String): JSONObject = JSONObject(callRaw(expression))
@@ -285,10 +300,11 @@ object FaxRenderer {
     }
 
     /** A `data:` URL for a photo, as the renderer takes them. */
-    fun dataUrl(bytes: ByteArray, type: String?): String {
-        val mime = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-        return "data:$mime;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    }
+    fun dataUrl(bytes: ByteArray, type: String?): String =
+        "data:${mime(type)};base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+
+    /** The image type a photo came with, without its parameters; JPEG when it named none. */
+    fun mime(type: String?): String = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
 }
 
 /** Area-averaging downscale of ARGB pixels (alpha composited over white). */

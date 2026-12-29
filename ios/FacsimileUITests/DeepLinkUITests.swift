@@ -27,7 +27,7 @@ final class DeepLinkUITests: XCTestCase {
     }
 
     /// Long-presses the last fax on the roll and presses
-    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, PRINT, PRINT TO… or DELETE)
+    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, FORWARD, SEND AGAIN, PRINT, PRINT TO… or DELETE)
     /// in its menu. Launch the app with `FACSIMILE_FIXTURES=1` first: the
     /// fixtures' sender has a handle; on SENT (`FACSIMILE_SENT_FIXTURES=1
     /// FACSIMILE_ROLL=sent`) set `TEST_RUNNER_FACSIMILE_ROLL=sent`.
@@ -39,7 +39,7 @@ final class DeepLinkUITests: XCTestCase {
     func testLongPressFax() throws {
         let env = ProcessInfo.processInfo.environment
         let action = env["FACSIMILE_LONG_PRESS"]
-        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY, ADD SENDER, PRINT or DELETE")
+        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY, ADD SENDER, SEND AGAIN, PRINT or DELETE")
         let app = XCUIApplication(bundleIdentifier: "com.artifact.facsimile")
         app.activate()
         let prefix = env["FACSIMILE_ROLL"] == "sent" ? "FAX SENT" : "FAX FROM"

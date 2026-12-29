@@ -84,8 +84,8 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Sending
 
-    suspend fun uploadPhoto(id: String, jpeg: ByteArray) {
-        request("PUT", "/api/v1/photos/$id", jpeg, "image/jpeg", auth = true, expect = setOf(200, 201, 204))
+    suspend fun uploadPhoto(id: String, photo: ByteArray, type: String = "image/jpeg") {
+        request("PUT", "/api/v1/photos/$id", photo, type, auth = true, expect = setOf(200, 201, 204))
     }
 
     /** [machines], when given, are the only machines that receive it: the account's own, for a self send to one machine. */
