@@ -235,6 +235,25 @@ h3 {
   padding: 18px var(--pad);
 }
 
+/* The Artifact eyebrow: the shared drawing, the same on every product, so it
+   stays level and clean while the wordmark is worn. */
+.logo {
+  flex: none;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 29px;
+}
+
+.eyebrow svg {
+  display: block;
+  width: auto;
+  height: 13px;
+}
+
 /* The wordmark is a mask, so it prints in ink in either appearance. */
 .mark {
   display: block;

@@ -194,6 +194,7 @@ describe("the page for an e-reader's pairing code", () => {
   it("shows a well-formed code as XXXX-XXXX, in any case, with the site's headers", async () => {
     const page = await (await get("/r/ABCD-EFGH")).text();
     expect(page).toContain("<h1>ABCD-EFGH</h1>");
+    expect(page).toContain('<a class="eyebrow" href="https://artifact.com/" aria-label="Artifact"><svg ');
     expect(page).not.toMatch(/<script/i);
     for (const path of ["/r/abcdefgh", "/R/abcd-efgh/", "/r/ABCD%20EFGH"]) {
       const r = await get(path);
