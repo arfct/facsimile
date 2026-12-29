@@ -597,7 +597,7 @@ class Machine private constructor(private val app: Context) {
             try {
                 val photos = withContext(Dispatchers.IO) {
                     (0 until fax.photos).mapNotNull { n ->
-                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), "image/jpeg") }
+                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), fax.photoType(n)) }
                     }
                 }
                 val result = FaxRenderer.render(app, SentStatus.transmission(fax, html), photos, dots)

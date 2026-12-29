@@ -300,10 +300,11 @@ object FaxRenderer {
     }
 
     /** A `data:` URL for a photo, as the renderer takes them. */
-    fun dataUrl(bytes: ByteArray, type: String?): String {
-        val mime = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-        return "data:$mime;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    }
+    fun dataUrl(bytes: ByteArray, type: String?): String =
+        "data:${mime(type)};base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+
+    /** The image type a photo came with, without its parameters; JPEG when it named none. */
+    fun mime(type: String?): String = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
 }
 
 /** Area-averaging downscale of ARGB pixels (alpha composited over white). */

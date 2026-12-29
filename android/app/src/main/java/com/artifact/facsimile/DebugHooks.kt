@@ -64,6 +64,8 @@ import org.json.JSONObject
  *     re=… message=…       fill the FAX sheet's RE and MESSAGE
  *     to=NUMBER to_name=…  open the FAX sheet to that recipient
  *     send_again=n         open the FAX sheet with sent fax n (from 1, oldest first) attached, as SEND AGAIN does
+ *     forward=n            open the FAX sheet with received fax n (from 1, oldest first) attached, as FORWARD does
+ *     cover=1              and with a cover on, for send_again and forward
  *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
  *                          the next page, as if held mid-swipe
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
@@ -90,6 +92,7 @@ object DebugHooks {
         var message: String? = null
         var swipe: Float? = null
         var to: Recipient? = null
+        var cover = false
     }
 
     var skipSetup = false
@@ -109,6 +112,10 @@ object DebugHooks {
 
     /** The sent fax the FAX sheet opens with, from 0 (`send_again`, from 1). */
     var sendAgain: Int? = null
+        private set
+
+    /** The received fax the FAX sheet opens with, from 0 (`forward`, from 1). */
+    var forward: Int? = null
         private set
 
     /** The sample photos' crop ratio and zoom (`compose_ratio`, `compose_zoom`), centred. */
@@ -198,6 +205,8 @@ object DebugHooks {
         composeRatio = PhotoCrop.Ratio.of(e("compose_ratio")) ?: PhotoCrop.Ratio.ORIGINAL
         composeZoom = e("compose_zoom")?.toDoubleOrNull() ?: 1.0
         composeCropOpen = e("compose_crop")?.toIntOrNull()?.minus(1)
+        Compose.cover = e("cover") == "1"
+        forward = e("forward")?.toIntOrNull()?.minus(1)
         sendAgain = e("send_again")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
@@ -304,6 +313,7 @@ object DebugHooks {
                 logInfo(Tag.DEBUG, "Asked the launcher to pin the widget: $ok")
             }
             if (sendAgain != null) show("send_again")
+            if (forward != null) show("forward")
             e("show")?.let { s ->
                 if (s == "myself") {
                     // The FAX sheet to this machine's own number with no device picked opens on the device list.

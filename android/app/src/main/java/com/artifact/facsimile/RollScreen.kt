@@ -166,6 +166,7 @@ fun RollScreen(
     onReply: (Party) -> Unit = {},
     onAddSender: (Party) -> Unit = {},
     onSendAgain: (SentFax) -> Unit = {},
+    onForward: (SavedFax) -> Unit = {},
 ) {
     val faxes by machine.faxes.collectAsState()
     val printing by machine.printing.collectAsState()
@@ -305,6 +306,8 @@ fun RollScreen(
                         onDelete = if (jobs[fax.id]?.state == PrintJob.State.PRINTING) null else ({ machine.delete(fax) }),
                         onReply = onReply,
                         onAddSender = onAddSender,
+                        canForward = { jobs[fax.id]?.state != PrintJob.State.PRINTING && machine.store.hasSource(fax.id) },
+                        onForward = { onForward(fax) },
                         modifier = Modifier.pieceTop("fax-${fax.id}", tops),
                     )
                 }
@@ -416,6 +419,9 @@ private fun FaxPiece(
     onDelete: (() -> Unit)?,
     onReply: (Party) -> Unit,
     onAddSender: (Party) -> Unit,
+    /** Whether what it was drawn from is kept and it is not printing; asked each time the menu opens. */
+    canForward: () -> Boolean,
+    onForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -423,7 +429,8 @@ private fun FaxPiece(
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     // One long-press menu per fax: REPLY and ADD SENDER when the sender has a
-    // handle, PRINT when a printer is attached, DELETE last. No `...` button.
+    // handle, FORWARD while its source is kept, PRINT when a printer is attached,
+    // DELETE last. No `...` button.
     val sender = fax.from?.takeIf { it.handle != null }
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
@@ -479,6 +486,9 @@ private fun FaxPiece(
                     if (sender != null) {
                         MenuItem("REPLY", R.drawable.ic_menu_reply, { menu = false; onReply(sender) })
                         MenuItem("ADD SENDER", R.drawable.ic_menu_person_add, { menu = false; onAddSender(sender) })
+                    }
+                    if (remember { canForward() }) {
+                        MenuItem("FORWARD", R.drawable.ic_menu_forward, { menu = false; onForward() }, Modifier.testTag("menu-forward"))
                     }
                 }
             }

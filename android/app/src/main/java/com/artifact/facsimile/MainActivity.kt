@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     /** The code of the reader a pairing link asks to pair, normalized. */
     private var pairing by mutableStateOf<String?>(null)
     private var composeTo by mutableStateOf<Recipient?>(null)
-    /** The fax the FAX sheet opens with, locked (SEND AGAIN). */
+    /** The fax the FAX sheet opens with, locked (FORWARD, SEND AGAIN). */
     private var composeAttached by mutableStateOf<AttachedFax?>(null)
     private lateinit var machine: Machine
 
@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
                     onSendAgain = { sendAgain(it) },
+                    onForward = { forward(it) },
                 )
                 // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
                 val onRoll = sheet == Sheet.NONE
@@ -220,6 +221,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Opens the FAX sheet with a received fax attached, to nobody yet, once its source is read. */
+    private fun forward(fax: SavedFax) {
+        lifecycleScope.launch {
+            val attached = withContext(Dispatchers.IO) { AttachedFax.forward(fax, machine.store) }
+            if (attached == null) logError(Tag.SHARE, "Nothing kept of ${fax.id} to forward") else compose(null, attached)
+        }
+    }
+
     private fun open(link: DeepLink) {
         adding = link
         sheet = Sheet.ADD
@@ -233,6 +242,10 @@ class MainActivity : ComponentActivity() {
                 "compose" -> { composeAttached = null; Sheet.COMPOSE }
                 "send_again" -> {
                     DebugHooks.sendAgain?.let { machine.sent.value.getOrNull(it) }?.let { sendAgain(it) }
+                    sheet
+                }
+                "forward" -> {
+                    DebugHooks.forward?.let { machine.faxes.value.getOrNull(it) }?.let { forward(it) }
                     sheet
                 }
                 "widgets" -> Sheet.WIDGETS

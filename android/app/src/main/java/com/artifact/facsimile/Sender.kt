@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
 /**
  * Sends a fax: scales and uploads the photos, then posts the HTML. The
  * compose sheet (from the FAX button and the share target) and the
- * `send_test` debug hook use this. [sendAgain] sends a kept fax as it is.
+ * `send_test` debug hook use this. [sendAttached] forwards a kept fax or sends
+ * one again.
  */
 class Sender(private val config: MachineConfig?, private val keep: SentStore? = null) {
     class Failure(message: String) : Exception(message)
@@ -38,41 +39,43 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
     ): ApiClient.Sent {
         val jpegs = images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") }
         val html = Payload.html(form, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
-        return post(to, names, html, jpegs, machines)
+        return post(to, names, Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") }), machines)
     }
 
     /**
-     * SEND AGAIN with no cover (docs/plans/2026-12-29-forward-and-resend.md, decision 2): the
-     * kept HTML and JPEGs as they are, as a new fax with nothing to say it is a repeat.
+     * FORWARD, and SEND AGAIN (docs/plans/2026-12-29-forward-and-resend.md): [attached] under
+     * [cover], or under none, as a new fax. SEND AGAIN with no cover is the kept HTML and photos
+     * as they are, with nothing to say it is a repeat.
      */
-    suspend fun sendAgain(
+    suspend fun sendAttached(
         attached: AttachedFax,
         to: List<String>,
         names: List<String?> = emptyList(),
         machines: List<String>? = null,
-    ): ApiClient.Sent = post(to, names, attached.html, attached.photos, machines)
+        cover: Outgoing? = null,
+    ): ApiClient.Sent = post(to, names, attached.outgoing(cover), machines)
 
-    /** Uploads [jpegs] under new IDs, posts [html] under a new fax ID and keeps the SENT copy. */
-    private suspend fun post(to: List<String>, names: List<String?>, html: String, jpegs: List<ByteArray>, machines: List<String>?): ApiClient.Sent {
+    /** Uploads the photos of [out] under new IDs, posts its HTML under a new fax ID and keeps the SENT copy. */
+    private suspend fun post(to: List<String>, names: List<String?>, out: Outgoing, machines: List<String>?): ApiClient.Sent {
         if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
         if (numbers.isEmpty()) throw Failure("NO FAX NO.")
         val client = ApiClient(config.server, config.token)
-        val photoIds = jpegs.map { jpeg ->
+        val photoIds = out.photos.map { photo ->
             val id = Machine.newId()
-            client.uploadPhoto(id, jpeg)
-            logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
+            client.uploadPhoto(id, photo.data, photo.mime)
+            logInfo(Tag.SHARE, "Uploaded photo $id, ${photo.data.size} bytes")
             id
         }
         val faxId = Machine.newId()
-        val sent = client.sendFax(faxId, numbers, html, photoIds, machines)
+        val sent = client.sendFax(faxId, numbers, out.html, photoIds, machines)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")
-        keep(faxId, sent, numbers, names, html, jpegs)
+        keep(faxId, sent, numbers, names, out)
         return sent
     }
 
     /** Writes the SENT copy (docs/plans/2026-12-13-sent-faxes.md). A failure here is logged; the fax is sent. */
-    private fun keep(id: String, sent: ApiClient.Sent, to: List<String>, names: List<String?>, html: String, jpegs: List<ByteArray>) {
+    private fun keep(id: String, sent: ApiClient.Sent, to: List<String>, names: List<String?>, out: Outgoing) {
         val store = keep ?: return
         val config = config ?: return
         val fax = SentFax(
@@ -80,12 +83,13 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             ref = sent.ref,
             sentAt = System.currentTimeMillis(),
             from = config.fromParty(),
-            photos = jpegs.size,
+            photos = out.photos.size,
             recipients = SentStatus.initial(to, names, sent.recipients),
             isSelf = to.all(config::isOwn),
+            photoTypes = out.photos.map { it.mime }.takeIf { types -> types.any { it != "image/jpeg" } }.orEmpty(),
         )
         try {
-            store.save(fax, html, jpegs)
+            store.save(fax, out.html, out.photos.map { it.data })
             logInfo(Tag.SHARE, "Kept fax $id for SENT")
         } catch (e: Exception) {
             logError(Tag.SHARE, "Could not keep fax $id: ${e.message}")

@@ -124,11 +124,12 @@ object SelfPrint {
         dithers: List<Dither.Choice>,
     ): String? {
         val jpegs = withContext(Dispatchers.Default) { images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") } }
-        return print(context, config, target, Payload.html(FaxForm.NONE, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }), jpegs)
+        val html = Payload.html(FaxForm.NONE, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() })
+        return print(context, config, target, Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") }))
     }
 
-    /** The same from a payload already made, [html] and its [jpegs]: an attached fax ([AttachedFax]) prints as it was kept. */
-    suspend fun print(context: Context, config: MachineConfig, target: SelfTarget, html: String, jpegs: List<ByteArray>): String? {
+    /** The same from a payload already made: an attached fax ([AttachedFax.outgoing]). */
+    suspend fun print(context: Context, config: MachineConfig, target: SelfTarget, out: Outgoing): String? {
         require(target.isLocal)
         val app = context.applicationContext
         val machine = Machine.get(app)
@@ -144,13 +145,13 @@ object SelfPrint {
         val id = Machine.newId()
         val now = Instant.now()
         val from = config.fromParty()
-        val t = SelfDevices.transmission(id, from, html, jpegs.size, now)
-        val photos = jpegs.map { FaxRenderer.dataUrl(it, "image/jpeg") }
-        val result = FaxRenderer.render(app, t, photos, config.width)
+        val t = SelfDevices.transmission(id, from, out.html, out.photos.size, now)
+        val source = FaxSource(t, out.photos)
+        val result = FaxRenderer.render(app, t, source.dataUrls, config.width)
         val saved = withContext(Dispatchers.IO) {
             machine.store.saveFax(
                 id, result.png, result.bitmap.width, result.bitmap.height, SelfDevices.REF, from, now.toString(),
-                source = FaxSource(t, jpegs.map { FaxSource.Photo(it, "image/jpeg") }),
+                source = source,
             )
         }
         logInfo(Tag.SHARE, "Drew self send $id as ${saved.width}x${saved.height} for ${if (address == null) "ON SCREEN" else "one printer"}")
