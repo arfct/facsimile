@@ -205,6 +205,8 @@ fun ComposeSheet(
     var form by remember { mutableStateOf(debug?.form ?: FaxForm.NONE) }
     // The forms in picker order, read once from the active manifest.
     val forms = remember { FaxForm.all }
+    val formPager = rememberPagerState(initialPage = forms.indexOf(form).coerceAtLeast(0)) { forms.size }
+    val formScope = rememberCoroutineScope()
     var re by remember { mutableStateOf(debug?.re.orEmpty()) }
     var typed by remember { mutableStateOf(debug?.message.orEmpty()) }
     // The check boxes ticked, by name. A form sends only the ones it has.
@@ -419,6 +421,7 @@ fun ComposeSheet(
             BareSheet(edit, dots, Modifier.weight(1f))
         } else {
             CoverPager(
+                pager = formPager,
                 form = form,
                 onForm = { form = it },
                 input = CoverInput.of(recipient, config, checks),
@@ -473,8 +476,8 @@ fun ComposeSheet(
             is SendState.Failed -> Notice(s.message)
         }
         HorizontalDivider()
-        // The bar under the sheet: photos on the left, the form shown on the right.
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The bar under the sheet: photos on the left, the forms on the right.
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             val photosLeft = SharedContent.MAX_PHOTOS - photos.size
             val canPick = photosLeft > 0 && edit.enabled
             Text(
@@ -485,19 +488,12 @@ fun ComposeSheet(
                     .clickable(enabled = canPick) {
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
+                    .weight(1f, fill = false)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             )
-            Spacer(Modifier.weight(1f))
             if (!isSelf) {
-                Text(
-                    "${form.label} ${forms.indexOf(form) + 1}/${forms.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 16.dp).semantics {
-                        contentDescription = "FORM ${form.label}, PAGE ${forms.indexOf(form) + 1} OF ${forms.size}"
-                    },
-                )
+                // The page shown is the form, so a tap moves the pager and the form follows.
+                FormIndicator(form, forms, onPage = { page -> formScope.launch { formPager.animateScrollToPage(page) } })
             }
         }
     }

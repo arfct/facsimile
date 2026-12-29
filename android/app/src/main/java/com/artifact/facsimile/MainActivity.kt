@@ -1,6 +1,10 @@
 package com.artifact.facsimile
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
@@ -99,6 +103,8 @@ class MainActivity : ComponentActivity() {
                 // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
                 val onRoll = sheet == Sheet.NONE
                 SystemBars(lightTop = !onRoll || !isSystemInDarkTheme(), lightBottom = !onRoll)
+                // Takes the taps a sheet leaves, which would reach the roll's buttons under it.
+                if (!onRoll) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
                 when (sheet) {
                     Sheet.NONE -> Unit
                     Sheet.SETUP -> SetupSheet(
