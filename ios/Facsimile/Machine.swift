@@ -578,6 +578,39 @@ final class Machine {
         printWaiting()
     }
 
+    /// What PRINT shows under it: the printer the fax would go to now.
+    var printTarget: String {
+        let id = PrintOnce.target(available: availablePrinters(), receivers: printer.receivers.map(\.id))
+        return id.flatMap { printer.printer($0)?.displayName.uppercased() } ?? "NEAREST PRINTER"
+    }
+
+    /// Whether a fax's menu offers PRINT TO.
+    var offersPrintTo: Bool { PrintOnce.offersChoice(printers: printer.printers.count, receivers: printer.receivers.count) }
+
+    /// PRINT TO in a fax's menu: once, on that printer alone, on or off
+    /// (docs/plans/2026-12-29-print-to-menu.md). How it ends is the line under the fax.
+    func sendToPrinter(_ fax: SavedFax, on id: UUID) {
+        printChosen(.received(fax), on: id)
+    }
+
+    func sendToPrinter(_ fax: SentFax, on id: UUID) {
+        guard fax.isRendered else { return }
+        printChosen(.sent(fax), on: id)
+    }
+
+    /// Prints on the one printer; what still waits for it is tried again
+    /// after 5 s and 15 s, then when the printer is next ready.
+    private func printChosen(_ fax: Printable, on id: UUID) {
+        Task {
+            try? await printOnly(fax, on: id)
+            for tries in 1...2 {
+                guard let job = jobs[fax.id], job.state == .waiting, job.chosen == true else { return }
+                try? await Task.sleep(for: .seconds(PrintOnce.retryDelay(tries: tries)))
+                printWaiting()
+            }
+        }
+    }
+
     /// Whether a fax's print job is on a printer now: no DELETE then.
     func isPrintingJob(_ id: String) -> Bool { jobs[id]?.state == .printing }
 
@@ -626,10 +659,10 @@ final class Machine {
             if PrintOnce.next(for: id, faxes: order, jobs: jobs, available: available) != nil { drain(id) }
         }
         // A network printer has no standing connection: with nothing nearer,
-        // ask it now, and it takes what waits once it answers.
-        guard available.isEmpty else { return }
+        // ask it now, and it takes what waits once it answers. One a fax is
+        // held for is asked whatever else is near.
         let now = Date()
-        for p in printer.receivers where p.isNetwork && (avoid[p.id] ?? .distantPast) <= now {
+        for p in printer.receivers where p.isNetwork && (avoid[p.id] ?? .distantPast) <= now && (available.isEmpty || jobs.holds(p.id)) {
             switch printer.status(of: p.id) {
             case .connecting, .printing, .ready: continue
             default: printer.checkNetwork(p.id)
@@ -998,20 +1031,30 @@ final class Machine {
         case .printer(let p): id = p.id
         case .nearby(let n): id = try await printer.addNearby(n)
         }
+        try await printOnly(.received(fax), on: id)
+    }
+
+    /// Prints a fax on one printer only, on or off: PRINT TO and MYSELF.
+    /// Returns at once when the fax is printing already.
+    private func printOnly(_ fax: Printable, on id: UUID) async throws {
         guard let choice = printer.printer(id) else { throw PrinterError.notChosen }
-        guard let rows = await printRows(fax, on: id) else { throw PrinterError.badImage }
         guard let claimed = jobs.claimOnly(fax.id, on: id, name: choice.displayName) else { return }
-        let work = BackgroundWork("Print \(fax.id) for MYSELF")
+        let work = BackgroundWork("Print \(fax.id) on one printer")
         work.begin()
         defer { work.end() }
         changeJobs { _ in claimed }
+        guard let rows = await printRows(fax, on: id) else {
+            changeJobs { $0.settle(fax.id, sent: .nothing, error: PrintOnce.reason(PrinterError.badImage), permanent: true) }
+            throw PrinterError.badImage
+        }
         do {
             try await printer.printOnce(rows, on: id)
-            Log.machine.info("Printed \(fax.id, privacy: .public) for MYSELF on \(choice.name, privacy: .public)")
+            Log.machine.info("Printed \(fax.id, privacy: .public) on \(choice.name, privacy: .public), chosen")
             changeJobs { $0.settle(fax.id, sent: .all, error: nil) }
+            if case .received(let f) = fax { await dismissNotifications(for: f) }
         } catch {
             let sent = printer.sent[id] ?? .nothing
-            Log.machine.error("\(fax.id, privacy: .public) did not print for MYSELF, \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
+            Log.machine.error("\(fax.id, privacy: .public) did not print on \(choice.name, privacy: .public), chosen, \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
             let keep = printer.receivers.contains { $0.id == id }
             changeJobs { $0.settleOnly(fax.id, sent: sent, error: PrintOnce.reason(error), keep: keep) }
             throw error

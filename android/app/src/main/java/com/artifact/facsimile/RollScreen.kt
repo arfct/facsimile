@@ -276,7 +276,7 @@ fun RollScreen(
                             paperWidth = paperWidth,
                             status = PrintOnce.line(job, hours24 = hours24),
                             printing = job?.state == PrintJob.State.PRINTING,
-                            onPrint = if (printers.any { it.enabled } && fax.isRendered) ({ printer.printLater(fax) }) else null,
+                            print = if (fax.isRendered) PrintMenu(printer, printers.any { it.enabled }, { printer.printLater(fax) }, { printer.printTo(fax, it) }) else null,
                             onDelete = { machine.delete(fax) },
                             modifier = Modifier.pieceTop("sent-${fax.id}", tops),
                         )
@@ -293,7 +293,8 @@ fun RollScreen(
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
                         status = if (isPrinting) null else PrintOnce.line(jobs[fax.id], hours24 = hours24),
-                        onPrint = if (printers.any { it.enabled }) ({ printer.printLater(fax) }) else null,
+                        print = if (jobs[fax.id]?.state == PrintJob.State.PRINTING || printers.isEmpty()) null
+                        else PrintMenu(printer, printers.any { it.enabled }, { printer.printLater(fax) }, { printer.printTo(fax, it) }),
                         onDelete = if (jobs[fax.id]?.state == PrintJob.State.PRINTING) null else ({ machine.delete(fax) }),
                         onReply = onReply,
                         onAddSender = onAddSender,
@@ -403,7 +404,7 @@ private fun FaxPiece(
     printing: Boolean,
     /** Where its print job stands, shown under the paper; null with none. */
     status: String?,
-    onPrint: (() -> Unit)?,
+    print: PrintMenu?,
     /** DELETE, last in the menu; null while its print job is printing. */
     onDelete: (() -> Unit)?,
     onReply: (Party) -> Unit,
@@ -419,7 +420,7 @@ private fun FaxPiece(
     val sender = fax.from?.takeIf { it.handle != null }
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
-    val press = if ((sender == null && onPrint == null && onDelete == null) || printing) Modifier else Modifier.pointerInput(fax.id) {
+    val press = if ((sender == null && print == null && onDelete == null) || printing) Modifier else Modifier.pointerInput(fax.id) {
         detectTapGestures(onLongPress = {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pressAt = it
@@ -464,18 +465,14 @@ private fun FaxPiece(
                 Spacer(Modifier.width(paperWidth).height(tail))
             }
         }
-        if (sender != null || onPrint != null || onDelete != null) {
+        if (sender != null || print != null || onDelete != null) {
             // Anchored at the press point: a zero-size box there, the menu below it (or above, near the slot).
             Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                FaxMenu(menu, { menu = false }, print, onDelete) {
                     if (sender != null) {
                         MenuItem("REPLY", R.drawable.ic_menu_reply, { menu = false; onReply(sender) })
                         MenuItem("ADD SENDER", R.drawable.ic_menu_person_add, { menu = false; onAddSender(sender) })
                     }
-                    if (onPrint != null) {
-                        MenuItem("PRINT", R.drawable.ic_menu_print, { menu = false; onPrint() })
-                    }
-                    if (onDelete != null) DeleteItem { menu = false; onDelete() }
                 }
             }
         }
@@ -490,6 +487,38 @@ private fun FaxPiece(
             modifier = Modifier.width(paperWidth).padding(top = Roll.STATUS_GAP).testTag("fax-print-status"),
         )
     }
+    }
+}
+
+/** What a fax's menu needs to print it: PRINT, when a printer is [on], and PRINT TO. */
+private class PrintMenu(val printer: Printer, val on: Boolean, val print: () -> Unit, val printTo: (String) -> Unit)
+
+/**
+ * A fax's long-press menu: [first], then PRINT with the printer it would go to now under it,
+ * PRINT TO, and DELETE. PRINT TO turns the open menu into the list of printers, on or off;
+ * Material has no menu beside a menu (docs/plans/2026-12-29-print-to-menu.md).
+ */
+@Composable
+private fun FaxMenu(open: Boolean, close: () -> Unit, print: PrintMenu?, onDelete: (() -> Unit)?, first: @Composable () -> Unit = {}) {
+    DropdownMenu(expanded = open, onDismissRequest = close) {
+        // Composed anew each time it opens: on its first page, with the printers as they are then.
+        var choosing by remember { mutableStateOf(false) }
+        val choices = remember { print?.printer?.printToChoices().orEmpty() }
+        if (choosing && print != null) {
+            for (c in choices) {
+                MenuItem(c.name, null, { close(); print.printTo(c.address) }, Modifier.testTag("menu-print-to-printer"), subtitle = c.detail)
+            }
+        } else {
+            first()
+            if (print != null && print.on) {
+                val target = remember { print.printer.printTarget() }
+                MenuItem("PRINT", R.drawable.ic_menu_print, { close(); print.print() }, Modifier.testTag("menu-print"), subtitle = target)
+            }
+            if (print != null && choices.isNotEmpty()) {
+                MenuItem("PRINT TO…", R.drawable.ic_menu_print, { choosing = true }, Modifier.testTag("menu-print-to"))
+            }
+            if (onDelete != null) DeleteItem { close(); onDelete() }
+        }
     }
 }
 
@@ -513,7 +542,7 @@ private fun SentPiece(
     /** Where its print job stands, shown under the paper above the TO lines; null with none. */
     status: String?,
     printing: Boolean,
-    onPrint: (() -> Unit)?,
+    print: PrintMenu?,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -558,12 +587,7 @@ private fun SentPiece(
             }
         }
         Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (onPrint != null) {
-                    MenuItem("PRINT", R.drawable.ic_menu_print, { menu = false; onPrint() })
-                }
-                DeleteItem { menu = false; onDelete() }
-            }
+            FaxMenu(menu, { menu = false }, print, onDelete)
         }
         }
         // Under the paper, not on it: where its print job stands (decision 2), then who it went to and how far it got.

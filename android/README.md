@@ -286,7 +286,10 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   on the nearest printer that prints faxes (`PrintOnce.kt`,
   docs/plans/2026-12-19-print-once-nearest.md); a line under the fax on the
   roll says where its print stands, and one that did not print is tried
-  again, oldest first. A long press on a fax offers PRINT, on either roll: a
+  again, oldest first. A long press on a fax offers PRINT, on either roll, with
+  the printer it would go to under it, and PRINT TO…, with more than one printer
+  or the only one off, lists each to print on that one alone
+  (docs/plans/2026-12-29-print-to-menu.md): a
   sent fax is drawn again at the printer's width from its kept HTML and JPEGs
   and joins the same queue, keyed by its id. The
   encoders (`CatProtocol.kt`, `EscPos.kt`) are ported from

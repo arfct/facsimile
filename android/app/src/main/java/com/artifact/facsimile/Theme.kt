@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -126,15 +127,22 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun MenuItem(
     label: String,
-    @DrawableRes icon: Int,
+    @DrawableRes icon: Int?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
+    /** A second, quieter line: the printer PRINT goes to. */
+    subtitle: String? = null,
 ) {
     val tint = if (destructive) MaterialTheme.colorScheme.error else Color(0xFF1A1A1A)
     DropdownMenuItem(
-        text = { Text(label, color = tint) },
-        leadingIcon = { Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) },
+        text = {
+            Column {
+                Text(label, color = tint)
+                if (subtitle != null) Text(subtitle, color = Color(0xFF737373), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) } },
         onClick = onClick,
         modifier = modifier,
     )

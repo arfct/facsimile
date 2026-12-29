@@ -172,8 +172,8 @@ struct RollView: View {
         }
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
-            if machine.printer.hasEnabled, fax.isRendered, !printingJob {
-                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            if fax.isRendered, !printingJob {
+                printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
             if !printingJob {
                 Button("DELETE", systemImage: "trash", role: .destructive) { machine.delete(fax) }
@@ -210,6 +210,31 @@ struct RollView: View {
         .padding(.bottom, Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
+    }
+
+    /// PRINT, with the printer it would go to now under it, and PRINT TO,
+    /// each saved printer, on or off (docs/plans/2026-12-29-print-to-menu.md).
+    @ViewBuilder
+    private func printItems(_ print: @escaping () -> Void, to: @escaping (UUID) -> Void) -> some View {
+        if machine.printer.hasEnabled {
+            Button(action: print) {
+                Text("PRINT")
+                Text(machine.printTarget)
+                Image(systemName: "printer")
+            }
+        }
+        if machine.offersPrintTo {
+            Menu {
+                ForEach(machine.printer.printers, id: \.id) { p in
+                    Button { to(p.id) } label: {
+                        Text(p.displayName.uppercased())
+                        Text(MachineView.printToDetail(p, status: machine.printer.status(of: p.id), isDefault: machine.printer.isDefault(p.id)))
+                    }
+                }
+            } label: {
+                Label("PRINT TO…", systemImage: "printer.dotmatrix")
+            }
+        }
     }
 
     static func label(for fax: SentFax) -> String {
@@ -298,8 +323,8 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if machine.printer.hasEnabled, !isPrinting {
-                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            if !isPrinting, !machine.isPrintingJob(fax.id) {
+                printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
             // Last, at once, with no confirmation; not while it prints
             // (docs/plans/2026-12-21-print-and-delete.md, decision 3).

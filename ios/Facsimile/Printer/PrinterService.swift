@@ -592,6 +592,8 @@ final class PrinterService: NSObject {
     /// Prints one job on a printer whether it is on or off. A Bluetooth
     /// printer that is off is connected for the job and let go after it.
     func printOnce(_ rows: PrintRows, on id: UUID) async throws {
+        // One that never connects sent nothing, whatever its last job sent.
+        sent[id] = .nothing
         guard let choice = printer(id) else { throw PrinterError.notChosen }
         if choice.isNetwork || links[id] != nil { return try await print(rows, on: id) }
         try await connectOnce(id)

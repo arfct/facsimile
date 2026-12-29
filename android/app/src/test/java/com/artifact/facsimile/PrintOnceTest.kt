@@ -111,7 +111,7 @@ class PrintOnceTest {
 
     @Test fun aMyselfPrintClaimsItsOnePrinterDirectly() {
         // A fax with no job, one waiting for the nearest, or one printed: claimed for A, held.
-        val mine = PrintJob(PrintJob.State.PRINTING, a, "A", held = true)
+        val mine = PrintJob(PrintJob.State.PRINTING, a, "A", held = true, chosen = true)
         assertEquals(mine, PrintJobs().claimOnly("f1", a, "A")?.get("f1"))
         assertEquals(mine, PrintJobs().received("f1").claimOnly("f1", a, "A")?.get("f1"))
         val printed = PrintJobs().received("f1").claim("f1", b, "B")!!.settle("f1", PrintSent.ALL, null)
@@ -141,6 +141,48 @@ class PrintOnceTest {
         }
         // Sent whole: not sent again, on or off.
         assertEquals(PrintJob.State.UNCONFIRMED, claimed.settleOnly("f1", PrintSent.ALL, "NO ANSWER", keep = false)["f1"]?.state)
+    }
+
+    // PRINT TO (docs/plans/2026-12-29-print-to-menu.md)
+
+    @Test fun aChosenPrinterKeepsTheFaxThroughEveryFailure() {
+        var jobs = PrintJobs().claimOnly("f1", a, "A")!!.settleOnly("f1", PrintSent.NOTHING, "NOT CONNECTED", keep = true)
+        // Claimed again by the queue, and failed again with nothing sent: still A's.
+        repeat(3) {
+            jobs = jobs.claim("f1", a, "A")!!.settle("f1", PrintSent.NOTHING, "NO PAPER OR LID OPEN")
+            assertTrue(jobs["f1"]!!.held)
+            assertNull(jobs.claim("f1", b, "B"))
+        }
+        assertEquals("NOT PRINTED ON A: NO PAPER OR LID OPEN. WILL RETRY", PrintOnce.line(jobs["f1"]))
+        assertEquals(jobs, PrintJobs.decode(jobs.encode()))
+        // One no person chose is still freed for the nearest.
+        val free = PrintJobs().received("f2").claim("f2", a, "A")!!.settle("f2", PrintSent.NOTHING, "NOT CONNECTED")
+        assertEquals(false, free["f2"]?.held)
+        // PRINT after it: any printer.
+        assertEquals(PrintJob(), jobs.again("f1")["f1"])
+    }
+
+    @Test fun aChosenPrinterTurnedOffFailsTheFaxAndNoOtherTakesIt() {
+        val kept = PrintJobs().claimOnly("f1", a, "A")!!.settleOnly("f1", PrintSent.NOTHING, "NOT CONNECTED", keep = true)
+        assertEquals(kept, kept.released(listOf(a, b)))
+        for (left in listOf(listOf(b), emptyList())) {
+            val off = kept.released(left)
+            assertEquals(PrintJob.State.FAILED, off["f1"]?.state)
+            assertNull(off.claim("f1", b, "B"))
+        }
+    }
+
+    @Test fun printNamesTheNearestAvailableOrTheOnlyPrinter() {
+        assertEquals(b, PrintOnce.target(listOf(b, a), listOf(a, b)))
+        assertEquals(a, PrintOnce.target(emptyList(), listOf(a)))
+        assertNull(PrintOnce.target(emptyList(), listOf(a, b)))
+    }
+
+    @Test fun printToIsOfferedWhenThereIsAChoice() {
+        assertEquals(false, PrintOnce.offersChoice(0, 0))
+        assertEquals(false, PrintOnce.offersChoice(1, 1))
+        assertEquals(true, PrintOnce.offersChoice(1, 0))
+        assertEquals(true, PrintOnce.offersChoice(2, 1))
     }
 
     @Test fun theOldQueuesBecomeOneJobAFax() {
