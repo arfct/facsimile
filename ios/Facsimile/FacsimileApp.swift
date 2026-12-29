@@ -43,15 +43,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         await machine.fetchInBackground("Silent push").result
     }
 
+    // These two take a completion handler, not `async`: iOS calls them on the
+    // main thread and aborts the app when the handler is called off it, as an
+    // `async` method that isn't on the main actor does.
+
     /// No banner while the app is in front: the roll shows the fax.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        []
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([])
     }
 
     /// A tap on the notification opens the app, on the roll.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {}
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
 }
 
 /// The window the renderer's web view sits in, under everything the app
