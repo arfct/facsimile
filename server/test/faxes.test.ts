@@ -415,6 +415,38 @@ describe("sending and receiving", () => {
     expect(big.status).toBe(413);
   });
 
+  it("carries a forwarded fax and limits each article, not the sum", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    // An article of exactly `size` bytes.
+    const sized = (size: number, attrs = "") => {
+      const empty = `<article${attrs}><p></p></article>`;
+      return empty.replace("<p>", `<p>${"x".repeat(size - empty.length)}`);
+    };
+    const attached = (size: number) => sized(size, ' data-attached="forward" data-from="INES"');
+    // Four articles at the limit: 64 KB together.
+    const html = sized(16384) + attached(16384).repeat(3);
+    expect((await send(margot, [nicholas.number], html)).status).toBe(201);
+    expect(((await (await poll(nicholas)).json()) as { html: string }).html).toBe(html);
+
+    // Any article over its own limit is refused, and a fifth counts with the
+    // fourth.
+    const refused = [
+      sized(16385) + attached(100),
+      `<article></article>${attached(100)}${attached(16385)}`,
+      `<article></article>${attached(9000).repeat(4)}`,
+    ];
+    for (const h of refused) {
+      const r = await send(margot, [nicholas.number], h);
+      expect(r.status).toBe(413);
+      expect(r.body.error).toBe("html-too-large");
+    }
+    // The request itself has a limit, however little is left once filtered.
+    const junk = await send(margot, [nicholas.number], `<script>${"x".repeat(256 * 1024)}</script><p>hi</p>`);
+    expect(junk.status).toBe(413);
+    expect(junk.body.error).toBe("too-large");
+  });
+
   it("carries photos to the recipient and deletes them after printing", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
