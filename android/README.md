@@ -170,7 +170,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   (`ComposeSheet.kt`, `CoverPager.kt`). TO and SEND stay in the bars above it
   and ADD PHOTOS in the bar below; the paper between them is a pager of the
   thirteen cover sheets, swiped sideways, and the page shown is the form
-  sent. Each page is the form drawn empty by the bundled renderer at the
+  sent. The bar under it has the form's name over a dot per form, and a tap
+  on a dot goes to its page (`FormIndicator`). Each page is the form drawn empty by the bundled renderer at the
   default machine's width (`PreviewDots.kt`): the default printer's print
   dots, 576 for an NT-861, a TM-m30III or an M02 Pro, 384 for a cat printer;
   ON SCREEN, or no printer, the machine's own 384. The width is taken when the

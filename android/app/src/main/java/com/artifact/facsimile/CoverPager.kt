@@ -9,9 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +57,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -269,13 +274,12 @@ class SheetEdit(
  * iOS's `CoverPager`.
  */
 @Composable
-fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
+fun CoverPager(pager: PagerState, form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val previews = remember(dots) { CoverPreviews(context.applicationContext, scope, dots) }
     // The pages, in picker order, read once from the active manifest.
     val forms = remember { FaxForm.all }
-    val pager = rememberPagerState(initialPage = forms.indexOf(form).coerceAtLeast(0)) { forms.size }
     val latestInput by rememberUpdatedState(input)
 
     // The page shown is the form; a page change draws it (and its neighbours) at once.
@@ -318,6 +322,55 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
                 previews.failed[f] == true -> SheetPage(null, SheetFields.bare(dots), headed = true, edit = edit, active = page == pager.currentPage, note = "NO PREVIEW")
                 else -> CircularProgressIndicator(Modifier.padding(top = 96.dp).size(24.dp).align(Alignment.TopCenter), color = Color.Black, strokeWidth = 2.dp)
             }
+        }
+    }
+}
+
+private val DOT = 6.dp
+private val DOT_GAP = 6.dp
+
+/** The dot nearest [x], of [count] dots [pitch] apart in a row that starts [inset] in. */
+internal fun dotAt(x: Float, inset: Float, pitch: Float, count: Int): Int =
+    ((x - inset) / pitch).toInt().coerceIn(0, count - 1)
+
+/**
+ * The name of the form shown, over a dot per form with its own filled; a tap
+ * on a dot goes to its page. As iOS's `FormIndicator`. The row of dots takes
+ * the tap, 48 dp tall with the name, and gives it to the nearest dot.
+ */
+@Composable
+fun FormIndicator(form: FaxForm, forms: List<FaxForm>, onPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val latestOnPage by rememberUpdatedState(onPage)
+    val current = forms.indexOf(form).coerceAtLeast(0)
+    Column(
+        modifier
+            .heightIn(min = 48.dp)
+            .pointerInput(forms.size) {
+                val pitch = (DOT + DOT_GAP).toPx()
+                // From the row's right edge, where the dots end; half a gap belongs to each dot.
+                detectTapGestures { at ->
+                    val start = size.width - 16.dp.toPx() - pitch * forms.size + DOT_GAP.toPx() / 2
+                    if (at.x >= start) latestOnPage(dotAt(at.x, start, pitch, forms.size))
+                }
+            }
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            form.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.semantics { contentDescription = "FORM ${form.label}" },
+        )
+        Row(
+            Modifier.semantics { contentDescription = "PAGE ${current + 1} OF ${forms.size}" },
+            horizontalArrangement = Arrangement.spacedBy(DOT_GAP),
+        ) {
+            val on = MaterialTheme.colorScheme.onBackground
+            val off = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+            forms.forEachIndexed { i, _ -> Box(Modifier.size(DOT).background(if (i == current) on else off, CircleShape)) }
         }
     }
 }
