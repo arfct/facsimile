@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -608,17 +609,18 @@ private fun SentPiece(
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
         ) {
             for (r in fax.recipients) {
-                Row(Modifier.fillMaxWidth()) {
+                // The status goes under a name and address too long to share its line.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
                     Text(
                         "TO ${r.display}",
                         fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF737373),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp),
                     )
                     Text(
                         ReceiptLine.status(r, hours24 = hours24),
                         fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFF737373),
                         fontWeight = if (r.status.step > 0) FontWeight.Medium else FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 8.dp).testTag("sent-status"),
+                        modifier = Modifier.testTag("sent-status"),
                     )
                 }
             }

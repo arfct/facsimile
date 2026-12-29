@@ -28,7 +28,7 @@ object FaxProgress {
         Kind.SEND -> when (phase) {
             Phase.SENT -> "FAX SENT"
             Phase.FAILED -> "FAX NOT SENT"
-            else -> "SENDING FAX"
+            else -> "TRANSMITTING FAX"
         }
         Kind.PRINT -> when (phase) {
             Phase.WAITING, Phase.DIALING -> "INCOMING FAX"
@@ -39,7 +39,7 @@ object FaxProgress {
         }
     }
 
-    /** The short word for the status bar chip, as the compact Dynamic Island. */
+    /** The short word for the status bar chip, as the compact Dynamic Island: TRANSMITTING does not fit. */
     fun short(phase: Phase): String = when (phase) {
         Phase.DIALING -> "SENDING"
         Phase.WAITING -> "WAITING"
@@ -59,7 +59,7 @@ object FaxProgress {
     fun shownStatus(state: State, stale: Boolean): String =
         if (stale && isOpen(state.phase)) "NOT HEARD FROM. ${state.status}" else state.status
 
-    fun dialing() = State(Phase.DIALING, "SENDING", 1)
+    fun dialing() = State(Phase.DIALING, "TRANSMITTING", 1)
     fun sent(ref: String?) = State(Phase.SENT, if (ref.isNullOrEmpty()) "SENT" else "SENT. REF $ref", 2)
     fun sendFailed(message: String) = State(Phase.FAILED, message, 1)
 

@@ -144,7 +144,7 @@ class SentFaxesTest {
             DeliveryStatus.entries.filter { it.isFinal },
         )
         assertEquals("7K3M9QXA2F", SentRecipient("~7k3m9qxa2f", null, DeliveryStatus.OK).display.removePrefix("~"))
-        assertEquals("DAN", SentRecipient("+14155550188", "Dan", DeliveryStatus.OK).display)
+        assertEquals("DAN +1 415 555 0188", SentRecipient("+14155550188", "Dan", DeliveryStatus.OK).display)
         assertEquals("+1 415 555 0188", SentRecipient("+14155550188", null, DeliveryStatus.OK).display)
         assertEquals(DeliveryStatus.ENDED, DeliveryStatus.parse("ended"))
         assertEquals(DeliveryStatus.WAITING, DeliveryStatus.parse(null))

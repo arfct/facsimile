@@ -1,5 +1,7 @@
 package com.artifact.facsimile
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -322,7 +324,7 @@ fun ComposeSheet(
         // dial and gets the handshake alone.
         FaxLineSound.send(context, if (r.number.startsWith("+")) PhoneNumber.display(r.number) else "")
         // The ongoing notification while it sends (live-activities plan).
-        val party = FaxProgress.to(r.name ?: r.number)
+        val party = FaxProgress.to(SentRecipient.display(r.name, r.number))
         FaxProgressNotifications.sending(context, party)
         scope.launch {
             state = try {
@@ -383,7 +385,10 @@ fun ComposeSheet(
                 val me = Recipient.MYSELF_NAME.uppercase()
                 Text(if (t != null) "$me: ${t.label}" else "$me: CHOOSE", maxLines = 1)
             } else if (r != null) {
-                Text(r.name?.uppercase() ?: PhoneNumber.display(r.number), maxLines = 1)
+                Text(
+                    SentRecipient.display(r.name, r.number), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 16.dp),
+                )
             } else {
                 Text("CHOOSE", fontWeight = FontWeight.SemiBold)
             }
@@ -461,7 +466,7 @@ fun ComposeSheet(
             SendState.Sending -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.size(12.dp))
-                Text(if (target?.takeIf { isMyself }?.isLocal == true) "PRINTING" else "SENDING")
+                Text(if (target?.takeIf { isMyself }?.isLocal == true) "PRINTING" else "TRANSMITTING")
             }
             is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
             SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")

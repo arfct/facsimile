@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
@@ -66,14 +67,20 @@ class MainActivity : ComponentActivity() {
                     FaxNotifications.refreshSwitch(this@MainActivity)
                 }
                 // A link kept from before setup opens once the machine is claimed and setup is closed.
-                // Then, once, Android 13 and later ask to allow notifications (push decision 10).
+                // Then, once, Android 13 and later ask to allow notifications (push decision 10): only when the
+                // number was claimed here, not at the launch of a machine already claimed (fax-states plan).
+                var claiming by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(config?.isRegistered, sheet) {
+                    if (config?.isRegistered != true) claiming = true
                     if (config?.isRegistered == true && sheet == Sheet.NONE) {
                         machine.pendingLink?.let {
                             machine.pendingLink = null
                             open(it)
                         }
-                        FaxNotifications.askOnce(this@MainActivity) { notifications.launch(it) }
+                        if (claiming) {
+                            claiming = false
+                            FaxNotifications.askOnce(this@MainActivity) { notifications.launch(it) }
+                        }
                     }
                 }
                 RollScreen(

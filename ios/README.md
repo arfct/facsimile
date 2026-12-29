@@ -329,25 +329,25 @@ xcodebuild … test -only-testing:FacsimileUITests/MyselfUITests
 ## Receipts
 
 What the sender sees under a sent sheet after delivery
-(docs/plans/2026-12-20-viewed-printed.md):
+(docs/plans/2026-12-20-viewed-printed.md, docs/plans/2026-12-29-fax-states.md):
 
-- **SENT lines** read `TO <NAME> DELIVERED`, `VIEWED <TIME>` or
-  `PRINTED <TIME>`, the time as the print lines give it (`PrintOnce.time`).
+- **SENT lines** read `TO <NAME> <ADDRESS>` and `WAITING FOR RECEIVER`,
+  `DELIVERED`, `PRINTED <TIME>`, `SEEN <TIME>` or `ERROR: …`, the time as the print lines give it (`PrintOnce.time`).
   `Machine` asks `GET /api/v1/faxes/{id}/receipts` for a fax whose recipients
-  are DELIVERED or VIEWED, or whose report is gone, until every recipient is
-  PRINTED or the fax is past 99 hours and an hour (`SentStatus` in
+  are DELIVERED or PRINTED, or whose report is gone, until every recipient is
+  SEEN or the fax is past 99 hours and an hour (`SentStatus` in
   `Shared/SentFaxes.swift`). A recipient never moves back.
 - **This machine reports** `viewed` when a received sheet is on the roll with
-  the app active for a second, and `printed` when its print job ends printed
-  or unconfirmed (`Facsimile/Receipts.swift`, `ReceiptOutbox`). Each goes to
+  the app active for a second, and `printed` when its print job ends printed,
+  not unconfirmed (`Facsimile/Receipts.swift`, `ReceiptOutbox`). Each goes to
   `POST /v1/transmissions/{id}/receipt` once the delivery is confirmed; what
   fails is sent again when the app comes to the front. They wait in
   `receipts.json` beside the roll. A MYSELF fax reports nothing.
 - **READ RECEIPTS** in the settings sheet, on by default: off, neither is
   recorded and what waits is dropped.
 
-`FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` shows PRINTED, VIEWED,
-DELIVERED, UNCLAIMED and WAITING lines; `FACSIMILE_SHOW=setup
+`FACSIMILE_SENT_FIXTURES=1 FACSIMILE_ROLL=sent` shows PRINTED, SEEN,
+DELIVERED, UNCLAIMED and WAITING FOR RECEIVER lines; `FACSIMILE_SHOW=setup
 FACSIMILE_SETUP_SCROLL=end` the setting.
 
 ## Push
@@ -361,7 +361,7 @@ With a machine claimed, launch and the claim call
 when the machine, token or environment differ from what was last sent
 (`Facsimile/Push.swift`). Claiming another machine and `FACSIMILE_RESET`
 send `DELETE /v1/machines/{id}/push` first. Notifications are asked for once,
-after the claim; in the foreground none is shown. When a fax prints (also
+at the claim and never at launch; in the foreground none is shown. When a fax prints (also
 from the silent push), `Machine.dismissNotifications` removes the delivered
 INCOMING FAX whose `ref` key is that fax's `ref`; if the print wins the race
 with the alert's delivery, the alert still arrives. The silent push runs

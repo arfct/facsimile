@@ -103,8 +103,6 @@ struct FacsimileApp: App {
                 // The start token goes or comes with the printers that
                 // print faxes (live-activities plan, decision 4).
                 Task { await machine.syncPush() }
-                // A machine claimed before push is asked here, once.
-                machine.askForNotifications()
                 // At launch and on each return: a new renderer package, if
                 // a deploy made one.
                 let server = machine.config?.server

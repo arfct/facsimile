@@ -1,7 +1,7 @@
 import Foundation
 
 /// How far one recipient's copy of a sent fax got (docs/plans/2026-12-13-sent-faxes.md, "Status";
-/// docs/plans/2026-12-20-viewed-printed.md for DELIVERED, VIEWED and PRINTED).
+/// docs/plans/2026-12-29-fax-states.md for the words and their order).
 enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
     /// The send response said no machine has claimed the address. Final.
     case unclaimed
@@ -9,15 +9,16 @@ enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
     /// send response answered 202 (nobody has claimed the address yet) is
     /// WAITING until a machine claims it.
     case waiting
-    /// Handed to a machine, not yet confirmed.
+    /// Handed to a machine, not yet confirmed: the server still holds it, so
+    /// it reads as WAITING does.
     case sending
     /// DELIVERED: every machine has it. Its raw value is older than the
     /// name, kept for the records saved before. Final for the report; the
-    /// receipts may still move it to VIEWED or PRINTED.
+    /// receipts may still move it to PRINTED or SEEN.
     case ok
-    /// The sheet was on screen in a recipient's app.
+    /// SEEN: the sheet was on screen in a recipient's app. The last step.
     case viewed
-    /// A receipt printer printed it. Final.
+    /// A receipt printer printed it.
     case printed
     /// Expired after 99 hours at a machine. Final.
     case fail
@@ -27,30 +28,29 @@ enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
     /// No transmission is still to go: the report has nothing more to say.
     var isFinal: Bool { self != .waiting && self != .sending }
 
-    /// Delivered and not yet printed: the receipts may say more.
-    var awaitsReceipt: Bool { self == .ok || self == .viewed }
+    /// Delivered and not yet seen: the receipts may say more.
+    var awaitsReceipt: Bool { self == .ok || self == .printed }
 
     /// The order of the steps after the send; a receipt never moves a
     /// recipient back.
     var step: Int {
         switch self {
         case .ok: 1
-        case .viewed: 2
-        case .printed: 3
+        case .printed: 2
+        case .viewed: 3
         default: 0
         }
     }
 
     var label: String {
         switch self {
-        case .unclaimed: "UNCLAIMED"
-        case .waiting: "WAITING"
-        case .sending: "SENDING"
+        case .unclaimed: "ERROR: UNCLAIMED"
+        case .waiting, .sending: "WAITING FOR RECEIVER"
         case .ok: "DELIVERED"
-        case .viewed: "VIEWED"
+        case .viewed: "SEEN"
         case .printed: "PRINTED"
-        case .fail: "FAIL"
-        case .ended: "ENDED"
+        case .fail: "ERROR: NOT DELIVERED"
+        case .ended: "ERROR: OUTCOME UNKNOWN"
         }
     }
 }
@@ -65,7 +65,7 @@ struct SentRecipient: Codable, Sendable, Equatable {
     var viewedAt: Date? = nil
     var printedAt: Date? = nil
 
-    /// The time the line gives after its status: VIEWED and PRINTED have one.
+    /// The time the line gives after its status: PRINTED and SEEN have one.
     var statusTime: Date? {
         switch status {
         case .viewed: viewedAt
@@ -74,10 +74,9 @@ struct SentRecipient: Codable, Sendable, Equatable {
         }
     }
 
-    /// What the roll prints after TO.
+    /// What the roll prints after TO: the name, if any, then the address.
     var display: String {
-        if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { return name.uppercased() }
-        return to.hasPrefix("~") ? to.uppercased() : PhoneNumber.display(to).uppercased()
+        Recipient.display(name: name, address: to.hasPrefix("~") ? to : PhoneNumber.display(to))
     }
 }
 
@@ -102,7 +101,7 @@ struct SentFax: Codable, Sendable, Identifiable, Equatable {
 
     var isRendered: Bool { width != nil && height != nil }
     /// Nothing more to learn: every recipient is final and none is
-    /// delivered but not yet printed.
+    /// delivered but not yet seen.
     var isSettled: Bool { recipients.allSatisfy { $0.status.isFinal && !$0.status.awaitsReceipt } }
     /// Every transmission is done: only the receipts can say more.
     var isDelivered: Bool { recipients.allSatisfy(\.status.isFinal) }
@@ -181,9 +180,9 @@ enum SentStatus {
             guard r.status != .unclaimed, r.status != .fail, let got = byTo[r.to.uppercased()] else { continue }
             let printed = got.compactMap(\.printed).min()
             let viewed = got.compactMap(\.viewed).min()
-            let status: DeliveryStatus = printed != nil ? .printed : viewed != nil ? .viewed : .ok
+            let status: DeliveryStatus = viewed != nil ? .viewed : printed != nil ? .printed : .ok
             // A delivered entry while another machine still has it to go
-            // leaves SENDING until the report says every one is done.
+            // leaves it WAITING until the report says every one is done.
             if status == .ok, !r.status.isFinal { continue }
             if status.step >= r.status.step {
                 r.status = status
@@ -220,7 +219,7 @@ enum SentStatus {
     }
 
     /// A fax past the hold with a transmission never done: its open
-    /// recipients ENDED. DELIVERED and VIEWED stay as they are.
+    /// recipients ENDED. DELIVERED, PRINTED and SEEN stay as they are.
     static func expired(_ fax: SentFax, now: Date = Date()) -> SentFax? {
         guard !fax.isDelivered, !worthAsking(fax, now: now) else { return nil }
         var next = fax

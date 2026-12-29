@@ -17,10 +17,10 @@ struct ReceiptsTests {
 
     @Test func labelsTheSteps() {
         #expect(DeliveryStatus.ok.label == "DELIVERED")
-        #expect(DeliveryStatus.viewed.label == "VIEWED")
+        #expect(DeliveryStatus.viewed.label == "SEEN")
         #expect(DeliveryStatus.printed.label == "PRINTED")
         #expect(DeliveryStatus.ok.isFinal && DeliveryStatus.viewed.isFinal && DeliveryStatus.printed.isFinal)
-        #expect(DeliveryStatus.ok.awaitsReceipt && DeliveryStatus.viewed.awaitsReceipt && !DeliveryStatus.printed.awaitsReceipt)
+        #expect(DeliveryStatus.ok.awaitsReceipt && DeliveryStatus.printed.awaitsReceipt && !DeliveryStatus.viewed.awaitsReceipt)
         // A record saved before keeps decoding: OK's raw value is unchanged.
         let old = Data(#"{"to":"+141****0188","status":"ok"}"#.utf8)
         let r = try? JSONDecoder().decode(SentRecipient.self, from: old)
@@ -35,7 +35,7 @@ struct ReceiptsTests {
             SentRecipient(to: "a@b.co", name: nil, status: .unclaimed),
         ])
         let data = body([
-            ["to": "+141****0188", "delivered": "2026-12-20T10:00:00.000Z", "viewed": "2026-12-20T10:05:00.000Z", "printed": nil],
+            ["to": "+141****0188", "delivered": "2026-12-20T10:00:00.000Z", "viewed": nil, "printed": nil],
             ["to": "+141****0188", "delivered": "2026-12-20T10:00:01.000Z", "viewed": nil, "printed": "2026-12-20T10:01:00.000Z"],
             ["to": "~7k3m9qxa2f", "delivered": "2026-12-20T10:00:00.000Z", "viewed": "2026-12-20T10:02:00Z", "printed": nil],
             ["to": "+141****0123", "delivered": "2026-12-20T10:00:00.000Z", "viewed": nil, "printed": nil],
@@ -49,6 +49,23 @@ struct ReceiptsTests {
         #expect(!next.isSettled)
         // Junk leaves them alone.
         #expect(SentStatus.applying(receipts: Data("nope".utf8), to: f).recipients == f.recipients)
+    }
+
+    @Test func seenComesAfterPrinted() {
+        let f = fax([SentRecipient(to: "+141****0188", name: "Dan", status: .printed)])
+        let data = body([["to": "+141****0188", "delivered": "2026-12-20T10:00:00.000Z", "viewed": "2026-12-20T10:05:00.000Z", "printed": "2026-12-20T10:01:00.000Z"]])
+        let next = SentStatus.applying(receipts: data, to: f)
+        #expect(next.recipients[0].status == .viewed && next.isSettled)
+        #expect(next.recipients[0].statusTime == ISO8601DateFormatter().date(from: "2026-12-20T10:05:00Z"))
+    }
+
+    @Test func namesTheAddress() {
+        let number = PhoneNumber.display("+14155550188")
+        #expect(SentRecipient(to: "+14155550188", name: "Dan", status: .ok).display == "DAN \(number)")
+        #expect(SentRecipient(to: "+14155550188", name: " ", status: .ok).display == number)
+        #expect(SentRecipient(to: "~7k3m9qxa2f", name: "Margot", status: .ok).display == "MARGOT ~7K3M9QXA2F")
+        #expect(SentRecipient(to: "a@b.co", name: "a@b.co", status: .ok).display == "A@B.CO")
+        #expect(Recipient(person: "7K3M9QXA2F", name: "Margot").display == "MARGOT ~7K3M9QXA2F")
     }
 
     @Test func neverMovesBack() {
@@ -81,7 +98,7 @@ struct ReceiptsTests {
         #expect(SentStatus.worthAsking(delivered, now: now))
         #expect(SentStatus.wantsReceipts(delivered, reportGone: false))
         #expect(SentStatus.expired(delivered, now: now) == nil)
-        let printed = fax([SentRecipient(to: "+141****0188", name: nil, status: .printed)], at: now.addingTimeInterval(-3600))
+        let printed = fax([SentRecipient(to: "+141****0188", name: nil, status: .viewed)], at: now.addingTimeInterval(-3600))
         #expect(printed.isSettled && !SentStatus.worthAsking(printed, now: now))
         let sending = fax([SentRecipient(to: "+141****0188", name: nil, status: .sending)])
         #expect(!SentStatus.wantsReceipts(sending, reportGone: false))
@@ -105,9 +122,9 @@ struct ReceiptsTests {
         let now = at.addingTimeInterval(600)
         func line(_ r: SentRecipient) -> String { RollView.status(of: r, now: now, calendar: cal, locale: locale) }
         #expect(line(SentRecipient(to: "x", name: nil, status: .ok)) == "DELIVERED")
-        #expect(line(SentRecipient(to: "x", name: nil, status: .viewed, viewedAt: at)) == "VIEWED 10:05 AM")
+        #expect(line(SentRecipient(to: "x", name: nil, status: .viewed, viewedAt: at)) == "SEEN 10:05 AM")
         #expect(line(SentRecipient(to: "x", name: nil, status: .printed, viewedAt: at, printedAt: at)) == "PRINTED 10:05 AM")
-        #expect(line(SentRecipient(to: "x", name: nil, status: .waiting)) == "WAITING")
+        #expect(line(SentRecipient(to: "x", name: nil, status: .waiting)) == "WAITING FOR RECEIVER")
         #expect(line(SentRecipient(to: "x", name: nil, status: .printed, printedAt: at)) == "PRINTED " + PrintOnce.time(at, now: now, calendar: cal, locale: locale))
     }
 
@@ -148,7 +165,7 @@ struct ReceiptsTests {
         #expect(p.pending.map(\.transmission) == ["new"])
     }
 
-    @Test func printedMeansPrintedOrUnconfirmed() {
+    @Test func unconfirmedIsNotReportedPrinted() {
         let printer = UUID()
         var before = PrintJobs().received("a").received("b").received("c")
         before = before.claim("a", on: printer, name: "P1")!.claim("b", on: printer, name: "P1")!.claim("c", on: printer, name: "P1")!
@@ -159,7 +176,7 @@ struct ReceiptsTests {
         #expect(after["a"]?.state == .printed)
         #expect(after["b"]?.state == .unconfirmed)
         #expect(after["c"]?.state == .failed)
-        #expect(ReceiptOutbox.newlyPrinted(from: before, to: after) == ["a", "b"])
+        #expect(ReceiptOutbox.newlyPrinted(from: before, to: after) == ["a"])
         #expect(ReceiptOutbox.newlyPrinted(from: after, to: after).isEmpty)
     }
 

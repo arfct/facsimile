@@ -26,9 +26,9 @@ class ReceiptsTest {
 
     @Test fun labelsTheSteps() {
         assertEquals("DELIVERED", DeliveryStatus.OK.label)
-        assertEquals("VIEWED", DeliveryStatus.VIEWED.label)
+        assertEquals("SEEN", DeliveryStatus.VIEWED.label)
         assertEquals("PRINTED", DeliveryStatus.PRINTED.label)
-        assertTrue(DeliveryStatus.OK.awaitsReceipt && DeliveryStatus.VIEWED.awaitsReceipt && !DeliveryStatus.PRINTED.awaitsReceipt)
+        assertTrue(DeliveryStatus.OK.awaitsReceipt && DeliveryStatus.PRINTED.awaitsReceipt && !DeliveryStatus.VIEWED.awaitsReceipt)
         // A record saved before keeps reading: OK is still stored as `ok`.
         val old = SentRecipient.fromJson(JSONObject("""{"to":"+141****0188","status":"ok"}"""))
         assertEquals(DeliveryStatus.OK, old?.status)
@@ -46,7 +46,7 @@ class ReceiptsTest {
             SentRecipient("a@b.co", null, DeliveryStatus.UNCLAIMED),
         ))
         val next = SentStatus.applyingReceipts(receipts = body(
-            mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to "2026-12-20T10:05:00.000Z", "printed" to null),
+            mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to null, "printed" to null),
             mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:01.000Z", "viewed" to null, "printed" to "2026-12-20T10:01:00.000Z"),
             mapOf("to" to "~7k3m9qxa2f", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to "2026-12-20T10:02:00Z", "printed" to null),
             mapOf("to" to "+141****0123", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to null, "printed" to null),
@@ -57,6 +57,24 @@ class ReceiptsTest {
         assertNull(next.recipients[2].statusTime)
         assertFalse(next.isSettled)
         assertEquals(f.recipients, SentStatus.applyingReceipts(receipts = "nope", fax = f).recipients)
+    }
+
+    @Test fun seenComesAfterPrinted() {
+        val f = fax(listOf(SentRecipient("+141****0188", "Dan", DeliveryStatus.PRINTED)))
+        val next = SentStatus.applyingReceipts(receipts = body(
+            mapOf("to" to "+141****0188", "delivered" to "2026-12-20T10:00:00.000Z", "viewed" to "2026-12-20T10:05:00.000Z", "printed" to "2026-12-20T10:01:00.000Z"),
+        ), fax = f)
+        assertEquals(DeliveryStatus.VIEWED, next.recipients[0].status)
+        assertEquals(ms("2026-12-20T10:05:00Z"), next.recipients[0].statusTime)
+        assertTrue(next.isSettled)
+    }
+
+    @Test fun namesTheAddress() {
+        val number = PhoneNumber.display("+14155550188")
+        assertEquals("DAN $number", SentRecipient("+14155550188", "Dan", DeliveryStatus.OK).display)
+        assertEquals(number, SentRecipient("+14155550188", " ", DeliveryStatus.OK).display)
+        assertEquals("MARGOT ~7K3M9QXA2F", SentRecipient("~7k3m9qxa2f", "Margot", DeliveryStatus.OK).display)
+        assertEquals("A@B.CO", SentRecipient("a@b.co", "a@b.co", DeliveryStatus.OK).display)
     }
 
     @Test fun neverMovesBack() {
@@ -88,7 +106,7 @@ class ReceiptsTest {
         assertTrue(SentStatus.worthAsking(delivered, now))
         assertTrue(SentStatus.wantsReceipts(delivered, false))
         assertNull(SentStatus.expired(delivered, now))
-        val printed = fax(listOf(SentRecipient("+141****0188", null, DeliveryStatus.PRINTED)), now - 3_600_000)
+        val printed = fax(listOf(SentRecipient("+141****0188", null, DeliveryStatus.VIEWED)), now - 3_600_000)
         assertTrue(printed.isSettled)
         assertFalse(SentStatus.worthAsking(printed, now))
         val sending = fax(listOf(SentRecipient("+141****0188", null, DeliveryStatus.SENDING)), now)
@@ -108,10 +126,10 @@ class ReceiptsTest {
         val now = at + 600_000
         fun line(r: SentRecipient) = ReceiptLine.status(r, now, zone)
         assertEquals("DELIVERED", line(SentRecipient("x", null, DeliveryStatus.OK)))
-        assertEquals("VIEWED 10:05 AM", line(SentRecipient("x", null, DeliveryStatus.VIEWED, viewedAt = at)))
+        assertEquals("SEEN 10:05 AM", line(SentRecipient("x", null, DeliveryStatus.VIEWED, viewedAt = at)))
         assertEquals("PRINTED 10:05 AM", line(SentRecipient("x", null, DeliveryStatus.PRINTED, viewedAt = at, printedAt = at)))
         assertEquals("PRINTED 10:05", ReceiptLine.status(SentRecipient("x", null, DeliveryStatus.PRINTED, printedAt = at), now, zone, hours24 = true))
-        assertEquals("WAITING", line(SentRecipient("x", null, DeliveryStatus.WAITING)))
+        assertEquals("WAITING FOR RECEIVER", line(SentRecipient("x", null, DeliveryStatus.WAITING)))
     }
 
     // The recipient's side
@@ -149,7 +167,7 @@ class ReceiptsTest {
         assertEquals(listOf("new"), p.pending.map { it.transmission })
     }
 
-    @Test fun printedMeansPrintedOrUnconfirmed() {
+    @Test fun unconfirmedIsNotReportedPrinted() {
         val before = PrintJobs().received("a").received("b").received("c")
             .claim("a", "P", "P1")!!.claim("b", "P", "P1")!!.claim("c", "P", "P1")!!
         val after = before
@@ -159,7 +177,7 @@ class ReceiptsTest {
         assertEquals(PrintJob.State.PRINTED, after.jobs["a"]?.state)
         assertEquals(PrintJob.State.UNCONFIRMED, after.jobs["b"]?.state)
         assertEquals(PrintJob.State.FAILED, after.jobs["c"]?.state)
-        assertEquals(listOf("a", "b"), ReceiptOutbox.newlyPrinted(before, after))
+        assertEquals(listOf("a"), ReceiptOutbox.newlyPrinted(before, after))
         assertTrue(ReceiptOutbox.newlyPrinted(after, after).isEmpty())
     }
 }

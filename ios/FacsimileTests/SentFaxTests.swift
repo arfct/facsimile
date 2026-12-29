@@ -147,6 +147,6 @@ struct SentFaxTests {
         #expect(DeliveryStatus.allCases.allSatisfy { $0.label == $0.label.uppercased() })
         #expect(DeliveryStatus.allCases.filter(\.isFinal) == [.unclaimed, .ok, .viewed, .printed, .fail, .ended])
         #expect(SentRecipient(to: "~7k3m9qxa2f", name: nil, status: .ok).display == "~7K3M9QXA2F")
-        #expect(SentRecipient(to: "+14155550188", name: "Dan", status: .ok).display == "DAN")
+        #expect(SentRecipient(to: "+14155550188", name: "Dan", status: .ok).display == "DAN +1 415 555 0188")
     }
 }

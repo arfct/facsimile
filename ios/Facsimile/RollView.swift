@@ -192,12 +192,23 @@ struct RollView: View {
         // Under the paper, not on it: who it went to and how far it got.
         VStack(spacing: 3) {
             ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
-                HStack(spacing: 8) {
-                    Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(Self.status(of: r))
-                        .fontWeight(r.status.step > 0 ? .medium : .semibold)
-                        .accessibilityIdentifier("sent-status")
+                let to = Text("TO \(r.display)").lineLimit(1)
+                let status = Text(Self.status(of: r))
+                    .fontWeight(r.status.step > 0 ? .medium : .semibold)
+                    .accessibilityIdentifier("sent-status")
+                // The status goes under a name and address too long to share
+                // its line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        to
+                        Spacer(minLength: 8)
+                        status.lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        to.truncationMode(.middle)
+                        status
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -243,7 +254,7 @@ struct RollView: View {
         return parts.joined(separator: " ")
     }
 
-    /// DELIVERED, or VIEWED and PRINTED with the time as the print lines give
+    /// DELIVERED, or PRINTED and SEEN with the time as the print lines give
     /// it (`PrintOnce.time`); the other statuses as they are.
     static func status(of r: SentRecipient, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         guard let at = r.statusTime else { return r.status.label }

@@ -21,10 +21,10 @@ class FaxProgressTest {
     }
 
     @Test fun sendStatesAndLabels() {
-        assertEquals(FaxProgress.State(FaxProgress.Phase.DIALING, "SENDING", 1), FaxProgress.dialing())
+        assertEquals(FaxProgress.State(FaxProgress.Phase.DIALING, "TRANSMITTING", 1), FaxProgress.dialing())
         assertEquals(FaxProgress.State(FaxProgress.Phase.SENT, "SENT. REF FX-000025", 2), FaxProgress.sent("FX-000025"))
         assertEquals("SENT", FaxProgress.sent("").status)
-        assertEquals("SENDING FAX", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.DIALING))
+        assertEquals("TRANSMITTING FAX", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.DIALING))
         assertEquals("FAX NOT SENT", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.FAILED))
         assertEquals("INCOMING FAX", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.WAITING))
         assertEquals("PRINTING FAX", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.PRINTING))

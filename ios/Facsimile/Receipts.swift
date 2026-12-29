@@ -94,10 +94,11 @@ struct ReceiptOutbox: Codable, Equatable, Sendable {
         return out
     }
 
-    /// The faxes whose print job just ended printed or unconfirmed
-    /// (decision 2): a failed job reports nothing.
+    /// The faxes whose print job just ended printed. One the printer was asked
+    /// about and did not confirm reports nothing, nor does a failed one
+    /// (docs/plans/2026-12-29-fax-states.md).
     static func newlyPrinted(from old: PrintJobs, to new: PrintJobs) -> [String] {
-        func printed(_ j: PrintJob?) -> Bool { j?.state == .printed || j?.state == .unconfirmed }
+        func printed(_ j: PrintJob?) -> Bool { j?.state == .printed }
         return new.jobs.keys.filter { printed(new[$0]) && !printed(old[$0]) }.sorted()
     }
 }
