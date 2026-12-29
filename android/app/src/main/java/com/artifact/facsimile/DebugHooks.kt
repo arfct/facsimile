@@ -316,7 +316,7 @@ object DebugHooks {
      */
     fun sampleProgress(context: Context, which: String) {
         val to = FaxProgress.to("Margot")
-        val from = FaxProgress.from("7K3M9QXA2F", null)
+        val from = FaxProgress.from("Margot", null)
         for (w in which.split(",")) {
             val job = { s: PrintJob.State, reason: String? -> PrintJob(state = s, printerName = "Kitchen", reason = reason, tries = 1) }
             when (w) {

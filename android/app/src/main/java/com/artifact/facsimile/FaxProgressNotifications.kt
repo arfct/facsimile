@@ -133,7 +133,8 @@ object FaxProgressNotifications {
             b.setStyle(style)
                 .setContentText(text.replace("\n", ". "))
                 .setShortCriticalText(FaxProgress.short(state.phase))
-                .setRequestPromotedOngoing(open_)
+            // Added in 36.1: a phone on 36.0 has no such method, and shows the progress without the chip.
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) b.setRequestPromotedOngoing(open_)
         } else if (open_) {
             b.setProgress(steps, state.step, false)
         }
