@@ -5,6 +5,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -26,7 +29,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.lang.ref.WeakReference
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -127,12 +129,32 @@ object FaxRenderer {
         }
     }
 
+    /**
+     * Capture pixels per dot, whatever the phone's own density. The page sets its type on whole
+     * capture pixels, so at a fractional density (2.5, 2.625) letters drift off the dots, and a
+     * stroke one dot wide covers less than half of each dot it straddles and is lost at the threshold.
+     */
+    private const val SCALE = 3
+    private var display: VirtualDisplay? = null
+
+    /**
+     * A context on a private display of [SCALE] pixels per dot. A WebView takes its density from
+     * its display, not from its context's configuration, so this is what fixes it. The display
+     * shows nothing, and is made once and kept.
+     */
+    private fun scaled(context: Context): Context {
+        val d = display ?: context.getSystemService(DisplayManager::class.java)
+            .createVirtualDisplay("fax", 384 * SCALE, 800 * SCALE, DisplayMetrics.DENSITY_DEFAULT * SCALE, null, 0)
+            ?.also { display = it }
+            ?: throw Failure("no display to draw on")
+        return context.createDisplayContext(d.display)
+    }
+
     /** One WebView, used for one render. */
     @SuppressLint("SetJavaScriptEnabled")
     private class Page(val context: Context, val dots: Int) {
-        val density = context.resources.displayMetrics.density
-        val widthPx = (dots * density).roundToInt()
-        val webView = WebView(context)
+        val widthPx = dots * SCALE
+        val webView = WebView(scaled(context))
         val loaded = CompletableDeferred<Unit>()
         var pending: CompletableDeferred<String>? = null
         val host: ViewGroup? = hostRef?.get()?.takeIf { it.isAttachedToWindow }
@@ -180,7 +202,7 @@ object FaxRenderer {
                     return true
                 }
             }
-            size(heightPx = (800 * density).roundToInt())
+            size(heightPx = 800 * SCALE)
         }
 
         fun size(heightPx: Int) {
@@ -222,9 +244,9 @@ object FaxRenderer {
             return result.await()
         }
 
-        /** Lays the view out to the sheet's height and draws it, one capture pixel per device pixel. */
+        /** Lays the view out to the sheet's height and draws it, [SCALE] capture pixels per dot. */
         suspend fun capture(heightCss: Int): Bitmap {
-            val heightPx = ceil(heightCss * density).toInt()
+            val heightPx = heightCss * SCALE
             size(heightPx)
             // Let Chromium lay out and paint the new size.
             val painted = CompletableDeferred<Unit>()
