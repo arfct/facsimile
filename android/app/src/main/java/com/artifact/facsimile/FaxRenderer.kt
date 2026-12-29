@@ -150,6 +150,20 @@ object FaxRenderer {
         return context.createDisplayContext(d.display)
     }
 
+    /**
+     * Keeps every canvas in memory. Chromium moves one of more than about 128 x 128 pixels to the
+     * GPU, and a WebView drawn into a bitmap ([Page.capture]) leaves those blank: the QR code, and
+     * at 576 dots the chart. A context made to be read often stays off the GPU.
+     */
+    private val SOFTWARE_CANVAS = """
+        (function () {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, options) {
+            return getContext.call(this, type, type === "2d" ? Object.assign({}, options, { willReadFrequently: true }) : options);
+          };
+        })();
+    """.trimIndent()
+
     /** One WebView, used for one render. */
     @SuppressLint("SetJavaScriptEnabled")
     private class Page(val context: Context, val dots: Int) {
@@ -226,6 +240,7 @@ object FaxRenderer {
         suspend fun load() {
             webView.loadUrl(page())
             loaded.await()
+            webView.evaluateJavascript(SOFTWARE_CANVAS, null)
         }
 
         suspend fun call(expression: String): JSONObject = JSONObject(callRaw(expression))
