@@ -84,8 +84,8 @@ Nicholas settled 7, the first half of 9, and the unmarked repeat in 2 on
    received. The QR code is drawn from the handle, so whoever holds the paper
    can fax the original sender.
 8. **The original is not verified.** The server no longer has it, so a changed
-   app could alter the words, the name, the number or the handle. The forwarder's line above it says
-   who vouches for it.
+   app could alter the words, the name, the number or the
+   handle. The forwarder's line above it says who vouches for it.
 9. **The original sender is not told**, and cannot turn forwarding off. The
    compose sheet does not warn about it. The privacy policy gains a sentence.
 10. **Forwarding a forward keeps the chain**, up to four articles. Past that
@@ -96,6 +96,39 @@ Nicholas settled 7, the first half of 9, and the unmarked repeat in 2 on
     everything today.
 12. **To MYSELF**, the attached sheet prints without the forwarder's line or
     label, as [self sends](2026-12-19-print-to-myself.md) do.
+
+## The payload, exactly
+
+Settled for the build, so the server, the renderer and both apps agree.
+
+- **Order.** The first `article` is the cover, or empty for no cover. Each
+  later one has `data-attached` and is a direct sibling. The fax being
+  forwarded comes next, then whatever was attached to it, newest to oldest. A
+  later `article` without a valid `data-attached` is unwrapped, as today.
+- **An `article` is empty** when it has no `data-form` and no text or image,
+  not counting `data-fallback`. An empty one is not drawn and is not a page.
+  An empty attached one stays in the payload, for the name in the next label.
+- **Attributes on an attached `article`**, all optional but the first, each
+  dropped alone when malformed: `data-attached` (`forward` or `again`),
+  `data-form`, `data-checks`, `data-from`, `data-from-number`,
+  `data-from-handle`, `data-to`, `data-to-number`, `data-to-handle`,
+  `data-date` (ISO 8601), `data-ref`, and `data-self` (empty). They are copied
+  from the original transmission's fields. `data-self` marks an original that
+  was a self send: its content is drawn alone, with no form or TTI line.
+- **`data-fallback`** is kept only on a `p` that is a direct child of an
+  attached `article`. For `again` it reads `FAX SENT AGAIN.` in place of
+  `FORWARDED FAX.`
+- **Header on each attached sheet.** The TTI line is always the current
+  transmission's, with that sheet's page number. Under it: `SENT AGAIN` for
+  `again`; `FORWARDED BY <NAME>` for `forward`, where the name is the
+  transmission's sender for the first attached article and the `data-from` of
+  the article before it for the others.
+- **Photos** share one numbering, `photo:0` to `photo:7`: the cover's first,
+  then the attached ones, renumbered.
+- **More than four articles:** drop the attached ones just before the last,
+  oldest first, until four are left, with their photos.
+- **Size.** The server measures each article after sanitizing, against 16,384
+  bytes.
 
 ## Steps
 
