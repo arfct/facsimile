@@ -21,13 +21,26 @@ export async function withPage(chrome, url, use) {
   const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run"];
   args.push("--no-default-browser-check", "--hide-scrollbars", "--force-device-scale-factor=1");
   args.push("--password-store=basic", "--use-mock-keychain", "about:blank");
-  const proc = spawn(chrome, args, { stdio: "ignore" });
+  // Chrome on a Mac makes its default data folder in the home folder even when
+  // it is given another, and crashes where it cannot, as in CI's account. Its
+  // home is the profile folder here.
+  const env = { ...process.env, HOME: profile, CFFIXED_USER_HOME: profile };
+  const proc = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env });
+  // What Chrome says, for the error when it does not start.
+  let said = "";
+  proc.stderr.on("data", (d) => {
+    said = (said + d).slice(-4000);
+  });
   const ended = new Promise((resolve) => proc.once("exit", resolve));
   let ws = null;
   try {
     const portFile = join(profile, "DevToolsActivePort");
     for (let i = 0; !existsSync(portFile) || !readFileSync(portFile, "utf8").includes("\n"); i++) {
-      if (i > 300 || proc.exitCode !== null) throw new Error("Chrome did not open its DevTools port");
+      const end = proc.exitCode ?? proc.signalCode;
+      if (i > 300 || end !== null) {
+        const why = end === null ? "still running after 30 s" : `ended with ${end}`;
+        throw new Error(`Chrome did not open its DevTools port (${why})\n${said}`);
+      }
       await sleep(100);
     }
     const port = readFileSync(portFile, "utf8").split("\n")[0];
