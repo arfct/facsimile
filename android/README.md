@@ -202,6 +202,15 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   in the renderer's faces (`res/font`, Roboto Flex and Roboto Mono) and is a
   close match to the print, not the print itself: the receiving machine
   renders the fax.
+- **Send again.** SEND AGAIN on a sent fax opens the FAX sheet with that fax
+  attached (`AttachedFax.kt`, docs/plans/2026-12-29-forward-and-resend.md,
+  step 1). It is offered in every delivery state while the fax's HTML and
+  photos are still in `SentStore`. TO starts as the first recipient and can be
+  changed; MYSELF opens its device list. The fax is drawn as it will print now
+  (today's date, the TO chosen, this machine as sender) and is locked: no
+  forms, fields or ADD PHOTOS. SEND posts the kept HTML and JPEG bytes
+  unchanged under new photo and fax IDs (`Sender.sendAgain`) and keeps a new
+  record in SENT. Nothing on it says it is a repeat.
 - **Myself.** A fax to one of the account's own addresses prints the content
   alone: no TTI header and no form, so the FAX sheet shows one bare sheet,
   written on in place like a form's page, and no pager
@@ -241,7 +250,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   picker; a fax to one is sent to `~HANDLE`. Long press on a fax whose sender
   has a handle offers REPLY and ADD SENDER, in one menu with PRINT when a
   printer is attached and DELETE last, in red. On SENT a long press offers
-  PRINT (a printer attached and the sheet drawn) and DELETE
+  SEND AGAIN (below), PRINT (a printer attached and the sheet drawn) and DELETE
   (docs/plans/2026-12-21-print-and-delete.md). DELETE acts at once: the fax
   and its files go, with a print job waiting for it and a receipt not yet
   sent; it is not offered while the fax is printing. A sent fax with a
@@ -352,6 +361,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `form=RAW` | Open the compose sheet on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
 | `re=…` `message=…` | Fill the compose sheet's RE line and message. |
 | `to=NUMBER` `to_name=…` | Open the compose sheet to that recipient. |
+| `send_again=N` | Open the FAX sheet with sent fax N (from 1, oldest first) attached, as SEND AGAIN does. For made-up ones, launch with `sent_fixtures=1` too (the second is to `fake_machine`'s own handle, so it draws as a self send). |
 | `form_swipe=0.5` | Leave the compose sheet's FORM pager that far towards the next page, as if held mid-swipe. |
 | `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
 

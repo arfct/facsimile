@@ -180,6 +180,9 @@ fun unclaimed(recipient: Recipient): String =
  * bars stay put above and below; the page between them shrinks for the
  * keyboard and scrolls the field being typed in clear of it. The fax itself
  * is rendered by the receiving machine.
+ *
+ * With [attached] (SEND AGAIN) the page is that fax, locked, drawn as it will
+ * print now ([AttachedSheet]): only TO can be changed, and it is sent as kept.
  */
 @Composable
 fun ComposeSheet(
@@ -187,6 +190,7 @@ fun ComposeSheet(
     content: SharedContent,
     initialTo: String?,
     initial: Recipient? = null,
+    attached: AttachedFax? = null,
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
@@ -195,7 +199,8 @@ fun ComposeSheet(
     val recents = remember { machine.store.recentRecipients() }
     var recipient by remember {
         mutableStateOf(
-            initial ?: (if (BuildConfig.DEBUG) DebugHooks.Compose.to else null) ?: initialTo?.let { to ->
+            if (attached != null) attached.to
+            else initial ?: (if (BuildConfig.DEBUG) DebugHooks.Compose.to else null) ?: initialTo?.let { to ->
                 recents.firstOrNull { it.number == to } ?: machine.people.value.firstOrNull { it.recipient.number == to }?.recipient ?: Recipient(null, to)
             } ?: recents.firstOrNull(),
         )
@@ -303,7 +308,8 @@ fun ComposeSheet(
             val c = config ?: return
             scope.launch {
                 state = try {
-                    val error = SelfPrint.print(
+                    val error = if (attached != null) SelfPrint.print(context, c, t, attached.html, attached.photos)
+                    else SelfPrint.print(
                         context,
                         c,
                         t,
@@ -330,7 +336,11 @@ fun ComposeSheet(
         FaxProgressNotifications.sending(context, party)
         scope.launch {
             state = try {
-                val sent = Sender(config, machine.sentStore).send(
+                val sender = Sender(config, machine.sentStore)
+                // Another machine of the account picked under MYSELF: it alone receives it.
+                val machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) }
+                val sent = if (attached != null) sender.sendAgain(attached, listOf(r.number), listOf(r.name), machines)
+                else sender.send(
                     to = listOf(r.number),
                     names = listOf(r.name),
                     form = if (isSelf) FaxForm.NONE else form,
@@ -338,8 +348,7 @@ fun ComposeSheet(
                     message = if (typesMessage) typed else content.message,
                     images = photos.map { it.image },
                     dithers = photos.map { it.dither },
-                    // Another machine of the account picked under MYSELF: it alone receives it.
-                    machines = (t as? SelfTarget.Remote)?.let { listOf(it.machineId) },
+                    machines = machines,
                     checks = checks,
                 )
                 val refused = sent.recipients.firstOrNull { it.status == "404" || it.error == "unclaimed" }
@@ -417,7 +426,9 @@ fun ComposeSheet(
             enabled = state == SendState.Editing || state is SendState.Failed,
         )
         // The sheet takes the room between the bars, and gives it up to the keyboard.
-        if (isSelf) {
+        if (attached != null) {
+            AttachedSheet(attached, CoverInput.of(recipient, config), isSelf, dots, Modifier.weight(1f))
+        } else if (isSelf) {
             BareSheet(edit, dots, Modifier.weight(1f))
         } else {
             CoverPager(
@@ -475,6 +486,8 @@ fun ComposeSheet(
             SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
             is SendState.Failed -> Notice(s.message)
         }
+        // Nothing to add to a locked fax.
+        if (attached != null) return@Column
         HorizontalDivider()
         // The bar under the sheet: photos on the left, the forms on the right.
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

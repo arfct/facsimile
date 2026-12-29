@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 /**
  * Sends a fax: scales and uploads the photos, then posts the HTML. The
  * compose sheet (from the FAX button and the share target) and the
- * `send_test` debug hook use this.
+ * `send_test` debug hook use this. [sendAgain] sends a kept fax as it is.
  */
 class Sender(private val config: MachineConfig?, private val keep: SentStore? = null) {
     class Failure(message: String) : Exception(message)
@@ -36,20 +36,34 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
         machines: List<String>? = null,
         checks: Set<String> = emptySet(),
     ): ApiClient.Sent {
+        val jpegs = images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") }
+        val html = Payload.html(form, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
+        return post(to, names, html, jpegs, machines)
+    }
+
+    /**
+     * SEND AGAIN with no cover (docs/plans/2026-12-29-forward-and-resend.md, decision 2): the
+     * kept HTML and JPEGs as they are, as a new fax with nothing to say it is a repeat.
+     */
+    suspend fun sendAgain(
+        attached: AttachedFax,
+        to: List<String>,
+        names: List<String?> = emptyList(),
+        machines: List<String>? = null,
+    ): ApiClient.Sent = post(to, names, attached.html, attached.photos, machines)
+
+    /** Uploads [jpegs] under new IDs, posts [html] under a new fax ID and keeps the SENT copy. */
+    private suspend fun post(to: List<String>, names: List<String?>, html: String, jpegs: List<ByteArray>, machines: List<String>?): ApiClient.Sent {
         if (config == null || !config.isRegistered) throw Failure("MACHINE NOT REGISTERED")
         val numbers = to.map { it.trim() }.filter { it.isNotEmpty() }
         if (numbers.isEmpty()) throw Failure("NO FAX NO.")
         val client = ApiClient(config.server, config.token)
-        val jpegs = mutableListOf<ByteArray>()
-        val photoIds = images.map { image ->
-            val jpeg = ImageScaler.jpeg(image) ?: throw Failure("PHOTO OVER 2 MB")
-            jpegs.add(jpeg)
+        val photoIds = jpegs.map { jpeg ->
             val id = Machine.newId()
             client.uploadPhoto(id, jpeg)
             logInfo(Tag.SHARE, "Uploaded photo $id, ${jpeg.size} bytes")
             id
         }
-        val html = Payload.html(form, re, message, photoIds.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
         val faxId = Machine.newId()
         val sent = client.sendFax(faxId, numbers, html, photoIds, machines)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")

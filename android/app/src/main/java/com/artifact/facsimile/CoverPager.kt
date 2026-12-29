@@ -111,14 +111,17 @@ data class CoverInput(
     val checks: Set<String> = emptySet(),
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
-    fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
+    fun transmission(form: FaxForm, date: Instant): JSONObject = transmission(html(form), 0, date)
+
+    /** The same for a payload of its own, [html] with [photos] photos: an attached fax ([AttachedFax]). */
+    fun transmission(html: String, photos: Int, date: Instant): JSONObject = JSONObject().apply {
         put("id", "preview")
         put("ref", "")
         put("from", party(fromName, fromNumber, fromHandle))
         put("to", party(toName, toNumber, null))
         put("date", date.toString())
-        put("html", html(form))
-        put("photos", 0)
+        put("html", html)
+        put("photos", photos)
     }
 
     /**

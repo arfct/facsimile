@@ -123,6 +123,12 @@ object SelfPrint {
         images: List<Bitmap>,
         dithers: List<Dither.Choice>,
     ): String? {
+        val jpegs = withContext(Dispatchers.Default) { images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") } }
+        return print(context, config, target, Payload.html(FaxForm.NONE, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }), jpegs)
+    }
+
+    /** The same from a payload already made, [html] and its [jpegs]: an attached fax ([AttachedFax]) prints as it was kept. */
+    suspend fun print(context: Context, config: MachineConfig, target: SelfTarget, html: String, jpegs: List<ByteArray>): String? {
         require(target.isLocal)
         val app = context.applicationContext
         val machine = Machine.get(app)
@@ -135,8 +141,6 @@ object SelfPrint {
             is SelfTarget.NearbyNetwork -> addOff(printer, printer.addNetwork(target.probe.address, target.probe.profile))
             is SelfTarget.Remote -> null
         }
-        val jpegs = withContext(Dispatchers.Default) { images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") } }
-        val html = Payload.html(FaxForm.NONE, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() })
         val id = Machine.newId()
         val now = Instant.now()
         val from = config.fromParty()

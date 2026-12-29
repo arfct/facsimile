@@ -317,6 +317,10 @@ class SentStore(val root: File) {
     /** Its rows drawn [dots] wide for a printer, once drawn ([PrintWidth]). */
     fun printRowsFile(fax: SentFax, dots: Int) = file(fax.id, "-print-$dots.rows")
 
+    /** Whether its HTML and every photo are still here: [source] would give them. */
+    fun hasSource(fax: SentFax): Boolean =
+        htmlFile(fax).exists() && (0 until fax.photos).all { photoFile(fax, it).exists() }
+
     /** What it was drawn from, for drawing it again at a printer's width; null when its HTML is gone. */
     fun source(fax: SentFax): FaxSource? {
         val html = html(fax) ?: return null
