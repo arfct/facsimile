@@ -37,7 +37,8 @@ Read at `a197b0a`.
 
 ## Decisions
 
-Made by the agent, open to change.
+Nicholas settled 7, the first half of 9, and the unmarked repeat in 2 on
+2026-12-29. The rest were made by the agent and are open to change.
 
 1. **FORWARD, on a received fax.** TO starts empty. It is hidden while the fax
    prints, and on a fax saved before sources were kept, which has only a
@@ -57,7 +58,9 @@ Made by the agent, open to change.
    ```html
    <article data-form="standard"><h1>Dinner</h1><p>You should come too.</p></article>
    <article data-attached="forward" data-form="stamp" data-checks="reply keep"
-     data-from="MARGOT" data-to="NICHOLAS" data-date="2026-12-12T17:14:00Z"
+     data-from="MARGOT" data-from-number="+151****0188"
+     data-from-handle="7K3M9QXA2F" data-to="NICHOLAS"
+     data-to-number="+141****0142" data-date="2026-12-12T17:14:00Z"
      data-ref="FX-000218">
      <p data-fallback>FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000218.</p>
      <h1>Dinner at ours</h1><p>Saturday, 7pm.</p>
@@ -76,11 +79,12 @@ Made by the agent, open to change.
 6. **Pages are counted.** The renderer counts a cover as one page and each
    attached fax as one: `P.01/02`, `02 INCL. COVER`. The original sheet keeps
    its own count.
-7. **The original sender's number, handle and QR code are left off.** The QR
-   code lets whoever holds the paper fax that person, and they did not choose
-   the new reader. Their name, date and reference stay.
+7. **The original sender's number and QR code stay.** The attached sheet is
+   the whole original. The number is the masked one the forwarder's phone
+   received. The QR code is drawn from the handle, so whoever holds the paper
+   can fax the original sender.
 8. **The original is not verified.** The server no longer has it, so a changed
-   app could alter the words or the name. The forwarder's line above it says
+   app could alter the words, the name, the number or the handle. The forwarder's line above it says
    who vouches for it.
 9. **The original sender is not told**, and cannot turn forwarding off. The
    compose sheet does not warn about it. The privacy policy gains a sentence.
@@ -115,13 +119,13 @@ the header lines on attached sheets.
 
 - **Server:** two articles survive with only the listed attributes; a fifth is
   unwrapped; an article over its limit is refused; a payload with one article
-  comes out as it does now.
+  comes out as it does now; a malformed number or handle is dropped.
 - **Renderer:** an attached sheet matches the original drawn alone, dot for
-  dot, apart from the missing number and QR code, at 384 and 576. The fallback
+  dot, with its number and QR code, at 384 and 576. The fallback
   paragraph is absent. The label ignores a name put in the payload.
 - **Apps:** SEND AGAIN posts a new ID and the stored HTML unchanged. FORWARD
-  numbers the cover's photos and the original's without a clash. No payload
-  holds the original sender's number or handle.
+  numbers the cover's photos and the original's without a clash. The payload
+  holds the original sender's masked number and handle as received.
 - **By hand:** a forward with a cover and a photo from iOS to Android and
   back, on paper at both widths, and one to an app build from before step 2.
 
