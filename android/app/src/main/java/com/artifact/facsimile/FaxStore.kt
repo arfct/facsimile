@@ -105,7 +105,11 @@ class FaxStore(val root: File) {
         writeAtomic(sourceFile(id), record.toString().toByteArray())
     }
 
-    fun hasSource(id: String): Boolean = sourceFile(id).exists()
+    /** Whether [source] would give what the fax was drawn from, every photo with it. */
+    fun hasSource(id: String): Boolean = runCatching {
+        val types = JSONObject(sourceFile(id).readText()).optJSONArray("photoTypes")
+        (0 until (types?.length() ?: 0)).all { photoFile(id, it).exists() }
+    }.getOrDefault(false)
 
     /** What the fax was drawn from, if it was kept: faxes saved before sources were kept have none. */
     fun source(id: String): FaxSource? = runCatching {
@@ -210,7 +214,10 @@ class FaxStore(val root: File) {
  */
 class FaxSource(val transmission: JSONObject, val photos: List<Photo>) {
     /** A photo's bytes and MIME type. */
-    class Photo(val data: ByteArray, val type: String)
+    class Photo(val data: ByteArray, val type: String) {
+        /** The type alone, as an upload names it; one that is no image's is taken for a JPEG's, as the renderer takes it. */
+        val mime: String get() = FaxRenderer.mime(type)
+    }
 
     /** The photos as the renderer takes them. */
     val dataUrls: List<String> get() = photos.map { FaxRenderer.dataUrl(it.data, it.type) }

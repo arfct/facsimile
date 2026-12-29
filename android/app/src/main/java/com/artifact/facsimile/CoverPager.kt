@@ -109,24 +109,41 @@ data class CoverInput(
     val fromNumber: String?,
     val fromHandle: String?,
     val checks: Set<String> = emptySet(),
+    /** The fax this one is a cover over; it is drawn under every form, and counted. */
+    val attached: AttachedFax? = null,
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
-    fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
+    fun transmission(form: FaxForm, date: Instant): JSONObject = transmission(html(form), 0, date)
+
+    /** What `render()` takes for [form]: its transmission and the photos, which are the attached fax's. */
+    fun drawing(form: FaxForm, date: Instant, self: Boolean = false): Pair<JSONObject, List<String>> {
+        if (attached == null) return transmission(form, date) to emptyList()
+        val out = attached.preview(html(form))
+        return transmission(out.html, out.photos.size, date, self) to out.photos.map { FaxRenderer.dataUrl(it.data, it.type) }
+    }
+
+    /**
+     * The same for a payload of its own, [html] with [photos] photos: an attached fax
+     * ([AttachedFax]). [self] draws the content alone, as a self send prints.
+     */
+    fun transmission(html: String, photos: Int, date: Instant, self: Boolean = false): JSONObject = JSONObject().apply {
         put("id", "preview")
         put("ref", "")
         put("from", party(fromName, fromNumber, fromHandle))
         put("to", party(toName, toNumber, null))
         put("date", date.toString())
-        put("html", html(form))
-        put("photos", 0)
+        put("html", html)
+        put("photos", photos)
+        if (self) put("self", true)
     }
 
     /**
      * The payload a form is drawn from: the form and its ticked boxes, a
-     * blank RE line where the form prints one, and no message.
+     * blank RE line where the form prints one, and no message. Over an
+     * attached fax NONE has a blank one, as an empty cover is not drawn.
      */
     fun html(form: FaxForm): String =
-        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, null, emptyList(), checks)
+        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, if (form == FaxForm.NONE && attached != null) BLANK_RE else null, emptyList(), checks)
 
     private fun party(name: String?, number: String?, handle: String?) = JSONObject().apply {
         name?.let { put("name", it) }
@@ -141,7 +158,7 @@ data class CoverInput(
          */
         const val BLANK_RE = "\u200B"
 
-        fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet()) = CoverInput(
+        fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet(), attached: AttachedFax? = null) = CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
@@ -149,12 +166,28 @@ data class CoverInput(
             fromNumber = config?.fromNumber?.let { SentStatus.mask(it) },
             fromHandle = config?.fromHandle,
             checks = checks,
+            attached = attached,
         )
     }
 }
 
-/** A form drawn empty, 1-bit, one pixel per dot, and where its fields are. */
-class DrawnSheet(val image: ImageBitmap, val fields: SheetFields)
+/**
+ * A form drawn empty, 1-bit, one pixel per dot, and where its fields are. Under
+ * a cover the attached fax follows in the same picture, past the fields' height.
+ */
+class DrawnSheet(val image: ImageBitmap, val fields: SheetFields) {
+    companion object {
+        /** Draws [form] from [input], [dots] wide, with the bundled renderer. Null when the picture does not decode. */
+        suspend fun draw(context: Context, form: FaxForm, input: CoverInput, date: Instant, dots: Int, self: Boolean = false): DrawnSheet? {
+            val (transmission, photos) = withContext(Dispatchers.Default) { input.drawing(form, date, self) }
+            val result = FaxRenderer.render(context, transmission, photos, dots, probe = SheetFields.PROBE)
+            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) } ?: return null
+            // A sheet whose fields did not come back is shown whole, with the content under it.
+            val fields = SheetFields.decode(result.probe) ?: SheetFields(bitmap.width.toDouble(), bitmap.height.toDouble())
+            return DrawnSheet(bitmap.asImageBitmap(), fields)
+        }
+    }
+}
 
 /**
  * The drawn forms of one FAX sheet, [dots] wide: the default printer's width
@@ -207,14 +240,11 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     private suspend fun draw(form: FaxForm, input: CoverInput) {
         try {
-            val result = FaxRenderer.render(context, input.transmission(form, date), emptyList(), dots, probe = SheetFields.PROBE)
+            val drawn = DrawnSheet.draw(context, form, input, date, dots)
             drawnFrom[form] = input
             failed.remove(form)
             if (form !in wanted) return
-            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) } ?: return
-            // A sheet whose fields did not come back is shown whole, with the content under it.
-            val fields = SheetFields.decode(result.probe) ?: SheetFields(bitmap.width.toDouble(), bitmap.height.toDouble())
-            sheets[form] = DrawnSheet(bitmap.asImageBitmap(), fields)
+            sheets[form] = drawn ?: return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -377,13 +407,26 @@ fun FormIndicator(form: FaxForm, forms: List<FaxForm>, onPage: (Int) -> Unit, mo
 
 /**
  * The sheet of a self send: no form, the content alone inside the sheet's
- * padding, [dots] wide, edited in place like a form's page.
+ * padding, [dots] wide, edited in place like a form's page. As a cover, the
+ * fax attached in [input] is drawn under it.
  */
 @Composable
-fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
+fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier, input: CoverInput? = null) {
+    val context = LocalContext.current
+    val date = remember { Instant.now() }
+    val drawn by produceState<DrawnSheet?>(null, input, dots) {
+        if (input?.attached == null) return@produceState
+        try {
+            value = DrawnSheet.draw(context.applicationContext, FaxForm.NONE, input, date, dots, self = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.SHARE, "Preview of the attached fax failed: ${e.message}")
+        }
+    }
     val fields = remember(dots) { SheetFields.bare(dots) }
     Box(modifier.fillMaxWidth().semantics { contentDescription = "SHEET" }) {
-        SheetPage(null, fields, headed = true, edit = edit, active = true)
+        SheetPage(drawn?.image, drawn?.fields ?: fields, headed = true, edit = edit, active = true)
     }
 }
 
@@ -395,6 +438,7 @@ fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
  * sheet with no form ([headed]), as the heading over the message. A form's
  * check boxes are ticked by a tap, and a tap where the recipient prints
  * opens TO. With no [image] the sheet is blank paper around the content.
+ * Rows of [image] past the form's are the fax attached to it, which is locked.
  */
 @Composable
 private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean, edit: SheetEdit, active: Boolean, note: String? = null) {
@@ -455,6 +499,10 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                 Box(Modifier.fillMaxWidth().heightPx(rowsPx(resume, fields.height))) {
                     if (image != null) SheetSlice(image, resume, fields.height, Modifier.fillMaxSize())
                     SheetOverlays(fields, SheetFields.Part.BOTTOM, headed, edit, s)
+                }
+                if (image != null && image.height > fields.height.roundToInt()) {
+                    val end = image.height.toDouble()
+                    SheetSlice(image, fields.height, end, Modifier.fillMaxWidth().heightPx(rowsPx(fields.height, end)).semantics { contentDescription = "ATTACHED FAX" })
                 }
             }
         }

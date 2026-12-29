@@ -165,6 +165,8 @@ fun RollScreen(
     onCompose: () -> Unit,
     onReply: (Party) -> Unit = {},
     onAddSender: (Party) -> Unit = {},
+    onSendAgain: (SentFax) -> Unit = {},
+    onForward: (SavedFax) -> Unit = {},
 ) {
     val faxes by machine.faxes.collectAsState()
     val printing by machine.printing.collectAsState()
@@ -181,6 +183,9 @@ fun RollScreen(
     var mode by rememberSaveable { mutableStateOf(Roll.startMode) }
     LaunchedEffect(mode) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
+    // A fax sent from here, as SEND AGAIN does, is drawn without leaving SENT.
+    val undrawn = sent.filter { !it.isRendered }.map { it.id }
+    LaunchedEffect(mode, undrawn) { if (mode == Roll.Mode.SENT && undrawn.isNotEmpty()) machine.drawSent() }
     // A fax coming in is shown coming in.
     LaunchedEffect(printing?.id) { if (printing != null) mode = Roll.Mode.RECEIVED }
 
@@ -278,6 +283,8 @@ fun RollScreen(
                             status = PrintOnce.line(job, hours24 = hours24),
                             printing = job?.state == PrintJob.State.PRINTING,
                             print = if (fax.isRendered) PrintMenu(printer, printers.any { it.enabled }, { printer.printLater(fax) }, { printer.printTo(fax, it) }) else null,
+                            canSendAgain = { machine.sentStore.hasSource(fax) },
+                            onSendAgain = { onSendAgain(fax) },
                             onDelete = { machine.delete(fax) },
                             modifier = Modifier.pieceTop("sent-${fax.id}", tops),
                         )
@@ -299,6 +306,8 @@ fun RollScreen(
                         onDelete = if (jobs[fax.id]?.state == PrintJob.State.PRINTING) null else ({ machine.delete(fax) }),
                         onReply = onReply,
                         onAddSender = onAddSender,
+                        canForward = { jobs[fax.id]?.state != PrintJob.State.PRINTING && machine.store.hasSource(fax.id) },
+                        onForward = { onForward(fax) },
                         modifier = Modifier.pieceTop("fax-${fax.id}", tops),
                     )
                 }
@@ -410,6 +419,9 @@ private fun FaxPiece(
     onDelete: (() -> Unit)?,
     onReply: (Party) -> Unit,
     onAddSender: (Party) -> Unit,
+    /** Whether what it was drawn from is kept and it is not printing; asked each time the menu opens. */
+    canForward: () -> Boolean,
+    onForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -417,7 +429,8 @@ private fun FaxPiece(
     val imageBitmap = remember(image) { image?.asImageBitmap() }
     val rows = fax.rows()
     // One long-press menu per fax: REPLY and ADD SENDER when the sender has a
-    // handle, PRINT when a printer is attached, DELETE last. No `...` button.
+    // handle, FORWARD while its source is kept, PRINT when a printer is attached,
+    // DELETE last. No `...` button.
     val sender = fax.from?.takeIf { it.handle != null }
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
@@ -473,6 +486,9 @@ private fun FaxPiece(
                     if (sender != null) {
                         MenuItem("REPLY", R.drawable.ic_menu_reply, { menu = false; onReply(sender) })
                         MenuItem("ADD SENDER", R.drawable.ic_menu_person_add, { menu = false; onAddSender(sender) })
+                    }
+                    if (remember { canForward() }) {
+                        MenuItem("FORWARD", R.drawable.ic_menu_forward, { menu = false; onForward() }, Modifier.testTag("menu-forward"))
                     }
                 }
             }
@@ -531,8 +547,9 @@ private fun DeleteItem(onClick: () -> Unit) {
 
 /**
  * A fax this phone sent: the sheet as drawn, and under the paper who it went to and how far it
- * got. A long press offers PRINT (when a printer is attached and the sheet is drawn) and DELETE
- * (docs/plans/2026-12-21-print-and-delete.md).
+ * got. A long press offers SEND AGAIN (while what it was sent from is kept,
+ * docs/plans/2026-12-29-forward-and-resend.md), PRINT (when a printer is attached and the sheet is
+ * drawn) and DELETE (docs/plans/2026-12-21-print-and-delete.md).
  */
 @Composable
 private fun SentPiece(
@@ -544,6 +561,9 @@ private fun SentPiece(
     status: String?,
     printing: Boolean,
     print: PrintMenu?,
+    /** Whether its HTML and photos are still kept; asked each time the menu opens. */
+    canSendAgain: () -> Boolean,
+    onSendAgain: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -588,7 +608,11 @@ private fun SentPiece(
             }
         }
         Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
-            FaxMenu(menu, { menu = false }, print, onDelete)
+            FaxMenu(menu, { menu = false }, print, onDelete) {
+                if (remember { canSendAgain() }) {
+                    MenuItem("SEND AGAIN", R.drawable.ic_menu_send_again, { menu = false; onSendAgain() }, Modifier.testTag("menu-send-again"))
+                }
+            }
         }
         }
         // Under the paper, not on it: where its print job stands (decision 2), then who it went to and how far it got.

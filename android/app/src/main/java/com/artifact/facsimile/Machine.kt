@@ -582,14 +582,22 @@ class Machine private constructor(private val app: Context) {
         }
     }
 
-    private suspend fun renderSent() {
+    /** Draws a fax sent while SENT is showing. */
+    fun drawSent() {
+        scope.launch { renderSent() }
+    }
+
+    // One at a time: refreshSent and drawSent may both ask, and the second finds nothing left.
+    private val drawLock = Mutex()
+
+    private suspend fun renderSent() = drawLock.withLock {
         val dots = _config.value?.width ?: 384
         for (fax in _sent.value.filter { !it.isRendered }) {
             val html = withContext(Dispatchers.IO) { sentStore.html(fax) } ?: continue
             try {
                 val photos = withContext(Dispatchers.IO) {
                     (0 until fax.photos).mapNotNull { n ->
-                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), "image/jpeg") }
+                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), fax.photoType(n)) }
                     }
                 }
                 val result = FaxRenderer.render(app, SentStatus.transmission(fax, html), photos, dots)
