@@ -27,7 +27,7 @@ Made by the agent, open to change.
 
 1. **Two kinds, a few phases each, one copy for both platforms.** An activity
    is either a send or a print. Its attributes are the kind, the other party
-   (`TO <NAME>` or `FROM ~HANDLE`) and a key (the fax's ref, or its ID when it
+   (`TO <NAME>` or `FROM <NAME>`) and a key (the fax's ref, or its ID when it
    has none); its state is a phase, a status line and a step.
 
    | Kind | Phase | Label | Status | Step |
@@ -76,7 +76,7 @@ Made by the agent, open to change.
      `0012_live_activities.sql`) and sends a third push per iOS install with
      one: `apns-topic: com.artifact.facsimile.push-type.liveactivity`,
      priority 10, `aps.event: start`, `attributes-type: FaxActivityAttributes`,
-     the print kind, `FROM ~HANDLE`, the ref as key, phase waiting, a stale date
+     the print kind, `FROM <NAME>`, the ref as key, phase waiting, a stale date
      10 minutes on, and the same alert title and body as the alert push, with
      no sound (the alert push plays the fax line's sound).
    - The app, when the silent push or the printer's connect wakes it, finds the

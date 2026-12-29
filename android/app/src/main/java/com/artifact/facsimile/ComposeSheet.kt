@@ -521,7 +521,8 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, d
             if (current.dither.method != method) choose(current.dither.copy(method = method))
         }
     }
-    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SystemBars(lightTop = true)
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("PHOTO ${index + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

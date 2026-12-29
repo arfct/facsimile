@@ -87,13 +87,19 @@ export interface FaxPush {
   // The fax's reference, `FX-000025`. It rides in the alert as a custom `ref`
   // key so the app can remove the alert once the fax prints.
   ref: string;
-  // The sender's handle, as `FROM ~HANDLE` in the alert. Null reads `NEW FAX`.
+  // The name of the machine that sent it, as the fax's FROM line has it.
   from: string | null;
+}
+
+// `FROM <NAME>`, or nothing when there is no name.
+function party(push: FaxPush): string {
+  const name = push.from?.trim().toUpperCase();
+  return name ? `FROM ${name}` : "";
 }
 
 // The title and body of a fax's alert, and of its Live Activity's.
 function alertText(push: FaxPush): { title: string; body: string } {
-  return { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" };
+  return { title: "INCOMING FAX", body: party(push) || "NEW FAX" };
 }
 
 // The push-to-start payload for a print activity: the kind, the sender and
@@ -103,16 +109,15 @@ function alertText(push: FaxPush): { title: string; body: string } {
 // decision 4.
 export function liveActivityStart(push: FaxPush, now: number): Record<string, unknown> {
   const seconds = Math.floor(now / 1000);
-  const alert = alertText(push);
   return {
     aps: {
       timestamp: seconds,
       event: "start",
       "attributes-type": "FaxActivityAttributes",
-      attributes: { kind: "print", party: push.from ? `FROM ~${push.from}` : "", key: push.ref },
+      attributes: { kind: "print", party: party(push), key: push.ref },
       "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
       "stale-date": seconds + LIVE_ACTIVITY_STALE_S,
-      alert,
+      alert: alertText(push),
     },
   };
 }

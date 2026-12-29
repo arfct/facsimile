@@ -207,7 +207,7 @@ describe("push on send", () => {
     expect(alert.headers.get("apns-collapse-id")).toBe(faxId);
     expect(JSON.parse(alert.body)).toEqual({
       aps: {
-        alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` },
+        alert: { title: "INCOMING FAX", body: "FROM S" },
         sound: "fax_notify.wav",
         "thread-id": "faxes",
       },
@@ -403,10 +403,10 @@ describe("Live Activity push-to-start", () => {
         timestamp: body.aps.timestamp,
         event: "start",
         "attributes-type": "FaxActivityAttributes",
-        attributes: { kind: "print", party: `FROM ~${from.handle}`, key: faxRef },
+        attributes: { kind: "print", party: "FROM S", key: faxRef },
         "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
         "stale-date": body.aps["stale-date"],
-        alert: { title: "INCOMING FAX", body: `FROM ~${from.handle}` },
+        alert: { title: "INCOMING FAX", body: "FROM S" },
       },
     });
     // The other two go to the push token as before.

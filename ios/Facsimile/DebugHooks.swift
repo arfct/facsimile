@@ -304,7 +304,7 @@ enum DebugHooks {
                 job.state = w == "print" ? .printing : w == "printed" ? .printed : .failed
                 job.reason = w == "failed" ? "NO PAPER OR LID OPEN" : nil
                 job.tries = 1
-                la.start(.print, party: FaxActivity.from(handle: "7K3M9QXA2F", name: nil), key: "debug-\(w)",
+                la.start(.print, party: FaxActivity.from(name: "MARGOT", number: nil), key: "debug-\(w)",
                          state: FaxActivity.state(for: job))
             default: break
             }
@@ -506,7 +506,7 @@ enum DebugHooks {
 struct LiveActivityPreview: View {
     var body: some View {
         let to = FaxActivity.to("Margot")
-        let from = FaxActivity.from(handle: "7K3M9QXA2F", name: nil)
+        let from = FaxActivity.from(name: "MARGOT", number: nil)
         let cards: [(FaxActivityAttributes, FaxActivity.State, Bool)] = [
             (.init(kind: .send, party: to, key: "1"), FaxActivity.dialing(), false),
             (.init(kind: .send, party: to, key: "2"), FaxActivity.sent(ref: "FX-000025"), false),

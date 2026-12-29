@@ -83,7 +83,7 @@ class BackgroundPrintingTest {
 
     @Test fun theNotificationNamesTheNewestSenderOrCounts() {
         val margot = Party("Margot", "+15550100", "7K3M9QXA2F")
-        assertEquals("FROM ~7K3M9QXA2F", BackgroundPrinting.notificationBody(listOf(margot)))
+        assertEquals("FROM MARGOT", BackgroundPrinting.notificationBody(listOf(margot)))
         assertEquals("FROM MARGOT", BackgroundPrinting.notificationBody(listOf(Party("Margot", "+15550100"))))
         assertEquals("FROM +15550100", BackgroundPrinting.notificationBody(listOf(Party(null, "+15550100"))))
         assertEquals("1 FAX", BackgroundPrinting.notificationBody(listOf(null)))

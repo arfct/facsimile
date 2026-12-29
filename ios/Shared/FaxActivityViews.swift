@@ -69,8 +69,9 @@ struct FaxActivityLockScreen: View {
                     .font(.caption.monospaced().weight(.semibold))
                     .foregroundStyle(FaxActivityStyle.tint(state.phase))
             }
-            if !attributes.party.isEmpty {
-                Text(attributes.party)
+            let party = FaxActivity.party(attributes, state)
+            if !party.isEmpty {
+                Text(party)
                     .font(.caption.monospaced())
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)

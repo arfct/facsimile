@@ -30,8 +30,8 @@ class FaxProgressTest {
         assertEquals("PRINTING FAX", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.PRINTING))
         assertEquals("FAX PRINTED", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.PRINTED))
         assertEquals("TO MARGOT", FaxProgress.to("Margot"))
-        assertEquals("FROM ~7K3M9QXA2F", FaxProgress.from("7K3M9QXA2F", "Margot"))
-        assertEquals("FROM MARGOT", FaxProgress.from(null, "Margot"))
+        assertEquals("FROM MARGOT", FaxProgress.from("Margot", "+151****0142"))
+        assertEquals("FROM +151****0142", FaxProgress.from(" ", "+151****0142"))
         assertEquals("", FaxProgress.from("", null))
     }
 
