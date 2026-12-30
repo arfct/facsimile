@@ -125,16 +125,17 @@ object FaxProgressNotifications {
         FaxProgress.shownFor(state.phase)?.let { b.setTimeoutAfter(it) }
         if (Build.VERSION.SDK_INT >= 36) {
             // A Live Update: segments as the iOS steps, the short word as the status bar chip.
+            // The sheet is in one fax machine or the other, or on the bar between them.
+            val sheet = FaxProgress.sheet(state.phase)
             val style = Notification.ProgressStyle()
                 .setStyledByProgress(false)
                 .setProgressSegments((1..steps).map { n ->
                     Notification.ProgressStyle.Segment(1).setColor(if (n <= state.step) tint(state.phase) else Color.argb(64, 128, 128, 128))
                 })
                 .setProgress(state.step)
-                // A sheet of paper on its way from one fax machine to the other.
-                .setProgressStartIcon(Icon.createWithResource(context, R.drawable.ic_progress_fax_from))
-                .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.ic_progress_sheet))
-                .setProgressEndIcon(Icon.createWithResource(context, R.drawable.ic_progress_fax_to))
+                .setProgressStartIcon(icon(context, if (sheet == FaxProgress.Sheet.FROM) R.drawable.ic_progress_fax_from_paper else R.drawable.ic_progress_fax_from))
+                .setProgressEndIcon(icon(context, if (sheet == FaxProgress.Sheet.TO) R.drawable.ic_progress_fax_to_paper else R.drawable.ic_progress_fax_to))
+            if (sheet == FaxProgress.Sheet.BETWEEN) style.setProgressTrackerIcon(icon(context, R.drawable.ic_progress_sheet))
             b.setStyle(style)
                 .setContentText(text.replace("\n", ". "))
                 .setShortCriticalText(FaxProgress.short(state.phase))
@@ -145,6 +146,8 @@ object FaxProgressNotifications {
         }
         return b.build()
     }
+
+    private fun icon(context: Context, id: Int): Icon = Icon.createWithResource(context, id)
 
     private fun tint(phase: FaxProgress.Phase): Int = when (phase) {
         FaxProgress.Phase.FAILED -> Color.RED

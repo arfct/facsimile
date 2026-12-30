@@ -24,6 +24,16 @@ object FaxProgress {
 
     fun isFailure(phase: Phase): Boolean = phase == Phase.FAILED || phase == Phase.UNCONFIRMED
 
+    /** Where the sheet is drawn on the progress bar: in a fax machine at either end, or between them. */
+    enum class Sheet { FROM, BETWEEN, TO }
+
+    /** A fax that failed is still in the first machine; one not confirmed has not reached the second. */
+    fun sheet(phase: Phase): Sheet = when (phase) {
+        Phase.WAITING, Phase.FAILED -> Sheet.FROM
+        Phase.DIALING, Phase.PRINTING, Phase.UNCONFIRMED -> Sheet.BETWEEN
+        Phase.SENT, Phase.PRINTED -> Sheet.TO
+    }
+
     fun label(kind: Kind, phase: Phase): String = when (kind) {
         Kind.SEND -> when (phase) {
             Phase.SENT -> "FAX SENT"

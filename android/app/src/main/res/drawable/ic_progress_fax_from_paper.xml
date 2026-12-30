@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_progress_fax_from with the sheet in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/progress_machine"
+        android:fillType="evenOdd"
+        android:pathData="M2.5,7h1.5a1.5,1.5 0 0 1 1.5,1.5v12.0a1.5,1.5 0 0 1 -1.5,1.5h-1.5a1.5,1.5 0 0 1 -1.5,-1.5v-12.0a1.5,1.5 0 0 1 1.5,-1.5zM8.5,11h13.0a1.5,1.5 0 0 1 1.5,1.5v8.0a1.5,1.5 0 0 1 -1.5,1.5h-13.0a1.5,1.5 0 0 1 -1.5,-1.5v-8.0a1.5,1.5 0 0 1 1.5,-1.5zM10.75,13h8.5a1.25,1.25 0 0 1 1.25,1.25v0.0a1.25,1.25 0 0 1 -1.25,1.25h-8.5a1.25,1.25 0 0 1 -1.25,-1.25v-0.0a1.25,1.25 0 0 1 1.25,-1.25zM11,17.5h0a1,1 0 0 1 1,1v0a1,1 0 0 1 -1,1h-0a1,1 0 0 1 -1,-1v-0a1,1 0 0 1 1,-1zM15,17.5h0a1,1 0 0 1 1,1v0a1,1 0 0 1 -1,1h-0a1,1 0 0 1 -1,-1v-0a1,1 0 0 1 1,-1zM19,17.5h0a1,1 0 0 1 1,1v0a1,1 0 0 1 -1,1h-0a1,1 0 0 1 -1,-1v-0a1,1 0 0 1 1,-1z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,1.75h10v9.25h-10z"
+        android:strokeColor="#3A3A3C"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#3A3A3C"
+        android:pathData="M12,4.25h6v1.25h-6zM12,7h6v1.25h-6z" />
+</vector>
