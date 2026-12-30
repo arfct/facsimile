@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sheet on a fax's progress bar, its bottom edge cut in a zigzag. White with an outline, so it shows on a light or a dark shade. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5,2H19V20.5L16.67,18L14.33,20.5L12,18L9.67,20.5L7.33,18L5,20.5Z"
+        android:strokeColor="#3A3A3C"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#3A3A3C"
+        android:pathData="M8,6h8v1.5h-8zM8,9.5h8v1.5h-8zM8,13h5v1.5h-5z" />
+</vector>

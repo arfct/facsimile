@@ -2,4 +2,6 @@
 <resources>
     <color name="ground">#FFDBDBDB</color>
     <color name="housing">#FF121212</color>
+    <!-- The fax machines on the progress notification, drawn on the system's shade. -->
+    <color name="progress_machine">#3A3A3C</color>
 </resources>

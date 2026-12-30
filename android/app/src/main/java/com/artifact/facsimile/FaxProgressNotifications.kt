@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.os.Build
 
 /**
@@ -130,6 +131,10 @@ object FaxProgressNotifications {
                     Notification.ProgressStyle.Segment(1).setColor(if (n <= state.step) tint(state.phase) else Color.argb(64, 128, 128, 128))
                 })
                 .setProgress(state.step)
+                // A sheet of paper on its way from one fax machine to the other.
+                .setProgressStartIcon(Icon.createWithResource(context, R.drawable.ic_progress_fax_from))
+                .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.ic_progress_sheet))
+                .setProgressEndIcon(Icon.createWithResource(context, R.drawable.ic_progress_fax_to))
             b.setStyle(style)
                 .setContentText(text.replace("\n", ". "))
                 .setShortCriticalText(FaxProgress.short(state.phase))

@@ -116,6 +116,7 @@ Made by the agent, open to change.
    prints directly (`SelfPrint`) and shows only in the sheet. Same
    labels, statuses and steps as iOS. On Android 16 (API 36) it is a promoted
    ongoing notification with `Notification.ProgressStyle`, one segment per step,
+   a fax machine at each end and a sheet of paper at the step reached,
    and the step's short word as the status chip (`setShortCriticalText`); below
    36, a standard ongoing notification with a determinate progress bar.
    Success times out after 60 seconds, failure after 15 minutes, as iOS.
