@@ -16,6 +16,8 @@
   const CLASSES = new Set(ALLOW.classes);
   const NAME = new RegExp(ALLOW.namePattern);
   const PHOTO = new RegExp(ALLOW.photoPattern);
+  // The longest a drawing is, in sheet widths.
+  const MAX_LAYER = 20;
   const DITHER = new Set(ALLOW.dither);
   const ATTACHED = Object.entries(ALLOW.attached).map(([name, pattern]) => [name, new RegExp(pattern, "u")]);
 
@@ -114,7 +116,7 @@
           el.setAttribute("data-photo", m[1]);
           const dither = node.getAttribute("data-dither");
           if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
-          for (const flag of ["data-levels", "data-contrast"]) {
+          for (const flag of ["data-levels", "data-contrast", "data-layer"]) {
             if (node.hasAttribute(flag)) el.setAttribute(flag, "");
           }
         } else {
@@ -863,6 +865,35 @@
     }
   }
 
+  // The sender's drawing and stickers: a picture with a clear ground, as wide
+  // as the sheet and laid over it from its top left corner. 1-bit: a dot at
+  // least half covered is black or white, the rest is left as the sheet has it.
+  // Returns its height in dots.
+  async function drawLayer(el, url, dots) {
+    const img = await loadImage(url);
+    const full = Math.max(1, Math.round((img.naturalHeight * dots) / img.naturalWidth));
+    const h = Math.min(MAX_LAYER * dots, full);
+    const c = document.createElement("canvas");
+    c.width = dots;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, dots, full);
+    const px = ctx.getImageData(0, 0, dots, h);
+    const d = px.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      d[i] = d[i + 1] = d[i + 2] = lum < 128 ? 0 : 255;
+      d[i + 3] = d[i + 3] < 128 ? 0 : 255;
+    }
+    ctx.putImageData(px, 0, 0);
+    c.className = "layer";
+    c.style.width = `${dots}px`;
+    c.style.height = `${h}px`;
+    el.replaceWith(c);
+    return h;
+  }
+
   // ---------------------------------------------------------------- render
 
   // A self send (the transmission's `self`, set by the server) prints the
@@ -981,6 +1012,9 @@
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) {
       qr = drawQr(c, v.link ? c.getAttribute("data-qr-text") || v.link : null, dots);
     }
+    // Out of the message first, so its box is laid out as with no drawing.
+    const layers = Array.from(sheet.querySelectorAll("img[data-layer]"));
+    for (const img of layers) img.remove();
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
       // A photo is as wide as the sheet: one dot of the photo per dot of the
@@ -996,7 +1030,18 @@
     // The tag's frame fills its box, so it is drawn once the box is laid out.
     for (const c of sheet.querySelectorAll("canvas.tag-frame")) drawTag(c, dots);
 
-    const height = Math.ceil(sheet.getBoundingClientRect().height);
+    let height = Math.ceil(sheet.getBoundingClientRect().height);
+    // One drawing a sheet, over everything on it. One that runs past the end
+    // of the sheet makes it longer.
+    if (layers.length) {
+      sheet.append(layers[0]);
+      try {
+        const url = photos[Number(layers[0].getAttribute("data-photo"))];
+        height = Math.max(height, await drawLayer(layers[0], url, dots));
+      } catch {
+        layers[0].remove();
+      }
+    }
     sheet.style.height = `${height}px`;
     return { height, fits: fits.filter(Boolean), tti, qr };
   }
