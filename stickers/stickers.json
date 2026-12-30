@@ -1,3 +1,6 @@
 {
-  "stickers": []
+  "stickers": [
+    { "id": "smile", "name": "SMILE", "file": "smile.png", "width": 0.25 },
+    { "id": "star", "name": "STAR", "file": "star.png", "width": 0.25 }
+  ]
 }
