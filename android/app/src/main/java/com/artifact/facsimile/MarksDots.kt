@@ -31,20 +31,28 @@ object MarksDots {
         val w = right - left
         val h = bottom - top
         if (w <= 0 || h <= 0) return null
-        // A bit for each layer pixel of a dot.
+        // A bit for each layer pixel of a dot, and those of them that are white.
         val covered = ShortArray(w * h)
+        val white = ShortArray(w * h)
         for (s in strokes) {
             MarksLayer.cover(s, bottom * k) { x, y ->
                 val col = x / k - left
                 val row = y / k - top
                 if (col in 0 until w && row in 0 until h) {
                     val i = row * w + col
-                    covered[i] = (covered[i].toInt() or (1 shl (y % k * k + x % k))).toShort()
+                    val bit = 1 shl (y % k * k + x % k)
+                    covered[i] = (covered[i].toInt() or bit).toShort()
+                    white[i] = (if (s.nib.isWhite) white[i].toInt() or bit else white[i].toInt() and bit.inv()).toShort()
                 }
             }
         }
         return DotPicture(left, top, w, h, ByteArray(w * h) {
-            if (2 * Integer.bitCount(covered[it].toInt()) >= k * k) StickerArt.BLACK else StickerArt.CLEAR
+            val count = Integer.bitCount(covered[it].toInt())
+            when {
+                2 * count < k * k -> StickerArt.CLEAR
+                255 * Integer.bitCount(white[it].toInt()) < 128 * count -> StickerArt.BLACK
+                else -> StickerArt.WHITE
+            }
         })
     }
 

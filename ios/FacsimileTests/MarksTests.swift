@@ -60,7 +60,7 @@ struct MarksTests {
         marks.draw(line(0.5))
         marks.draw(line(0.9))
         #expect(marks.strokes.count == 2)
-        #expect(abs(marks.bottom - (0.9 + Marks.reach)) < 1e-9)
+        #expect(abs(marks.bottom - (0.9 + Marks.Nib.thin.reach)) < 1e-9)
         // Between the strokes: nothing, and nothing to undo.
         marks.erase(from: CGPoint(x: 0.5, y: 0.6), to: CGPoint(x: 0.5, y: 0.7))
         #expect(marks.strokes.count == 2)
@@ -150,7 +150,7 @@ struct MarksTests {
         let png = try #require(try MarksLayer.png(marks))
         let image = try pixels(png)
         #expect(image.width == 1152)
-        #expect(image.height == Int(((1.1 + Marks.reach) * 1152 / 6).rounded(.up)) * 6)
+        #expect(image.height == Int(((1.1 + Marks.Nib.thin.reach) * 1152 / 6).rounded(.up)) * 6)
         #expect(image.all == [black, clear])
         #expect(image.at(576, 691) == black)
         // The dot is as wide as the pen.
@@ -234,6 +234,61 @@ struct MarksTests {
                 #expect(Set(dots.pixels) == [0, 255])
             }
         }
+    }
+
+    @Test(arguments: [(Marks.Nib.thick, 2), (.whiteout, 4)], [2, 3])
+    func theWiderNibsAreTwoAndFourUnitsThick(nib: (Marks.Nib, Int), unit: Int) throws {
+        let gray: UInt8 = nib.0.isWhite ? 255 : 0
+        for i in 0..<24 {
+            let at = 0.5 + CGFloat(i) / 4 / 1152
+            for down in [false, true] {
+                let ends = [0.25, 0.75].map { down ? CGPoint(x: at, y: $0) : CGPoint(x: $0, y: at) }
+                let dots = try #require(MarksDots(strokes: [Marks.Stroke(points: ends, nib: nib.0)], across: 192 * unit))
+                let middle = down
+                    ? (0..<dots.width).map { (dots.height / 2 * dots.width + $0) * 2 }
+                    : (0..<dots.height).map { ($0 * dots.width + dots.width / 2) * 2 }
+                let inked = middle.filter { dots.pixels[$0 + 1] == 255 }
+                #expect(inked.count == nib.1 * unit, "\(at) \(down)")
+                #expect(inked.allSatisfy { dots.pixels[$0] == gray })
+            }
+        }
+    }
+
+    @Test func whiteoutCoversWhatIsBeforeItAndNotWhatIsAfter() throws {
+        var marks = Marks()
+        marks.draw(line(0.5))
+        marks.draw([CGPoint(x: 0.5, y: 0.4), CGPoint(x: 0.5, y: 0.6)], with: .whiteout)
+        marks.draw(line(0.55))
+        // White is ink in the picture sent, as clear would leave what is under
+        // it on the sheet.
+        let image = try pixels(try #require(try MarksLayer.png(marks)))
+        #expect(image.at(400, 576) == [0, 0, 0, 255])
+        #expect(image.at(576, 576) == [255, 255, 255, 255])
+        #expect(image.at(576, 634) == [0, 0, 0, 255])
+        for across in [384, 576] {
+            let dots = try #require(MarksDots(strokes: marks.strokes, across: across))
+            func at(_ x: CGFloat, _ y: CGFloat) -> [UInt8] {
+                let i = ((Int(y * CGFloat(across)) - dots.top) * dots.width + Int(x * CGFloat(across)) - dots.left) * 2
+                return [dots.pixels[i], dots.pixels[i + 1]]
+            }
+            #expect(at(0.35, 0.5) == [0, 255] && at(0.5, 0.5) == [255, 255] && at(0.5, 0.55) == [0, 255])
+        }
+        // The eraser takes it off, and what was under it is back.
+        marks.erase(from: CGPoint(x: 0.48, y: 0.42), to: CGPoint(x: 0.52, y: 0.42))
+        #expect(marks.strokes.map(\.nib) == [.thin, .thin])
+    }
+
+    @Test func drawsAgainWithThePenLastChosen() throws {
+        let c = Composer(content: SharedContent(), store: try store())
+        #expect(c.nib == .thin)
+        c.draw(with: .thick)
+        c.draw(with: .whiteout)
+        #expect(c.nib == .whiteout)
+        c.stopDrawing()
+        #expect(c.nib == .thick && c.pen == .thick)
+        c.draw(with: .eraser)
+        c.stopDrawing()
+        #expect(c.tool == .thick)
     }
 
     @Test func staysUnderTheLimits() throws {
@@ -340,7 +395,7 @@ struct MarksTests {
         // Kept with the cover, and not sent without it.
         c.draw(with: .eraser)
         c.removeCover()
-        #expect(!c.isDrawing && c.tool == .pen)
+        #expect(!c.isDrawing && c.tool == .thin)
         #expect(!(try c.outgoing().html.contains("data-layer")))
         c.addCover()
         #expect(!c.marks.isEmpty)
@@ -361,7 +416,7 @@ struct MarksTests {
     @Test func putsAStickerOnTheMiddleShowing() throws {
         let c = Composer(content: SharedContent(), store: try store(), stickers: [check])
         c.middles[c.form] = CGPoint(x: 0.5, y: 1.3)
-        c.draw(with: .pen)
+        c.draw(with: .thin)
         c.put(check)
         let id = try #require(c.selected)
         #expect(c.marks[id]?.center == CGPoint(x: 0.5, y: 1.3))
@@ -386,7 +441,7 @@ struct MarksTests {
             #expect(dot(0.4, 0.7) == 0 && dot(0.6, 0.7) == 255)
             // The sheet ends under the line.
             // The layer ends on a multiple of 6 pixels, 3 dots at 576.
-            #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.reach) * CGFloat(dots)).rounded(.up))))
+            #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.Nib.thin.reach) * CGFloat(dots)).rounded(.up))))
         }
     }
 

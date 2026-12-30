@@ -422,14 +422,18 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
         HorizontalDivider()
         // The bar under the sheet: what goes on it, then the forms. It takes a second line where one is too narrow.
         FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun tool(item: BarItem, tool: MarksBoard.Tool) = BarButton(item.label, selected = board.tool == tool) { board.choose(tool) }
             for (item in BarItem.shown(board.drawing, stickers.isNotEmpty(), composer.canUndo)) when (item) {
                 BarItem.PHOTOS -> BarButton(if (photos.isEmpty()) item.label else "ADD MORE PHOTOS", enabled = edit.enabled && photos.size < composer.photoLimit) {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { board.draw(true) }
                 BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { choosingSticker = true }
-                BarItem.PEN -> BarButton(item.label, selected = board.tool == MarksBoard.Tool.PEN) { board.tool = MarksBoard.Tool.PEN }
-                BarItem.ERASER -> BarButton(item.label, selected = board.tool == MarksBoard.Tool.ERASER) { board.tool = MarksBoard.Tool.ERASER }
+                BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
+                BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
+                BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
+                BarItem.ERASER -> tool(item, MarksBoard.Tool.ERASER)
                 BarItem.UNDO -> BarButton(item.label, enabled = edit.enabled && composer.canUndo) { board.undo() }
                 BarItem.DONE -> BarButton(item.label) { board.draw(false) }
             }

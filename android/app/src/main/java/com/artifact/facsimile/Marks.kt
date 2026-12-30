@@ -7,6 +7,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -16,20 +17,56 @@ import kotlin.math.sin
  * What is drawn and stuck on a fax (docs/plans/2026-12-30-draw-and-stickers.md). Everything is in
  * sheet widths from the sheet's top left corner, so a mark stays where it is when the form, the
  * paper's size or SD and HD change. Pure Kotlin, so it is tested on the JVM.
+ *
+ * A nib is what draws a stroke: a pen, or whiteout.
  */
-object Pen {
-    /** The pen's line, one unit of the 192-unit sheet: 2 dots at SD and 3 at HD. */
-    const val WIDTH = 1f / 192
+enum class Nib(
+    /** Units of the 192-unit sheet, each 2 dots at SD and 3 at HD. */
+    val units: Int,
+    /** Covers what is under it, the form and the text too, and prints as bare paper. */
+    val isWhite: Boolean = false,
+    /** How far each row of dots of 576 goes either side of the middle, in [MarksLayer] pixels. */
+    rows: IntArray,
+) {
+    THIN(1, rows = intArrayOf(1, 2, 3, 3, 2, 1)),
+    THICK(2, rows = dotRows(2, 3, 3, 3, 3, 2)),
+    WHITEOUT(4, isWhite = true, rows = dotRows(2, 4, 5, 5, 6, 6, 6, 6, 5, 5, 4, 2));
 
-    /** How far from the line there can be ink: half the pen, and a layer pixel for the pen's middle being put on a dot's. */
-    const val REACH = WIDTH / 2 + 1f / 1152
+    /** A [MarksLayer] row each. */
+    internal val rows: IntArray = rows
 
-    /** How far from the eraser's middle a line is still touched. */
-    const val ERASER = 5f / 384
+    /** A tap: the thinnest is square, one whole unit. */
+    internal val tap: IntArray = if (units == 1) IntArray(6) { 3 } else rows
+
+    /** In sheet widths. */
+    val width: Float get() = units / 192f
+
+    /** How far from a line there can be ink: half the nib, and a layer pixel for its middle being put on the dots. */
+    val reach: Float get() = width / 2 + 1.1f / 1152
+
+    /** The same for a tap, which is put on the units of the sheet. */
+    val tapReach: Float get() = width / 2 + 3.1f / 1152
+
+    /**
+     * Where the nib's middle goes for a place in layer pixels, so that its sides are on the sides of
+     * dots of 576, and a tap's on those of the units of the 192-unit sheet, whole dots at SD and HD.
+     */
+    internal fun snap(at: Float, tap: Boolean = false): Int {
+        val grid = if (tap) 6 else 2
+        // Off by a little: a level line where two places meet would go to both.
+        val to = (at + 0.01f) / grid
+        return if (units % 2 == 1) floor(to).toInt() * grid + grid / 2 else floor(to + 0.5f).toInt() * grid
+    }
 }
 
-/** One stroke of the pen: [points] are x, y, x, y in sheet widths. One point is a dot. */
-class Stroke(val points: FloatArray) {
+/** Rows of whole dots of 576, each two pixels of the layer. */
+private fun dotRows(vararg half: Int) = IntArray(half.size * 2) { half[it / 2] * 2 }
+
+/** How far from the eraser's middle a line is still touched. */
+internal const val ERASER_REACH = 5f / 384
+
+/** One stroke of the pen or of whiteout: [points] are x, y, x, y in sheet widths. One point is a dot. */
+class Stroke(val points: FloatArray, val nib: Nib = Nib.THIN) {
     init {
         require(points.size >= 2 && points.size % 2 == 0) { "points are pairs" }
     }
@@ -74,8 +111,8 @@ class Stroke(val points: FloatArray) {
         to(x(count - 1), y(count - 1))
     }
 
-    /** How far from its points there can be ink. A tap is the whole unit it is in. */
-    private val reach: Float get() = if (count == 1) Pen.WIDTH else Pen.REACH
+    /** How far from its points there can be ink. */
+    private val reach: Float get() = if (count == 1) nib.tapReach else nib.reach
 
     val left: Float by lazy { edge(0) { a, b -> min(a, b) } - reach }
     val right: Float by lazy { edge(0) { a, b -> max(a, b) } + reach }
@@ -92,7 +129,7 @@ class Stroke(val points: FloatArray) {
     val isOnPaper: Boolean get() = right > 0 && left < 1 && bottom > 0 && top < Marks.MAX_LENGTH
 
     /** Whether the eraser, moved from one point to the other, touches it. */
-    fun touches(ax: Float, ay: Float, bx: Float, by: Float, reach: Float = Pen.ERASER + Pen.WIDTH / 2): Boolean {
+    fun touches(ax: Float, ay: Float, bx: Float, by: Float, reach: Float = ERASER_REACH + nib.width / 2): Boolean {
         if (max(ax, bx) + reach < left || min(ax, bx) - reach > right || max(ay, by) + reach < top || min(ay, by) - reach > bottom) return false
         if (line.size == 2) return Geometry.distance(line[0], line[1], ax, ay, bx, by) <= reach
         for (i in 0 until line.size / 2 - 1) {
@@ -214,7 +251,7 @@ data class PlacedSticker(val key: Int, val sticker: Sticker, val x: Float, val y
     }
 }
 
-/** The strokes, oldest first, and the stickers over them, the last one touched on top. */
+/** The strokes, oldest first, each over those before it, and the stickers over them, the last one touched on top. */
 data class Marks(val strokes: List<Stroke> = emptyList(), val stickers: List<PlacedSticker> = emptyList()) {
     val isEmpty: Boolean get() = strokes.isEmpty() && stickers.isEmpty()
 
@@ -252,7 +289,11 @@ data class Marks(val strokes: List<Stroke> = emptyList(), val stickers: List<Pla
  * it is one step to UNDO, however many strokes the eraser took.
  */
 class MarksBoard {
-    enum class Tool { PEN, ERASER }
+    enum class Tool(/** Null for the eraser. */ val nib: Nib?) {
+        THIN(Nib.THIN), THICK(Nib.THICK), WHITEOUT(Nib.WHITEOUT), ERASER(null);
+
+        val isPen: Boolean get() = nib?.isWhite == false
+    }
 
     var marks by mutableStateOf(Marks())
         private set
@@ -268,12 +309,18 @@ class MarksBoard {
     /** DRAW is on: a finger draws, and [tool] is what a finger and a stylus do. */
     var drawing by mutableStateOf(false)
         private set
-    var tool by mutableStateOf(Tool.PEN)
+    var tool by mutableStateOf(Tool.THIN)
+        private set
+
+    /** The pen last chosen, which DRAW opens on and a stylus draws with. */
+    private var lastPen = Tool.THIN
 
     private var past by mutableStateOf(emptyList<Marks>())
     private var before: Marks? = null
     private var pen = FloatArray(0)
     private var penSize = 0
+    /** Of the stroke being drawn: a tool chosen on the way is for the next. */
+    private var nib = Nib.THIN
     private var penBottom = 0f
     private var keys = 0
 
@@ -287,16 +334,22 @@ class MarksBoard {
 
     fun draw(on: Boolean) {
         drawing = on
-        tool = Tool.PEN
+        tool = lastPen
         selected = null
+    }
+
+    fun choose(tool: Tool) {
+        this.tool = tool
+        if (tool.isPen) lastPen = tool
     }
 
     fun begin() {
         before = marks
+        nib = (tool.nib ?: lastPen.nib)!!
     }
 
     fun commit() {
-        if (penSize > 0) marks = marks.drawing(Stroke(pen.copyOf(penSize)))
+        if (penSize > 0) marks = marks.drawing(Stroke(pen.copyOf(penSize), nib))
         endStroke()
         before?.let { if (it != marks) past = (past + it).takeLast(MAX_STEPS) }
         before = null
@@ -320,12 +373,12 @@ class MarksBoard {
         if (penSize + 2 > pen.size) pen = pen.copyOf(max(256, pen.size * 2))
         pen[penSize++] = x
         pen[penSize++] = y
-        if (x in 0f..1f) penBottom = max(penBottom, y + Pen.REACH)
+        if (x in 0f..1f) penBottom = max(penBottom, y + nib.reach)
     }
 
     /** Shows what the pen has drawn so far. */
     fun showPen() {
-        if (penSize > 0) live = Stroke(pen.copyOf(penSize))
+        if (penSize > 0) live = Stroke(pen.copyOf(penSize), nib)
     }
 
     fun erase(ax: Float, ay: Float, bx: Float, by: Float) {

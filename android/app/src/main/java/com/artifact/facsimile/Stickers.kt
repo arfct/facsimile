@@ -64,7 +64,7 @@ object Stickers {
 /** What the bar under the sheet has on its left, in order. */
 enum class BarItem(val label: String) {
     PHOTOS("ADD PHOTOS"), DRAW("DRAW"), STICKERS("STICKERS"),
-    PEN("PEN"), ERASER("ERASER"), UNDO("UNDO"), DONE("DONE");
+    THIN("THIN PEN"), THICK("THICK PEN"), WHITEOUT("WHITEOUT"), ERASER("ERASER"), UNDO("UNDO"), DONE("DONE");
 
     companion object {
         /**
@@ -72,7 +72,7 @@ enum class BarItem(val label: String) {
          * none, and UNDO once there is something to take back, as a stylus draws with DRAW off.
          */
         fun shown(drawing: Boolean, hasStickers: Boolean, canUndo: Boolean): List<BarItem> =
-            if (drawing) listOf(PEN, ERASER, UNDO, DONE)
+            if (drawing) listOf(THIN, THICK, WHITEOUT, ERASER, UNDO, DONE)
             else listOfNotNull(PHOTOS, DRAW, STICKERS.takeIf { hasStickers }, UNDO.takeIf { canUndo })
     }
 }
