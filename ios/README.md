@@ -32,26 +32,23 @@ extension.
   same on every page.
 - **Drawing.** `CoverPreviews` draws the page shown and one either side with
   `FaxRenderer` and the bundled renderer page, with a blank RE line and no
-  message, at the default machine's width (`Shared/PreviewDots.swift`): the
-  default printer's dots (576 for an NT-861, TM-m30III or 80 mm ESC/POS
-  printer, 512 for an M02S, 384 for one that speaks the cat dialect), or the
-  machine's own width (384) when the default is ON SCREEN or there is no
-  printer. The app writes the default printer to `default-printer.json` in the
-  app group at launch and whenever the list or the default changes, since the
-  share extension cannot read the app's settings; the sheet takes the width
-  when it opens. The roll, print jobs and what is sent do not follow it. The page then reports where its slots are
+  message, in SD (384 dots), or in HD (576) with HD PREVIEWS on
+  (`Shared/PreviewDots.swift`). The setting is on FAX NUMBER and is kept in the
+  app group, since the share extension cannot read the app's settings; the
+  sheet takes the width when it opens. The default printer does not change it,
+  and what is sent and printed does not follow it. The page then reports where its slots are
   (`SheetFields.script`): the message, the RE line, each check box, each place
   the recipient prints. The bitmap is cut at the message into what prints
   above it and what prints under it.
-- **Whole pixels.** Every dot bitmap in the app (the sheet's pages and
-  photos, the photo preview, the roll) is drawn with no smoothing at k by k device
-  pixels a dot, k a whole number, the most that fit, and starts on a whole
-  device pixel (`Shared/DotScale.swift`). The sheet's paper is the dots times
-  k, inside an 8-point margin either side and 768 points; on a 402-point 3x
-  iPhone that is 384 points for 576 dots (k 2) and for 384 dots (k 3). Where
-  not even one pixel a dot fits, the paper is fitted to the room instead. The
-  widget's medium and large sizes take whole pixels a dot too, as laid out by
-  WidgetKit.
+- **Scale.** Every dot bitmap in the app (the sheet's pages and photos, the
+  photo preview, the roll, the widget) fills the width it has and is smoothed
+  (`Shared/DotScale.swift`), so the paper is the same width in SD and HD. The
+  sheet's paper is the page less an 8-point margin either side, 768 points at
+  most: 386 points on a 402-point iPhone.
+- **HD on the roll.** With HD PREVIEWS on, a fax scrolled on screen is drawn
+  again at 576 dots by `PrintWidth`, as for a 576-dot printer, and replaces its
+  SD picture. A fax whose source was not kept stays in SD, and so does one
+  while it prints.
 - **Fields.** RE and the message are text fields set over the drawn form in
   the slot's own face, size and line height (the bundled Roboto Mono and
   Roboto Flex, registered by `SheetFont`). A tap on a check box ticks it and
@@ -74,8 +71,23 @@ extension.
   zoom (1 to 3), drag to move, the ratios in a row, RESET and DONE.
   `FacsimileUITests/PhotoCropUITests` drives it
   (`TEST_RUNNER_FACSIMILE_CROP_SHOTS=/dir` keeps its screenshots).
-- **Keyboard.** The bar under the pages (ADD PHOTOS, the form's name and
-  dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
+- **Drawing and stickers.** `docs/plans/2026-12-30-draw-and-stickers.md`. A
+  stylus draws on the sheet at once; DRAW lets a finger draw, and two scroll.
+  STICKERS puts on one of `../stickers/`, or of the private Magic Cap ones once
+  `../scripts/fetch-stickers.sh` has run (bundled as a folder; hidden when
+  `stickers.json` lists none). `Marks` holds the strokes and stickers in sheet
+  widths, `MarksSurfaceView` (`ShareUI/MarksView.swift`) reads the touches from
+  the page's scroll view, and `MarksLayer` draws them as the 1152-pixel PNG
+  that goes last in the article. `FacsimileUITests/DrawUITests` drives it with a
+  finger (`TEST_RUNNER_FACSIMILE_DRAW_SHOTS=/dir` keeps its screenshots;
+  `TEST_RUNNER_FACSIMILE_SEND_SERVER=http://localhost:8791` also sends one
+  through a local server). The Simulator has no Apple Pencil.
+- **Sending.** In the app the sheet is full screen. SEND closes it, the number
+  is heard dialling, and the fax comes out of the slot in SENT once it is
+  drawn. One that is not sent opens again as it was. MYSELF on this phone and
+  the share extension stay open and show their own result.
+- **Keyboard.** The bar under the pages (ADD PHOTOS, DRAW, STICKERS, the form's
+  name and dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
   field being typed in above it. SEND is in the navigation bar, which the
   keyboard does not cover.
 - **MYSELF.** A self send prints the content alone: one bare sheet, no pages,

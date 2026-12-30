@@ -67,18 +67,17 @@ final class Machine {
         self.store = store
         self.printer = printer
         self.config = store.loadConfig()
+        self.hdPreviews = store.hdPreviews
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
         self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes, sent: Set(sent.map(\.id)))
         self.outbox = store.loadReceipts().pruned()
         self.deletes = store.loadSentDeletes().pruned()
         printer.onReady = { [weak self] id in self?.printerReady(id) }
-        printer.onListChange = { [store] list, d in
+        printer.onListChange = { [store] list, _ in
             store.saveLocalPrinters(list.map(\.local))
-            store.saveDefaultPrinter(PrinterBook.defaultPrinter(list, d))
         }
         store.saveLocalPrinters(printer.printers.map(\.local))
-        store.saveDefaultPrinter(PrinterBook.defaultPrinter(printer.printers, printer.defaultMachine))
         printer.start()
     }
 
@@ -484,27 +483,51 @@ final class Machine {
         }
     }
 
+    /// The fax just sent, coming out of the slot in SENT; nil once it is out.
+    private(set) var arriving: String?
+
+    /// Shows the fax just sent, `ref`, once it is drawn: before any other
+    /// that waits to be.
+    func showSent(ref: String) async {
+        let list = store.listSent()
+        guard let new = list.last(where: { $0.ref == ref }) else { return }
+        arriving = new.id
+        sent = list
+        await drawSent(new)
+        // It could not be drawn: nothing to feed.
+        if sent.first(where: { $0.id == new.id })?.isRendered != true { arrived(new.id) }
+        refreshSent()
+    }
+
+    func arrived(_ id: String) {
+        if arriving == id { arriving = nil }
+    }
+
     private func renderSent() async {
-        for fax in sent where !fax.isRendered {
-            guard let html = store.sentHTML(fax) else { continue }
-            var photos: [String] = []
-            for n in 0..<fax.photos {
-                guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
-                photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
-            }
-            do {
-                let result = try await FaxRenderer.shared.render(
-                    transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
-                try result.png.write(to: store.sentImageURL(fax), options: .atomic)
-                var next = fax
-                next.width = result.bitmap.width
-                next.height = result.bitmap.height
-                try store.updateSent(next)
-                replaceSent(next)
-                Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
-            } catch {
-                Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
+        // The one arriving is drawn by `showSent`.
+        for fax in sent where !fax.isRendered && fax.id != arriving { await drawSent(fax) }
+    }
+
+    private func drawSent(_ fax: SentFax) async {
+        guard let html = store.sentHTML(fax) else { return }
+        var photos: [String] = []
+        for n in 0..<fax.photos {
+            guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
+            photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
+        }
+        do {
+            let result = try await FaxRenderer.shared.render(
+                transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
+            try result.png.write(to: store.sentImageURL(fax), options: .atomic)
+            // Its status may have come while it was drawn.
+            var next = sent.first { $0.id == fax.id } ?? fax
+            next.width = result.bitmap.width
+            next.height = result.bitmap.height
+            try store.updateSent(next)
+            replaceSent(next)
+            Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
+        } catch {
+            Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -917,6 +940,7 @@ final class Machine {
         faxes.removeAll { $0.id == fax.id }
         printQueue.removeAll { $0.id == fax.id }
         imageCache[fax.id] = nil
+        forgetHD(fax.id)
         onScreen.remove(fax.id)
         updateViewing()
         WidgetCenter.shared.reloadAllTimelines()
@@ -933,6 +957,7 @@ final class Machine {
         store.removeSent(fax)
         sent.removeAll { $0.id == fax.id }
         sentImageCache[fax.id] = nil
+        forgetHD("sent-\(fax.id)")
         changeDeletes { $0.deleting(fax) }
         Log.machine.info("Deleted sent \(fax.id, privacy: .public); server delete \(self.deletes.pending.contains { $0.id == fax.id } ? "queued" : "not needed", privacy: .public)")
         sendDeletes()
@@ -1152,5 +1177,48 @@ final class Machine {
         let image = UIImage(contentsOfFile: store.imageURL(for: fax).path)
         imageCache[fax.id] = image
         return image
+    }
+
+    // MARK: HD PREVIEWS
+
+    /// HD PREVIEWS: the roll and the FAX sheet at 576 dots, not 384 (`PreviewDots`).
+    private(set) var hdPreviews: Bool
+    /// The faxes on the roll drawn in HD, by ID; a sent fax's is `sent-` and its ID.
+    private(set) var hdImages: [String: UIImage] = [:]
+    /// Asked for once: being drawn, drawn, or with no HD drawing to be had.
+    @ObservationIgnored private var hdAsked: Set<String> = []
+
+    func setHDPreviews(_ on: Bool) {
+        store.saveHDPreviews(on)
+        hdPreviews = on
+        hdImages = [:]
+        hdAsked = []
+    }
+
+    /// Draws a fax on the roll in HD, as a 576-dot printer prints it, and
+    /// shows it once drawn. One whose source was not kept stays in SD.
+    func showHD(_ fax: SavedFax) {
+        showHD(fax.id) { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    func showHD(_ fax: SentFax) {
+        guard fax.isRendered else { return }
+        showHD("sent-\(fax.id)") { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    private func forgetHD(_ key: String) {
+        hdImages[key] = nil
+        hdAsked.remove(key)
+    }
+
+    private func showHD(_ key: String, rows: @escaping @MainActor () async -> PrintRows?) {
+        guard hdPreviews, hdAsked.insert(key).inserted else { return }
+        Task { [weak self] in
+            guard let rows = await rows(), rows.width == PreviewDots.hd,
+                  let image = Threshold.cgImage(rows.bitmap) else { return }
+            // Turned off, or deleted, while it was drawn.
+            guard let self, self.hdPreviews, self.hdAsked.contains(key) else { return }
+            self.hdImages[key] = UIImage(cgImage: image)
+        }
     }
 }

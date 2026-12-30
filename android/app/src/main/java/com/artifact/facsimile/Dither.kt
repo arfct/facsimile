@@ -23,8 +23,8 @@ import kotlin.math.sqrt
 object Dither {
     /**
      * The width the renderer gives a photo on a 384-dot machine: the whole
-     * sheet, edge to edge. The FAX sheet draws its photos at the default
-     * printer's width instead ([PreviewDots]); this is the width when none is given.
+     * sheet, edge to edge. The FAX sheet draws its photos at its own
+     * width ([PreviewDots]); this is the width when none is given.
      */
     const val PREVIEW_DOTS = 384
 

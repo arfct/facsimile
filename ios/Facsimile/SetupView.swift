@@ -78,6 +78,10 @@ struct SetupView: View {
                             Toggle("READ RECEIPTS", isOn: Binding(get: { machine.receiptsOn }, set: { machine.setReceipts($0) }))
                                 .accessibilityIdentifier("setup-receipts")
                         }
+                        Section {
+                            Toggle("HD PREVIEWS", isOn: Binding(get: { machine.hdPreviews }, set: { machine.setHDPreviews($0) }))
+                                .accessibilityIdentifier("setup-hd-previews")
+                        }
                     }
                 }
                 Section {

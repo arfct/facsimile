@@ -42,13 +42,19 @@ import java.time.ZoneId
 class Outgoing(val html: String, val photos: List<FaxSource.Photo>) {
     companion object {
         /**
-         * The sheet typed, with its photos already scaled to [jpegs]. Null when there is nothing on
-         * it, which over an attached fax is no cover: no form, no words and no photos.
+         * The sheet typed, with its photos already scaled to [jpegs] and its marks drawn as
+         * [layer], a PNG that goes last. Null when there is nothing on it, which over an attached
+         * fax is no cover: no form, no words, no photos and no marks.
          */
-        fun of(form: FaxForm, re: String?, message: String?, jpegs: List<ByteArray>, dithers: List<Dither.Choice>, checks: Set<String>): Outgoing? {
-            if (form == FaxForm.NONE && re.isNullOrBlank() && message.isNullOrBlank() && jpegs.isEmpty()) return null
-            val html = Payload.html(form, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
-            return Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") })
+        fun of(form: FaxForm, re: String?, message: String?, jpegs: List<ByteArray>, dithers: List<Dither.Choice>, checks: Set<String>, layer: ByteArray? = null): Outgoing? {
+            if (form == FaxForm.NONE && re.isNullOrBlank() && message.isNullOrBlank() && jpegs.isEmpty() && layer == null) return null
+            return sheet(form, re, message, jpegs, dithers, checks, layer)
+        }
+
+        /** The same with nothing on it too: a fax of its own may be blank. */
+        fun sheet(form: FaxForm, re: String?, message: String?, jpegs: List<ByteArray>, dithers: List<Dither.Choice>, checks: Set<String>, layer: ByteArray? = null): Outgoing {
+            val html = Payload.html(form, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks, layer != null)
+            return Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") } + listOfNotNull(layer?.let { FaxSource.Photo(it, "image/png") }))
         }
     }
 }
@@ -62,8 +68,11 @@ class Outgoing(val html: String, val photos: List<FaxSource.Photo>) {
 class AttachedFax(val kind: AttachedPayload.Kind, val source: FaxSource, val to: Recipient?) {
     class Failure(message: String) : Exception(message)
 
-    /** The photos a cover over it may have: what it leaves of the fax's 8, up to 4. */
-    val photosLeft: Int get() = (MAX_PHOTOS - source.photos.size).coerceIn(0, SharedContent.MAX_PHOTOS)
+    /** The photos a cover over it may have: what it leaves of the fax's 8, less one for the cover's marks if it is [marked], up to 4. */
+    fun photosLeft(marked: Boolean = false): Int = (MAX_PHOTOS - source.photos.size - if (marked) 1 else 0).coerceIn(0, SharedContent.MAX_PHOTOS)
+
+    /** Whether a cover with [photos] photos has a place left for its marks. */
+    fun takesMarks(photos: Int): Boolean = source.photos.size + photos < MAX_PHOTOS
 
     /**
      * What goes out under [cover], or under none. SEND AGAIN with no cover is the kept HTML and
@@ -140,13 +149,13 @@ fun AttachedSheet(attached: AttachedFax, input: CoverInput, self: Boolean, dots:
         val drawn = image
         when {
             drawn != null -> BoxWithConstraints(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                val fit = DotScale.fit(constraints.maxWidth, drawn.width)
+                val fit = DotFit(drawn.width, constraints.maxWidth)
                 Image(
                     drawn,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.dotFit(fit, fit.px(drawn.height)).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f)),
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier.fillMaxWidth().heightPx(fit.px(drawn.height)).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f)),
                 )
             }
             // It can still be sent: the receiving machine draws it.

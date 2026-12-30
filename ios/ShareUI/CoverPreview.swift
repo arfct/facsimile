@@ -170,13 +170,13 @@ final class CoverPreviews {
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
 
-    /// The dots across every page and photo: the default machine's width,
+    /// The dots across every page and photo: SD, or HD with HD PREVIEWS on,
     /// taken when the sheet opens (`PreviewDots`).
     let dots: Int
     /// How many pages either side of the one shown are drawn ahead.
     static let reach = 1
 
-    init(dots: Int = 384) {
+    init(dots: Int = PreviewDots.sd) {
         self.dots = dots
     }
 
@@ -342,6 +342,12 @@ struct CoverPager: View {
                                   failed: previews.failed.contains(form), pageWidth: geo.size.width,
                                   focus: focus, onTo: onTo, onOpenPhoto: onOpenPhoto, onCropPhoto: onCropPhoto)
                             .frame(width: geo.size.width, height: geo.size.height)
+                            // The scroll view runs under a safe area at the
+                            // side (iPhone Duo's cameras) and turns by its own
+                            // width: a page is as wide, its sheet beside it.
+                            .padding(.leading, geo.safeAreaInsets.leading)
+                            .padding(.trailing, geo.safeAreaInsets.trailing)
+                            .background(Color(.systemGroupedBackground))
                             .id(form)
                             .accessibilityElement(children: .contain)
                             .accessibilityLabel("FORM \(form.label)")
@@ -353,6 +359,7 @@ struct CoverPager: View {
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
             .scrollPosition($position)
+            .ignoresSafeArea(.container, edges: .horizontal)
         }
         .accessibilityIdentifier("FORMS")
         .onChange(of: position.viewID(type: FaxForm.self)) { _, id in
@@ -369,6 +376,9 @@ struct CoverPager: View {
             }
         }
         .onAppear { previews.show(composer.form, input: input) }
+        // A fax opened again is on the first page, whatever its form, unless
+        // it is told once more after the pages are laid out.
+        .task { position.scrollTo(id: composer.form) }
         #if DEBUG
         .task { await debugSwipe() }
         #endif

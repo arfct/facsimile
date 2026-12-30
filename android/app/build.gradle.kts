@@ -22,8 +22,8 @@ val keystoreProperties = rootProject.file("keystore/keystore.properties")
 
 /**
  * Copies files from elsewhere in the repository into a generated assets
- * folder at build time, so the renderer, the sounds and the fixtures have one
- * copy in git: server/public, ios/Facsimile/Sounds and ios/Facsimile/Fixtures.
+ * folder at build time, so the renderer, the stickers, the sounds and the fixtures have
+ * one copy in git: server/public, stickers, ios/Facsimile/Sounds and ios/Facsimile/Fixtures.
  */
 abstract class BundleFiles : DefaultTask() {
     @get:InputDirectory
@@ -80,6 +80,14 @@ val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
     into.set("public")
     patterns.set(listOf("**/*"))
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/renderer"))
+}
+
+// The sticker sheet's stickers (docs/plans/2026-12-30-draw-and-stickers.md).
+val bundleStickers = tasks.register<BundleFiles>("bundleStickers") {
+    source.set(repo.dir("stickers"))
+    into.set("stickers")
+    patterns.set(listOf("stickers.json", "*.png", "magiccap/stickers.json", "magiccap/*.png"))
+    outputDir.set(layout.buildDirectory.dir("generated/facsimile/stickers"))
 }
 
 val bundleSounds = tasks.register<BundleFiles>("bundleSounds") {
@@ -164,16 +172,19 @@ android {
 
 // The printer encoder tests read the expected bytes from tools/printer-fixtures,
 // the dither tests the expected dots from tools/dither-fixtures, and the forward
-// tests the payloads iOS and the server test too from docs/fixtures/forward.
+// tests the payloads iOS and the server test too from docs/fixtures/forward. The sticker
+// tests read the stickers bundled.
 tasks.withType<Test>().configureEach {
     inputs.dir(repo.dir("tools/printer-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(repo.dir("tools/dither-fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(repo.dir("docs/fixtures/forward")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(repo.dir("stickers")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleRenderer, BundleFiles::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleStickers, BundleFiles::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(bundleSounds, BundleFiles::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(bundleNotifySound, BundleFiles::outputDir)
         if (variant.buildType == "debug") {

@@ -34,12 +34,16 @@ and the hazard stripes do.
 The product's unit is 1/192 of the sheet's width, and a machine draws a form
 at the scale its head allows (Nicholas, 2026-12-12; [issue #3](https://github.com/arfct/facsimile/issues/3)).
 
-| Head | Scale | One unit |
-|---|---|---|
-| 384 dots | 2x | 2 dots |
-| 576 dots | 3x | 3 dots |
-| 512 dots | 2.67x | 2.67 dots |
-| 360 dots | 1.875x | 1.875 dots |
+| Head | Scale | One unit | Name |
+|---|---|---|---|
+| 192 dots | 1x | 1 dot | LD |
+| 384 dots | 2x | 2 dots | SD |
+| 576 dots | 3x | 3 dots | HD |
+| 512 dots | 2.67x | 2.67 dots | |
+| 360 dots | 1.875x | 1.875 dots | |
+
+The phone apps show sheets in SD, or in HD with HD PREVIEWS on, scaled to the
+width of the screen.
 
 **This document and the board are at 2x.** Every figure here is in dots on a
 384-dot head, and `tools/fit.py` works in the same dots. Halve a figure to get

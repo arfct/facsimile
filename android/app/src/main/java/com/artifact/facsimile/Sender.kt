@@ -38,9 +38,12 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
         checks: Set<String> = emptySet(),
     ): ApiClient.Sent {
         val jpegs = images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") }
-        val html = Payload.html(form, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() }, checks)
-        return post(to, names, Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") }), machines)
+        return send(Outgoing.sheet(form, re, message, jpegs, dithers, checks), to, names, machines)
     }
+
+    /** A sheet already built, as the FAX view sends one. */
+    suspend fun send(sheet: Outgoing, to: List<String>, names: List<String?> = emptyList(), machines: List<String>? = null): ApiClient.Sent =
+        post(to, names, sheet, machines)
 
     /**
      * FORWARD, and SEND AGAIN (docs/plans/2026-12-29-forward-and-resend.md): [attached] under
@@ -68,7 +71,7 @@ class Sender(private val config: MachineConfig?, private val keep: SentStore? = 
             id
         }
         val faxId = Machine.newId()
-        val sent = client.sendFax(faxId, numbers, out.html, photoIds, machines)
+        val sent = client.sendFax(faxId, numbers, out.html, photoIds, machines).copy(id = faxId)
         logInfo(Tag.SHARE, "Sent fax $faxId ref ${sent.ref} to ${numbers.size} numbers, ${sent.transmissions} transmissions")
         keep(faxId, sent, numbers, names, out)
         return sent

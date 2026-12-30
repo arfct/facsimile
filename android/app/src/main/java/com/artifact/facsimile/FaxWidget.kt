@@ -102,15 +102,15 @@ object WidgetPicture {
     const val INSET_DP = 14f
     const val HEAD_DP = 8f
 
-    fun fit(source: Bitmap?, boxW: Int, boxH: Int, density: Float, dots: Int = 384): WidgetFit =
+    fun fit(source: Bitmap?, boxW: Int, boxH: Int, density: Float): WidgetFit =
         WidgetFit.of(
-            boxW, boxH, source?.width ?: dots, source?.height, dots,
+            boxW, boxH, source?.width ?: PreviewDots.SD, source?.height,
             inset = (INSET_DP * density).roundToInt(),
             head = (HEAD_DP * density).roundToInt(),
         )
 
-    fun draw(source: Bitmap?, boxW: Int, boxH: Int, density: Float, dots: Int = 384): Bitmap {
-        val fit = fit(source, boxW, boxH, density, dots)
+    fun draw(source: Bitmap?, boxW: Int, boxH: Int, density: Float): Bitmap {
+        val fit = fit(source, boxW, boxH, density)
         val out = Bitmap.createBitmap(boxW, boxH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         if (fit.pieceWidth <= 0 || fit.pieceHeight <= 0) return out
@@ -125,8 +125,8 @@ object WidgetPicture {
         if (source != null && fit.sourceRows > 0) {
             canvas.clipPath(path)
             val paint = Paint().apply {
-                isFilterBitmap = fit.smooth
-                isAntiAlias = fit.smooth
+                isFilterBitmap = true
+                isAntiAlias = true
             }
             val head = (HEAD_DP * density).roundToInt()
             val rowsPx = (fit.sourceRows.toDouble() * fit.pieceWidth / source.width).roundToInt()

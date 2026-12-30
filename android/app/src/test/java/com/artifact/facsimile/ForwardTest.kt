@@ -128,7 +128,7 @@ class ForwardTest {
     }
 
     @Test fun aCoverHasThePhotosTheFaxLeaves() {
-        fun left(n: Int) = AttachedFax.forward(kept(photos = List(n) { photos[0] }), received)!!.photosLeft
+        fun left(n: Int) = AttachedFax.forward(kept(photos = List(n) { photos[0] }), received)!!.photosLeft()
         assertEquals(listOf(4, 4, 4, 3, 2, 1, 0), listOf(0, 1, 4, 5, 6, 7, 8).map(::left))
     }
 

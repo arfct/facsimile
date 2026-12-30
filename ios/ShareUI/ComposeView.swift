@@ -91,6 +91,20 @@ final class Composer {
     /// The check boxes ticked, by name. Each form prints those it has.
     var checks: Set<String> = []
     var state: State = .editing
+    /// What is drawn on the sheet and the stickers on it.
+    var marks = Marks()
+    /// The sticker tapped, with REMOVE on it.
+    var selected: Marks.Placed.ID?
+    /// DRAW is on: a finger draws as a stylus does.
+    private(set) var isDrawing = false
+    private(set) var tool: Tool = .pen
+    /// The stickers to choose from.
+    let stickers: [Sticker]
+    var showsStickers: Bool { !stickers.isEmpty }
+    /// The middle of what each page shows of its sheet, in sheet widths.
+    @ObservationIgnored var middles: [FaxForm: CGPoint] = [:]
+
+    enum Tool { case pen, eraser }
 
     let store: FaxStore
     let config: MachineConfig?
@@ -102,8 +116,9 @@ final class Composer {
     let activities: (any FaxActivityStarter)?
 
     init(content: SharedContent, attachment: FaxAttachment? = nil, recipient: Recipient? = nil, store: FaxStore = .shared,
-         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil) {
+         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil, stickers: [Sticker] = Sticker.all) {
         self.content = content
+        self.stickers = stickers
         self.attachment = attachment
         self.store = store
         self.phone = phone
@@ -111,7 +126,7 @@ final class Composer {
         self.config = store.loadConfig()
         // A forward's TO is chosen, never guessed.
         self.recipient = recipient ?? (attachment?.kind == .forward ? nil : store.recentRecipients().first)
-        self.previews = CoverPreviews(dots: store.previewDots())
+        self.previews = CoverPreviews(dots: store.previewDots)
         self.typed = content.message
         #if DEBUG
         // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
@@ -151,7 +166,11 @@ final class Composer {
     }
 
     /// REMOVE COVER: what was typed stays, for ADD COVER again.
-    func removeCover() { hasCover = false }
+    func removeCover() {
+        hasCover = false
+        stopDrawing()
+        selected = nil
+    }
 
     /// There is a form to type on: always, but for an attached fax with no cover.
     var hasSheet: Bool { attachment == nil || hasCover }
@@ -159,16 +178,58 @@ final class Composer {
     /// The form that goes: a self send has none.
     private var formSent: FaxForm { isSelf ? .none : form }
 
-    /// No form and nothing typed or attached: no cover prints.
+    /// No form and nothing typed, attached or drawn: no cover prints.
     var coverIsEmpty: Bool {
-        formSent == .none && content.photos.isEmpty && Payload.paragraphs(message).isEmpty
+        formSent == .none && content.photos.isEmpty && marks.isEmpty && Payload.paragraphs(message).isEmpty
             && re.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// How many photos the sheet takes: `SharedContent.maxPhotos`, or what
-    /// an attached fax leaves of the server's limit.
+    /// an attached fax and the marks, which go as one, leave of the server's
+    /// limit.
     var photoLimit: Int {
-        min(SharedContent.maxPhotos, max(0, SharedContent.maxFaxPhotos - (attachment?.photos.count ?? 0)))
+        let taken = (attachment?.photos.count ?? 0) + (marks.isEmpty ? 0 : 1)
+        return min(SharedContent.maxPhotos, max(0, SharedContent.maxFaxPhotos - taken))
+    }
+
+    /// The fax has a place for the marks' picture.
+    var takesMarks: Bool {
+        !marks.isEmpty || (attachment?.photos.count ?? 0) + content.photos.count < SharedContent.maxFaxPhotos
+    }
+
+    // MARK: Marks
+
+    /// DRAW, PEN and ERASER.
+    func draw(with tool: Tool) {
+        self.tool = tool
+        isDrawing = true
+        selected = nil
+    }
+
+    /// DONE. A stylus draws with the pen again.
+    func stopDrawing() {
+        isDrawing = false
+        tool = .pen
+    }
+
+    /// Not when it would bring marks back with no place left for them.
+    var canUndo: Bool { marks.canUndo && takesMarks }
+
+    func undo() {
+        guard canUndo else { return }
+        marks.undo()
+        if let selected, marks[selected] == nil { self.selected = nil }
+    }
+
+    /// Puts a sticker on the middle of what is showing, selected.
+    func put(_ sticker: Sticker) {
+        guard takesMarks else { return }
+        selected = marks.put(sticker, at: middles[formSent] ?? CGPoint(x: 0.5, y: 0.5))
+    }
+
+    func remove(sticker id: Marks.Placed.ID) {
+        marks.remove(id)
+        if selected == id { selected = nil }
     }
 
     /// How many more photos the picker may add.
@@ -177,9 +238,11 @@ final class Composer {
     /// The payload and its photos, as SEND posts them and PRINT draws them.
     func outgoing() throws -> FaxContent {
         if let attachment, !hasCover || coverIsEmpty { return try attachment.content() }
-        let photos = try Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
+        var photos = try Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
+        let layer = try MarksLayer.png(marks)
+        if let layer { photos.append(FaxSource.Photo(data: layer, type: "image/png")) }
         let html = Payload.html(form: formSent, re: re, message: message, photos: content.photos.map(\.style),
-                                checks: isSelf ? [] : checks)
+                                checks: isSelf ? [] : checks, layer: layer != nil)
         guard let attachment else { return FaxContent(html: html, photos: photos) }
         return try attachment.content(cover: AttachedPayload.Cover(html: html, photos: photos.count), coverPhotos: photos)
     }
@@ -370,10 +433,22 @@ protocol FaxActivityStarter: AnyObject {
 /// which the keyboard never covers.
 struct ComposeView: View {
     @Bindable var composer: Composer
+    /// SEND, in the app: closes this and sends `composer`. Nil in the share
+    /// extension, which has no roll to show and sends from here. PRINT on
+    /// this phone stays here either way.
+    var onSend: (() -> Void)?
     var onDone: () -> Void
+
+    init(composer: Composer, onSend: (() -> Void)? = nil, onDone: @escaping () -> Void) {
+        self.composer = composer
+        self.onSend = onSend
+        self.onDone = onDone
+    }
 
     @State private var picking = Self.opensPicker
     @State private var listingMyself = Self.opensMyself
+    @State private var pickingPhotos = false
+    @State private var pickingSticker = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
     /// The photo whose crop screen is open from the sheet's menu.
@@ -485,8 +560,14 @@ struct ComposeView: View {
                     } else {
                         Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
                             focus = nil
+                            composer.stopDrawing()
+                            composer.selected = nil
                             composer.re = composer.re.uppercased()
-                            Task { await composer.send() }
+                            if let onSend, composer.device?.isLocal != true {
+                                onSend()
+                            } else {
+                                Task { await composer.send() }
+                            }
                         }
                         .disabled(!composer.canSend)
                     }
@@ -623,39 +704,112 @@ struct ComposeView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    /// ADD PHOTOS, the form shown, and HIDE KEYBOARD.
+    /// The sheet's controls, or DRAW's while it is on: on one row where they
+    /// fit, and on more on a narrow phone or in large text.
     private var controls: some View {
-        HStack(spacing: 12) {
-            // The system picker runs outside the app, so it needs no
-            // photo library permission and sees only what is chosen.
-            PhotosPicker(
-                selection: $pickedPhotos,
-                maxSelectionCount: max(1, composer.photosLeft),
-                selectionBehavior: .ordered,
-                matching: .images
-            ) {
-                Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
-                    .font(.footnote.monospaced().weight(.semibold))
-            }
-            .disabled(composer.photosLeft == 0 || composer.state == .sending || composer.isFinished)
-            .onChange(of: pickedPhotos) { _, items in
-                guard !items.isEmpty else { return }
-                Task {
-                    await composer.add(items)
-                    pickedPhotos = []
+        Group {
+            if composer.isDrawing {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { tools; Spacer(minLength: 0); undo; done }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) { tools }
+                        HStack(spacing: 8) { undo; done }
+                    }
                 }
-            }
-            Spacer(minLength: 0)
-            if !composer.isSelf {
-                FormIndicator(composer: composer)
-            }
-            if focus != nil {
-                Button { focus = nil } label: {
-                    Image(systemName: "keyboard.chevron.compact.down")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { additions; Spacer(minLength: 0); page }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) { additions }
+                        HStack(spacing: 16) { Spacer(minLength: 0); page }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        additions
+                        HStack(spacing: 16) { Spacer(minLength: 0); page }
+                    }
                 }
-                .accessibilityLabel("HIDE KEYBOARD")
             }
         }
+        .font(.footnote.monospaced().weight(.semibold))
+        // Larger, it leaves no room for the sheet.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // The system picker runs outside the app, so it needs no
+        // photo library permission and sees only what is chosen.
+        .photosPicker(isPresented: $pickingPhotos, selection: $pickedPhotos, maxSelectionCount: max(1, composer.photosLeft),
+                      selectionBehavior: .ordered, matching: .images)
+        .onChange(of: pickedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                await composer.add(items)
+                pickedPhotos = []
+            }
+        }
+        .sheet(isPresented: $pickingSticker) {
+            StickerSheet(stickers: composer.stickers) {
+                composer.put($0)
+                pickingSticker = false
+            }
+        }
+    }
+
+    private var locked: Bool { composer.state == .sending || composer.isFinished }
+
+    /// ADD PHOTOS, DRAW and STICKERS.
+    @ViewBuilder private var additions: some View {
+        Button(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS") { pickingPhotos = true }
+            .disabled(composer.photosLeft == 0 || locked)
+        Button("DRAW") {
+            focus = nil
+            composer.draw(with: .pen)
+        }
+        .disabled(!composer.takesMarks || locked)
+        if composer.showsStickers {
+            Button("STICKERS") {
+                focus = nil
+                pickingSticker = true
+            }
+            .disabled(!composer.takesMarks || locked)
+        }
+    }
+
+    /// The form shown, and HIDE KEYBOARD.
+    @ViewBuilder private var page: some View {
+        if !composer.isSelf {
+            FormIndicator(composer: composer)
+        }
+        if focus != nil {
+            Button { focus = nil } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+            }
+            .font(.body)
+            .accessibilityLabel("HIDE KEYBOARD")
+        }
+    }
+
+    /// PEN and ERASER, the one in use filled.
+    @ViewBuilder private var tools: some View {
+        ForEach([Composer.Tool.pen, .eraser], id: \.self) { tool in
+            let on = composer.tool == tool
+            Button { composer.draw(with: tool) } label: {
+                Text(tool == .pen ? "PEN" : "ERASER")
+                    .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.tint))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+
+    private var undo: some View {
+        Button { composer.undo() } label: { Text("UNDO").padding(.horizontal, 8).padding(.vertical, 6) }
+            .disabled(!composer.canUndo)
+    }
+
+    private var done: some View {
+        Button { composer.stopDrawing() } label: { Text("DONE").padding(.horizontal, 8).padding(.vertical, 6) }
     }
 
     private var status: String? {
@@ -670,7 +824,7 @@ struct ComposeView: View {
     }
 }
 
-/// One photo full width, dithered at the dots it prints at, each dot sharp.
+/// One photo full width, dithered at the sheet's dots.
 /// It swipes between the methods, in `Dither.Method`'s order; the page shown
 /// is the photo's method, and the switches under it are its options.
 struct PhotoPreview: View {
@@ -776,16 +930,15 @@ struct PhotoPreview: View {
         Group {
             if let image = cache[key] {
                 GeometryReader { geo in
-                    // Each dot a whole number of device pixels, the most
-                    // that fit, centred on a whole pixel (`DotScale`).
+                    // As large as fits, centred on a whole pixel (`DotScale`).
                     let across = Int((image.size.width * image.scale).rounded())
                     let down = Int((image.size.height * image.scale).rounded())
-                    let fit = DotScale.fit(dots: across, rows: down, width: geo.size.width,
-                                           height: geo.size.height, displayScale: displayScale)
-                    let width = CGFloat(across) * fit.points, height = CGFloat(down) * fit.points
+                    let pt = DotScale.points(dots: across, rows: down, width: geo.size.width,
+                                             height: geo.size.height, displayScale: displayScale)
+                    let width = CGFloat(across) * pt, height = CGFloat(down) * pt
                     Image(uiImage: image)
                         .resizable()
-                        .interpolation(.none)
+                        .interpolation(.high)
                         .frame(width: width, height: height)
                         .padding(.leading, DotScale.inset(centring: width, in: geo.size.width, displayScale: displayScale))
                         .padding(.top, DotScale.inset(centring: height, in: geo.size.height, displayScale: displayScale))

@@ -94,30 +94,31 @@ struct SheetPage: View {
     /// The typed and attached content's height, in points.
     @State private var contentHeight: CGFloat = 0
     @State private var scroll = ScrollPosition(edge: .top)
+    /// The paper's height, and what is showing of the scrolled page, in points.
+    @State private var paperHeight: CGFloat = 0
+    @State private var showing = Showing()
     @Environment(\.displayScale) private var displayScale
+
+    private struct Showing: Equatable {
+        var top: CGFloat = 0
+        var bottom: CGFloat = 0
+    }
+
+    /// The space over the paper and under it.
+    private static let headroom: CGFloat = 16
 
     /// The least space either side of the paper, in points.
     static let margin: CGFloat = 8
 
-    /// The paper's width in a page `width` wide, for a sheet `dots` across:
-    /// each dot a whole number of device pixels, the most that fit inside a
-    /// margin either side and 768 points (`DotScale`). When not even one
-    /// pixel a dot fits, the dots are scaled to that room (at least 160
-    /// points) instead.
-    static func paperWidth(in width: CGFloat, dots: Int, displayScale: CGFloat) -> CGFloat {
-        let room = max(0, min(width - 2 * margin, 768))
-        let fit = DotScale.fit(dots: dots, width: room, displayScale: displayScale)
-        return fit.isWhole ? CGFloat(dots) * fit.points : max(160, room)
-    }
-
-    /// The dots across this page's sheet.
-    private var dots: Int {
-        if let width = sheet?.fields.width, width > 0 { return Int(width.rounded()) }
-        return previews.dots
+    /// The paper's width in a page `width` wide, whatever its dots: the room
+    /// inside a margin either side, from 160 to 768 points, in whole device
+    /// pixels.
+    static func paperWidth(in width: CGFloat, displayScale: CGFloat) -> CGFloat {
+        max(160, DotScale.whole(min(width - 2 * margin, 768), displayScale: displayScale))
     }
 
     private var paperWidth: CGFloat {
-        Self.paperWidth(in: pageWidth, dots: dots, displayScale: displayScale)
+        Self.paperWidth(in: pageWidth, displayScale: displayScale)
     }
 
     private var isCurrent: Bool { composer.isSelf || composer.form == form }
@@ -130,11 +131,14 @@ struct SheetPage: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(spacing: 0) {
-                if let sheet {
-                    paper(sheet)
-                } else {
-                    placeholder
+                MarkedPaper(composer: composer, width: paperWidth, enabled: isCurrent && editable) {
+                    if let sheet {
+                        paper(sheet)
+                    } else {
+                        placeholder
+                    }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperHeight = $0; keepMiddle() }
                 // The attached fax prints on under the cover, locked.
                 if composer.attachment != nil {
                     AttachedPaper(previews: previews, width: paperWidth)
@@ -142,12 +146,18 @@ struct SheetPage: View {
             }
             .compositingGroup()
             .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-            // Centred on a whole device pixel, so each dot falls on whole pixels.
+            // Centred on a whole device pixel.
             .padding(.leading, DotScale.inset(centring: paperWidth, in: pageWidth, displayScale: displayScale))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 16)
+            .padding(.vertical, Self.headroom)
         }
         .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Showing.self) { g in
+            Showing(top: g.contentOffset.y + g.contentInsets.top, bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
+        } action: { _, new in
+            showing = new
+            keepMiddle()
+        }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         // Only the page shown is read out and reached by its labels.
@@ -155,6 +165,13 @@ struct SheetPage: View {
         #if DEBUG
         .task { await debugScroll() }
         #endif
+    }
+
+    /// Where a sticker is put on: the middle of the paper showing.
+    private func keepMiddle() {
+        let top = min(max(0, showing.top - Self.headroom), paperHeight)
+        let bottom = max(top, min(showing.bottom - Self.headroom, paperHeight))
+        composer.middles[form] = CGPoint(x: 0.5, y: (top + bottom) / 2 / paperWidth)
     }
 
     #if DEBUG
@@ -212,7 +229,7 @@ struct SheetPage: View {
         if let image {
             let rows = image.size.height * image.scale
             let width = image.size.width * image.scale
-            Image(uiImage: image).resizable().interpolation(.none)
+            Image(uiImage: image).resizable().interpolation(.high)
                 .frame(width: paperWidth, height: width > 0 ? rows * paperWidth / width : height)
                 .accessibilityHidden(true)
         } else {
@@ -222,7 +239,7 @@ struct SheetPage: View {
 
     @ViewBuilder private func fill(_ sheet: CoverSheet) -> some View {
         if let fill = sheet.fill {
-            Image(uiImage: fill).resizable().interpolation(.none).accessibilityHidden(true)
+            Image(uiImage: fill).resizable().interpolation(.high).accessibilityHidden(true)
         } else {
             Color.white
         }
@@ -400,7 +417,7 @@ struct SheetPhoto: View {
         Button(action: onOpen) {
             Group {
                 if let dots {
-                    Image(uiImage: dots).resizable().interpolation(.none)
+                    Image(uiImage: dots).resizable().interpolation(.high)
                 } else {
                     Color(white: 0.92).overlay { ProgressView().tint(.black) }
                 }

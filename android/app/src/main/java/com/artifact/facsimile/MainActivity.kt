@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,9 +48,6 @@ class MainActivity : ComponentActivity() {
     private var adding by mutableStateOf<DeepLink?>(null)
     /** The code of the reader a pairing link asks to pair, normalized. */
     private var pairing by mutableStateOf<String?>(null)
-    private var composeTo by mutableStateOf<Recipient?>(null)
-    /** The fax the FAX sheet opens with, locked (FORWARD, SEND AGAIN). */
-    private var composeAttached by mutableStateOf<AttachedFax?>(null)
     private lateinit var machine: Machine
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +60,8 @@ class MainActivity : ComponentActivity() {
             handleLink(intent)
         }
         val registering = BuildConfig.DEBUG && intent?.getStringExtra("number") != null
+        // Turned with the FAX view open: it opens again as it was.
+        if (sheet == Sheet.NONE && machine.composing.value != null) sheet = Sheet.COMPOSE
         if (machine.needsSetup && sheet == Sheet.NONE && !DebugHooks.skipSetup && !registering) sheet = Sheet.SETUP
         if (!machine.needsSetup) {
             PollWorker.schedule(this)
@@ -93,20 +93,29 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                RollScreen(
-                    machine,
-                    onSetup = { sheet = Sheet.SETUP },
-                    onCompose = { compose(null) },
-                    onReply = { from ->
-                        val handle = from.handle ?: return@RollScreen
-                        compose(machine.people.value.firstOrNull { it.handle == handle }?.recipient ?: Recipient(from.name, "~$handle"))
-                    },
-                    onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
-                    onSendAgain = { sendAgain(it) },
-                    onForward = { forward(it) },
-                )
-                // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
                 val onRoll = sheet == Sheet.NONE
+                // Under a sheet the roll is covered, so TalkBack passes over it.
+                Box(if (onRoll) Modifier else Modifier.clearAndSetSemantics {}) {
+                    RollScreen(
+                        machine,
+                        onSetup = { sheet = Sheet.SETUP },
+                        onCompose = { compose(null) },
+                        onReply = { from ->
+                            val handle = from.handle ?: return@RollScreen
+                            compose(machine.people.value.firstOrNull { it.handle == handle }?.recipient ?: Recipient(from.name, "~$handle"))
+                        },
+                        onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
+                        onSendAgain = { sendAgain(it) },
+                        onForward = { forward(it) },
+                    )
+                }
+                // A fax not sent opens again once nothing else is open; so does one a link was opened over.
+                val unsent by machine.unsent.collectAsState()
+                val composing by machine.composing.collectAsState()
+                LaunchedEffect(unsent, composing, sheet) {
+                    if (sheet == Sheet.NONE && (machine.composing.value != null || machine.reopenUnsent())) sheet = Sheet.COMPOSE
+                }
+                // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
                 SystemBars(lightTop = !onRoll || !isSystemInDarkTheme(), lightBottom = !onRoll)
                 // Takes the taps a sheet leaves, which would reach the roll's buttons under it.
                 if (!onRoll) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
@@ -124,12 +133,19 @@ class MainActivity : ComponentActivity() {
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
-                    // A sheet of its own for each fax attached: TO starts again with it.
-                    Sheet.COMPOSE -> key(composeAttached) {
-                        ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo, composeAttached) {
-                            composeTo = null
-                            composeAttached = null
-                            sheet = Sheet.NONE
+                    Sheet.COMPOSE -> composing?.let { composer ->
+                        key(composer) {
+                            ComposeSheet(
+                                machine,
+                                composer,
+                                onSend = {
+                                    sheet = Sheet.NONE
+                                    machine.send(composer)
+                                },
+                            ) {
+                                machine.doneComposing()
+                                sheet = Sheet.NONE
+                            }
                         }
                     }
                     Sheet.ADD -> adding?.let { link ->
@@ -208,8 +224,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun compose(to: Recipient?, attached: AttachedFax? = null) {
-        composeTo = to
-        composeAttached = attached
+        machine.compose(Composer(this, machine, SharedContent(images = DebugHooks.composePhotos), initial = to, attached = attached))
         sheet = Sheet.COMPOSE
     }
 
@@ -239,7 +254,7 @@ class MainActivity : ComponentActivity() {
         DebugHooks.run(this, machine, intent) { show ->
             sheet = when (show) {
                 "setup" -> Sheet.SETUP
-                "compose" -> { composeAttached = null; Sheet.COMPOSE }
+                "compose" -> { compose(null); Sheet.COMPOSE }
                 "send_again" -> {
                     DebugHooks.sendAgain?.let { machine.sent.value.getOrNull(it) }?.let { sendAgain(it) }
                     sheet
@@ -298,6 +313,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         FaxRenderer.attachHost(null)
+        if (isFinishing) machine.doneComposing()
         super.onDestroy()
     }
 }

@@ -1,7 +1,6 @@
 package com.artifact.facsimile
 
 import android.content.Context
-import android.graphics.Bitmap
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -111,24 +110,7 @@ object SelfDevices {
  * nothing is kept in SENT.
  */
 object SelfPrint {
-    class Failure(message: String) : Exception(message)
-
-    /** Returns null when it printed (or, ON SCREEN, is on the roll), else the printer's error. Throws when it cannot be drawn. */
-    suspend fun print(
-        context: Context,
-        config: MachineConfig,
-        target: SelfTarget,
-        re: String?,
-        message: String?,
-        images: List<Bitmap>,
-        dithers: List<Dither.Choice>,
-    ): String? {
-        val jpegs = withContext(Dispatchers.Default) { images.map { ImageScaler.jpeg(it) ?: throw Failure("PHOTO OVER 2 MB") } }
-        val html = Payload.html(FaxForm.NONE, re, message, jpegs.indices.map { dithers.getOrNull(it) ?: Dither.Choice() })
-        return print(context, config, target, Outgoing(html, jpegs.map { FaxSource.Photo(it, "image/jpeg") }))
-    }
-
-    /** The same from a payload already made: an attached fax ([AttachedFax.outgoing]). */
+    /** Prints [out]. Returns null when it printed (or, ON SCREEN, is on the roll), else the printer's error. Throws when it cannot be drawn. */
     suspend fun print(context: Context, config: MachineConfig, target: SelfTarget, out: Outgoing): String? {
         require(target.isLocal)
         val app = context.applicationContext

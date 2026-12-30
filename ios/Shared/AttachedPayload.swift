@@ -94,7 +94,7 @@ enum AttachedPayload {
     private struct Article {
         enum Piece {
             case markup(String)
-            /// A photo by its number in the attached fax, and its dithering.
+            /// A photo by its number in the attached fax, and its other attributes.
             case photo(Int, String)
         }
 
@@ -342,7 +342,7 @@ enum AttachedPayload {
                 guard !isMuted, let n = photo(attributes["src"] ?? "") else { return }
                 var style = ""
                 if let d = attributes["data-dither"], Self.dither.contains(d) { style += " data-dither=\"\(d)\"" }
-                for flag in ["data-levels", "data-contrast"] where attributes[flag] != nil { style += " \(flag)=\"\"" }
+                for flag in ["data-levels", "data-contrast", "data-layer"] where attributes[flag] != nil { style += " \(flag)=\"\"" }
                 articles[current].pieces.append(.photo(n, style))
                 articles[current].hasInk = true
             default:

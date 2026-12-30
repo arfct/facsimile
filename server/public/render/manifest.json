@@ -1,5 +1,5 @@
 {
-  "version": "8c878c811669",
+  "version": "313d0e93170b",
   "api": 1,
   "root": "/",
   "forms": [
@@ -202,7 +202,7 @@
     "render/dither.js": "sha256-4a86a0f51ca20798ebf03f8120ea9793ff0f8b0aa917544a0b251436c98d862a",
     "render/index.html": "sha256-32c15577b3e28696cf32b73cacb53e168682ab34c65c5e5f69446bb6b5b63a98",
     "render/qrcodegen.js": "sha256-e1b326d2690ee69ad127137771b4c932811a06a8a4e8598ab5f90d70e33c7680",
-    "render/render.js": "sha256-a2e31a89de5acaa1dfe3b3ade9a0f1a1e4d3c970141bc7b7aaa73e88fb5f0a3f",
+    "render/render.js": "sha256-c95b9e9920ccbaa164d2e98f071571303ff0fcd0606e776c344f2b9a49a5eaff",
     "render/samples.js": "sha256-4d29e618eb6ab7174678824a21b38a46a73cff95b70ca4a22b01dc198b40f0f2"
   }
 }

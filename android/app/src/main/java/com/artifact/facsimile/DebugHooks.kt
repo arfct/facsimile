@@ -47,6 +47,7 @@ import org.json.JSONObject
  *     net_printer=host:port  add a network NT-861 at that address, first and the default
  *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
  *     net_test=1           then print a test sheet on it
+ *     hd=1                 turn HD PREVIEWS on (0: off)
  *     on_screen=1          make ON SCREEN the default machine, after the printers above
  *     net_found=host:port  ADD MACHINE's network search, of that host only
  *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service;
@@ -248,6 +249,7 @@ object DebugHooks {
                 }
             }
         }
+        e("hd")?.let { machine.setHdPreviews(it == "1") }
         if (e("on_screen") == "1") {
             Printer.get(context).setDefault(null)
             logInfo(Tag.DEBUG, "Default machine: ON SCREEN")

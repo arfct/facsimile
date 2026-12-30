@@ -291,9 +291,35 @@ async function checkAttached({ evaluate, shoot }) {
       return [r.left, r.top, r.width, px(Math.round(10 * k)), px(Math.round(30 * k)), px(Math.round(50 * k))[3]];
     })()`);
     equal(at, [0, 0, dots, [0, 0, 0, 255], [255, 255, 255, 255], 0], `a drawing at ${dots}: place and dots`);
+    // Grays are dithered on the sheet's dots: one in four black, and three.
+    const [grays] = await evaluate(`[["#aaa", "#555"]].map((tones) => {
+      const c = document.createElement("canvas");
+      c.width = 1152; c.height = 384;
+      const x = c.getContext("2d");
+      tones.forEach((tone, i) => { x.fillStyle = tone; x.fillRect(0, i * 192, 1152, 192); });
+      return c.toDataURL("image/png");
+    })`);
+    await draw({ ...original, html: html(layer) }, dots, [grays]);
+    const shares = await evaluate(`(() => {
+      const c = document.querySelector("#sheet > .layer"), n = 48;
+      return [0, ${dots} / 6].map((y) => {
+        const p = c.getContext("2d").getImageData(0, y, n, n).data;
+        let black = 0, other = 0;
+        for (let i = 0; i < p.length; i += 4) { if (p[i] === 0) black++; else if (p[i] !== 255) other++; if (p[i + 3] !== 255) other++; }
+        return [Math.round((64 * black) / (n * n)), other];
+      });
+    })()`);
+    equal(
+      shares,
+      [
+        [16, 0],
+        [48, 0],
+      ],
+      `a drawing's grays at ${dots}`,
+    );
     const tall = await draw({ ...original, html: html(layer) }, dots, [long]);
     equal(tall.height, Math.round((1920 * dots) / 576), `a long drawing at ${dots}: height`);
-    checks += 2;
+    checks += 3;
   }
 
   // One article again leaves one sheet and no trace of the last.

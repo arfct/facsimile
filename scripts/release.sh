@@ -6,6 +6,7 @@
 #   scripts/release.sh ios     [--build N] [--dry-run]
 #   scripts/release.sh android [--build N] [--play-latest N] [--dry-run]
 #
+# Both fetch the private stickers first (scripts/fetch-stickers.sh).
 # Both refuse uncommitted changes and stop when the build number isn't above
 # the newest one the store already has. The version is MARKETING_VERSION in
 # ios/project.yml, for both apps.
@@ -55,6 +56,9 @@ git fetch -q origin main
 head=$(git rev-parse HEAD)
 version=$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*$/\1/p' ios/project.yml | head -1)
 [ -n "$version" ] || { echo "error: no MARKETING_VERSION in ios/project.yml" >&2; exit 1; }
+
+# The stickers' art is private, so it isn't in this repo.
+scripts/fetch-stickers.sh
 
 # 0 when build number $1 is higher than $2, comparing each part as a number.
 higher() {
