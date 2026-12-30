@@ -44,6 +44,16 @@ class FaxProgressTest {
         assertEquals("PRINTED", FaxProgress.shownStatus(FaxProgress.State(FaxProgress.Phase.PRINTED, "PRINTED", 3), stale = true))
     }
 
+    @Test fun whereTheSheetIs() {
+        assertEquals(FaxProgress.Sheet.FROM, FaxProgress.sheet(FaxProgress.Phase.WAITING))
+        assertEquals(FaxProgress.Sheet.FROM, FaxProgress.sheet(FaxProgress.Phase.FAILED))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.DIALING))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.PRINTING))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.UNCONFIRMED))
+        assertEquals(FaxProgress.Sheet.TO, FaxProgress.sheet(FaxProgress.Phase.SENT))
+        assertEquals(FaxProgress.Sheet.TO, FaxProgress.sheet(FaxProgress.Phase.PRINTED))
+    }
+
     @Test fun changes() {
         val waiting = FaxProgress.state(job(PrintJob.State.WAITING))
         val printing = FaxProgress.state(job(PrintJob.State.PRINTING))

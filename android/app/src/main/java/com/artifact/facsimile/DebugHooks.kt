@@ -329,7 +329,7 @@ object DebugHooks {
     }
 
     /**
-     * progress=send,print (or sent, send_failed, printed, failed): sample fax progress
+     * progress=send,print (or sent, send_failed, waiting, printed, unconfirmed, failed): sample fax progress
      * notifications with made-up names, for screenshots (live-activities plan). Print ones post
      * at the print notification's ID, so the last print named shows.
      */
@@ -342,8 +342,10 @@ object DebugHooks {
                 "send" -> FaxProgressNotifications.sending(context, to)
                 "sent" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sent("FX-000025"))
                 "send_failed" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sendFailed("NO MACHINE ANSWERS TO ~7K3M9QXA2F."))
-                "print", "printed", "failed" -> {
+                "waiting", "print", "printed", "unconfirmed", "failed" -> {
                     val state = FaxProgress.state(when (w) {
+                        "waiting" -> job(PrintJob.State.WAITING, null)
+                        "unconfirmed" -> job(PrintJob.State.UNCONFIRMED, null)
                         "print" -> job(PrintJob.State.PRINTING, null)
                         "printed" -> job(PrintJob.State.PRINTED, null)
                         else -> job(PrintJob.State.FAILED, "NO PAPER OR LID OPEN")
