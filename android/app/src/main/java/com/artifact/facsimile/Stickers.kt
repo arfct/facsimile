@@ -17,6 +17,8 @@ object Stickers {
     data class Entry(val id: String, val name: String, val file: String, val width: Float)
 
     private const val DIR = "stickers"
+    /** The private ones scripts/fetch-stickers.sh adds, shown in place of [DIR]'s own. */
+    private const val PRIVATE = "magiccap"
     private val lock = Mutex()
     private var loaded: List<Sticker>? = null
 
@@ -39,14 +41,15 @@ object Stickers {
     }
 
     private fun read(context: Context): List<Sticker> {
+        val dir = if (context.assets.list(DIR).orEmpty().contains(PRIVATE)) "$DIR/$PRIVATE" else DIR
         val entries = try {
-            parse(context.assets.open("$DIR/stickers.json").use { it.readBytes() }.decodeToString())
+            parse(context.assets.open("$dir/stickers.json").use { it.readBytes() }.decodeToString())
         } catch (e: Exception) {
             logError(Tag.SHARE, "Could not read the stickers: ${e.message}")
             return emptyList()
         }
         return entries.mapNotNull { entry ->
-            val bitmap = runCatching { context.assets.open("$DIR/${entry.file}").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val bitmap = runCatching { context.assets.open("$dir/${entry.file}").use { BitmapFactory.decodeStream(it) } }.getOrNull()
             if (bitmap == null) {
                 logError(Tag.SHARE, "Could not read sticker ${entry.id}")
                 return@mapNotNull null

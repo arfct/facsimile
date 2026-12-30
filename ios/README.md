@@ -73,7 +73,8 @@ extension.
   (`TEST_RUNNER_FACSIMILE_CROP_SHOTS=/dir` keeps its screenshots).
 - **Drawing and stickers.** `docs/plans/2026-12-30-draw-and-stickers.md`. A
   stylus draws on the sheet at once; DRAW lets a finger draw, and two scroll.
-  STICKERS puts on one of `../stickers/` (bundled as a folder; hidden when
+  STICKERS puts on one of `../stickers/`, or of the private Magic Cap ones once
+  `../scripts/fetch-stickers.sh` has run (bundled as a folder; hidden when
   `stickers.json` lists none). `Marks` holds the strokes and stickers in sheet
   widths, `MarksSurfaceView` (`ShareUI/MarksView.swift`) reads the touches from
   the page's scroll view, and `MarksLayer` draws them as the 1152-pixel PNG

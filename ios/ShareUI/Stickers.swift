@@ -18,7 +18,15 @@ struct Sticker: Identifiable, Equatable, Sendable {
     static func == (a: Sticker, b: Sticker) -> Bool { a.id == b.id }
 
     /// The bundled ones, in the order shown, read once.
-    static let all = list(in: Bundle.main.url(forResource: "stickers", withExtension: nil))
+    static let all = list(in: folder(in: Bundle.main.url(forResource: "stickers", withExtension: nil)))
+
+    /// The private ones `scripts/fetch-stickers.sh` adds, in place of
+    /// `stickers/`'s own when they are there.
+    static func folder(in stickers: URL?) -> URL? {
+        guard let fetched = stickers?.appendingPathComponent("magiccap", isDirectory: true),
+              FileManager.default.fileExists(atPath: fetched.appendingPathComponent("stickers.json").path) else { return stickers }
+        return fetched
+    }
 
     /// Those `stickers.json` in `folder` lists; one whose picture cannot be
     /// read is left out.

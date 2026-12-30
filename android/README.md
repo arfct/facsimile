@@ -219,7 +219,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   PNG 1152 pixels wide, black and white on a clear ground, sent as the last
   photo of the cover (`data-layer`). Over an attached fax it takes one of the 8
   photos. The stickers are `stickers/` at the root of the repo, bundled by
-  `bundleStickers`; with none in `stickers.json` there is no STICKERS button.
+  `bundleStickers`, or the private Magic Cap ones once `scripts/fetch-stickers.sh` has run; with none in `stickers.json` there is no STICKERS button.
 - **Forward and send again.** FORWARD on a received fax and SEND AGAIN on a
   sent one open the FAX view with that fax attached (`AttachedFax.kt`,
   docs/plans/2026-12-29-forward-and-resend.md). FORWARD is offered while the

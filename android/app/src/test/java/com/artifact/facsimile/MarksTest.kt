@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -351,10 +352,20 @@ class MarksTest {
 
     private val stickers = File(BundledManifest.public.parentFile!!.parentFile!!, "stickers")
 
-    @Test fun readsTheBundledList() {
-        val entries = Stickers.parse(File(stickers, "stickers.json").readText())
+    @Test fun readsTheBundledList() = checkList(stickers)
+
+    /** The private ones, when scripts/fetch-stickers.sh has been run. */
+    @Test fun readsTheFetchedList() {
+        val fetched = File(stickers, "magiccap")
+        assumeTrue(File(fetched, "stickers.json").exists())
+        checkList(fetched)
+    }
+
+    private fun checkList(folder: File) {
+        val entries = Stickers.parse(File(folder, "stickers.json").readText())
+        assertTrue(entries.isNotEmpty())
         for (e in entries) {
-            val image = ImageIO.read(File(stickers, e.file))
+            val image = ImageIO.read(File(folder, e.file))
             val art = StickerArt.of(image.getRGB(0, 0, image.width, image.height, null, 0, image.width), image.width, image.height)
             assertTrue("${e.id} has ink", art.dots.any { it == StickerArt.BLACK })
             assertTrue("${e.id} has a clear ground", art.dots.any { it == StickerArt.CLEAR })

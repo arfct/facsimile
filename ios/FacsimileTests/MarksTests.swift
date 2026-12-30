@@ -209,6 +209,16 @@ struct MarksTests {
         }
     }
 
+    @Test func fetchedStickersReplaceThePublicOnes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
+        let fetched = folder.appendingPathComponent("magiccap", isDirectory: true)
+        try FileManager.default.createDirectory(at: fetched, withIntermediateDirectories: true)
+        #expect(Sticker.folder(in: folder) == folder)
+        try Data(#"{"stickers": []}"#.utf8).write(to: fetched.appendingPathComponent("stickers.json"))
+        #expect(Sticker.folder(in: folder)?.lastPathComponent == "magiccap")
+        #expect(Sticker.folder(in: nil) == nil)
+    }
+
     @Test func anEmptyListHidesStickers() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

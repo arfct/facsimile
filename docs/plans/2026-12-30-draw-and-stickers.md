@@ -33,10 +33,12 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 
 ## The sticker files
 
-`stickers/` at the root of the repo is the one source, bundled by both apps at build time:
+`stickers/` at the root of the repo is bundled by both apps at build time:
 
 - `stickers/stickers.json`: `{"stickers": [{"id": "coconut", "name": "COCONUT", "file": "coconut.png", "width": 0.25}]}`, in the order shown. `width` is how wide it is put on, in sheet widths.
 - `stickers/<file>`: a 1-bit PNG with a clear ground. It is scaled with nearest neighbour, so its pixels stay sharp.
+
+The Magic Cap stickers are in the private `arfct/magiccap`, in the same form, because this repo is public. `scripts/fetch-stickers.sh` copies them to `stickers/magiccap/`, which is git-ignored, and `scripts/release.sh` runs it. A build with that folder shows its stickers in place of the ones above.
 
 With no stickers in the list, STICKERS is not shown.
 
