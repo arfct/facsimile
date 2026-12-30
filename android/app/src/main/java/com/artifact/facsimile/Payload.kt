@@ -14,6 +14,8 @@ package com.artifact.facsimile
  * Each photo names its dither method, then `data-levels` and `data-contrast`
  * for the options that are on, in that order
  * (docs/plans/2026-12-13-photo-dithering.md, "Options" and "The payload").
+ * The drawing and the stickers are the last photo, `data-layer`, with no dither
+ * (docs/plans/2026-12-30-draw-and-stickers.md).
  * The check boxes ticked go in `data-checks`, in the form's order; one the
  * form does not have is left out. The same as ios/Shared/Payload.swift.
  */
@@ -22,7 +24,7 @@ object Payload {
     fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String =
         html(form, re, message, List(maxOf(0, photoCount)) { Dither.Choice() })
 
-    fun html(form: FaxForm, re: String?, message: String?, photos: List<Dither.Choice>, checks: Set<String> = emptySet()): String {
+    fun html(form: FaxForm, re: String?, message: String?, photos: List<Dither.Choice>, checks: Set<String> = emptySet(), layer: Boolean = false): String {
         val parts = mutableListOf<String>()
         val dataForm = form.dataForm
         val on = form.checks.filter { it in checks }
@@ -40,6 +42,7 @@ object Payload {
             }
             parts += "<img src=\"photo:$n\" data-dither=\"${choice.method.wire}\"$flags>"
         }
+        if (layer) parts += "<img src=\"photo:${photos.size}\" data-layer=\"\">"
         parts += "</article>"
         return parts.joinToString("\n")
     }

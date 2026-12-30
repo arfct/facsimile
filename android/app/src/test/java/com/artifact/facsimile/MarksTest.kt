@@ -1,0 +1,381 @@
+package com.artifact.facsimile
+
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.json.JSONObject
+import java.awt.image.BufferedImage
+import java.io.File
+import java.util.Random
+import javax.imageio.ImageIO
+import kotlinx.coroutines.runBlocking
+
+/** The marks on a fax (docs/plans/2026-12-30-draw-and-stickers.md): the model, the layer drawn from it, and how it is sent. */
+class MarksTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val fake = FakeFaxServer()
+    @Before fun use() = BundledManifest.use()
+    @After fun stop() {
+        fake.server.stop(0)
+        RendererPackage.use(null)
+    }
+
+    /** Black over white: four dots by two, its top right dot clear. */
+    private val art = StickerArt(4, 2, byteArrayOf(1, 1, 1, 0, 2, 2, 2, 2))
+    private val flag = Sticker("flag", "FLAG", 0.25f, art)
+
+    private fun stroke(vararg p: Float) = Stroke(p)
+
+    private fun MarksBoard.stroke(vararg p: Float) {
+        begin()
+        for (i in p.indices step 2) pen(p[i], p[i + 1])
+        showPen()
+        commit()
+    }
+
+    // MARK: The model
+
+    @Test fun emptyUntilMarked() {
+        val board = MarksBoard()
+        assertTrue(board.marks.isEmpty)
+        assertEquals(0f, board.bottom)
+        assertFalse(board.canUndo)
+        board.stroke(0.1f, 0.2f, 0.5f, 0.4f)
+        assertFalse(board.marks.isEmpty)
+        assertEquals(0.4f + Pen.WIDTH / 2, board.bottom, 1e-6f)
+        assertNull(board.live)
+    }
+
+    @Test fun aLineOffThePaperIsNoMark() {
+        val board = MarksBoard()
+        board.stroke(-0.2f, 0.1f, -0.1f, 0.3f)
+        board.stroke(0.5f, -0.3f, 0.6f, -0.1f)
+        board.stroke(0.5f, 20.5f, 0.6f, 21f)
+        assertTrue(board.marks.isEmpty)
+        assertFalse(board.canUndo)
+    }
+
+    @Test fun theLineUnderThePenLengthensTheSheet() {
+        val board = MarksBoard()
+        board.begin()
+        board.pen(0.5f, 1.5f)
+        board.showPen()
+        assertTrue(board.bottom > 1.5f)
+        assertTrue(board.marks.isEmpty)
+        board.cancel()
+        assertEquals(0f, board.bottom)
+        assertTrue(board.marks.isEmpty)
+    }
+
+    @Test fun nothingIsLongerThanTwentyWidths() {
+        val board = MarksBoard()
+        board.stroke(0.5f, 19.9f, 0.5f, 25f)
+        assertEquals(Marks.MAX_LENGTH, board.bottom)
+        board.place(flag, 400f)
+        assertTrue(board.marks.stickers.single().bottom <= Marks.MAX_LENGTH)
+    }
+
+    @Test fun theEraserTakesTheStrokesItTouchesAndNoSticker() {
+        val board = MarksBoard()
+        board.stroke(0.1f, 0.1f, 0.9f, 0.1f)
+        board.stroke(0.1f, 0.3f, 0.9f, 0.3f)
+        board.place(flag, 0.1f)
+        board.begin()
+        // Crosses the first between two samples, and stops short of the second.
+        board.erase(0.5f, 0.0f, 0.5f, 0.25f)
+        board.commit()
+        assertEquals(0.3f, board.marks.strokes.single().y(0))
+        assertEquals(1, board.marks.stickers.size)
+        board.begin()
+        board.erase(0.5f, 0.3f + Pen.ERASER, 0.5f, 0.3f + Pen.ERASER)
+        board.commit()
+        assertTrue(board.marks.strokes.isEmpty())
+    }
+
+    @Test fun anEraserThatTouchesNothingIsNoStep() {
+        val board = MarksBoard()
+        board.begin()
+        board.erase(0.5f, 0.5f, 0.6f, 0.5f)
+        board.commit()
+        assertFalse(board.canUndo)
+    }
+
+    @Test fun undoTakesBackTheLastChange() {
+        val board = MarksBoard()
+        board.stroke(0.1f, 0.1f, 0.9f, 0.1f)
+        board.stroke(0.1f, 0.11f, 0.9f, 0.11f)
+        board.place(flag, 0.5f)
+        val key = board.marks.stickers.single().key
+        board.begin()
+        board.change(key) { it.moved(0.1f, 0.2f) }
+        board.change(key) { it.moved(0.1f, 0.2f) }
+        board.commit()
+        assertEquals(0.7f, board.marks.stickers.single().x, 1e-5f)
+        board.begin()
+        board.erase(0.5f, 0f, 0.5f, 0.2f)
+        board.commit()
+        assertEquals(0, board.marks.strokes.size)
+
+        board.undo()
+        assertEquals("both strokes in one step", 2, board.marks.strokes.size)
+        board.undo()
+        assertEquals("the whole move in one step", 0.5f, board.marks.stickers.single().x, 1e-5f)
+        assertEquals(key, board.selected)
+        board.undo()
+        assertTrue(board.marks.stickers.isEmpty())
+        assertNull("the sticker selected is gone", board.selected)
+        board.undo()
+        board.undo()
+        assertTrue(board.marks.isEmpty)
+        assertFalse(board.canUndo)
+        board.undo()
+    }
+
+    @Test fun removeCanBeUndone() {
+        val board = MarksBoard()
+        board.place(flag, 0.5f)
+        val key = board.selected!!
+        board.remove(key)
+        assertTrue(board.marks.isEmpty)
+        assertNull(board.selected)
+        board.undo()
+        assertEquals(key, board.marks.stickers.single().key)
+    }
+
+    @Test fun aStickerGoesOnWholeAndBesideTheLast() {
+        val board = MarksBoard()
+        board.place(flag, 0f)
+        board.place(flag, 0f)
+        val (a, b) = board.marks.stickers
+        assertEquals(0f, a.top, 1e-6f)
+        assertEquals(0.25f, a.width)
+        assertEquals("twice as wide as tall", 0.125f, a.height)
+        assertTrue(b.x > a.x && b.y > a.y)
+        assertEquals(b.key, board.selected)
+    }
+
+    @Test fun theStickerTouchedLastIsOnTop() {
+        val board = MarksBoard()
+        board.place(flag, 0.5f)
+        board.place(flag, 0.5f)
+        val (a, b) = board.marks.stickers
+        assertEquals(b.key, board.marks.stickerAt(0.52f, 0.52f)!!.key)
+        board.raise(a.key)
+        assertEquals(a.key, board.marks.stickerAt(0.52f, 0.52f)!!.key)
+        assertNull(board.marks.stickerAt(0.1f, 0.1f))
+    }
+
+    @Test fun aStickerTurnsAndGrowsAboutTheFingers() {
+        val s = PlacedSticker(1, flag, 0.5f, 0.5f, 0.2f)
+        val turned = s.moved(0f, 0f, scale = 2f, turned = 90f, cx = 0.4f, cy = 0.5f)
+        assertEquals(0.4f, turned.x, 1e-5f)
+        assertEquals(0.7f, turned.y, 1e-5f)
+        assertEquals(0.4f, turned.width, 1e-5f)
+        assertEquals(90f, turned.turn)
+        // On its side it reaches as far down as it was wide.
+        assertEquals(0.2f, turned.reachY, 1e-5f)
+        assertTrue(turned.contains(0.4f, 0.89f))
+        assertFalse(turned.contains(0.59f, 0.7f))
+        assertEquals(PlacedSticker.MIN_WIDTH, s.moved(0f, 0f, scale = 0.01f).width)
+        assertEquals(PlacedSticker.MAX_WIDTH, s.moved(0f, 0f, scale = 100f).width)
+        // Its middle stays on the paper, so it can be taken hold of again.
+        assertEquals(1f, s.moved(5f, -5f).x)
+        assertEquals(0f, s.moved(5f, -5f).y)
+    }
+
+    // MARK: The layer
+
+    @Test fun noMarksNoLayer() = assertNull(MarksLayer.of(Marks()))
+
+    private fun decode(png: ByteArray): BufferedImage = ImageIO.read(png.inputStream())
+
+    @Test fun theLayerIsBlackOnAClearGround() {
+        val marks = Marks(listOf(stroke(0.25f, 0.1f, 0.75f, 0.1f)))
+        val layer = MarksLayer.of(marks)!!
+        val image = decode(layer.png())
+        assertEquals(1152, image.width)
+        // Just under the line: 0.1 x 1152 and half the pen's 9 pixels.
+        assertEquals(120, image.height)
+        assertEquals(layer.height, image.height)
+        assertEquals(0xFF000000.toInt(), image.getRGB(576, 115))
+        assertEquals(0, image.getRGB(576, 60) ushr 24)
+        assertEquals(0, image.getRGB(200, 115) ushr 24)
+        assertEquals("nine pixels thick", 9, (0 until image.height).count { image.getRGB(576, it) ushr 24 != 0 })
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val p = image.getRGB(x, y)
+            assertTrue("$x,$y", p ushr 24 == 0 || p == 0xFF000000.toInt())
+        }
+    }
+
+    @Test fun aDotIsRound() {
+        val layer = MarksLayer.of(Marks(listOf(stroke(0.5f, 0.5f))))!!
+        val ink = layer.pixels.count { it == StickerArt.BLACK }
+        // 4.5 pixels round: 64.
+        assertTrue("$ink", ink in 58..70)
+    }
+
+    @Test fun aStickerKeepsItsWhiteAndItsClear() {
+        // 0.25 widths is 288 pixels, 72 a dot; its corner at 432, 432.
+        val s = PlacedSticker(1, flag, 0.5f, 0.375f + 0.0625f, 0.25f)
+        val under = stroke(0.3f, 0.4f, 0.7f, 0.4f)
+        val image = decode(MarksLayer.of(Marks(listOf(under), listOf(s)))!!.png())
+        assertEquals(576, image.height)
+        assertEquals("black", 0xFF000000.toInt(), image.getRGB(440, 440))
+        assertEquals("white", 0xFFFFFFFF.toInt(), image.getRGB(440, 510))
+        assertEquals("clear", 0, image.getRGB(700, 440) ushr 24)
+        assertEquals("the line shows through the clear part", 0xFF000000.toInt(), image.getRGB(700, 461))
+        // The edge between two dots is on one pixel.
+        assertEquals(0xFF000000.toInt(), image.getRGB(440, 503))
+        assertEquals(0xFFFFFFFF.toInt(), image.getRGB(440, 504))
+    }
+
+    @Test fun aTurnedStickerIsStillBlackWhiteOrClear() {
+        val s = PlacedSticker(1, flag, 0.5f, 0.5f, 0.3f, turn = 90f)
+        val layer = MarksLayer.of(Marks(stickers = listOf(s)))!!
+        // Clockwise: its top is at the right.
+        assertEquals(StickerArt.BLACK, layer.pixel(576 + 40, 576 - 100))
+        assertEquals(StickerArt.WHITE, layer.pixel(576 - 40, 576 - 100))
+        assertEquals(StickerArt.CLEAR, layer.pixel(576 + 40, 576 + 150))
+        val tilted = decode(MarksLayer.of(Marks(stickers = listOf(s.copy(turn = 33f))))!!.png())
+        val colours = HashSet<Int>()
+        for (y in 0 until tilted.height) for (x in 0 until tilted.width) tilted.getRGB(x, y).let { colours += if (it ushr 24 == 0) 0 else it }
+        assertEquals(setOf(0, 0xFF000000.toInt(), 0xFFFFFFFF.toInt()), colours)
+    }
+
+    @Test fun theLongestDrawingIsUnderTwoMegabytes() {
+        val random = Random(4)
+        val strokes = List(400) {
+            Stroke(FloatArray(200).also { p ->
+                var x = random.nextFloat()
+                var y = random.nextFloat() * 20
+                for (i in 0 until 100) {
+                    p[2 * i] = x
+                    p[2 * i + 1] = y
+                    x = (x + (random.nextFloat() - 0.5f) * 0.1f).coerceIn(0f, 1f)
+                    y = (y + (random.nextFloat() - 0.5f) * 0.1f).coerceAtLeast(0f)
+                }
+            })
+        } + stroke(0.5f, 19f, 0.5f, 22f)
+        val layer = MarksLayer.of(Marks(strokes))!!
+        assertEquals(20 * 1152, layer.height)
+        val png = layer.png()
+        assertTrue("${png.size}", png.size < ImageScaler.MAX_BYTES)
+        assertEquals(20 * 1152, decode(png).height)
+    }
+
+    // MARK: Sending it
+
+    @Test fun theLayerIsLastInTheArticle() {
+        val html = Payload.html(FaxForm.form("stamp"), "Re", "Hi", listOf(Dither.Choice(), Dither.Choice()), emptySet(), layer = true)
+        assertTrue(html, html.endsWith("\n<img src=\"photo:2\" data-layer=\"\">\n</article>"))
+        assertEquals("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>", Payload.html(FaxForm.NONE, null, null, emptyList(), emptySet(), layer = true))
+        // With none, what it was before.
+        val before = Payload.html(FaxForm.form("stamp"), "Re", "Hi", listOf(Dither.Choice()), emptySet())
+        assertEquals(before, Outgoing.sheet(FaxForm.form("stamp"), "Re", "Hi", listOf(ByteArray(1)), listOf(Dither.Choice()), emptySet()).html)
+        assertFalse(before.contains("data-layer"))
+    }
+
+    @Test fun marksAloneAreACover() {
+        val out = Outgoing.of(FaxForm.NONE, null, null, emptyList(), emptyList(), emptySet(), layer = byteArrayOf(9))
+        assertNotNull(out)
+        assertEquals("image/png", out!!.photos.single().mime)
+        assertNull(Outgoing.of(FaxForm.NONE, null, null, emptyList(), emptyList(), emptySet(), layer = null))
+    }
+
+    @Test fun anAttachedFaxKeepsItsOwnLayer() {
+        val html = "<article><p>Hi</p><img src=\"photo:0\" data-layer data-contrast data-levels data-dither=\"dbs\"><img src=\"photo:1\" data-layer=\"\"></article>"
+        val built = AttachedPayload.build(AttachedPayload.Kind.FORWARD, JSONObject().put("html", html), 2, AttachedPayload.Cover("<article><img src=\"photo:0\" data-layer=\"\"></article>", 1), java.time.ZoneId.of("UTC"))
+        assertTrue(built.html, built.html.startsWith("<article><img src=\"photo:0\" data-layer=\"\"></article>"))
+        assertTrue(built.html, built.html.contains("<img src=\"photo:1\" data-dither=\"dbs\" data-levels=\"\" data-contrast=\"\" data-layer=\"\"><img src=\"photo:2\" data-layer=\"\"></article>"))
+        assertEquals(listOf(true, false, false), built.photos.map { it.fromCover })
+    }
+
+    @Test fun marksTakeAPlaceTheAttachedFaxLeaves() {
+        fun attached(n: Int) = AttachedFax.again(keep(n), sent)!!
+        assertEquals(listOf(4, 4, 3, 2, 1, 0, 0), listOf(0, 3, 4, 5, 6, 7, 8).map { attached(it).photosLeft(marked = true) })
+        assertTrue(attached(4).takesMarks(3))
+        assertFalse(attached(4).takesMarks(4))
+        assertFalse(attached(8).takesMarks(0))
+    }
+
+    private val config by lazy { MachineConfig(fake.url, "Margot", "+15105550142", "m1", "t1", handle = "4M8RZT2KQB") }
+    private val sent by lazy { SentStore(tmp.root) }
+
+    private fun keep(n: Int): SentFax {
+        val fax = SentFax("old-$n", "FX-000001", 1_700_000_000_000L, Party("MARGOT", null), n, listOf(SentRecipient("~7K3M9QXA2F", "Dan", DeliveryStatus.OK)))
+        return sent.save(fax, "<article><p>Hi</p></article>", List(n) { byteArrayOf(1) })
+    }
+
+    /** The PNG goes up as one, is kept as one, and goes out as one again: SEND AGAIN, then FORWARD of the fax received. */
+    @Test fun theLayerStaysAPngWhenSentAgainAndForwarded() {
+        val png = MarksLayer.of(Marks(listOf(stroke(0.1f, 0.1f, 0.5f, 0.2f))))!!.png()
+        val jpeg = byteArrayOf(-1, -40, 1)
+        val sheet = Outgoing.sheet(FaxForm.NONE, null, "Hi", listOf(jpeg), listOf(Dither.Choice()), emptySet(), png)
+        val to = listOf("~7K3M9QXA2F")
+        val sender = Sender(config, sent)
+        val answer = runBlocking { sender.send(sheet, to) }
+        fun ids(n: Int) = fake.faxes[n].getJSONArray("photos").let { a -> List(a.length()) { a.getString(it) } }
+        assertEquals(listOf("image/jpeg", "image/png"), ids(0).map { fake.types[it] })
+        assertArrayEquals(png, fake.photos[ids(0)[1]])
+        assertEquals(fake.faxes[0].getString("id"), answer.id)
+
+        val record = sent.list().single { it.id == answer.id }
+        assertEquals("image/png", record.photoType(1))
+        runBlocking { sender.sendAttached(AttachedFax.again(record, sent)!!, to) }
+        assertEquals(sheet.html, fake.faxes[1].getString("html"))
+        assertEquals(listOf("image/jpeg", "image/png"), ids(1).map { fake.types[it] })
+        assertArrayEquals(png, fake.photos[ids(1)[1]])
+
+        val received = FaxStore(tmp.root)
+        val from = Party("DAN", null, "7K3M9QXA2F")
+        val t = JSONObject().put("id", "r1").put("from", from.toJson()).put("date", "2026-12-30T10:00:00Z").put("html", sheet.html).put("photos", 2)
+        val fax = received.saveFax("r1", ByteArray(0), 384, 100, "FX-000002", from, "2026-12-30T10:00:00Z", source = FaxSource(t, sheet.photos))
+        val cover = Outgoing.of(FaxForm.NONE, null, null, emptyList(), emptyList(), emptySet(), png)
+        runBlocking { sender.sendAttached(AttachedFax.forward(fax, received)!!, to, cover = cover) }
+        val posted = fake.faxes[2].getString("html")
+        assertTrue(posted, posted.startsWith("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>"))
+        assertTrue(posted, posted.endsWith("<img src=\"photo:2\" data-layer=\"\">\n</article>"))
+        assertEquals(listOf("image/png", "image/jpeg", "image/png"), ids(2).map { fake.types[it] })
+    }
+
+    // MARK: The stickers
+
+    private val stickers = File(BundledManifest.public.parentFile!!.parentFile!!, "stickers")
+
+    @Test fun readsTheBundledList() {
+        val entries = Stickers.parse(File(stickers, "stickers.json").readText())
+        for (e in entries) {
+            val image = ImageIO.read(File(stickers, e.file))
+            val art = StickerArt.of(image.getRGB(0, 0, image.width, image.height, null, 0, image.width), image.width, image.height)
+            assertTrue("${e.id} has ink", art.dots.any { it == StickerArt.BLACK })
+            assertTrue("${e.id} has a clear ground", art.dots.any { it == StickerArt.CLEAR })
+        }
+        assertEquals(entries.size, entries.map { it.id }.toSet().size)
+    }
+
+    @Test fun leavesOutWhatIsNoSticker() {
+        val json = """{"stickers":[{"id":"b","name":"Bee","file":"b.png","width":0.3},{"id":"x","file":"","width":0.3},{"id":"y","file":"y.png"},{"id":"a","file":"a.png","width":9}]}"""
+        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.png", 0.3f), Stickers.Entry("a", "A", "a.png", PlacedSticker.MAX_WIDTH)), Stickers.parse(json))
+        assertTrue(Stickers.parse("""{"stickers":[]}""").isEmpty())
+        assertTrue(Stickers.parse("{}").isEmpty())
+    }
+
+    @Test fun stickersAreNotShownWithNone() {
+        val none = Stickers.parse("""{"stickers":[]}""")
+        assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW), BarItem.shown(drawing = false, hasStickers = none.isNotEmpty(), canUndo = false))
+        assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW, BarItem.STICKERS), BarItem.shown(drawing = false, hasStickers = true, canUndo = false))
+        assertEquals(BarItem.UNDO, BarItem.shown(drawing = false, hasStickers = true, canUndo = true).last())
+        for (has in listOf(false, true)) {
+            assertEquals(listOf(BarItem.PEN, BarItem.ERASER, BarItem.UNDO, BarItem.DONE), BarItem.shown(drawing = true, hasStickers = has, canUndo = true))
+        }
+    }
+}

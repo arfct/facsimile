@@ -190,6 +190,22 @@ fun RollScreen(
     LaunchedEffect(mode, undrawn) { if (mode == Roll.Mode.SENT && undrawn.isNotEmpty()) machine.drawSent() }
     // A fax coming in is shown coming in.
     LaunchedEffect(printing?.id) { if (printing != null) mode = Roll.Mode.RECEIVED }
+    // The fax just sent, and its rows, with blank rows after them, out of the slot.
+    val arriving by machine.arriving.collectAsState()
+    var sentRows by remember(arriving) { mutableFloatStateOf(0f) }
+    LaunchedEffect(arriving) { if (arriving != null) mode = Roll.Mode.SENT }
+    // Drawn: it comes out at the printer's pace. The line sounds; the printer does not.
+    LaunchedEffect(sent.firstOrNull { it.id == arriving && it.isRendered }?.id) {
+        val fax = sent.firstOrNull { it.id == arriving && it.isRendered } ?: return@LaunchedEffect
+        val total = (machine.image(fax)?.rows() ?: fax.rows()) + Roll.TAIL_DOTS
+        val reduceMotion = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        if (!reduceMotion) {
+            val start = withFrameNanos { it }
+            while (sentRows < total) sentRows = minOf(total, (withFrameNanos { it } - start) / 1e9f * Roll.DOTS_PER_SECOND)
+        }
+        logInfo(Tag.DEBUG, "Fed sent ${fax.id}, ${total.roundToInt()} rows, reduce motion $reduceMotion")
+        machine.arrived(fax.id)
+    }
 
     var printedRows by remember { mutableFloatStateOf(0f) }
     var tailRows by remember { mutableFloatStateOf(0f) }
@@ -277,18 +293,21 @@ fun RollScreen(
                     }
                     for (fax in sent) {
                         val job = jobs[fax.id]
+                        val isArriving = arriving == fax.id
                         SentPiece(
-                            image = hdImages["sent-${fax.id}"] ?: machine.image(fax),
+                            // It comes out in SD, at the length the feed was timed for.
+                            image = hdImages["sent-${fax.id}"]?.takeIf { !isArriving } ?: machine.image(fax),
                             fax = fax,
                             ppd = ppd,
                             paperWidth = paperWidth,
+                            fedRows = if (isArriving) sentRows else null,
                             status = PrintOnce.line(job, hours24 = hours24),
                             printing = job?.state == PrintJob.State.PRINTING,
                             print = if (fax.isRendered) PrintMenu(printer, printers.any { it.enabled }, { printer.printLater(fax) }, { printer.printTo(fax, it) }) else null,
                             canSendAgain = { machine.sentStore.hasSource(fax) },
                             onSendAgain = { onSendAgain(fax) },
                             onDelete = { machine.delete(fax) },
-                            modifier = Modifier.pieceTop("sent-${fax.id}", tops).hdPreview(hd) { machine.showHd(fax) },
+                            modifier = Modifier.pieceTop("sent-${fax.id}", tops).hdPreview(hd && !isArriving) { machine.showHd(fax) },
                         )
                     }
                 }
@@ -323,7 +342,7 @@ fun RollScreen(
         val onRoll = if (mode == Roll.Mode.SENT) sent.map { "sent-${it.id}" } else shown.map { "fax-${it.id}" }
         LaunchedEffect(onRoll) { tops.keys.retainAll(onRoll.toSet()) }
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Lip(paperWidth, joined = mode == Roll.Mode.RECEIVED && printing != null)
+            Lip(paperWidth, joined = if (mode == Roll.Mode.RECEIVED) printing != null else arriving != null)
             Slot(
                 paperWidth = paperWidth,
                 onSetup = onSetup,
@@ -563,7 +582,8 @@ private fun DeleteItem(onClick: () -> Unit) {
  * A fax this phone sent: the sheet as drawn, and under the paper who it went to and how far it
  * got. A long press offers SEND AGAIN (while what it was sent from is kept,
  * docs/plans/2026-12-29-forward-and-resend.md), PRINT (when a printer is attached and the sheet is
- * drawn) and DELETE (docs/plans/2026-12-21-print-and-delete.md).
+ * drawn) and DELETE (docs/plans/2026-12-21-print-and-delete.md). One just sent comes out of the
+ * slot as a fax that prints does ([FaxPiece]), with no menu and no lines under it until it is out.
  */
 @Composable
 private fun SentPiece(
@@ -571,6 +591,8 @@ private fun SentPiece(
     fax: SentFax,
     ppd: Float,
     paperWidth: Dp,
+    /** The rows, with the blank ones after them, out of the slot; null once it is off the roll. */
+    fedRows: Float?,
     /** Where its print job stands, shown under the paper above the TO lines; null with none. */
     status: String?,
     printing: Boolean,
@@ -590,20 +612,24 @@ private fun SentPiece(
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
     // No menu while it prints: PRINT and DELETE both wait for it.
-    val press = if (printing) Modifier else Modifier.pointerInput(fax.id) {
+    val arriving = fedRows != null
+    val visibleRows = minOf(fedRows ?: rows, rows)
+    val tailRows = if (fedRows == null) Roll.TAIL_DOTS else maxOf(0f, fedRows - rows)
+    val press = if (printing || arriving) Modifier else Modifier.pointerInput(fax.id) {
         detectTapGestures(onLongPress = {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pressAt = it
             menu = true
         })
     }
-    Column(modifier.padding(bottom = Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
+    Column(modifier.padding(bottom = if (arriving) 0.dp else Roll.TEAR).semantics { contentDescription = description }.testTag("sent-fax")) {
         Box(press) {
-        Piece(TornPaperShape(top = true, bottom = true)) {
+        Piece(TornPaperShape(top = true, bottom = !arriving)) {
             Column(Modifier.width(paperWidth)) {
                 Spacer(Modifier.height(with(density) { (Roll.HEAD_DOTS * ppd).roundToInt().toDp() }))
                 if (imageBitmap != null) {
-                    Canvas(Modifier.width(paperWidth).height(with(density) { (rows * ppd).roundToInt().toDp() })) {
+                    // Rows not yet out of the slot are clipped.
+                    Canvas(Modifier.width(paperWidth).height(with(density) { (visibleRows * ppd).roundToInt().toDp() }).clipToBounds()) {
                         drawImage(
                             image = imageBitmap,
                             srcOffset = IntOffset.Zero,
@@ -613,12 +639,12 @@ private fun SentPiece(
                             filterQuality = FilterQuality.Low,
                         )
                     }
-                } else {
+                } else if (!arriving) {
                     Box(Modifier.width(paperWidth).height(80.dp), contentAlignment = Alignment.Center) {
                         Text(fax.ref, style = MaterialTheme.typography.labelSmall, color = Color(0xFF737373))
                     }
                 }
-                Spacer(Modifier.height(with(density) { (Roll.TAIL_DOTS * ppd).roundToInt().toDp() }))
+                Spacer(Modifier.height(with(density) { (tailRows * ppd).roundToInt().toDp() } + if (arriving) Roll.TEAR else 0.dp))
             }
         }
         Box(Modifier.offset { IntOffset(pressAt.x.roundToInt(), pressAt.y.roundToInt()) }.size(0.dp)) {
@@ -639,7 +665,7 @@ private fun SentPiece(
                 modifier = Modifier.width(paperWidth).padding(top = Roll.STATUS_GAP).testTag("sent-print-status"),
             )
         }
-        Column(
+        if (!arriving) Column(
             Modifier
                 .width(paperWidth)
                 .padding(top = Roll.STATUS_GAP)

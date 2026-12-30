@@ -24,7 +24,7 @@ class ApiClient(server: String, private val token: String? = null) {
     /** One recipient's outcome in the send response. */
     data class RecipientResult(val to: String, val status: String, val error: String?)
 
-    data class Sent(val ref: String, val transmissions: Int, val recipients: List<RecipientResult>)
+    data class Sent(val ref: String, val transmissions: Int, val recipients: List<RecipientResult>, /** The fax ID the phone made. */ val id: String = "")
 
     // Accounts
 

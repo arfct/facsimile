@@ -58,7 +58,7 @@ object Threshold {
         DeflaterOutputStream(compressed, Deflater(Deflater.BEST_COMPRESSION)).use { it.write(raw.toByteArray()) }
 
         val out = ByteArrayOutputStream()
-        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(PNG_SIGNATURE)
         val ihdr = ByteArrayOutputStream()
         DataOutputStream(ihdr).apply {
             writeInt(bitmap.width)
@@ -75,7 +75,9 @@ object Threshold {
         return out.toByteArray()
     }
 
-    private fun chunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
+    val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+
+    fun chunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
         val d = DataOutputStream(out)
         d.writeInt(data.size)
         val typeBytes = type.toByteArray(Charsets.US_ASCII)
