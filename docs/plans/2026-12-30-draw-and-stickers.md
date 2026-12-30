@@ -23,7 +23,7 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 
 - Marks are kept in sheet widths from the sheet's top left corner, so they stay where they are when the form, the paper's size or SD and HD change. They stay over the same place on the sheet when typing moves what is under them.
 - A stylus draws at once, anywhere on the sheet, with no mode to turn on. Fingers scroll, swipe between forms, tap fields and move stickers as before. Nothing drawn with a stylus scrolls the sheet.
-- DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows THIN PEN, THICK PEN, WHITEOUT, ERASER, UNDO and DONE.
+- DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows PEN 1, PEN 2, WHITEOUT, ERASER, UNDO and DONE.
 - ERASER removes the stroke it touches. A stylus's own eraser end or button does the same. It does not remove stickers.
 - STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
 - UNDO takes back the last change to the drawing or the stickers.

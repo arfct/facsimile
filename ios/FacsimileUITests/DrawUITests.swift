@@ -53,7 +53,7 @@ final class DrawUITests: XCTestCase {
         XCTAssertFalse(drawing.exists, "a finger drew with DRAW off")
 
         app.buttons["DRAW"].tap()
-        XCTAssertTrue(app.buttons["THIN PEN"].isSelected)
+        XCTAssertTrue(app.buttons["PEN 1"].isSelected)
         XCTAssertFalse(app.buttons["UNDO"].isEnabled)
         // Across a field, sideways and down: no keyboard, no swipe, no scroll.
         let before = message.frame
@@ -86,7 +86,7 @@ final class DrawUITests: XCTestCase {
             from.withOffset(CGVector(dx: 0, dy: dy)).press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 110, dy: dy)))
         }
         shoot("whiteout")
-        app.buttons["THICK PEN"].tap()
+        app.buttons["PEN 2"].tap()
         from.withOffset(CGVector(dx: 5, dy: 8)).press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 100, dy: 2)))
         XCTAssertEqual(drawing.value as? String, "10 STROKES")
         shoot("thick-pen")

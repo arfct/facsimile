@@ -123,8 +123,8 @@ final class Composer {
 
         var label: String {
             switch self {
-            case .thin: "THIN PEN"
-            case .thick: "THICK PEN"
+            case .thin: "PEN 1"
+            case .thick: "PEN 2"
             case .whiteout: "WHITEOUT"
             case .eraser: "ERASER"
             }

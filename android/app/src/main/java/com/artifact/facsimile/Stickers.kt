@@ -64,7 +64,7 @@ object Stickers {
 /** What the bar under the sheet has on its left, in order. */
 enum class BarItem(val label: String) {
     PHOTOS("ADD PHOTOS"), DRAW("DRAW"), STICKERS("STICKERS"),
-    THIN("THIN PEN"), THICK("THICK PEN"), WHITEOUT("WHITEOUT"), ERASER("ERASER"), UNDO("UNDO"), DONE("DONE");
+    THIN("PEN 1"), THICK("PEN 2"), WHITEOUT("WHITEOUT"), ERASER("ERASER"), UNDO("UNDO"), DONE("DONE");
 
     companion object {
         /**
