@@ -212,8 +212,8 @@ struct MarksTests {
         func black(from: Int) -> Int {
             (0..<48).reduce(0) { n, y in n + (0..<48).count { dots.pixels[(y * dots.width + from + $0) * 2] == 0 } }
         }
-        #expect(black(from: 0) * 64 / (48 * 48) == 43)
-        #expect(black(from: dots.width / 2) * 64 / (48 * 48) == 21)
+        #expect(black(from: 0) * 64 / (48 * 48) == 48)
+        #expect(black(from: dots.width / 2) * 64 / (48 * 48) == 16)
         #expect(Set(dots.pixels) == [0, 255])
     }
 

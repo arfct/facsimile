@@ -15,9 +15,11 @@ class DotPicture(val left: Int, val top: Int, val width: Int, val height: Int, v
  * The marks as they print on a sheet [dots][strokes] wide, for the sheet being written. Each dot is
  * taken from the [MarksLayer] pixels under it by the renderer's own rule (`drawLayer` in
  * `server/public/render/render.js`): at least half covered, black or white, a sticker's grays
- * dithered with Bayer's matrix on the sheet's dots. Pure Kotlin.
+ * dithered with Bayer's 2x2 matrix on the sheet's dots. Pure Kotlin.
  */
 object MarksDots {
+    private val BAYER = intArrayOf(0, 2, 3, 1)
+
     /** The [strokes] in one picture; null when none is on the sheet. */
     fun strokes(strokes: List<Stroke>, dots: Int): DotPicture? {
         if (strokes.isEmpty()) return null
@@ -70,8 +72,8 @@ object MarksDots {
             if (2 * covered < k * k) continue
             val middle = pixels.at(x * k + k / 2, y * k + k / 2)
             val black = if (middle == StickerArt.DARK || middle == StickerArt.LIGHT) {
-                val level = Dither.BAYER[Math.floorMod(y, 8) * 8 + Math.floorMod(x, 8)]
-                StickerArt.GRAYS[middle.toInt()] * 128 < (2 * level + 1) * 255
+                val level = BAYER[Math.floorMod(y, 2) * 2 + Math.floorMod(x, 2)]
+                StickerArt.GRAYS[middle.toInt()] * 8 < (2 * level + 1) * 255
             } else {
                 sum < 128 * covered
             }

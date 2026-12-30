@@ -268,8 +268,8 @@ class MarksTest {
             assertEquals(dots / 4, p.left)
             assertEquals(dots / 2, p.width)
             fun black(from: Int) = (0 until 48).sumOf { y -> (0 until 48).count { x -> p.dots[y * p.width + from + x] == StickerArt.BLACK } }
-            assertEquals(43, black(0) * 64 / (48 * 48))
-            assertEquals(21, black(p.width / 2) * 64 / (48 * 48))
+            assertEquals(48, black(0) * 64 / (48 * 48))
+            assertEquals(16, black(p.width / 2) * 64 / (48 * 48))
             assertFalse(p.dots.any { it != StickerArt.BLACK && it != StickerArt.WHITE })
         }
     }

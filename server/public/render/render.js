@@ -868,7 +868,7 @@
   // The sender's drawing and stickers: a picture with a clear ground, as wide
   // as the sheet and laid over it from its top left corner. A dot at least half
   // covered is black or white, the rest is left as the sheet has it. A sticker's
-  // grays are dithered with Bayer's matrix, on the sheet's own dots, by the
+  // grays are dithered with Bayer's 2x2 matrix, on the sheet's own dots, by the
   // color at the dot's middle: the soft edge of a line is not a gray.
   // Returns its height in dots.
   async function drawLayer(el, url, dots) {
@@ -890,13 +890,13 @@
     const middle = ctx.getImageData(0, 0, dots, h).data;
     const d = px.data;
     const luma = (p, i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
-    const { BAYER } = window.facsimileDither;
+    const BAYER = [0, 2, 3, 1];
     for (let i = 0; i < d.length; i += 4) {
       const gray = luma(middle, i);
       const x = (i / 4) % dots;
       const y = Math.floor(i / 4 / dots);
       const dithered = middle[i + 3] >= 128 && gray > 16 && gray < 239;
-      const ink = dithered ? gray < ((BAYER[(y % 8) * 8 + (x % 8)] + 0.5) / 64) * 255 : luma(d, i) < 128;
+      const ink = dithered ? gray < ((BAYER[(y % 2) * 2 + (x % 2)] + 0.5) / 4) * 255 : luma(d, i) < 128;
       d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
       d[i + 3] = d[i + 3] < 127 ? 0 : 255; // half is 127 or 128
     }

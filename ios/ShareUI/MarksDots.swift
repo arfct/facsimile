@@ -5,7 +5,7 @@ import Foundation
 /// written. Each dot is taken from the `MarksLayer` pixels under it by the
 /// renderer's own rule (`drawLayer` in `server/public/render/render.js`): at
 /// least half covered, black or white, a sticker's grays dithered with Bayer's
-/// matrix on the sheet's dots.
+/// 2x2 matrix on the sheet's dots.
 struct MarksDots {
     let left: Int
     let top: Int
@@ -36,7 +36,7 @@ struct MarksDots {
         let height = max(1, Int((bounds.maxY * scale).rounded(.up)) - top)
         guard let layer = try? MarksLayer.band(stickers, paths: paths, left: left * k, top: top * k, width: width * k, height: height * k)
         else { return nil }
-        let matrix = Dither.bayer
+        let matrix = [0, 2, 3, 1]
         var out = [UInt8](repeating: 0, count: width * height * 2)
         layer.withUnsafeBufferPointer { layer in
             let row = width * k * 4
@@ -58,8 +58,8 @@ struct MarksDots {
                     let ink: Bool
                     if layer[middle + 3] >= 128, gray >= 43, gray < 213 {
                         // The layer's own two grays.
-                        let level = matrix[((top + y) & 7) * 8 + ((left + x) & 7)]
-                        ink = (gray < 128 ? 85 : 170) * 128 < (2 * level + 1) * 255
+                        let level = matrix[((top + y) & 1) * 2 + ((left + x) & 1)]
+                        ink = (gray < 128 ? 85 : 170) * 8 < (2 * level + 1) * 255
                     } else {
                         ink = sum < 128 * covered
                     }

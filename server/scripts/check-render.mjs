@@ -291,7 +291,7 @@ async function checkAttached({ evaluate, shoot }) {
       return [r.left, r.top, r.width, px(Math.round(10 * k)), px(Math.round(30 * k)), px(Math.round(50 * k))[3]];
     })()`);
     equal(at, [0, 0, dots, [0, 0, 0, 255], [255, 255, 255, 255], 0], `a drawing at ${dots}: place and dots`);
-    // Grays are dithered on the sheet's dots: a third and two thirds black.
+    // Grays are dithered on the sheet's dots: one in four black, and three.
     const [grays] = await evaluate(`[["#aaa", "#555"]].map((tones) => {
       const c = document.createElement("canvas");
       c.width = 1152; c.height = 384;
@@ -312,8 +312,8 @@ async function checkAttached({ evaluate, shoot }) {
     equal(
       shares,
       [
-        [21, 0],
-        [43, 0],
+        [16, 0],
+        [48, 0],
       ],
       `a drawing's grays at ${dots}`,
     );
