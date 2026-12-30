@@ -31,7 +31,7 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 - WHITEOUT is a white line four units wide, 8 dots at SD and 12 at HD. It covers the form, the text and the ink drawn before it, and is drawn over in turn. It does not cover stickers. ERASER and UNDO take it off, and what was under it is there again.
 - Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The sticker sheet shows the grays.
 - An attached fax with no cover cannot be drawn on. ADD COVER first.
-- The labels are in capitals, as the rest of the bar. VoiceOver and TalkBack read them.
+- DRAW's tools, UNDO and DONE are icons, so that they fit one row. A pen and whiteout are the line they draw, one, two and four wide, whiteout's in outline. VoiceOver and TalkBack read the names, in capitals as the rest of the bar.
 
 ## The sticker files
 

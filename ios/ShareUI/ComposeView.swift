@@ -736,10 +736,10 @@ struct ComposeView: View {
         Group {
             if composer.isDrawing {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { tools; Spacer(minLength: 0); undo; done }
+                    HStack(spacing: 0) { tools; Spacer(minLength: 0); undo; done }
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) { tools }
-                        HStack(spacing: 8) { undo; done }
+                        HStack(spacing: 0) { tools }
+                        HStack(spacing: 0) { undo; done }
                     }
                 }
             } else {
@@ -817,26 +817,25 @@ struct ComposeView: View {
         ForEach(Composer.Tool.allCases, id: \.self) { tool in
             let on = composer.tool == tool
             Button { composer.draw(with: tool) } label: {
-                Text(tool.label)
-                    .lineLimit(1)
+                DrawIcon(kind: tool.nib.map(DrawIcon.Kind.line) ?? .symbol("eraser"))
                     .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.tint))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Capsule())
-                    .contentShape(Capsule())
+                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Circle().inset(by: 3))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(tool.label)
             .accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 
     private var undo: some View {
-        Button { composer.undo() } label: { Text("UNDO").padding(.horizontal, 8).padding(.vertical, 6) }
+        Button { composer.undo() } label: { DrawIcon(kind: .symbol("arrow.uturn.backward")) }
+            .accessibilityLabel("UNDO")
             .disabled(!composer.canUndo)
     }
 
     private var done: some View {
-        Button { composer.stopDrawing() } label: { Text("DONE").padding(.horizontal, 8).padding(.vertical, 6) }
+        Button { composer.stopDrawing() } label: { DrawIcon(kind: .symbol("checkmark")) }
+            .accessibilityLabel("DONE")
     }
 
     private var status: String? {
@@ -984,5 +983,39 @@ struct PhotoPreview: View {
             let image = await Task.detached(priority: .userInitiated) { Dither.image(luminance, style: key) }.value
             cache[key] = image
         }
+    }
+}
+
+/// A button of DRAW's bar. A pen and whiteout are the line they draw, in the
+/// widths they have to each other; whiteout's is an outline.
+private struct DrawIcon: View {
+    enum Kind {
+        case line(Marks.Nib)
+        case symbol(String)
+    }
+
+    let kind: Kind
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 44
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .line(let nib):
+                let width = CGFloat(nib.units) * side / 22
+                Group {
+                    if nib.isWhite {
+                        Capsule().strokeBorder(lineWidth: side / 29)
+                    } else {
+                        Capsule()
+                    }
+                }
+                .frame(width: side * 0.5, height: width)
+                .rotationEffect(.degrees(-45))
+            case .symbol(let name):
+                Image(systemName: name).font(.system(size: side * 0.41))
+            }
+        }
+        .frame(width: side, height: side)
+        .contentShape(Rectangle())
     }
 }
