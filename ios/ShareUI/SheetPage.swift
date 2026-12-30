@@ -94,7 +94,18 @@ struct SheetPage: View {
     /// The typed and attached content's height, in points.
     @State private var contentHeight: CGFloat = 0
     @State private var scroll = ScrollPosition(edge: .top)
+    /// The paper's height, and what is showing of the scrolled page, in points.
+    @State private var paperHeight: CGFloat = 0
+    @State private var showing = Showing()
     @Environment(\.displayScale) private var displayScale
+
+    private struct Showing: Equatable {
+        var top: CGFloat = 0
+        var bottom: CGFloat = 0
+    }
+
+    /// The space over the paper and under it.
+    private static let headroom: CGFloat = 16
 
     /// The least space either side of the paper, in points.
     static let margin: CGFloat = 8
@@ -120,11 +131,14 @@ struct SheetPage: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(spacing: 0) {
-                if let sheet {
-                    paper(sheet)
-                } else {
-                    placeholder
+                MarkedPaper(composer: composer, width: paperWidth, enabled: isCurrent && editable) {
+                    if let sheet {
+                        paper(sheet)
+                    } else {
+                        placeholder
+                    }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperHeight = $0; keepMiddle() }
                 // The attached fax prints on under the cover, locked.
                 if composer.attachment != nil {
                     AttachedPaper(previews: previews, width: paperWidth)
@@ -135,9 +149,15 @@ struct SheetPage: View {
             // Centred on a whole device pixel.
             .padding(.leading, DotScale.inset(centring: paperWidth, in: pageWidth, displayScale: displayScale))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 16)
+            .padding(.vertical, Self.headroom)
         }
         .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Showing.self) { g in
+            Showing(top: g.contentOffset.y + g.contentInsets.top, bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
+        } action: { _, new in
+            showing = new
+            keepMiddle()
+        }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         // Only the page shown is read out and reached by its labels.
@@ -145,6 +165,13 @@ struct SheetPage: View {
         #if DEBUG
         .task { await debugScroll() }
         #endif
+    }
+
+    /// Where a sticker is put on: the middle of the paper showing.
+    private func keepMiddle() {
+        let top = min(max(0, showing.top - Self.headroom), paperHeight)
+        let bottom = max(top, min(showing.bottom - Self.headroom, paperHeight))
+        composer.middles[form] = CGPoint(x: 0.5, y: (top + bottom) / 2 / paperWidth)
     }
 
     #if DEBUG

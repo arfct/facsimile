@@ -20,8 +20,11 @@ enum Payload {
 
     /// One `img` per entry of `photos`, `photo:0` first. `checks` are the
     /// check boxes ticked; only those the form has are written, in the
-    /// form's order, as `data-checks="urgent reply"`.
-    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle], checks: Set<String> = []) -> String {
+    /// form's order, as `data-checks="urgent reply"`. With `layer`, the photo
+    /// after them is the drawing and stickers over the sheet, written last
+    /// (docs/plans/2026-12-30-draw-and-stickers.md).
+    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle], checks: Set<String> = [],
+                     layer: Bool = false) -> String {
         var parts: [String] = []
         if let dataForm = form.dataForm {
             let on = form.checks.filter(checks.contains)
@@ -41,6 +44,7 @@ enum Payload {
         for (n, style) in photos.enumerated() {
             parts.append("<img src=\"photo:\(n)\"\(style.attributes)>")
         }
+        if layer { parts.append("<img src=\"photo:\(photos.count)\" data-layer=\"\">") }
         parts.append("</article>")
         return parts.joined(separator: "\n")
     }

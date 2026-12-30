@@ -71,8 +71,22 @@ extension.
   zoom (1 to 3), drag to move, the ratios in a row, RESET and DONE.
   `FacsimileUITests/PhotoCropUITests` drives it
   (`TEST_RUNNER_FACSIMILE_CROP_SHOTS=/dir` keeps its screenshots).
-- **Keyboard.** The bar under the pages (ADD PHOTOS, the form's name and
-  dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
+- **Drawing and stickers.** `docs/plans/2026-12-30-draw-and-stickers.md`. A
+  stylus draws on the sheet at once; DRAW lets a finger draw, and two scroll.
+  STICKERS puts on one of `../stickers/` (bundled as a folder; hidden when
+  `stickers.json` lists none). `Marks` holds the strokes and stickers in sheet
+  widths, `MarksSurfaceView` (`ShareUI/MarksView.swift`) reads the touches from
+  the page's scroll view, and `MarksLayer` draws them as the 1152-pixel PNG
+  that goes last in the article. `FacsimileUITests/DrawUITests` drives it with a
+  finger (`TEST_RUNNER_FACSIMILE_DRAW_SHOTS=/dir` keeps its screenshots;
+  `TEST_RUNNER_FACSIMILE_SEND_SERVER=http://localhost:8791` also sends one
+  through a local server). The Simulator has no Apple Pencil.
+- **Sending.** In the app the sheet is full screen. SEND closes it, the number
+  is heard dialling, and the fax comes out of the slot in SENT once it is
+  drawn. One that is not sent opens again as it was. MYSELF on this phone and
+  the share extension stay open and show their own result.
+- **Keyboard.** The bar under the pages (ADD PHOTOS, DRAW, STICKERS, the form's
+  name and dots, HIDE KEYBOARD) rides above the keyboard, and the page scrolls the
   field being typed in above it. SEND is in the navigation bar, which the
   keyboard does not cover.
 - **MYSELF.** A self send prints the content alone: one bare sheet, no pages,

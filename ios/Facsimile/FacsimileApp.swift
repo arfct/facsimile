@@ -154,6 +154,8 @@ struct RootView: View {
     @State private var composing: ComposeRequest?
     /// Faxes that were not sent, to open again.
     @State private var failed: [ComposeRequest] = []
+    /// SEND was pressed and the FAX view is still closing.
+    @State private var closing = false
     /// The link the add sheet is showing.
     @State private var adding: DeepLink?
     /// A link opened before setup, kept until the machine is claimed.
@@ -173,14 +175,20 @@ struct RootView: View {
             onForward: { forward($0) },
             onSendAgain: { sendAgain($0) }
         )
-            .sheet(isPresented: $showSetup, onDismiss: openPendingLink) {
+            .sheet(isPresented: $showSetup, onDismiss: {
+                openPendingLink()
+                reopenFailed()
+            }) {
                 #if DEBUG
                 SetupView(drive: DebugHooks.setupDrive(machine: machine), openPage: DebugHooks.opensPage(machine: machine))
                 #else
                 SetupView()
                 #endif
             }
-            .fullScreenCover(item: $composing, onDismiss: reopenFailed) { request in
+            .fullScreenCover(item: $composing, onDismiss: {
+                closing = false
+                reopenFailed()
+            }) { request in
                 ComposeView(composer: request.composer, onSend: { send(request) }) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
@@ -188,6 +196,7 @@ struct RootView: View {
                     afterAdd = nil
                     compose(to: r)
                 }
+                reopenFailed()
             }) { link in
                 AddPersonView(
                     link: link,
@@ -199,7 +208,7 @@ struct RootView: View {
                     onCancel: { adding = nil }
                 )
             }
-            .sheet(item: $pairing) { code in
+            .sheet(item: $pairing, onDismiss: reopenFailed) { code in
                 ReaderPairView(
                     code: code,
                     onSetup: {
@@ -252,8 +261,8 @@ struct RootView: View {
     /// dialled, and the fax comes out of the slot in SENT once it has gone.
     /// One that does not go opens again as it was, with what went wrong.
     private func send(_ request: ComposeRequest) {
+        closing = true
         composing = nil
-        let known = Set(machine.store.listSent().map(\.id))
         let app = UIApplication.shared
         var background = UIBackgroundTaskIdentifier.invalid
         func end() {
@@ -263,11 +272,12 @@ struct RootView: View {
         background = app.beginBackgroundTask(withName: "send") { MainActor.assumeIsolated { end() } }
         Task {
             await request.composer.send()
-            if case .failed = request.composer.state {
+            switch request.composer.state {
+            case .failed:
                 failed.append(request)
                 reopenFailed()
-            } else {
-                await machine.showSent(notIn: known)
+            case .sent(let ref): await machine.showSent(ref: ref)
+            default: break
             }
             end()
         }
@@ -275,7 +285,7 @@ struct RootView: View {
 
     /// Opens a fax that was not sent, unless something else is open.
     private func reopenFailed() {
-        guard composing == nil, !showSetup, adding == nil, pairing == nil, let request = failed.first else { return }
+        guard composing == nil, !closing, !showSetup, adding == nil, pairing == nil, let request = failed.first else { return }
         failed.removeFirst()
         composing = request
     }

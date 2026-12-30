@@ -486,15 +486,16 @@ final class Machine {
     /// The fax just sent, coming out of the slot in SENT; nil once it is out.
     private(set) var arriving: String?
 
-    /// Shows the fax sent since `known` was listed, once it is drawn.
-    func showSent(notIn known: Set<String>) async {
+    /// Shows the fax just sent, `ref`, once it is drawn: before any other
+    /// that waits to be.
+    func showSent(ref: String) async {
         let list = store.listSent()
-        guard let new = list.first(where: { !known.contains($0.id) }) else { return }
+        guard let new = list.last(where: { $0.ref == ref }) else { return }
         arriving = new.id
         sent = list
-        await renderSent()
+        await drawSent(new)
         // It could not be drawn: nothing to feed.
-        if arriving == new.id, sent.first(where: { $0.id == new.id })?.isRendered != true { arriving = nil }
+        if sent.first(where: { $0.id == new.id })?.isRendered != true { arrived(new.id) }
         refreshSent()
     }
 
@@ -503,26 +504,30 @@ final class Machine {
     }
 
     private func renderSent() async {
-        for fax in sent where !fax.isRendered {
-            guard let html = store.sentHTML(fax) else { continue }
-            var photos: [String] = []
-            for n in 0..<fax.photos {
-                guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
-                photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
-            }
-            do {
-                let result = try await FaxRenderer.shared.render(
-                    transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
-                try result.png.write(to: store.sentImageURL(fax), options: .atomic)
-                var next = fax
-                next.width = result.bitmap.width
-                next.height = result.bitmap.height
-                try store.updateSent(next)
-                replaceSent(next)
-                Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
-            } catch {
-                Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
+        // The one arriving is drawn by `showSent`.
+        for fax in sent where !fax.isRendered && fax.id != arriving { await drawSent(fax) }
+    }
+
+    private func drawSent(_ fax: SentFax) async {
+        guard let html = store.sentHTML(fax) else { return }
+        var photos: [String] = []
+        for n in 0..<fax.photos {
+            guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
+            photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
+        }
+        do {
+            let result = try await FaxRenderer.shared.render(
+                transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
+            try result.png.write(to: store.sentImageURL(fax), options: .atomic)
+            // Its status may have come while it was drawn.
+            var next = sent.first { $0.id == fax.id } ?? fax
+            next.width = result.bitmap.width
+            next.height = result.bitmap.height
+            try store.updateSent(next)
+            replaceSent(next)
+            Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
+        } catch {
+            Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 

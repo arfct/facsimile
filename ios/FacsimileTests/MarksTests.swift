@@ -1,0 +1,356 @@
+import Foundation
+import ImageIO
+import Testing
+import UIKit
+@testable import Facsimile
+
+/// Drawing and stickers (docs/plans/2026-12-30-draw-and-stickers.md): the
+/// marks, their picture, and the payload it goes in.
+@MainActor
+@Suite(.serialized)
+struct MarksTests {
+    /// 2 by 2 pixels: black and white over white and clear.
+    private let check: Sticker = {
+        let ctx = CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 1, height: 2))
+        ctx.fill(CGRect(x: 1, y: 1, width: 1, height: 1))
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 1, width: 1, height: 1))
+        return Sticker(id: "check", name: "CHECK", width: 0.25, image: ctx.makeImage()!)
+    }()
+
+    private func line(_ y: CGFloat, from: CGFloat = 0.2, to: CGFloat = 0.8) -> [CGPoint] {
+        stride(from: from, through: to, by: 0.05).map { CGPoint(x: $0, y: y) }
+    }
+
+    private func store() throws -> FaxStore {
+        let store = FaxStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString)", isDirectory: true))
+        try store.saveConfig(MachineConfig(server: "http://127.0.0.1:1", name: "Margot", number: "+15105550142",
+                                           machineID: "m", token: "t", handle: "4M8RZT2KQB"))
+        return store
+    }
+
+    /// The picture as RGBA, read back through ImageIO.
+    private func pixels(_ png: Data) throws -> (width: Int, height: Int, at: (Int, Int) -> [UInt8], all: Set<[UInt8]>) {
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let w = image.width, h = image.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        data.withUnsafeMutableBytes {
+            let ctx = CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            ctx?.interpolationQuality = .none
+            ctx?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var all: Set<[UInt8]> = []
+        for i in stride(from: 0, to: data.count, by: 4) { all.insert(Array(data[i..<i + 4])) }
+        let copy = data
+        return (w, h, { x, y in Array(copy[(y * w + x) * 4..<(y * w + x) * 4 + 4]) }, all)
+    }
+
+    private let black: [UInt8] = [0, 0, 0, 255], white: [UInt8] = [255, 255, 255, 255], clear: [UInt8] = [0, 0, 0, 0]
+
+    // MARK: The marks
+
+    @Test func drawsErasesAndUndoes() {
+        var marks = Marks()
+        #expect(marks.isEmpty && !marks.canUndo && marks.bottom == 0)
+        marks.draw(line(0.5))
+        marks.draw(line(0.9))
+        #expect(marks.strokes.count == 2)
+        #expect(abs(marks.bottom - (0.9 + Marks.pen / 2)) < 1e-9)
+        // Between the strokes: nothing, and nothing to undo.
+        marks.erase(from: CGPoint(x: 0.5, y: 0.6), to: CGPoint(x: 0.5, y: 0.7))
+        #expect(marks.strokes.count == 2)
+        // Across both in one swipe, between two touches of it: one change.
+        marks.begin()
+        marks.erase(from: CGPoint(x: 0.5, y: 0.4), to: CGPoint(x: 0.51, y: 0.7))
+        #expect(marks.strokes.count == 1)
+        marks.erase(from: CGPoint(x: 0.51, y: 0.7), to: CGPoint(x: 0.5, y: 0.95))
+        marks.end()
+        #expect(marks.isEmpty)
+        marks.undo()
+        #expect(marks.strokes.count == 2)
+        marks.undo()
+        marks.undo()
+        #expect(marks.isEmpty && !marks.canUndo)
+        marks.undo()
+        #expect(marks.isEmpty)
+    }
+
+    @Test func leavesOutWhatIsOffTheSheet() {
+        var marks = Marks()
+        marks.draw([])
+        marks.draw([CGPoint(x: -0.05, y: 0.5), CGPoint(x: -0.08, y: 0.6)])
+        marks.draw([CGPoint(x: 0.5, y: 21)])
+        #expect(marks.isEmpty && !marks.canUndo)
+        marks.draw([CGPoint(x: 0.5, y: 19), CGPoint(x: 0.5, y: 22)])
+        #expect(marks.bottom == 20)
+    }
+
+    @Test func movesStickers() throws {
+        var marks = Marks()
+        let a = marks.put(check, at: CGPoint(x: 0.5, y: 0.5))
+        let b = marks.put(check, at: CGPoint(x: 0.55, y: 0.5))
+        #expect(marks.sticker(at: CGPoint(x: 0.5, y: 0.5))?.id == b)
+        // The eraser is for the drawing.
+        marks.erase(from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5))
+        #expect(marks.stickers.count == 2)
+
+        // A drag of many steps is one change, and brings it to the top.
+        marks.begin()
+        marks.raise(a)
+        for _ in 0..<5 { marks.update(a) { $0.move(from: .zero, to: CGPoint(x: 0.02, y: 0.1)) } }
+        marks.end()
+        #expect(marks.stickers.map(\.id) == [b, a])
+        #expect(abs(marks[a]!.center.x - 0.6) < 1e-9 && abs(marks[a]!.center.y - 1) < 1e-9)
+        marks.undo()
+        #expect(marks.stickers.map(\.id) == [a, b])
+        #expect(marks[a]?.center == CGPoint(x: 0.5, y: 0.5))
+
+        // Two fingers: twice as large and a quarter turn about a corner.
+        marks.update(a) { $0.move(from: CGPoint(x: 0.4, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), scale: 2, turn: .pi / 2) }
+        let turned = try #require(marks[a])
+        #expect(turned.width == 0.5)
+        #expect(abs(turned.center.x - 0.4) < 1e-9 && abs(turned.center.y - 0.7) < 1e-9)
+        // Its size has limits, and its middle stays on the sheet.
+        marks.update(a) { $0.move(from: $0.center, to: CGPoint(x: 3, y: -2), scale: 100) }
+        #expect(marks[a]?.width == Marks.stickerWidths.upperBound)
+        #expect(marks[a]?.center == CGPoint(x: 1, y: 0))
+        marks.update(a, limit: 1.2) { $0.move(from: $0.center, to: CGPoint(x: 0.5, y: 9), scale: 0.0001) }
+        #expect(marks[a]?.width == Marks.stickerWidths.lowerBound)
+        #expect(marks[a]?.center == CGPoint(x: 0.5, y: 1.2))
+        marks.remove(a)
+        #expect(marks.stickers.map(\.id) == [b])
+        marks.undo()
+        #expect(marks.stickers.count == 2)
+    }
+
+    @Test func aTurnedStickerIsHitWhereItIs() {
+        let bar = Marks.Placed(id: UUID(), sticker: check, center: CGPoint(x: 0.5, y: 0.5), width: 0.4, angle: .pi / 4)
+        #expect(bar.contains(CGPoint(x: 0.5, y: 0.75)))
+        #expect(!bar.contains(CGPoint(x: 0.68, y: 0.68)))
+        #expect(bar.contains(CGPoint(x: 0.68, y: 0.68), slop: 0.1))
+        #expect(abs(bar.bounds.width - 0.4 * 2.0.squareRoot()) < 1e-9)
+    }
+
+    // MARK: The picture
+
+    @Test func noMarksNoPicture() throws {
+        #expect(try MarksLayer.png(Marks()) == nil)
+    }
+
+    @Test func drawsInkWithNoGrey() throws {
+        var marks = Marks()
+        // Down across the bands it is drawn in, and on a slant.
+        marks.draw([CGPoint(x: 0.25, y: 0.1), CGPoint(x: 0.5, y: 0.6), CGPoint(x: 0.75, y: 1.1)])
+        marks.draw([CGPoint(x: 0.1, y: 0.2)])
+        let png = try #require(try MarksLayer.png(marks))
+        let image = try pixels(png)
+        #expect(image.width == 1152)
+        #expect(image.height == Int(((1.1 + Marks.pen / 2) * 1152).rounded(.up)))
+        #expect(image.all == [black, clear])
+        #expect(image.at(576, 691) == black)
+        // The dot is as wide as the pen.
+        #expect(image.at(115, 230) == black && image.at(119, 230) == black)
+        #expect(image.at(124, 230) == clear)
+        // No row of the line is missing where two bands meet.
+        for y in 500..<530 { #expect((0..<1152).contains { image.at($0, y) == black }, "row \(y)") }
+    }
+
+    @Test func drawsStickersSharpOverTheInk() throws {
+        var marks = Marks()
+        marks.draw(line(0.25, from: 0.1, to: 0.9))
+        marks.put(check, at: CGPoint(x: 0.5, y: 0.25))
+        let image = try pixels(try #require(try MarksLayer.png(marks)))
+        #expect(image.all == [black, white, clear])
+        #expect(image.height == 432)
+        // Its corners: 144 pixels each, up to their edges.
+        #expect(image.at(434, 146) == black && image.at(574, 286) == black)
+        #expect(image.at(578, 146) == white && image.at(718, 280) == white)
+        #expect(image.at(434, 292) == white && image.at(574, 430) == white)
+        // Clear in the sticker, and the ink under it shows.
+        #expect(image.at(600, 400) == clear)
+        #expect(image.at(600, 291) == black)
+        #expect(image.at(430, 200) == clear)
+
+        // Turned, still with no grey.
+        marks.update(marks.stickers[0].id) { $0.angle = 0.4 }
+        #expect(try pixels(try #require(try MarksLayer.png(marks))).all == [black, white, clear])
+    }
+
+    @Test func staysUnderTheLimits() throws {
+        var marks = Marks()
+        var random = SystemRandomNumberGenerator()
+        // A scribble over the whole of the tallest sheet.
+        for _ in 0..<400 {
+            let y = CGFloat.random(in: 0...20, using: &random)
+            marks.draw((0..<40).map { _ in CGPoint(x: .random(in: 0...1, using: &random), y: y + .random(in: 0...1, using: &random)) })
+        }
+        for y in 1..<20 { marks.put(Sticker.all.first ?? check, at: CGPoint(x: 0.5, y: CGFloat(y))) }
+        let png = try #require(try MarksLayer.png(marks))
+        #expect(png.count < 2_000_000)
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        #expect(size?[kCGImagePropertyPixelWidth] as? Int == 1152)
+        #expect(size?[kCGImagePropertyPixelHeight] as? Int == 23_040)
+    }
+
+    // MARK: The sticker files
+
+    @Test func readsTheBundledStickers() throws {
+        let stickers = Sticker.all
+        #expect(!stickers.isEmpty)
+        for s in stickers {
+            #expect(s.name == s.name.uppercased())
+            #expect(s.width > 0 && s.width <= 1)
+        }
+    }
+
+    @Test func anEmptyListHidesStickers() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let list = folder.appendingPathComponent("stickers.json")
+        try Data(#"{"stickers": []}"#.utf8).write(to: list)
+        #expect(Sticker.list(in: folder).isEmpty)
+        #expect(!Composer(content: SharedContent(), store: try store(), stickers: Sticker.list(in: folder)).showsStickers)
+        #expect(Composer(content: SharedContent(), store: try store(), stickers: [check]).showsStickers)
+        // One with no picture is left out; no folder is no stickers.
+        try Data(#"{"stickers": [{"id": "gone", "name": "GONE", "file": "gone.png", "width": 0.2}]}"#.utf8).write(to: list)
+        #expect(Sticker.list(in: folder).isEmpty)
+        #expect(Sticker.list(in: nil).isEmpty)
+    }
+
+    // MARK: The payload
+
+    @Test func theLayerIsLastInTheArticle() {
+        let styles = [PhotoStyle(method: .atkinson), PhotoStyle(method: .dbs, levels: true)]
+        let html = Payload.html(form: .form("stamp"), re: "Hi", message: "There.", photos: styles, layer: true)
+        #expect(html.hasSuffix("<img src=\"photo:1\" data-dither=\"dbs\" data-levels>\n<img src=\"photo:2\" data-layer=\"\">\n</article>"))
+        #expect(Payload.html(form: .none, re: nil, message: nil, photos: [], layer: true)
+            == "<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>")
+        #expect(!Payload.html(form: .form("stamp"), re: "Hi", message: "There.", photos: styles).contains("data-layer"))
+    }
+
+    @Test func goesOutAfterThePhotos() throws {
+        let c = Composer(content: SharedContent(images: [UIImage(cgImage: check.image)]), store: try store())
+        c.form = .none
+        let plain = try c.outgoing()
+        #expect(plain.photos.map(\.type) == ["image/jpeg"])
+        c.marks.draw(line(0.5))
+        #expect(!c.coverIsEmpty)
+        let drawn = try c.outgoing()
+        #expect(drawn.photos.map(\.type) == ["image/jpeg", "image/png"])
+        #expect(drawn.photos.last?.data == (try MarksLayer.png(c.marks)))
+        #expect(drawn.html == plain.html.replacingOccurrences(of: "</article>", with: "<img src=\"photo:1\" data-layer=\"\">\n</article>"))
+        // Taken back, the payload is what it was.
+        c.undo()
+        #expect(try c.outgoing().html == plain.html)
+        // The sheet's own four photos are apart from it.
+        c.marks.draw(line(0.5))
+        #expect(c.photoLimit == 4)
+    }
+
+    @Test func overAnAttachedFax() throws {
+        let photo = FaxSource.Photo(data: try #require(UIImage(cgImage: check.image).pngData()), type: "image/png")
+        func composer(photos: Int) throws -> Composer {
+            let html = "<article><p>One.</p>\((0..<photos).map { "<img src=\"photo:\($0)\">" }.joined())</article>"
+            let source = FaxSource(transmission: ["html": html, "photos": photos], photos: Array(repeating: photo, count: photos))
+            let c = Composer(content: SharedContent(), attachment: FaxAttachment(.again, source: source), store: try store())
+            c.addCover()
+            c.form = .none
+            return c
+        }
+        let c = try composer(photos: 5)
+        #expect(c.coverIsEmpty && c.photoLimit == 3 && c.takesMarks)
+        c.marks.draw(line(0.5))
+        #expect(!c.coverIsEmpty && c.photoLimit == 2)
+        #expect(AttachedKey(composer: c).covered)
+        let content = try c.outgoing()
+        #expect(content.photos.map(\.type) == Array(repeating: "image/png", count: 6))
+        #expect(content.html.hasPrefix("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article><article data-attached=\"again\""))
+        #expect(content.html.contains("<img src=\"photo:1\">"))
+        // Kept with the cover, and not sent without it.
+        c.draw(with: .eraser)
+        c.removeCover()
+        #expect(!c.isDrawing && c.tool == .pen)
+        #expect(!(try c.outgoing().html.contains("data-layer")))
+        c.addCover()
+        #expect(!c.marks.isEmpty)
+
+        // Eight photos leave no place.
+        #expect(!(try composer(photos: 8)).takesMarks)
+        // Nor does UNDO bring marks back once photos have it.
+        let full = try composer(photos: 7)
+        full.marks.draw(line(0.5))
+        #expect(full.photosLeft == 0)
+        full.marks.erase(from: CGPoint(x: 0.5, y: 0.4), to: CGPoint(x: 0.5, y: 0.6))
+        full.content.photos = [.init(source: UIImage(cgImage: check.image))]
+        #expect(!full.takesMarks && !full.canUndo)
+        full.undo()
+        #expect(full.marks.isEmpty)
+    }
+
+    @Test func putsAStickerOnTheMiddleShowing() throws {
+        let c = Composer(content: SharedContent(), store: try store(), stickers: [check])
+        c.middles[c.form] = CGPoint(x: 0.5, y: 1.3)
+        c.draw(with: .pen)
+        c.put(check)
+        let id = try #require(c.selected)
+        #expect(c.marks[id]?.center == CGPoint(x: 0.5, y: 1.3))
+        #expect(c.marks[id]?.width == 0.25)
+        c.undo()
+        #expect(c.selected == nil && c.marks.isEmpty)
+    }
+
+    /// The renderer draws it where it was drawn, on a sheet with no words.
+    @Test func printsWhereItWasDrawn() async throws {
+        let c = Composer(content: SharedContent(), store: try store())
+        c.form = .none
+        c.marks.draw([CGPoint(x: 0.25, y: 1.5), CGPoint(x: 0.75, y: 1.5)])
+        c.marks.put(check, at: CGPoint(x: 0.5, y: 0.8))
+        let content = try c.outgoing()
+        for dots in [384, 576] {
+            let t = CoverInput(composer: c).transmission(html: content.html, photos: content.photos.count, date: Date())
+            let bitmap = try await FaxRenderer.shared.render(transmission: t, photos: content.dataURLs, dots: dots).bitmap
+            func dot(_ x: CGFloat, _ y: CGFloat) -> UInt8 { bitmap.pixels[Int(y * CGFloat(dots)) * dots + Int(x * CGFloat(dots))] }
+            #expect(dot(0.5, 1.5) == 0 && dot(0.3, 1.5) == 0)
+            #expect(dot(0.5, 1.45) == 255 && dot(0.2, 1.5) == 255)
+            #expect(dot(0.4, 0.7) == 0 && dot(0.6, 0.7) == 255)
+            // The sheet ends under the line.
+            #expect(abs(bitmap.height - Int(((1.5 + Marks.pen / 2) * CGFloat(dots)).rounded(.up))) <= 1)
+        }
+    }
+
+    // MARK: Sent, and again
+
+    @Test func keptAndSentAgainAsItWas() async throws {
+        let server = try await FakeIpp.api(#"{"ref":"FX-000031","transmissions":[]}"#)
+        defer { server.stop() }
+        let store = try store()
+        try store.saveConfig(MachineConfig(server: "http://127.0.0.1:\(server.port)", name: "Margot", number: "+15105550142",
+                                           machineID: "m", token: "t", handle: "4M8RZT2KQB"))
+        let c = Composer(content: SharedContent(), recipient: Recipient(name: "June", number: "+14155550199"), store: store)
+        c.form = .form("stamp")
+        c.marks.draw(line(0.5))
+        await c.send()
+        FaxLineSound.shared.stop()
+        #expect(c.state == .sent(ref: "FX-000031"))
+        let png = try #require(try MarksLayer.png(c.marks))
+        #expect(server.calls.map(\.type) == ["image/png", "application/json"])
+        #expect(server.calls.first?.body == png)
+        let sent = try #require(store.listSent().first)
+        #expect(sent.photoTypes == ["image/png"])
+        let source = try #require(store.sentSource(sent))
+        #expect(source.photos == [FaxSource.Photo(data: png, type: "image/png")])
+        #expect(source.dataURLs.first?.hasPrefix("data:image/png;base64,") == true)
+        // SEND AGAIN is the same bytes; FORWARD keeps the layer with its fax.
+        #expect(try FaxAttachment(.again, source: source).content().photos == source.photos)
+        let forward = try FaxAttachment(.forward, source: source).content()
+        #expect(forward.photos == source.photos)
+        #expect(forward.html.hasPrefix("<article></article><article data-attached=\"forward\" data-form=\"stamp\""))
+        #expect(forward.html.hasSuffix("<img src=\"photo:0\" data-layer=\"\">\n</article>"))
+    }
+}
