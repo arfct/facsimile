@@ -181,6 +181,22 @@ struct MarksTests {
         #expect(try pixels(try #require(try MarksLayer.png(marks))).all == [black, white, clear])
     }
 
+    @Test func keepsAStickersGrays() throws {
+        let ctx = try #require(CGContext(data: nil, width: 4, height: 1, bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for (x, gray) in [0, 85, 170, 255].enumerated() {
+            let g = CGFloat(gray) / 255
+            ctx.setFillColor(red: g, green: g, blue: g, alpha: 1)
+            ctx.fill(CGRect(x: x, y: 0, width: 1, height: 1))
+        }
+        let grays = Sticker(id: "grays", name: "GRAYS", width: 0.5, image: try #require(ctx.makeImage()))
+        var marks = Marks()
+        marks.put(grays, at: CGPoint(x: 0.5, y: 0.25))
+        let image = try pixels(try #require(try MarksLayer.png(marks)))
+        #expect(image.all == [clear, black, [85, 85, 85, 255], [170, 170, 170, 255], white])
+        #expect(image.at(500, 288) == [85, 85, 85, 255] && image.at(650, 288) == [170, 170, 170, 255])
+    }
+
     @Test func staysUnderTheLimits() throws {
         var marks = Marks()
         var random = SystemRandomNumberGenerator()

@@ -12,24 +12,24 @@ import kotlin.math.min
 /**
  * The marks as the one picture that is sent, the layer (docs/plans/2026-12-30-draw-and-stickers.md,
  * "The payload, exactly"): [WIDTH] pixels for the sheet's width, from its top left corner to just
- * under the last mark. Every pixel is black, white or clear: a pixel is taken by its middle, so
- * there is no grey in it. Pure Kotlin, as [Threshold] is.
+ * under the last mark. Every pixel is clear or one of four grays: a pixel is taken by its middle, so
+ * a line has no gray edge, and the renderer dithers a sticker's grays. Pure Kotlin, as [Threshold] is.
  */
 class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [StickerArt.dots]. */ val pixels: ByteArray) {
     val width: Int get() = WIDTH
 
     fun pixel(x: Int, y: Int): Byte = pixels[y * WIDTH + x]
 
-    /** A PNG with a palette of clear, black and white, two bits a pixel. */
+    /** A PNG with a palette of clear and the four grays, four bits a pixel. */
     fun png(): ByteArray {
         val packed = ByteArrayOutputStream()
         DeflaterOutputStream(packed, Deflater(Deflater.BEST_COMPRESSION), 1 shl 16).use { out ->
-            val row = ByteArray(1 + WIDTH / 4) // filter: none
+            val row = ByteArray(1 + WIDTH / 2) // filter: none
             for (y in 0 until height) {
                 val from = y * WIDTH
-                for (b in 0 until WIDTH / 4) {
-                    val i = from + 4 * b
-                    row[1 + b] = ((pixels[i].toInt() shl 6) or (pixels[i + 1].toInt() shl 4) or (pixels[i + 2].toInt() shl 2) or pixels[i + 3].toInt()).toByte()
+                for (b in 0 until WIDTH / 2) {
+                    val i = from + 2 * b
+                    row[1 + b] = ((pixels[i].toInt() shl 4) or pixels[i + 1].toInt()).toByte()
                 }
                 out.write(row)
             }
@@ -38,17 +38,16 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
         DataOutputStream(header).apply {
             writeInt(WIDTH)
             writeInt(height)
-            writeByte(2) // bit depth
+            writeByte(4) // bit depth
             writeByte(3) // colour type: palette
             writeByte(0) // compression
             writeByte(0) // filter
             writeByte(0) // interlace
         }
-        val white = 0xFF.toByte()
         val out = ByteArrayOutputStream()
         out.write(Threshold.PNG_SIGNATURE)
         Threshold.chunk(out, "IHDR", header.toByteArray())
-        Threshold.chunk(out, "PLTE", byteArrayOf(white, white, white, 0, 0, 0, white, white, white))
+        Threshold.chunk(out, "PLTE", ByteArray(3 * StickerArt.GRAYS.size) { StickerArt.GRAYS[it / 3].toByte() })
         // The first colour is clear; the others are solid.
         Threshold.chunk(out, "tRNS", byteArrayOf(0))
         Threshold.chunk(out, "IDAT", packed.toByteArray())

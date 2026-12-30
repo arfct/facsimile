@@ -421,11 +421,8 @@ private object StickerImages {
     fun of(sticker: Sticker): ImageBitmap = images.getOrPut(sticker.id) {
         val art = sticker.art
         val argb = IntArray(art.dots.size) {
-            when (art.dots[it]) {
-                StickerArt.BLACK -> 0xFF000000.toInt()
-                StickerArt.WHITE -> 0xFFFFFFFF.toInt()
-                else -> 0
-            }
+            val dot = art.dots[it]
+            if (dot == StickerArt.CLEAR) 0 else (0xFF shl 24) or StickerArt.GRAYS[dot.toInt()] * 0x010101
         }
         AndroidBitmap.createBitmap(argb, art.width, art.height, AndroidBitmap.Config.ARGB_8888).asImageBitmap()
     }

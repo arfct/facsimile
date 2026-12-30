@@ -216,7 +216,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   moves it, two scale and turn it, a tap selects it and shows REMOVE. TalkBack
   has the same as actions on each sticker. The touches are in `SheetMarks.kt`,
   the marks and their undo in `Marks.kt`, in sheet widths. `MarksLayer.kt` draws them as one
-  PNG 1152 pixels wide, black and white on a clear ground, sent as the last
+  PNG 1152 pixels wide, in four grays on a clear ground, sent as the last
   photo of the cover (`data-layer`). Over an attached fax it takes one of the 8
   photos. The stickers are `stickers/` at the root of the repo, bundled by
   `bundleStickers`, or the private Magic Cap ones once `scripts/fetch-stickers.sh` has run; with none in `stickers.json` there is no STICKERS button.

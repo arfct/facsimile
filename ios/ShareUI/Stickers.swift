@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// A sticker that can be put on a fax: a black and white picture with a clear
+/// A sticker that can be put on a fax: a grayscale picture with a clear
 /// ground, from `stickers/` at the root of the repo.
 struct Sticker: Identifiable, Equatable, Sendable {
     let id: String

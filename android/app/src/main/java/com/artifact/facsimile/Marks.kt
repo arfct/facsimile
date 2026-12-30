@@ -136,13 +136,21 @@ class StickerArt(val width: Int, val height: Int, val dots: ByteArray) {
         const val CLEAR: Byte = 0
         const val BLACK: Byte = 1
         const val WHITE: Byte = 2
+        const val DARK: Byte = 3
+        const val LIGHT: Byte = 4
 
-        /** From ARGB pixels: under half covered is clear, the rest black or white. */
+        /** The four grays, by dot: nothing, black, white, dark and light gray. */
+        val GRAYS = intArrayOf(255, 0, 255, 85, 170)
+
+        /** From ARGB pixels: under half covered is clear, the rest the nearest of the four grays. */
         fun of(argb: IntArray, width: Int, height: Int) = StickerArt(width, height, ByteArray(width * height) { i ->
             val p = argb[i]
+            val gray = Threshold.grey(p or (0xFF shl 24))
             when {
                 p ushr 24 < 128 -> CLEAR
-                Threshold.grey(p or (0xFF shl 24)) < 128 -> BLACK
+                gray < 43 -> BLACK
+                gray < 128 -> DARK
+                gray < 213 -> LIGHT
                 else -> WHITE
             }
         })

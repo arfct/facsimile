@@ -252,6 +252,15 @@ class MarksTest {
         assertEquals(setOf(0, 0xFF000000.toInt(), 0xFFFFFFFF.toInt()), colours)
     }
 
+    @Test fun aStickerKeepsItsGrays() {
+        val argb = intArrayOf(0xFF000000.toInt(), 0xFF555555.toInt(), 0xFFAAAAAA.toInt(), 0xFFFFFFFF.toInt())
+        val grays = Sticker("grays", "GRAYS", 0.5f, StickerArt.of(argb, 4, 1))
+        val image = decode(MarksLayer.of(Marks(stickers = listOf(PlacedSticker(1, grays, 0.5f, 0.25f, 0.5f))))!!.png())
+        // 576 pixels wide from 288, 144 a dot.
+        for (i in argb.indices) assertEquals("gray $i", argb[i], image.getRGB(288 + 144 * i + 72, 288))
+        assertEquals(0, image.getRGB(200, 288) ushr 24)
+    }
+
     @Test fun theLongestDrawingIsUnderTwoMegabytes() {
         val random = Random(4)
         val strokes = List(400) {

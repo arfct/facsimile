@@ -5,7 +5,7 @@ import zlib
 /// The layer a fax carries its marks in: a PNG 1152 pixels wide with a clear
 /// ground, from the sheet's top left corner to just under the last mark
 /// (docs/plans/2026-12-30-draw-and-stickers.md, "The payload, exactly").
-/// Every pixel is clear, black or white. It is drawn a band at a time, as the
+/// Every pixel is clear or one of four grays, which the renderer dithers. It is drawn a band at a time, as the
 /// tallest is 1152 x 23,040 and a share extension has little memory.
 enum MarksLayer {
     static let width = 1152
@@ -18,8 +18,8 @@ enum MarksLayer {
         guard !marks.isEmpty else { return nil }
         let height = max(1, Int((marks.bottom * scale).rounded(.up)))
         let paths = marks.strokes.map { ($0.bounds, Marks.Stroke.path($0.points, scale: scale)) }
-        // Four pixels to a byte, and the filter byte before each row.
-        let rowBytes = width / 4 + 1
+        // Two pixels to a byte, and the filter byte before each row.
+        let rowBytes = width / 2 + 1
         var rows = [UInt8](repeating: 0, count: rowBytes * height)
         for top in stride(from: 0, to: height, by: bandHeight) {
             let count = min(bandHeight, height - top)
@@ -27,10 +27,11 @@ enum MarksLayer {
             for y in 0..<count {
                 for x in 0..<width {
                     let p = (y * width + x) * 4
-                    // At least half covered; then black or white.
+                    // At least half covered; then the nearest gray.
                     guard pixels[p + 3] >= 128 else { continue }
-                    let index: UInt8 = Int(pixels[p]) * 2 < Int(pixels[p + 3]) ? 1 : 2
-                    rows[(top + y) * rowBytes + 1 + x / 4] |= index << UInt8(6 - 2 * (x % 4))
+                    let gray = Int(pixels[p]) * 255 / Int(pixels[p + 3])
+                    let index: UInt8 = gray < 43 ? 1 : gray < 128 ? 2 : gray < 213 ? 3 : 4
+                    rows[(top + y) * rowBytes + 1 + x / 2] |= x % 2 == 0 ? index << 4 : index
                 }
             }
         }
@@ -78,7 +79,7 @@ enum MarksLayer {
 
     // MARK: PNG
 
-    /// A palette of three, clear, black and white, at 2 bits a pixel. ImageIO
+    /// A palette of five, clear and black to white, at 4 bits a pixel. ImageIO
     /// writes no clear palette, and 8 bits a channel is 106 MB at the tallest.
     private static func encode(_ rows: [UInt8], height: Int) throws -> Data {
         var size = compressBound(uLong(rows.count))
@@ -88,10 +89,10 @@ enum MarksLayer {
         }
         guard status == Z_OK else { throw FaxRenderer.Failure.encode }
         var png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        // 2 bits, a palette, no interlace.
-        png.append(chunk("IHDR", be(width) + be(height) + [2, 3, 0, 0, 0]))
-        png.append(chunk("PLTE", [255, 255, 255, 0, 0, 0, 255, 255, 255]))
-        png.append(chunk("tRNS", [0, 255, 255]))
+        // 4 bits, a palette, no interlace.
+        png.append(chunk("IHDR", be(width) + be(height) + [4, 3, 0, 0, 0]))
+        png.append(chunk("PLTE", [UInt8]([255, 0, 85, 170, 255].flatMap { [$0, $0, $0] })))
+        png.append(chunk("tRNS", [0]))
         png.append(chunk("IDAT", packed.prefix(Int(size))))
         png.append(chunk("IEND", []))
         return png
