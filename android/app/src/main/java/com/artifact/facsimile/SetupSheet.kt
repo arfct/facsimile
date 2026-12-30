@@ -284,6 +284,8 @@ fun SetupSheet(
                 )
                 val receipts by machine.receiptsOn.collectAsState()
                 SwitchRow("READ RECEIPTS", null, receipts, !busy, "setup-receipts", machine::setReceipts)
+                val hd by machine.hdPreviews.collectAsState()
+                SwitchRow("HD PREVIEWS", null, hd, !busy, "setup-hd-previews", machine::setHdPreviews)
             }
             // The build number is the commit count; the commit follows it.
             Row(
@@ -384,7 +386,7 @@ fun WidgetPreviews(machine: Machine, short: Boolean = false, onDone: () -> Unit)
                 val fit = WidgetPicture.fit(source, boxW, boxH, density.density)
                 Text(
                     "$label ${widthDp}x170 DP, ${boxW}x$boxH PX, " +
-                        (fit.pixelsPerDot?.let { "$it PX PER DOT" } ?: "SCALED DOWN, SMOOTHED") + if (fit.fits) ", WHOLE SHEET" else ", RUNS OFF",
+                        "PAPER ${fit.pieceWidth} PX" + if (fit.fits) ", WHOLE SHEET" else ", RUNS OFF",
                     style = MaterialTheme.typography.labelSmall,
                 )
                 Box(

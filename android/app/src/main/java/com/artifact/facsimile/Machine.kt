@@ -175,6 +175,7 @@ class Machine private constructor(private val app: Context) {
         changeReceipts { it.deleted(fax.id) }
         store.remove(fax.id)
         synchronized(images) { images.remove(fax.id) }
+        forgetHd(fax.id)
         _queue.value = _queue.value.filter { it.id != fax.id }
         onScreen.remove(fax.id)
         updateViewing()
@@ -195,6 +196,7 @@ class Machine private constructor(private val app: Context) {
         printer.deleted(fax.id)
         sentStore.remove(fax)
         synchronized(sentImages) { sentImages.remove(fax.id) }
+        forgetHd("sent-${fax.id}")
         _sent.value = _sent.value.filter { it.id != fax.id }
         changeDeletes { it.deleting(fax) }
         val queued = synchronized(deletesLock) { deletes.pending.any { it.id == fax.id } }
@@ -664,6 +666,61 @@ class Machine private constructor(private val app: Context) {
 
     fun image(fax: SavedFax): Bitmap? = synchronized(images) {
         images.getOrPut(fax.id) { BitmapFactory.decodeFile(store.imageFile(fax).path) }
+    }
+
+    // HD PREVIEWS
+
+    private val previewPrefs = app.getSharedPreferences("previews", Context.MODE_PRIVATE)
+    /** HD PREVIEWS: the roll and the FAX sheet at 576 dots, not 384 ([PreviewDots]). Off unless turned on. */
+    private val _hdPreviews = MutableStateFlow(previewPrefs.getBoolean("hd", false))
+    val hdPreviews: StateFlow<Boolean> = _hdPreviews.asStateFlow()
+    /** The faxes on the roll drawn in HD, by ID; a sent fax's is `sent-` and its ID. */
+    private val _hdImages = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val hdImages: StateFlow<Map<String, Bitmap>> = _hdImages.asStateFlow()
+    /** Asked for once: being drawn, drawn, or with no HD drawing to be had. Main thread only. */
+    private val hdAsked = HashSet<String>()
+
+    fun setHdPreviews(on: Boolean) {
+        previewPrefs.edit().putBoolean("hd", on).apply()
+        _hdPreviews.value = on
+        _hdImages.value = emptyMap()
+        hdAsked.clear()
+    }
+
+    /**
+     * Draws a fax on the roll in HD, as a 576-dot printer prints it, and shows it once drawn.
+     * One whose source was not kept stays in SD.
+     */
+    fun showHd(fax: SavedFax) = showHd(fax.id) { PrintWidth.rows(app, fax, PreviewDots.HD, store) }
+
+    fun showHd(fax: SentFax) {
+        if (fax.isRendered) showHd("sent-${fax.id}") { PrintWidth.rows(app, fax, PreviewDots.HD, sentStore, store) }
+    }
+
+    private fun showHd(key: String, rows: suspend () -> PrintWidth.Rows) {
+        if (!_hdPreviews.value || !hdAsked.add(key)) return
+        scope.launch {
+            val drawn = try {
+                rows()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.MACHINE, "Could not draw $key in HD: ${e.message}")
+                return@launch
+            }
+            if (drawn.width != PreviewDots.HD) return@launch
+            val image = withContext(Dispatchers.Default) {
+                // Half the memory of ARGB; the sheet is only black and white.
+                Bitmap.createBitmap(PrinterRaster.unpack(drawn.rows, drawn.width, drawn.height), drawn.width, drawn.height, Bitmap.Config.RGB_565)
+            }
+            // Turned off, or deleted, while it was drawn.
+            if (_hdPreviews.value && key in hdAsked) _hdImages.value += key to image
+        }
+    }
+
+    private fun forgetHd(key: String) {
+        hdAsked.remove(key)
+        _hdImages.value -= key
     }
 
     // People

@@ -72,11 +72,11 @@ struct AttachedSheet: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let width = SheetPage.paperWidth(in: pageWidth, dots: previews.dots, displayScale: displayScale)
+        let width = SheetPage.paperWidth(in: pageWidth, displayScale: displayScale)
         ScrollView(.vertical) {
             AttachedPaper(previews: previews, width: width)
                 .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                // Centred on a whole device pixel, so each dot falls on whole pixels.
+                // Centred on a whole device pixel.
                 .padding(.leading, DotScale.inset(centring: width, in: pageWidth, displayScale: displayScale))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 16)
@@ -93,7 +93,7 @@ struct AttachedPaper: View {
 
     var body: some View {
         if let image = previews.attached {
-            Image(uiImage: image).resizable().interpolation(.none)
+            Image(uiImage: image).resizable().interpolation(.high)
                 .frame(width: width, height: image.size.height * width / max(1, image.size.width))
                 .accessibilityElement()
                 .accessibilityLabel("ATTACHED FAX")

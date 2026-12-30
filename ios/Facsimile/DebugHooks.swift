@@ -56,6 +56,7 @@ import WidgetKit
 ///                                  =connected marks it seen
 ///     FACSIMILE_DEFAULT=screen|name  make ON SCREEN or that printer the default machine
 ///                                  (with FACSIMILE_FAKE_PRINTERS=1: the M02 Pro, 576 dots)
+///     FACSIMILE_HD=1               turn HD PREVIEWS on (0: off)
 ///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
 ///                                  (`+`: advertises a printer service)
 ///     FACSIMILE_SHOW=setup|machine|add-machine|add-by-server|server-printer|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
@@ -180,6 +181,10 @@ enum DebugHooks {
             machine.serverPrinters.debugReplace([fake], seen: mode == "connected" ? [fake.id: "2026-12-20T12:00:00Z"] : [:])
             Log.debug.info("Kept a made-up printer by server")
         }
+        if let hd = env["FACSIMILE_HD"] {
+            machine.setHDPreviews(hd == "1")
+            Log.debug.info("HD PREVIEWS \(machine.hdPreviews): \(store.previewDots) dots")
+        }
         if let name = env["FACSIMILE_DEFAULT"] {
             // ON SCREEN for `screen`, else the printer of that name.
             if name == "screen" {
@@ -187,7 +192,7 @@ enum DebugHooks {
             } else if let p = machine.printer.printers.first(where: { $0.name == name || $0.displayName == name.uppercased() }) {
                 machine.printer.setDefault(p.id)
             }
-            Log.debug.info("Default machine \(name, privacy: .public): previews \(store.previewDots()) dots")
+            Log.debug.info("Default machine \(name, privacy: .public)")
         }
         if let text = env["FACSIMILE_FOUND"] {
             machine.printer.debugFound(text.split(separator: ",").map(String.init))
@@ -573,11 +578,11 @@ struct WidgetPreview: View {
         ScrollView {
             VStack(spacing: 24) {
                 HStack(spacing: 24) {
-                    tile(FaxSheetView(image: image, fit: .smooth), width: 170, height: 170)
-                    tile(FaxSheetView(image: nil, fit: .smooth), width: 170, height: 170)
+                    tile(FaxSheetView(image: image), width: 170, height: 170)
+                    tile(FaxSheetView(image: nil), width: 170, height: 170)
                 }
-                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 170)
-                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 382)
+                tile(FaxSheetView(image: image), width: 364, height: 170)
+                tile(FaxSheetView(image: image), width: 364, height: 382)
             }
             .padding(.vertical, 40)
             .frame(maxWidth: .infinity)

@@ -204,72 +204,40 @@ class StoreTest {
     }
 }
 
-class DotScaleTest {
-    @Test fun wholePixelsPerDot() {
-        assertEquals(2, DotScale.pixelsPerDot(1014f, 384))
-        assertEquals(1, DotScale.pixelsPerDot(384f, 384))
-        assertNull(DotScale.pixelsPerDot(300f, 384))
-    }
-
-    @Test fun fitTakesWholePixelsPerDotCentredOnAWholePixel() {
+class DotFitTest {
+    @Test fun theSheetFillsTheWidthInSdAndHd() {
         // The FAX sheet on a 1080 px phone at 2.625: 1080 - 2 x 42 px padding = 996 px.
-        assertEquals(DotFit(576, 1, 576, 210), DotScale.fit(996, 576))
-        assertEquals(DotFit(512, 1, 512, 242), DotScale.fit(996, 512))
-        assertEquals(DotFit(384, 2, 768, 114), DotScale.fit(996, 384))
-        // The large photo, the full 1080 px.
-        assertEquals(DotFit(576, 1, 576, 252), DotScale.fit(1080, 576))
-        assertEquals(DotFit(384, 2, 768, 156), DotScale.fit(1080, 384))
-        // Exactly a multiple: no margin. An odd margin rounds the origin down to a whole pixel.
-        assertEquals(DotFit(384, 3, 1152, 0), DotScale.fit(1152, 384))
-        assertEquals(DotFit(384, 1, 384, 0), DotScale.fit(385, 384))
+        val sd = DotFit(384, 996)
+        val hd = DotFit(576, 996)
+        assertEquals(996f / 384, sd.scale, 0f)
+        assertEquals(996f / 576, hd.scale, 0f)
+        // The same paper: 200 SD rows are as tall as 300 HD rows.
+        assertEquals(519, sd.px(200))
+        assertEquals(519, hd.px(300))
+        assertEquals(0, sd.px(0))
+        assertEquals(0f, DotFit(576, 0).scale, 0f)
     }
 
-    @Test fun fitRowsAreWholeMultiples() {
-        val fit = DotScale.fit(1080, 384)
-        assertEquals(2f, fit.scale, 0f)
-        assertEquals(0, fit.px(0))
-        assertEquals(1202, fit.px(601))
-    }
-
-    @Test fun fitNarrowerThanTheDotsFillsTheBoxScaledDown() {
-        val fit = DotScale.fit(500, 576)
-        assertNull(fit.pixelsPerDot)
-        assertEquals(500, fit.widthPx)
-        assertEquals(0, fit.offsetPx)
-        assertEquals(500f / 576, fit.scale, 0f)
-        assertEquals(434, fit.px(500))
-        // No room at all.
-        assertEquals(DotFit(576, null, 0, 0), DotScale.fit(0, 576))
-    }
-
-    @Test fun widgetWideEnoughIsWholeMultipleCentred() {
-        // 340 x 170 dp at 2.625: 893 px wide, 37 px inset, 819 px inside: 2 px a dot.
+    @Test fun widgetFillsTheInset() {
+        // 340 x 170 dp at 2.625: 893 px wide, 37 px inset, 819 px inside.
         val fit = WidgetFit.of(893, 446, 384, 1200, inset = 37, head = 21)
-        assertEquals(2, fit.pixelsPerDot)
-        assertEquals(768, fit.pieceWidth)
-        assertEquals((893 - 768) / 2, fit.pieceX)
-        assertFalse(fit.smooth)
+        assertEquals(819, fit.pieceWidth)
+        assertEquals(37, fit.pieceX)
         assertFalse(fit.fits)
         // Runs off the bottom: the piece reaches the widget's bottom edge.
         assertEquals(446 - 37, fit.pieceHeight)
         assertEquals(37, fit.pieceY)
-        // Only the visible rows of the source are drawn.
-        assertEquals((446 - 37 - 21 + 1) / 2, fit.sourceRows)
-    }
-
-    @Test fun widgetNarrowerScalesDownSmoothed() {
-        val fit = WidgetFit.of(394, 446, 384, 1200, inset = 37, head = 21)
-        assertNull(fit.pixelsPerDot)
-        assertTrue(fit.smooth)
-        assertEquals(394 - 74, fit.pieceWidth)
+        // Only the visible rows of the source are drawn: 388 px at 2.13 px a row.
+        assertEquals(182, fit.sourceRows)
+        assertEquals(394 - 74, WidgetFit.of(394, 446, 384, 1200, inset = 37, head = 21).pieceWidth)
     }
 
     @Test fun shortSheetFitsWithBottomTeeth() {
         val fit = WidgetFit.of(893, 446, 384, 100, inset = 37, head = 21)
         assertTrue(fit.fits)
-        assertEquals(200 + 42, fit.pieceHeight)
+        assertEquals(213 + 42, fit.pieceHeight)
         // Centred vertically in the widget.
-        assertEquals((446 - 242) / 2, fit.pieceY)
+        assertEquals((446 - 255) / 2, fit.pieceY)
         assertEquals(100, fit.sourceRows)
     }
 

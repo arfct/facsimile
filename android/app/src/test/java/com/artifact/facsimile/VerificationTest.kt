@@ -93,9 +93,10 @@ class ClaimTest {
 }
 
 class WidgetTeethTest {
-    // The emulator's 2 x 2 widget: 471 x 535 px at 2.625, 37 px inset, 21 px head.
+    // The emulator's 2 x 2 widget: 471 x 535 px at 2.625, 37 px inset, 21 px head:
+    // 397 px inside, so a source that wide is one pixel a row.
     @Test fun longSheetRunsOffWithoutTeeth() {
-        val fit = WidgetFit.of(471, 535, 384, 956, inset = 37, head = 21)
+        val fit = WidgetFit.of(471, 535, 397, 956, inset = 37, head = 21)
         assertFalse(fit.fits)
         assertEquals(535 - 37, fit.pieceHeight)
         assertEquals(535 - 37 - 21, fit.sourceRows)
@@ -103,11 +104,11 @@ class WidgetTeethTest {
 
     @Test fun teethExactlyWhenTheWholeSheetFits() {
         // Inside is 535 - 74 = 461 px; the sheet is its rows plus a 21 px head above and below.
-        val fits = WidgetFit.of(471, 535, 384, 461 - 42, inset = 37, head = 21)
+        val fits = WidgetFit.of(471, 535, 397, 461 - 42, inset = 37, head = 21)
         assertTrue(fits.fits)
         assertEquals(461, fits.pieceHeight)
         assertEquals(461 - 42, fits.sourceRows)
-        val over = WidgetFit.of(471, 535, 384, 461 - 41, inset = 37, head = 21)
+        val over = WidgetFit.of(471, 535, 397, 461 - 41, inset = 37, head = 21)
         assertFalse(over.fits)
         assertEquals(535 - 37, over.pieceHeight)
     }

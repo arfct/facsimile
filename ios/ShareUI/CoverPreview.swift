@@ -170,13 +170,13 @@ final class CoverPreviews {
     /// The window the renderer's web view is put in, behind the sheet.
     @ObservationIgnored weak var window: UIWindow?
 
-    /// The dots across every page and photo: the default machine's width,
+    /// The dots across every page and photo: SD, or HD with HD PREVIEWS on,
     /// taken when the sheet opens (`PreviewDots`).
     let dots: Int
     /// How many pages either side of the one shown are drawn ahead.
     static let reach = 1
 
-    init(dots: Int = 384) {
+    init(dots: Int = PreviewDots.sd) {
         self.dots = dots
     }
 

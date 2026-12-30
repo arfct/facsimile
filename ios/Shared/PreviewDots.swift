@@ -1,56 +1,35 @@
 import Foundation
 
-/// The dots across the FAX sheet's previews: the drawn form pages and each
-/// attached photo. They are drawn as the default machine prints them: at
-/// the default printer's width (576 for an NT-861, TM-m30III or 80 mm
-/// ESC/POS printer, 512 for an M02S, 384 for one that speaks the cat
-/// dialect), or at the machine's own width when the default is ON SCREEN or
-/// there is no printer. The roll, print jobs and what is sent do not follow
-/// it.
+/// The dots across a sheet as the phone shows it. A resolution is named for
+/// its scale of the 192-unit sheet (docs/design/cover-sheets.md, "Units and
+/// scale"): SD is 2x and HD is 3x. LD, 1x, is not shown on a phone. What is
+/// sent and what a printer prints do not follow it.
 enum PreviewDots {
-    /// `printer`: the default printer's dots, nil for ON SCREEN or no
-    /// printer. `machine`: this phone's machine, nil before setup.
-    static func of(printer: Int?, machine: MachineConfig?) -> Int {
-        if let printer, printer > 0 { return printer }
-        if let width = machine?.width, width > 0 { return width }
-        return 384
-    }
+    static let sd = 384
+    static let hd = 576
 }
 
-/// The default printer as the app writes it to the app group: the share
-/// extension cannot read the app's own settings. No file: ON SCREEN, or no
-/// printer.
-struct DefaultPrinter: Codable, Sendable, Equatable {
-    var id: UUID
-    var dots: Int
-}
-
+/// HD PREVIEWS, off unless turned on. Kept as a file in the app group: the
+/// share extension cannot read the app's own settings.
 extension FaxStore {
-    var defaultPrinterURL: URL { root.appendingPathComponent("default-printer.json") }
+    var hdPreviewsURL: URL { root.appendingPathComponent("hd-previews") }
 
-    func loadDefaultPrinter() -> DefaultPrinter? {
-        guard let data = try? Data(contentsOf: defaultPrinterURL) else { return nil }
-        return try? JSONDecoder().decode(DefaultPrinter.self, from: data)
-    }
+    var hdPreviews: Bool { FileManager.default.fileExists(atPath: hdPreviewsURL.path) }
 
-    /// Writes the default printer, or removes the file for ON SCREEN (nil).
-    /// Unchanged, nothing is written.
-    func saveDefaultPrinter(_ printer: DefaultPrinter?) {
-        guard printer != loadDefaultPrinter() else { return }
+    func saveHDPreviews(_ on: Bool) {
+        guard on != hdPreviews else { return }
         do {
-            if let printer {
+            if on {
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try JSONEncoder().encode(printer).write(to: defaultPrinterURL, options: .atomic)
+                try Data().write(to: hdPreviewsURL)
             } else {
-                try FileManager.default.removeItem(at: defaultPrinterURL)
+                try FileManager.default.removeItem(at: hdPreviewsURL)
             }
         } catch {
-            Log.store.error("Could not save the default printer: \(error.localizedDescription, privacy: .public)")
+            Log.store.error("Could not save HD PREVIEWS: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    /// The dots the FAX sheet draws its previews at (`PreviewDots`).
-    func previewDots() -> Int {
-        PreviewDots.of(printer: loadDefaultPrinter()?.dots, machine: loadConfig())
-    }
+    /// The dots the FAX sheet draws its pages and photos at.
+    var previewDots: Int { hdPreviews ? PreviewDots.hd : PreviewDots.sd }
 }

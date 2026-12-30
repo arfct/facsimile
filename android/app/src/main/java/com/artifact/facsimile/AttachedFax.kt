@@ -140,13 +140,13 @@ fun AttachedSheet(attached: AttachedFax, input: CoverInput, self: Boolean, dots:
         val drawn = image
         when {
             drawn != null -> BoxWithConstraints(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                val fit = DotScale.fit(constraints.maxWidth, drawn.width)
+                val fit = DotFit(drawn.width, constraints.maxWidth)
                 Image(
                     drawn,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.dotFit(fit, fit.px(drawn.height)).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f)),
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier.fillMaxWidth().heightPx(fit.px(drawn.height)).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f)),
                 )
             }
             // It can still be sent: the receiving machine draws it.

@@ -42,4 +42,14 @@ object PrinterRaster {
         }
         return out
     }
+
+    /** Packed [rows] as opaque ARGB pixels, one a dot. */
+    fun unpack(rows: ByteArray, width: Int, height: Int): IntArray {
+        val rowBytes = (width + 7) / 8
+        return IntArray(width * height) { i ->
+            val x = i % width
+            val black = rows[i / width * rowBytes + (x shr 3)].toInt() and (0x80 ushr (x and 7)) != 0
+            if (black) 0xFF000000.toInt() else -1
+        }
+    }
 }

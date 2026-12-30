@@ -180,6 +180,8 @@ fun RollScreen(
     val density = LocalDensity.current
     val ground = if (isSystemInDarkTheme()) Palette.groundDark else Palette.ground
     val sent by machine.sent.collectAsState()
+    val hd by machine.hdPreviews.collectAsState()
+    val hdImages by machine.hdImages.collectAsState()
     var mode by rememberSaveable { mutableStateOf(Roll.startMode) }
     LaunchedEffect(mode) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (mode == Roll.Mode.SENT) machine.refreshSent() }
@@ -233,10 +235,10 @@ fun RollScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(ground)) {
         val widthPx = with(density) { maxWidth.toPx() }
         val gutterPx = with(density) { 24.dp.toPx() }
-        // Whole device pixels per dot where possible.
-        val ppd: Float = DotScale.pixelsPerDot(widthPx - gutterPx, Roll.PAPER_DOTS)?.toFloat()
-            ?: (widthPx / Roll.PAPER_DOTS)
-        val paperWidthPx = floor(Roll.PAPER_DOTS * ppd)
+        // The paper fills the width, in whole device pixels.
+        val paperWidthPx = floor(maxOf(0f, widthPx - gutterPx))
+        // Device pixels per dot.
+        val ppd = paperWidthPx / Roll.PAPER_DOTS
         val paperWidth = with(density) { paperWidthPx.toDp() }
         val viewport = maxHeight - Roll.slotHeight
         val scroll = rememberScrollState()
@@ -276,7 +278,7 @@ fun RollScreen(
                     for (fax in sent) {
                         val job = jobs[fax.id]
                         SentPiece(
-                            image = machine.image(fax),
+                            image = hdImages["sent-${fax.id}"] ?: machine.image(fax),
                             fax = fax,
                             ppd = ppd,
                             paperWidth = paperWidth,
@@ -286,18 +288,22 @@ fun RollScreen(
                             canSendAgain = { machine.sentStore.hasSource(fax) },
                             onSendAgain = { onSendAgain(fax) },
                             onDelete = { machine.delete(fax) },
-                            modifier = Modifier.pieceTop("sent-${fax.id}", tops),
+                            modifier = Modifier.pieceTop("sent-${fax.id}", tops).hdPreview(hd) { machine.showHd(fax) },
                         )
                     }
                 }
                 if (mode == Roll.Mode.RECEIVED) for (fax in shown) {
                     val isPrinting = printing?.id == fax.id
+                    // It prints in SD, at the length the feed was timed for.
+                    val image = hdImages[fax.id]?.takeIf { !isPrinting } ?: machine.image(fax)
+                    val rows = image?.rows() ?: fax.rows()
                     FaxPiece(
-                        image = machine.image(fax),
+                        image = image,
+                        rows = rows,
                         fax = fax,
                         ppd = ppd,
                         paperWidth = paperWidth,
-                        visibleRows = if (isPrinting) minOf(printedRows, fax.rows()) else fax.rows(),
+                        visibleRows = if (isPrinting) minOf(printedRows, rows) else rows,
                         tailRows = if (isPrinting) tailRows else Roll.TAIL_DOTS,
                         printing = isPrinting,
                         status = if (isPrinting) null else PrintOnce.line(jobs[fax.id], hours24 = hours24),
@@ -308,7 +314,7 @@ fun RollScreen(
                         onAddSender = onAddSender,
                         canForward = { jobs[fax.id]?.state != PrintJob.State.PRINTING && machine.store.hasSource(fax.id) },
                         onForward = { onForward(fax) },
-                        modifier = Modifier.pieceTop("fax-${fax.id}", tops),
+                        modifier = Modifier.pieceTop("fax-${fax.id}", tops).hdPreview(hd && !isPrinting) { machine.showHd(fax) },
                     )
                 }
             }
@@ -328,6 +334,13 @@ fun RollScreen(
         }
     }
 }
+
+/** A picture's height in the roll's dots, whatever its resolution. */
+private fun Bitmap.rows(): Float = height.toFloat() * Roll.PRINT_DOTS / maxOf(1, width)
+
+/** Asks for a fax's HD drawing once any of it is on screen. */
+private fun Modifier.hdPreview(on: Boolean, draw: () -> Unit): Modifier =
+    if (on) onGloballyPositioned { if (it.boundsInWindow().height > 0) draw() } else this
 
 /** Records this piece's top, in the roll column's pixels, under [id]. */
 private fun Modifier.pieceTop(id: String, tops: MutableMap<String, Float>): Modifier =
@@ -406,6 +419,8 @@ private fun Piece(shape: TornPaperShape, content: @Composable () -> Unit) {
 @Composable
 private fun FaxPiece(
     image: Bitmap?,
+    /** The sheet's height in the roll's dots. */
+    rows: Float,
     fax: SavedFax,
     ppd: Float,
     paperWidth: Dp,
@@ -427,7 +442,6 @@ private fun FaxPiece(
     val density = LocalDensity.current
     val view = LocalView.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
-    val rows = fax.rows()
     // One long-press menu per fax: REPLY and ADD SENDER when the sender has a
     // handle, FORWARD while its source is kept, PRINT when a printer is attached,
     // DELETE last. No `...` button.
@@ -471,7 +485,7 @@ private fun FaxPiece(
                             srcSize = IntSize(imageBitmap.width, imageBitmap.height),
                             dstOffset = IntOffset((Roll.MARGIN_DOTS * ppd).roundToInt(), 0),
                             dstSize = IntSize((Roll.PRINT_DOTS * ppd).roundToInt(), (rows * ppd).roundToInt()),
-                            filterQuality = FilterQuality.None,
+                            filterQuality = FilterQuality.Low,
                         )
                     }
                 }
@@ -570,7 +584,7 @@ private fun SentPiece(
     val density = LocalDensity.current
     val view = LocalView.current
     val imageBitmap = remember(image) { image?.asImageBitmap() }
-    val rows = fax.rows()
+    val rows = image?.rows() ?: fax.rows()
     val description = Roll.label(fax)
     val hours24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     var menu by remember { mutableStateOf(false) }
@@ -596,7 +610,7 @@ private fun SentPiece(
                             srcSize = IntSize(imageBitmap.width, imageBitmap.height),
                             dstOffset = IntOffset((Roll.MARGIN_DOTS * ppd).roundToInt(), 0),
                             dstSize = IntSize((Roll.PRINT_DOTS * ppd).roundToInt(), (rows * ppd).roundToInt()),
-                            filterQuality = FilterQuality.None,
+                            filterQuality = FilterQuality.Low,
                         )
                     }
                 } else {

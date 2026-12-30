@@ -76,9 +76,8 @@ struct RollView: View {
             // No wider than `maxPaperWidth`, so a wide screen (a foldable's
             // inner display) shows the paper at the size its outer one does.
             let room = min(geo.size.width - 24, Self.maxPaperWidth)
-            let pt = DotScale.pointsPerDot(width: room, dots: Self.paperDots, displayScale: displayScale)
-                ?? (room / CGFloat(Self.paperDots))
-            // The paper centred on a whole device pixel, so each dot falls on whole pixels.
+            let pt = DotScale.points(dots: Self.paperDots, width: room, displayScale: displayScale)
+            // The paper centred on a whole device pixel.
             let inset = DotScale.inset(centring: CGFloat(Self.paperDots) * pt, in: geo.size.width, displayScale: displayScale)
             ZStack(alignment: .bottom) {
                 Palette.ground.ignoresSafeArea()
@@ -147,7 +146,8 @@ struct RollView: View {
     }
 
     private func sentRow(_ fax: SentFax, pt: CGFloat, width: CGFloat) -> some View {
-        let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
+        let image = machine.hdImages["sent-\(fax.id)"] ?? machine.image(for: fax)
+        let rows = image.map(Self.rows) ?? 0
         let shape = TornPaper(top: true, bottom: true)
         let inset = CGFloat(Self.marginDots) * pt
         // Where its print job stands, as on RECEIVED, above the TO lines (decision 2).
@@ -159,11 +159,11 @@ struct RollView: View {
         piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
-                if let image = machine.image(for: fax) {
+                if let image {
                     Image(uiImage: image)
                         .resizable()
-                        .interpolation(.none)
-                        .antialiased(false)
+                        .interpolation(.high)
+                        .antialiased(true)
                         .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
                         .frame(width: width)
                         .background(Palette.paper)
@@ -190,6 +190,7 @@ struct RollView: View {
             }
         }
         .modifier(PieceTop(id: "sent-\(fax.id)"))
+        .modifier(HDPreview(on: machine.hdPreviews) { machine.showHD(fax) })
         if let printStatus {
             Text(printStatus)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -315,7 +316,9 @@ struct RollView: View {
     @ViewBuilder
     private func faxRow(_ fax: SavedFax, pt: CGFloat, width: CGFloat) -> some View {
         let isPrinting = machine.printing?.id == fax.id
-        let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
+        // It prints in SD, at the length the feed was timed for.
+        let image = (isPrinting ? nil : machine.hdImages[fax.id]) ?? machine.image(for: fax)
+        let rows = image.map(Self.rows) ?? CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
         // Where its print job stands: under the paper, not on it.
@@ -331,11 +334,11 @@ struct RollView: View {
                 Palette.paper
                     .frame(width: width, height: visibleRows * pt)
                     .overlay(alignment: .top) {
-                        if let image = machine.image(for: fax) {
+                        if let image {
                             Image(uiImage: image)
                                 .resizable()
-                                .interpolation(.none)
-                                .antialiased(false)
+                                .interpolation(.high)
+                                .antialiased(true)
                                 .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
                         }
                     }
@@ -363,6 +366,7 @@ struct RollView: View {
             }
         }
         .modifier(PieceTop(id: "fax-\(fax.id)"))
+        .modifier(HDPreview(on: machine.hdPreviews && !isPrinting) { machine.showHD(fax) })
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
         .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
@@ -384,6 +388,11 @@ struct RollView: View {
         .onScrollVisibilityChange(threshold: 0.25) { shown in machine.sheet(fax.id, onScreen: shown) }
         .onDisappear { machine.sheet(fax.id, onScreen: false) }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
+    }
+
+    /// A picture's height in the roll's dots, whatever its resolution.
+    private static func rows(_ image: UIImage) -> CGFloat {
+        image.size.height * CGFloat(printDots) / max(1, image.size.width)
     }
 
     static func label(for fax: SavedFax) -> String {
@@ -521,6 +530,19 @@ struct Detents: ScrollTargetBehavior {
         // A quarter of the view either side of a detent catches.
         let capture = context.containerSize.height / 4
         target.rect.origin.y = RollView.detent(proposed: target.rect.minY, tops: tops, bottom: bottom, capture: capture)
+    }
+}
+
+/// Asks for a fax's HD drawing once any of it is on screen.
+private struct HDPreview: ViewModifier {
+    var on: Bool
+    var draw: () -> Void
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+            .onChange(of: on && visible, initial: true) { _, wanted in if wanted { draw() } }
     }
 }
 

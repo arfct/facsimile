@@ -111,7 +111,7 @@ final class Composer {
         self.config = store.loadConfig()
         // A forward's TO is chosen, never guessed.
         self.recipient = recipient ?? (attachment?.kind == .forward ? nil : store.recentRecipients().first)
-        self.previews = CoverPreviews(dots: store.previewDots())
+        self.previews = CoverPreviews(dots: store.previewDots)
         self.typed = content.message
         #if DEBUG
         // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
@@ -670,7 +670,7 @@ struct ComposeView: View {
     }
 }
 
-/// One photo full width, dithered at the dots it prints at, each dot sharp.
+/// One photo full width, dithered at the sheet's dots.
 /// It swipes between the methods, in `Dither.Method`'s order; the page shown
 /// is the photo's method, and the switches under it are its options.
 struct PhotoPreview: View {
@@ -776,16 +776,15 @@ struct PhotoPreview: View {
         Group {
             if let image = cache[key] {
                 GeometryReader { geo in
-                    // Each dot a whole number of device pixels, the most
-                    // that fit, centred on a whole pixel (`DotScale`).
+                    // As large as fits, centred on a whole pixel (`DotScale`).
                     let across = Int((image.size.width * image.scale).rounded())
                     let down = Int((image.size.height * image.scale).rounded())
-                    let fit = DotScale.fit(dots: across, rows: down, width: geo.size.width,
-                                           height: geo.size.height, displayScale: displayScale)
-                    let width = CGFloat(across) * fit.points, height = CGFloat(down) * fit.points
+                    let pt = DotScale.points(dots: across, rows: down, width: geo.size.width,
+                                             height: geo.size.height, displayScale: displayScale)
+                    let width = CGFloat(across) * pt, height = CGFloat(down) * pt
                     Image(uiImage: image)
                         .resizable()
-                        .interpolation(.none)
+                        .interpolation(.high)
                         .frame(width: width, height: height)
                         .padding(.leading, DotScale.inset(centring: width, in: geo.size.width, displayScale: displayScale))
                         .padding(.top, DotScale.inset(centring: height, in: geo.size.height, displayScale: displayScale))

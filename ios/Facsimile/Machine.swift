@@ -67,18 +67,17 @@ final class Machine {
         self.store = store
         self.printer = printer
         self.config = store.loadConfig()
+        self.hdPreviews = store.hdPreviews
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
         self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes, sent: Set(sent.map(\.id)))
         self.outbox = store.loadReceipts().pruned()
         self.deletes = store.loadSentDeletes().pruned()
         printer.onReady = { [weak self] id in self?.printerReady(id) }
-        printer.onListChange = { [store] list, d in
+        printer.onListChange = { [store] list, _ in
             store.saveLocalPrinters(list.map(\.local))
-            store.saveDefaultPrinter(PrinterBook.defaultPrinter(list, d))
         }
         store.saveLocalPrinters(printer.printers.map(\.local))
-        store.saveDefaultPrinter(PrinterBook.defaultPrinter(printer.printers, printer.defaultMachine))
         printer.start()
     }
 
@@ -917,6 +916,7 @@ final class Machine {
         faxes.removeAll { $0.id == fax.id }
         printQueue.removeAll { $0.id == fax.id }
         imageCache[fax.id] = nil
+        forgetHD(fax.id)
         onScreen.remove(fax.id)
         updateViewing()
         WidgetCenter.shared.reloadAllTimelines()
@@ -933,6 +933,7 @@ final class Machine {
         store.removeSent(fax)
         sent.removeAll { $0.id == fax.id }
         sentImageCache[fax.id] = nil
+        forgetHD("sent-\(fax.id)")
         changeDeletes { $0.deleting(fax) }
         Log.machine.info("Deleted sent \(fax.id, privacy: .public); server delete \(self.deletes.pending.contains { $0.id == fax.id } ? "queued" : "not needed", privacy: .public)")
         sendDeletes()
@@ -1152,5 +1153,48 @@ final class Machine {
         let image = UIImage(contentsOfFile: store.imageURL(for: fax).path)
         imageCache[fax.id] = image
         return image
+    }
+
+    // MARK: HD PREVIEWS
+
+    /// HD PREVIEWS: the roll and the FAX sheet at 576 dots, not 384 (`PreviewDots`).
+    private(set) var hdPreviews: Bool
+    /// The faxes on the roll drawn in HD, by ID; a sent fax's is `sent-` and its ID.
+    private(set) var hdImages: [String: UIImage] = [:]
+    /// Asked for once: being drawn, drawn, or with no HD drawing to be had.
+    @ObservationIgnored private var hdAsked: Set<String> = []
+
+    func setHDPreviews(_ on: Bool) {
+        store.saveHDPreviews(on)
+        hdPreviews = on
+        hdImages = [:]
+        hdAsked = []
+    }
+
+    /// Draws a fax on the roll in HD, as a 576-dot printer prints it, and
+    /// shows it once drawn. One whose source was not kept stays in SD.
+    func showHD(_ fax: SavedFax) {
+        showHD(fax.id) { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    func showHD(_ fax: SentFax) {
+        guard fax.isRendered else { return }
+        showHD("sent-\(fax.id)") { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    private func forgetHD(_ key: String) {
+        hdImages[key] = nil
+        hdAsked.remove(key)
+    }
+
+    private func showHD(_ key: String, rows: @escaping @MainActor () async -> PrintRows?) {
+        guard hdPreviews, hdAsked.insert(key).inserted else { return }
+        Task { [weak self] in
+            guard let rows = await rows(), rows.width == PreviewDots.hd,
+                  let image = Threshold.cgImage(rows.bitmap) else { return }
+            // Turned off, or deleted, while it was drawn.
+            guard let self, self.hdPreviews, self.hdAsked.contains(key) else { return }
+            self.hdImages[key] = UIImage(cgImage: image)
+        }
     }
 }

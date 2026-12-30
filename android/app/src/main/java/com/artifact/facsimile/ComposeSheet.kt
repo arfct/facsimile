@@ -120,7 +120,7 @@ class DitherCache {
     private val grays = ConcurrentHashMap<Pair<Bitmap, Int>, Deferred<Dither.Gray>>()
     private val dots = ConcurrentHashMap<Triple<Bitmap, Dither.Choice, Int>, Deferred<ImageBitmap>>()
 
-    /** [image] dithered [width] dots wide: the sheet's width, the default printer's ([PreviewDots]). */
+    /** [image] dithered [width] dots wide: the sheet's ([PreviewDots]). */
     suspend fun get(image: Bitmap, choice: Dither.Choice, width: Int): ImageBitmap =
         dots.computeIfAbsent(Triple(image, choice, width)) {
             scope.async {
@@ -240,11 +240,8 @@ fun ComposeSheet(
     val dithers = remember { DitherCache() }
     DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
-    // The dots the sheet and its photos are drawn at: the default printer's width, taken when the sheet opens.
-    val dots = remember {
-        val printer = Printer.get(context)
-        PreviewDots.of(printer.defaultMachine.value, printer.printers.value, machine.config.value?.width)
-    }
+    // The dots the sheet and its photos are drawn at: SD, or HD with HD PREVIEWS on, taken when the sheet opens.
+    val dots = remember { PreviewDots.of(machine.hdPreviews.value) }
     // The system photo picker: no storage permission, and it returns only
     // what is chosen. The limit is fixed when the launcher is made, so what
     // comes back is cut to the photos left.
@@ -577,16 +574,14 @@ private fun PhotoPreview(photo: AttachedPhoto, index: Int, cache: DitherCache, d
                     Column(Modifier.fillMaxWidth().weight(1f).background(Color.White).verticalScroll(rememberScrollState())) {
                         val bitmap = dithered
                         if (bitmap != null) {
-                            // A whole number of screen pixels per dot, centred on a whole pixel: 576 dots on a
-                            // 1080 px screen are 576 px wide, 384 dots 768 px ([DotScale.fit]).
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val fit = DotScale.fit(constraints.maxWidth, bitmap.width)
+                                val fit = DotFit(bitmap.width, constraints.maxWidth)
                                 Image(
                                     bitmap,
                                     contentDescription = "PHOTO ${index + 1} IN BLACK AND WHITE, ${method.label}",
                                     contentScale = ContentScale.FillBounds,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.dotFit(fit, fit.px(bitmap.height)),
+                                    filterQuality = FilterQuality.Low,
+                                    modifier = Modifier.fillMaxWidth().heightPx(fit.px(bitmap.height)),
                                 )
                             }
                         } else {

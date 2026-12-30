@@ -32,26 +32,23 @@ extension.
   same on every page.
 - **Drawing.** `CoverPreviews` draws the page shown and one either side with
   `FaxRenderer` and the bundled renderer page, with a blank RE line and no
-  message, at the default machine's width (`Shared/PreviewDots.swift`): the
-  default printer's dots (576 for an NT-861, TM-m30III or 80 mm ESC/POS
-  printer, 512 for an M02S, 384 for one that speaks the cat dialect), or the
-  machine's own width (384) when the default is ON SCREEN or there is no
-  printer. The app writes the default printer to `default-printer.json` in the
-  app group at launch and whenever the list or the default changes, since the
-  share extension cannot read the app's settings; the sheet takes the width
-  when it opens. The roll, print jobs and what is sent do not follow it. The page then reports where its slots are
+  message, in SD (384 dots), or in HD (576) with HD PREVIEWS on
+  (`Shared/PreviewDots.swift`). The setting is on FAX NUMBER and is kept in the
+  app group, since the share extension cannot read the app's settings; the
+  sheet takes the width when it opens. The default printer does not change it,
+  and what is sent and printed does not follow it. The page then reports where its slots are
   (`SheetFields.script`): the message, the RE line, each check box, each place
   the recipient prints. The bitmap is cut at the message into what prints
   above it and what prints under it.
-- **Whole pixels.** Every dot bitmap in the app (the sheet's pages and
-  photos, the photo preview, the roll) is drawn with no smoothing at k by k device
-  pixels a dot, k a whole number, the most that fit, and starts on a whole
-  device pixel (`Shared/DotScale.swift`). The sheet's paper is the dots times
-  k, inside an 8-point margin either side and 768 points; on a 402-point 3x
-  iPhone that is 384 points for 576 dots (k 2) and for 384 dots (k 3). Where
-  not even one pixel a dot fits, the paper is fitted to the room instead. The
-  widget's medium and large sizes take whole pixels a dot too, as laid out by
-  WidgetKit.
+- **Scale.** Every dot bitmap in the app (the sheet's pages and photos, the
+  photo preview, the roll, the widget) fills the width it has and is smoothed
+  (`Shared/DotScale.swift`), so the paper is the same width in SD and HD. The
+  sheet's paper is the page less an 8-point margin either side, 768 points at
+  most: 386 points on a 402-point iPhone.
+- **HD on the roll.** With HD PREVIEWS on, a fax scrolled on screen is drawn
+  again at 576 dots by `PrintWidth`, as for a 576-dot printer, and replaces its
+  SD picture. A fax whose source was not kept stays in SD, and so does one
+  while it prints.
 - **Fields.** RE and the message are text fields set over the drawn form in
   the slot's own face, size and line height (the bundled Roboto Mono and
   Roboto Flex, registered by `SheetFont`). A tap on a check box ticks it and
