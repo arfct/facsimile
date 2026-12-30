@@ -263,6 +263,39 @@ async function checkAttached({ evaluate, shoot }) {
   })()`);
   equal(read, ["forward", "stamp", null, null, null, null], "malformed attributes");
 
+  // A drawing (data-layer) lies over the sheet and does not move what is under
+  // it: black covers, white covers, clear leaves the sheet, and one longer
+  // than the sheet lengthens it.
+  for (const dots of [384, 576]) {
+    const [clear, inked, long] = await evaluate(`[[], [["#000", 0], ["#fff", 20]], [["#000", 1900]]].map((marks) => {
+      const c = document.createElement("canvas");
+      c.width = 576; c.height = marks.length === 1 ? 1920 : 60;
+      const x = c.getContext("2d");
+      for (const [ink, y] of marks) { x.fillStyle = ink; x.fillRect(0, y, 576, 20); }
+      return c.toDataURL("image/png");
+    })`);
+    const html = (img) => `<article data-form="stamp"><p>Under it.</p>${img}</article>`;
+    const plain = await draw({ ...original, html: html("") }, dots);
+    const want = await shoot(plain);
+    const layer = '<img src="photo:0" data-layer>';
+    const over = await draw({ ...original, html: html(layer) }, dots, [clear]);
+    equal(over.height, plain.height, `a clear drawing at ${dots}: height`);
+    assert.ok((await shoot(over)) === want, `a clear drawing changes the sheet at ${dots}`);
+    const drawn = await draw({ ...original, html: html(layer) }, dots, [inked]);
+    equal(drawn.height, plain.height, `a drawing at ${dots}: height`);
+    assert.ok((await shoot(drawn)) !== want, `a drawing is not drawn at ${dots}`);
+    const at = await evaluate(`(() => {
+      const c = document.querySelector("#sheet > .layer"), r = c.getBoundingClientRect();
+      const px = (y) => Array.from(c.getContext("2d").getImageData(5, y, 1, 1).data);
+      const k = ${dots} / 576;
+      return [r.left, r.top, r.width, px(Math.round(10 * k)), px(Math.round(30 * k)), px(Math.round(50 * k))[3]];
+    })()`);
+    equal(at, [0, 0, dots, [0, 0, 0, 255], [255, 255, 255, 255], 0], `a drawing at ${dots}: place and dots`);
+    const tall = await draw({ ...original, html: html(layer) }, dots, [long]);
+    equal(tall.height, Math.round((1920 * dots) / 576), `a long drawing at ${dots}: height`);
+    checks += 2;
+  }
+
   // One article again leaves one sheet and no trace of the last.
   d = await draw({ ...original, html: COVER }, 384);
   equal(d.sheets.length, 1, "one article");

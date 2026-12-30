@@ -1,0 +1,47 @@
+# Draw on a fax, and put stickers on it
+
+The FAX view is full screen. A stylus draws on the sheet, and stickers go on it and can be moved. On SEND the view closes, the number is heard dialling, and the fax comes out of the slot in SENT.
+
+## The payload, exactly
+
+The drawing and the stickers go out as one picture, the layer:
+
+- It is a PNG with a clear ground, uploaded as a photo, after the cover's own photos: with two photos it is `photo:2`.
+- Its element is the last thing in the cover's `article`: `<img src="photo:2" data-layer="">`. It has no `data-dither` and no other flag.
+- It is 1152 pixels wide, for the sheet's whole width, and starts at the top left corner of the cover's sheet. A pixel is square. It ends just under the last mark, and is at most 20 widths tall.
+- Ink is `#000`. A sticker's paper is `#fff`; what is outside a sticker is clear.
+- It counts towards the server's 8 photos and 2 MB a photo. The sheet still takes 4 photos of its own. Over an attached fax, a drawing takes one of the places the attached fax leaves.
+- With no marks there is no layer, and the payload is what it was before.
+
+The renderer draws it over the sheet with no dithering: a dot at least half covered is black or white, any other is left as the sheet has it. It moves nothing under it. A layer longer than the sheet lengthens the sheet. The first `data-layer` image of an article is used and any other is left out.
+
+A renderer from before this prints the layer as a photo under the message. The apps and the Pi fetch the renderer from the server, so this has to be deployed before an app that draws is released.
+
+An attached fax's own layer stays with it: `AttachedPayload` on both platforms keeps `data-layer`, after `data-levels` and `data-contrast`, as `server/src/sanitize.ts` writes it.
+
+## In the apps
+
+- Marks are kept in sheet widths from the sheet's top left corner, so they stay where they are when the form, the paper's size or SD and HD change. They stay over the same place on the sheet when typing moves what is under them.
+- A stylus draws at once, anywhere on the sheet, with no mode to turn on. Fingers scroll, swipe between forms, tap fields and move stickers as before. Nothing drawn with a stylus scrolls the sheet.
+- DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows PEN, ERASER, UNDO and DONE.
+- ERASER removes the stroke it touches. A stylus's own eraser end or button does the same. It does not remove stickers.
+- STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
+- UNDO takes back the last change to the drawing or the stickers.
+- The marks are drawn on the sheet as they print: black and white, no grey but the screen's smoothing.
+- An attached fax with no cover cannot be drawn on. ADD COVER first.
+- The labels are in capitals, as the rest of the bar. VoiceOver and TalkBack read them.
+
+## The sticker files
+
+`stickers/` at the root of the repo is the one source, bundled by both apps at build time:
+
+- `stickers/stickers.json`: `{"stickers": [{"id": "coconut", "name": "COCONUT", "file": "coconut.png", "width": 0.25}]}`, in the order shown. `width` is how wide it is put on, in sheet widths.
+- `stickers/<file>`: a 1-bit PNG with a clear ground. It is scaled with nearest neighbour, so its pixels stay sharp.
+
+With no stickers in the list, STICKERS is not shown.
+
+## Sending
+
+- SEND closes the view at once. The number dialled sounds as the view closes, then the roll shows SENT with the fax coming out of the slot at the printer's pace. With reduced motion it is there at once.
+- A fax that is not sent opens again as it was, marks included, with what went wrong.
+- PRINT on this phone, and the share sheet of either platform, stay as they were: they show their own result.
