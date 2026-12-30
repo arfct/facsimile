@@ -89,8 +89,8 @@ struct SheetFields: Codable, Equatable, Sendable {
     static let messageStyle = TextStyle(size: 13, line: 20, weight: 400, mono: false, pixel: 13, white: false, align: "left", upper: false)
     /// An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24.
     static let headingStyle = TextStyle(size: 20, line: 24, weight: 800, mono: false, white: false, align: "left", upper: true)
-    /// The gap under that `h1`, and around each photo, in dots.
-    static let headingGap = 12.0
+    /// The gap under that `h1`, and around each photo, in dots. The `h1` has a
+    /// margin of 12, but the message under it has one of 20, and the larger prints.
     static let photoGap = 20.0
 
     /// The bare sheet of a self send: the content alone inside the sheet's
@@ -107,11 +107,11 @@ struct SheetFields: Codable, Equatable, Sendable {
     var cut: Double { min(max(0, message?.box.y ?? height), height) }
 
     /// The first row drawn under the message when the content typed and
-    /// attached is `content` dots tall: the drawn (empty) message is skipped,
-    /// and so is as much of the slack as the content has filled.
+    /// attached is `content` dots tall: the drawn (blank) message is skipped,
+    /// and so is as much of the slack as the content past it has filled.
     func resume(content: Double) -> Double {
         guard let message else { return height }
-        return min(height, message.box.maxY + min(max(0, slack), max(0, content)))
+        return min(height, message.box.maxY + min(max(0, slack), max(0, content - message.box.h)))
     }
 
     /// The sheet's height with `content` dots of message and photos in it.

@@ -15,11 +15,19 @@ package com.artifact.facsimile
  * for the options that are on, in that order
  * (docs/plans/2026-12-13-photo-dithering.md, "Options" and "The payload").
  * The drawing and the stickers are the last photo, `data-layer`, with no dither
- * (docs/plans/2026-12-30-draw-and-stickers.md).
+ * (docs/plans/2026-12-30-draw-and-stickers.md). With them, the RE line and the message take
+ * their place even with nothing typed, as they do where the fax is written: without them what
+ * is under the marks would move up.
  * The check boxes ticked go in `data-checks`, in the form's order; one the
  * form does not have is left out. The same as ios/Shared/Payload.swift.
  */
 object Payload {
+    /**
+     * Stands for a line with nothing typed on it, so it still takes its place on the sheet: a
+     * word joiner, which has no width and is not trimmed as a space.
+     */
+    const val BLANK = "\u2060"
+
     /** [photoCount] photos, each with the default choice (Atkinson, no options). */
     fun html(form: FaxForm, re: String?, message: String?, photoCount: Int): String =
         html(form, re, message, List(maxOf(0, photoCount)) { Dither.Choice() })
@@ -32,7 +40,9 @@ object Payload {
         parts += if (dataForm != null) "<article data-form=\"${escape(dataForm)}\"$ticked>" else "<article>"
         val heading = re?.trim().orEmpty()
         if (heading.isNotEmpty()) parts += "<h1>${escape(heading)}</h1>"
-        for (paragraph in paragraphs(message.orEmpty())) {
+        else if (layer && (form == FaxForm.NONE || form.printsRe)) parts += "<h1>$BLANK</h1>"
+        val typed = paragraphs(message.orEmpty())
+        for (paragraph in if (typed.isEmpty() && layer) listOf(BLANK) else typed) {
             parts += "<p>" + paragraph.split("\n").joinToString("<br>") { escape(it) } + "</p>"
         }
         photos.forEachIndexed { n, choice ->

@@ -22,19 +22,19 @@ class PreviewDotsTest {
 
     @Test fun theSheetsMeasuresFollowItsWidth() {
         assertEquals(SheetFields.headingStyle, SheetFields.heading(384))
-        assertEquals(12.0, SheetFields.headingGap(384), 0.0)
+        assertEquals(20.0, SheetFields.headingGap(384), 0.0)
         assertEquals(20.0, SheetFields.photoGap(384), 0.0)
 
         val wide = SheetFields.heading(576)
         assertEquals(30.0, wide.size, 0.0)
         assertEquals(36.0, wide.line, 0.0)
-        assertEquals(18.0, SheetFields.headingGap(576), 0.0)
+        assertEquals(30.0, SheetFields.headingGap(576), 0.0)
         assertEquals(30.0, SheetFields.photoGap(576), 0.0)
 
         // 512 dots: 20 × 4/3 is not whole; the line and the gaps round to whole dots, as base.css.
         assertEquals(26.666, SheetFields.heading(512).size, 0.001)
         assertEquals(32.0, SheetFields.heading(512).line, 0.0)
-        assertEquals(16.0, SheetFields.headingGap(512), 0.0)
+        assertEquals(27.0, SheetFields.headingGap(512), 0.0)
         assertEquals(27.0, SheetFields.photoGap(512), 0.0)
     }
 

@@ -143,11 +143,13 @@ data class CoverInput(
 
     /**
      * The payload a form is drawn from: the form and its ticked boxes, a
-     * blank RE line where the form prints one, and no message. Over an
-     * attached fax NONE has a blank one, as an empty cover is not drawn.
+     * blank RE line where the form prints one, and a blank message. STANDARD
+     * sets its MESSAGE label on the message's first line, so with no line at
+     * all the message would be drawn lower than it prints. NONE has one only
+     * over an attached fax, as an empty cover is not drawn.
      */
     fun html(form: FaxForm): String =
-        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, if (form == FaxForm.NONE && attached != null) BLANK_RE else null, emptyList(), checks)
+        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, if (form != FaxForm.NONE || attached != null) BLANK_RE else null, emptyList(), checks)
 
     private fun party(name: String?, number: String?, handle: String?) = JSONObject().apply {
         name?.let { put("name", it) }
@@ -157,10 +159,10 @@ data class CoverInput(
 
     companion object {
         /**
-         * Stands for the RE line while the form is drawn: a zero-width space,
-         * so the form keeps its RE row and leaves the value blank for the field.
+         * Stands for the RE line and the message while the form is drawn, so
+         * the form keeps their rows and leaves them blank for the fields.
          */
-        const val BLANK_RE = "\u200B"
+        const val BLANK_RE = Payload.BLANK
 
         fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet(), attached: AttachedFax? = null) = CoverInput(
             toName = recipient?.name?.uppercase(),
@@ -497,6 +499,9 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                     // A bitmap of its own, so smoothing takes nothing from the rows either side of it.
                     val fill = remember(image, fields) { if (image != null && fields.slack > 0) sheetRow(image, fields.cut) else null }
                     if (fill != null) SheetSlice(fill, 0.0, 1.0, Modifier.matchParentSize())
+                    // What prints beside the message's first line: STANDARD's MESSAGE label.
+                    val line = message?.box?.maxY ?: fields.cut
+                    if (image != null && line > fields.cut) SheetSlice(image, fields.cut, line, Modifier.fillMaxWidth().heightPx(rowsPx(fields.cut, line)))
                     Column(Modifier.padding(start = dp(slot.x)).width(dp(slot.w)).onSizeChanged { contentPx = it.height }) {
                         if (headed) {
                             InlineField(edit.re, edit.onRe, SheetFields.heading(dots), s, hint = "RE", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())

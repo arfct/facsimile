@@ -322,6 +322,20 @@ async function checkAttached({ evaluate, shoot }) {
     checks += 3;
   }
 
+  // Under a drawing the apps send an RE line and a message with nothing typed
+  // as a word joiner. They take the place of typed ones, on every form.
+  const manifest = JSON.parse(readFileSync(new URL("../public/render/manifest.json", import.meta.url), "utf8"));
+  for (const dots of [384, 576]) {
+    for (const form of [...manifest.forms, { id: "", re: true }]) {
+      const html = (words) =>
+        `<article${form.id && ` data-form="${form.id}"`}>${form.re ? `<h1>${words}</h1>` : ""}<p>${words}</p></article>`;
+      const typed = await draw({ ...original, html: html("W") }, dots);
+      const blank = await draw({ ...original, html: html("\u2060") }, dots);
+      equal(blank.height, typed.height, `blank lines on ${form.id || "no form"} at ${dots}: height`);
+      checks += 1;
+    }
+  }
+
   // One article again leaves one sheet and no trace of the last.
   d = await draw({ ...original, html: COVER }, 384);
   equal(d.sheets.length, 1, "one article");

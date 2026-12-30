@@ -209,6 +209,9 @@ struct SheetPage: View {
             }
             if let message = fields.message {
                 contentColumn(message, scale: s)
+                    .background(alignment: .top) {
+                        if let beside = sheet.beside { drawn(beside, height: message.box.h * s) }
+                    }
                     .background { fill(sheet) }
             }
             if below > 0 {
@@ -271,6 +274,8 @@ struct SheetPage: View {
             }
         }
         .frame(width: message.box.w * s, alignment: .leading)
+        // The gap under the last photo prints too.
+        .padding(.bottom, composer.content.photos.isEmpty ? 0 : gap)
         .padding(.leading, message.box.x * s)
         .frame(width: paperWidth, alignment: .leading)
         .contentShape(Rectangle())

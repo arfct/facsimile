@@ -11,6 +11,7 @@ The drawing and the stickers go out as one picture, the layer:
 - It is 1152 pixels wide, for the sheet's whole width, and starts at the top left corner of the cover's sheet. A pixel is square. It ends just under the last mark, on a multiple of 6 pixels so that it is whole dots at SD and HD, and is at most 20 widths tall.
 - Ink is `#000` and whiteout `#fff`. A sticker is `#000`, `#555`, `#aaa` and `#fff`; what is outside it is clear.
 - It counts towards the server's 8 photos and 2 MB a photo. The sheet still takes 4 photos of its own. Over an attached fax, a drawing takes one of the places the attached fax leaves.
+- With a layer, an RE line or a message with nothing typed goes out as a word joiner (U+2060): `<h1>` where the form has an RE line or there is no form, and `<p>`. The lines are on the sheet while it is written, and the renderer leaves out empty ones, which would move what is under the marks up.
 - With no marks there is no layer, and the payload is what it was before.
 
 The renderer draws it over the sheet: a dot at least half covered is black or white, any other is left as the sheet has it. The grays are dithered then, with Bayer's 2x2 matrix on the sheet's own dots at SD and HD: light gray is one dot in four black, dark gray three, so a field of gray is even. Lines are not dithered. It moves nothing under it. A layer longer than the sheet lengthens the sheet. The first `data-layer` image of an article is used and any other is left out.

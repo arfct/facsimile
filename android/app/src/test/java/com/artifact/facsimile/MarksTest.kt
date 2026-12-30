@@ -385,11 +385,23 @@ class MarksTest {
     @Test fun theLayerIsLastInTheArticle() {
         val html = Payload.html(FaxForm.form("stamp"), "Re", "Hi", listOf(Dither.Choice(), Dither.Choice()), emptySet(), layer = true)
         assertTrue(html, html.endsWith("\n<img src=\"photo:2\" data-layer=\"\">\n</article>"))
-        assertEquals("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>", Payload.html(FaxForm.NONE, null, null, emptyList(), emptySet(), layer = true))
+        assertEquals("<article>\n<h1>\u2060</h1>\n<p>\u2060</p>\n<img src=\"photo:0\" data-layer=\"\">\n</article>", Payload.html(FaxForm.NONE, null, null, emptyList(), emptySet(), layer = true))
         // With none, what it was before.
         val before = Payload.html(FaxForm.form("stamp"), "Re", "Hi", listOf(Dither.Choice()), emptySet())
         assertEquals(before, Outgoing.sheet(FaxForm.form("stamp"), "Re", "Hi", listOf(ByteArray(1)), listOf(Dither.Choice()), emptySet()).html)
         assertFalse(before.contains("data-layer"))
+    }
+
+    /** The RE row and the message line are there while it is written, so they are in what is sent. */
+    @Test fun emptyLinesKeepTheirPlaceUnderMarks() {
+        val stamp = FaxForm.form("stamp")
+        fun html(form: FaxForm, re: String?, message: String?, layer: Boolean) = Payload.html(form, re, message, emptyList(), emptySet(), layer)
+        assertTrue(html(stamp, " ", "Hi", true).contains("<h1>${Payload.BLANK}</h1>\n<p>Hi</p>"))
+        assertTrue(html(stamp, "Re", " \n", true).contains("<h1>Re</h1>\n<p>${Payload.BLANK}</p>"))
+        // A form with no RE line gets none.
+        assertFalse(html(FaxForm.form("routing"), null, null, true).contains("<h1>"))
+        assertTrue(html(FaxForm.form("routing"), null, null, true).contains("<p>${Payload.BLANK}</p>"))
+        assertFalse(html(stamp, null, null, false).contains(Payload.BLANK))
     }
 
     @Test fun marksAloneAreACover() {
@@ -450,7 +462,7 @@ class MarksTest {
         val cover = Outgoing.of(FaxForm.NONE, null, null, emptyList(), emptyList(), emptySet(), png)
         runBlocking { sender.sendAttached(AttachedFax.forward(fax, received)!!, to, cover = cover) }
         val posted = fake.faxes[2].getString("html")
-        assertTrue(posted, posted.startsWith("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>"))
+        assertTrue(posted, posted.startsWith("<article>\n<h1>\u2060</h1>\n<p>\u2060</p>\n<img src=\"photo:0\" data-layer=\"\">\n</article>"))
         assertTrue(posted, posted.endsWith("<img src=\"photo:2\" data-layer=\"\">\n</article>"))
         assertEquals(listOf("image/png", "image/jpeg", "image/png"), ids(2).map { fake.types[it] })
     }
