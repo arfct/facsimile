@@ -121,6 +121,17 @@ body {
   --label-gap: round(calc(8 * var(--d)), 1px);
 }
 
+/* The sender's drawing, over the whole sheet. */
+#sheet {
+  position: relative;
+}
+#sheet > .layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  image-rendering: pixelated;
+}
+
 /* The 1-bit look: luminance, then a 50% threshold. See README.md. */
 #sheet.mono {
   filter: url("#mono");

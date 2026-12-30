@@ -5,7 +5,7 @@
 // data-form and data-checks on the first article, class names from the
 // published list, img src of the form photo:N with N below the photo count,
 // and on an img, data-dither naming a method in the list and the empty flags
-// data-levels and data-contrast.
+// data-levels, data-contrast and data-layer.
 // Comments, doctypes and processing instructions are removed.
 //
 // A later article is an attached fax when it is not inside another and its
@@ -28,6 +28,8 @@ const PHOTO = new RegExp(allow.photoPattern);
 const DITHER = new Set(allow.dither);
 // A photo's dithering options, each present or absent.
 const FLAGS = ["data-levels", "data-contrast"];
+// Marks an img as the drawing laid over the sheet it is in.
+const LAYER = "data-layer";
 // An attached article's attributes, in the order they are written back.
 const ATTACHED = Object.entries(allow.attached).map(([name, pattern]) => [name, new RegExp(pattern, "u")] as const);
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -105,6 +107,7 @@ export async function sanitize(html: string, photoCount: number): Promise<string
         const src = get("src");
         const dither = get("data-dither");
         const flags = FLAGS.filter((f) => el.hasAttribute(f));
+        const layer = el.hasAttribute(LAYER);
         const classes = get("class")
           .split(/\s+/)
           .filter((c) => CLASSES.has(c));
@@ -119,6 +122,7 @@ export async function sanitize(html: string, photoCount: number): Promise<string
           el.setAttribute("src", `photo:${Number(m[1])}`);
           if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
           for (const f of flags) el.setAttribute(f, "");
+          if (layer) el.setAttribute(LAYER, "");
           return;
         }
         if (tag === "article") {
