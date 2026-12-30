@@ -11,19 +11,21 @@ enum MarksLayer {
     static let width = 1152
     static let maxBytes = 2_000_000
     private static let bandHeight = 512
+    /// A height of whole dots at 384 and at 576: the renderer would squeeze any other.
+    private static let whole = 6
 
     /// Nil with no marks.
     static func png(_ marks: Marks) throws -> Data? {
         let scale = CGFloat(width)
         guard !marks.isEmpty else { return nil }
-        let height = max(1, Int((marks.bottom * scale).rounded(.up)))
+        let height = max(1, Int((marks.bottom * scale / CGFloat(whole)).rounded(.up))) * whole
         let paths = marks.strokes.map { ($0.bounds, Marks.Stroke.path($0.points, scale: scale)) }
         // Two pixels to a byte, and the filter byte before each row.
         let rowBytes = width / 2 + 1
         var rows = [UInt8](repeating: 0, count: rowBytes * height)
         for top in stride(from: 0, to: height, by: bandHeight) {
             let count = min(bandHeight, height - top)
-            let pixels = try band(marks, paths: paths, top: top, height: count)
+            let pixels = try band(marks.stickers, paths: paths, top: top, height: count)
             for y in 0..<count {
                 for x in 0..<width {
                     let p = (y * width + x) * 4
@@ -40,11 +42,12 @@ enum MarksLayer {
         return data
     }
 
-    /// RGBA, `height` rows from `top`.
-    private static func band(_ marks: Marks, paths: [(CGRect, CGPath)], top: Int, height: Int) throws -> [UInt8] {
+    /// RGBA, `width` by `height` pixels of the layer from `left`, `top`.
+    static func band(_ stickers: [Marks.Placed], paths: [(CGRect, CGPath)], left: Int = 0, top: Int,
+                     width: Int = width, height: Int) throws -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let scale = CGFloat(width)
-        let area = CGRect(x: 0, y: CGFloat(top) / scale, width: 1, height: CGFloat(height) / scale)
+        let scale = CGFloat(Self.width)
+        let area = CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -52,7 +55,7 @@ enum MarksLayer {
             ctx.setShouldAntialias(false)
             ctx.interpolationQuality = .none
             // CGContext's origin is the bottom left.
-            ctx.translateBy(x: 0, y: CGFloat(height + top))
+            ctx.translateBy(x: CGFloat(-left), y: CGFloat(height + top))
             ctx.scaleBy(x: 1, y: -1)
             ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
             ctx.setLineWidth(Marks.pen * scale)
@@ -62,7 +65,7 @@ enum MarksLayer {
                 ctx.addPath(path)
                 ctx.strokePath()
             }
-            for placed in marks.stickers where placed.bounds.intersects(area) {
+            for placed in stickers where placed.bounds.intersects(area) {
                 ctx.saveGState()
                 ctx.translateBy(x: placed.center.x * scale, y: placed.center.y * scale)
                 ctx.rotate(by: placed.angle)

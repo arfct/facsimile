@@ -8,7 +8,7 @@ The drawing and the stickers go out as one picture, the layer:
 
 - It is a PNG with a clear ground, uploaded as a photo, after the cover's own photos: with two photos it is `photo:2`.
 - Its element is the last thing in the cover's `article`: `<img src="photo:2" data-layer="">`. It has no `data-dither` and no other flag.
-- It is 1152 pixels wide, for the sheet's whole width, and starts at the top left corner of the cover's sheet. A pixel is square. It ends just under the last mark, and is at most 20 widths tall.
+- It is 1152 pixels wide, for the sheet's whole width, and starts at the top left corner of the cover's sheet. A pixel is square. It ends just under the last mark, on a multiple of 6 pixels so that it is whole dots at SD and HD, and is at most 20 widths tall.
 - Ink is `#000`. A sticker is `#000`, `#555`, `#aaa` and `#fff`; what is outside it is clear.
 - It counts towards the server's 8 photos and 2 MB a photo. The sheet still takes 4 photos of its own. Over an attached fax, a drawing takes one of the places the attached fax leaves.
 - With no marks there is no layer, and the payload is what it was before.
@@ -27,7 +27,7 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 - ERASER removes the stroke it touches. A stylus's own eraser end or button does the same. It does not remove stickers.
 - STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
 - UNDO takes back the last change to the drawing or the stickers.
-- Lines are drawn on the sheet as they print, in black. Stickers are shown in their grays, and are dithered when the fax is rendered.
+- Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The sticker sheet shows the grays.
 - An attached fax with no cover cannot be drawn on. ADD COVER first.
 - The labels are in capitals, as the rest of the bar. VoiceOver and TalkBack read them.
 

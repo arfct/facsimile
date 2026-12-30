@@ -43,13 +43,11 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -344,24 +342,27 @@ private class MarksTouch(
 }
 
 /**
- * The marks over the paper, as they print: the strokes, the stroke under the pen, then the stickers,
- * and REMOVE by the one selected. To TalkBack each sticker is an element, with actions for what
+ * The marks over the paper in the dots they print in, [dots] across ([MarksDots]): the strokes, the
+ * stroke under the pen, then the stickers, and REMOVE by the one selected. To TalkBack each sticker is an element, with actions for what
  * fingers do.
  */
 @Composable
-fun SheetMarks(board: MarksBoard, frame: SheetFrame, enabled: Boolean, modifier: Modifier = Modifier) {
+fun SheetMarks(board: MarksBoard, frame: SheetFrame, dots: Int, enabled: Boolean, modifier: Modifier = Modifier) {
     Box(modifier) {
-        val paths = remember { HashMap<Stroke, Path>() }
+        val ink = remember(dots) { Drawn<List<Stroke>> { MarksDots.strokes(it, dots) } }
+        val pen = remember(dots) { Drawn<Stroke> { MarksDots.strokes(listOf(it), dots) } }
+        val pictures = remember(dots) { HashMap<Int, Drawn<PlacedSticker>>() }
         // A layer of its own, so the stroke under the pen does not draw the others again.
         Canvas(Modifier.matchParentSize().graphicsLayer { clip = true }) {
-            val strokes = board.marks.strokes
-            if (paths.size > 2 * strokes.size + 16) paths.keys.retainAll(strokes.toSet())
-            for (s in strokes) line(paths.getOrPut(s) { path(s) })
+            picture(ink.of(board.marks.strokes), dots)
         }
-        Canvas(Modifier.matchParentSize().graphicsLayer { clip = true }) { board.live?.let { line(path(it)) } }
+        Canvas(Modifier.matchParentSize().graphicsLayer { clip = true }) { board.live?.let { picture(pen.of(it), dots) } }
         val marks = board.marks
         if (marks.strokes.isNotEmpty()) Box(Modifier.size(1.dp).semantics { contentDescription = "DRAWING" })
-        Canvas(Modifier.matchParentSize().clipToBounds()) { for (s in marks.stickers) sticker(s) }
+        Canvas(Modifier.matchParentSize().clipToBounds()) {
+            pictures.keys.retainAll(marks.stickers.mapTo(HashSet()) { it.key })
+            for (s in marks.stickers) picture(pictures.getOrPut(s.key) { Drawn { MarksDots.sticker(it, dots) } }.of(s), dots)
+        }
         for (s in marks.stickers) key(s.key) { StickerNode(board, s, enabled) }
         marks.stickers.firstOrNull { it.key == board.selected }?.takeIf { enabled }?.let { s ->
             Canvas(Modifier.matchParentSize()) { outline(s) }
@@ -370,34 +371,34 @@ fun SheetMarks(board: MarksBoard, frame: SheetFrame, enabled: Boolean, modifier:
     }
 }
 
-/** A stroke's curve, in sheet widths. */
-private fun path(s: Stroke): Path = Path().apply {
-    moveTo(s.x(0), s.y(0))
-    // A dot is a line of no length with round ends.
-    if (s.count == 1) lineTo(s.x(0), s.y(0))
-    s.curve(to = { x, y -> lineTo(x, y) }, quad = { cx, cy, x, y -> quadraticTo(cx, cy, x, y) })
+/** The last picture made of a mark, kept until the mark changes. */
+private class Drawn<T>(private val draw: (T) -> DotPicture?) {
+    private var of: T? = null
+    private var picture: Pair<ImageBitmap, IntOffset>? = null
+
+    fun of(mark: T): Pair<ImageBitmap, IntOffset>? {
+        if (mark != of) {
+            of = mark
+            picture = draw(mark)?.let { bitmap(it.dots, it.width, it.height) to IntOffset(it.left, it.top) }
+        }
+        return picture
+    }
 }
 
-private fun DrawScope.line(path: Path) {
-    val w = size.width
-    drawContext.canvas.save()
-    drawContext.canvas.scale(w, w)
-    drawPath(path, Color.Black, style = Line(Pen.WIDTH, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawContext.canvas.restore()
+/** Dots of [StickerArt]'s kinds as a bitmap. */
+private fun bitmap(dots: ByteArray, width: Int, height: Int): ImageBitmap {
+    val argb = IntArray(dots.size) {
+        val dot = dots[it]
+        if (dot == StickerArt.CLEAR) 0 else (0xFF shl 24) or StickerArt.GRAYS[dot.toInt()] * 0x010101
+    }
+    return AndroidBitmap.createBitmap(argb, width, height, AndroidBitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-/** The picture's dots, sharp at any size, where they print. */
-private fun DrawScope.sticker(s: PlacedSticker) {
-    val w = size.width
-    val middle = Offset(s.x * w, s.y * w)
-    val dst = IntSize((s.width * w).roundToInt().coerceAtLeast(1), (s.height * w).roundToInt().coerceAtLeast(1))
-    rotate(s.turn, middle) {
-        drawImage(
-            StickerImages.of(s.sticker),
-            dstOffset = IntOffset((middle.x - dst.width / 2f).roundToInt(), (middle.y - dst.height / 2f).roundToInt()),
-            dstSize = dst,
-            filterQuality = FilterQuality.None,
-        )
+/** Each dot sharp, in its place on a sheet [dots] across. */
+private fun DrawScope.picture(picture: Pair<ImageBitmap, IntOffset>?, dots: Int) {
+    val (image, at) = picture ?: return
+    scale(size.width / dots, Offset.Zero) {
+        drawImage(image, dstOffset = at, dstSize = IntSize(image.width, image.height), filterQuality = FilterQuality.None)
     }
 }
 
@@ -418,14 +419,7 @@ private fun DrawScope.outline(s: PlacedSticker) {
 private object StickerImages {
     private val images = HashMap<String, ImageBitmap>()
 
-    fun of(sticker: Sticker): ImageBitmap = images.getOrPut(sticker.id) {
-        val art = sticker.art
-        val argb = IntArray(art.dots.size) {
-            val dot = art.dots[it]
-            if (dot == StickerArt.CLEAR) 0 else (0xFF shl 24) or StickerArt.GRAYS[dot.toInt()] * 0x010101
-        }
-        AndroidBitmap.createBitmap(argb, art.width, art.height, AndroidBitmap.Config.ARGB_8888).asImageBitmap()
-    }
+    fun of(sticker: Sticker): ImageBitmap = images.getOrPut(sticker.id) { bitmap(sticker.art.dots, sticker.art.width, sticker.art.height) }
 }
 
 /** What TalkBack reads and does on a sticker. Fingers are [MarksTouch]'s. */

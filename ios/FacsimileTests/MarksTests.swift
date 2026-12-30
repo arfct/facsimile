@@ -150,7 +150,7 @@ struct MarksTests {
         let png = try #require(try MarksLayer.png(marks))
         let image = try pixels(png)
         #expect(image.width == 1152)
-        #expect(image.height == Int(((1.1 + Marks.pen / 2) * 1152).rounded(.up)))
+        #expect(image.height == Int(((1.1 + Marks.pen / 2) * 1152 / 6).rounded(.up)) * 6)
         #expect(image.all == [black, clear])
         #expect(image.at(576, 691) == black)
         // The dot is as wide as the pen.
@@ -195,6 +195,36 @@ struct MarksTests {
         let image = try pixels(try #require(try MarksLayer.png(marks)))
         #expect(image.all == [clear, black, [85, 85, 85, 255], [170, 170, 170, 255], white])
         #expect(image.at(500, 288) == [85, 85, 85, 255] && image.at(650, 288) == [170, 170, 170, 255])
+    }
+
+    @Test(arguments: [384, 576]) func previewsGraysAsTheRendererDithersThem(across: Int) throws {
+        let ctx = try #require(CGContext(data: nil, width: 2, height: 1, bitsPerComponent: 8, bytesPerRow: 8, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for (x, gray) in [85, 170].enumerated() {
+            let g = CGFloat(gray) / 255
+            ctx.setFillColor(red: g, green: g, blue: g, alpha: 1)
+            ctx.fill(CGRect(x: x, y: 0, width: 1, height: 1))
+        }
+        var marks = Marks()
+        marks.put(Sticker(id: "grays", name: "GRAYS", width: 0.5, image: try #require(ctx.makeImage())), at: CGPoint(x: 0.5, y: 0.25))
+        let dots = try #require(MarksDots(marks.stickers[0], across: across))
+        #expect(dots.left == across / 4 && dots.width == across / 2)
+        func black(from: Int) -> Int {
+            (0..<48).reduce(0) { n, y in n + (0..<48).count { dots.pixels[(y * dots.width + from + $0) * 2] == 0 } }
+        }
+        #expect(black(from: 0) * 64 / (48 * 48) == 43)
+        #expect(black(from: dots.width / 2) * 64 / (48 * 48) == 21)
+        #expect(Set(dots.pixels) == [0, 255])
+    }
+
+    @Test func previewsInkInWholeDots() throws {
+        #expect(MarksDots(strokes: [], across: 384) == nil)
+        var marks = Marks()
+        marks.draw([CGPoint(x: 0.25, y: 0.5), CGPoint(x: 0.75, y: 0.5)])
+        let dots = try #require(MarksDots(strokes: marks.strokes, across: 384))
+        let rows = (0..<dots.height).count { dots.pixels[($0 * dots.width + dots.width / 2) * 2 + 1] == 255 }
+        #expect((4...5).contains(rows))
+        #expect(Set(dots.pixels) == [0, 255])
     }
 
     @Test func staysUnderTheLimits() throws {
@@ -346,7 +376,8 @@ struct MarksTests {
             #expect(dot(0.5, 1.45) == 255 && dot(0.2, 1.5) == 255)
             #expect(dot(0.4, 0.7) == 0 && dot(0.6, 0.7) == 255)
             // The sheet ends under the line.
-            #expect(abs(bitmap.height - Int(((1.5 + Marks.pen / 2) * CGFloat(dots)).rounded(.up))) <= 1)
+            // The layer ends on a multiple of 6 pixels, 3 dots at 576.
+            #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.pen / 2) * CGFloat(dots)).rounded(.up))))
         }
     }
 

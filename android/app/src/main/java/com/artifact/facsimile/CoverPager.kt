@@ -533,7 +533,7 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                     SheetSlice(image, fields.height, end, Modifier.fillMaxWidth().heightPx(rowsPx(fields.height, end)).semantics { contentDescription = "ATTACHED FAX" })
                 }
             }
-            SheetMarks(edit.board, frame, edit.enabled, Modifier.matchParentSize())
+            SheetMarks(edit.board, frame, fit.dots, edit.enabled, Modifier.matchParentSize())
             }
         }
     }

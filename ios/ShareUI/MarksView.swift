@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// A sheet's paper with the fax's marks over it, as they print
+/// A sheet's paper with the fax's marks over it, in the dots they print in
 /// (docs/plans/2026-12-30-draw-and-stickers.md). A mark past the end of the
 /// sheet makes it longer, as the renderer does. Only this view follows the
 /// marks, so drawing does not lay the form's fields out again.
@@ -42,11 +42,8 @@ struct MarkedPaper<Paper: View>: View {
     }
 
     private func sticker(_ placed: Marks.Placed) -> some View {
-        Image(decorative: placed.sticker.image, scale: 1)
-            .resizable()
-            .interpolation(.none)
-            .frame(width: placed.size.width * width, height: placed.size.height * width)
-            .rotationEffect(.radians(placed.angle))
+        StickerDots(placed: placed, across: composer.previews.dots)
+            .frame(width: placed.bounds.width * width, height: placed.bounds.height * width)
             .accessibilityElement()
             .accessibilityLabel("STICKER \(placed.sticker.name)")
             .accessibilityAddTraits(composer.selected == placed.id ? [.isButton, .isSelected] : .isButton)
@@ -111,6 +108,41 @@ struct MarkedPaper<Paper: View>: View {
     }
 }
 
+/// A sticker in its printed dots, over the frame of its `bounds`.
+private struct StickerDots: View {
+    let placed: Marks.Placed
+    let across: Int
+    @State private var drawn = Drawn()
+
+    /// The last picture, kept until the sticker changes.
+    private final class Drawn {
+        private var of: (Marks.Placed, Int)?
+        private var picture: (dots: MarksDots, image: CGImage)?
+
+        func picture(_ placed: Marks.Placed, _ across: Int) -> (dots: MarksDots, image: CGImage)? {
+            if let of, of == (placed, across) { return picture }
+            of = (placed, across)
+            picture = MarksDots(placed, across: across).flatMap { dots in dots.image.map { (dots, $0) } }
+            return picture
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if let (dots, image) = drawn.picture(placed, across) {
+                let scale = geo.size.width / placed.bounds.width / CGFloat(across)
+                let frame = dots.frame(scale: scale)
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.none)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX - placed.bounds.minX * scale * CGFloat(across),
+                            y: frame.minY - placed.bounds.minY * scale * CGFloat(across))
+            }
+        }
+    }
+}
+
 /// The strokes, and every touch that makes or moves a mark.
 private struct MarksSurface: UIViewRepresentable {
     let composer: Composer
@@ -138,9 +170,9 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
     private let composer: Composer
     var enabled = false
     private var width: CGFloat = 1
-    private let ink = CAShapeLayer()
+    private let ink = CALayer()
     /// The line being drawn.
-    private let live = CAShapeLayer()
+    private let live = CALayer()
     /// The sheet's sides, where ink stops.
     private let sides = CALayer()
     private var shown: (strokes: [Marks.Stroke], width: CGFloat) = ([], 0)
@@ -175,12 +207,10 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         for line in [ink, live] {
-            line.fillColor = nil
-            line.strokeColor = UIColor.black.cgColor
-            line.lineCap = .round
-            line.lineJoin = .round
+            line.magnificationFilter = .nearest
+            line.minificationFilter = .nearest
             // No fade as a line is added.
-            line.actions = ["path": NSNull(), "lineWidth": NSNull()]
+            line.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
             layer.addSublayer(line)
         }
         sides.backgroundColor = UIColor.black.cgColor
@@ -202,11 +232,16 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
         blockScribble()
         guard strokes != shown.strokes || width != shown.width else { return }
         shown = (strokes, width)
-        let path = CGMutablePath()
-        for stroke in strokes { path.addPath(Marks.Stroke.path(stroke.points, scale: width)) }
-        ink.path = path
-        for line in [ink, live] { line.lineWidth = Marks.pen * width }
+        show(strokes, in: ink)
         sides.frame = CGRect(x: 0, y: 0, width: width, height: Marks.maxHeight * width)
+    }
+
+    /// The strokes in the dots they print in.
+    private func show(_ strokes: [Marks.Stroke], in line: CALayer) {
+        let across = composer.previews.dots
+        let dots = MarksDots(strokes: strokes, across: across)
+        line.contents = dots?.image
+        if let dots { line.frame = dots.frame(scale: width / CGFloat(across)) }
     }
 
     // MARK: The scroll views
@@ -284,7 +319,7 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
         } else {
             guard composer.takesMarks else { return false }
             work = .draw([p])
-            live.path = Marks.Stroke.path([p], scale: width)
+            show([Marks.Stroke(points: [p])], in: live)
         }
         composer.selected = nil
         // A hand resting on the sheet does not scroll it as the stylus draws.
@@ -342,7 +377,7 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
                 if p.y <= limit, let last = points.last, hypot(p.x - last.x, p.y - last.y) > 0.001 { points.append(p) }
             }
             work = .draw(points)
-            live.path = Marks.Stroke.path(points, scale: width)
+            show([Marks.Stroke(points: points)], in: live)
         case .erase(var last):
             for t in event.coalescedTouches(for: touch) ?? [touch] {
                 let p = place(t)
@@ -372,7 +407,7 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
     fileprivate func finish(keeping: Bool) {
         let done = work
         work = nil
-        live.path = nil
+        live.contents = nil
         for scroll in scrolls where !scroll.panGestureRecognizer.isEnabled { scroll.panGestureRecognizer.isEnabled = true }
         switch done {
         case .draw(let points):

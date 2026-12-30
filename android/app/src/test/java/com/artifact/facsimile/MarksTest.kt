@@ -261,6 +261,36 @@ class MarksTest {
         assertEquals(0, image.getRGB(200, 288) ushr 24)
     }
 
+    @Test fun previewsGraysAsTheRendererDithersThem() {
+        val grays = Sticker("grays", "GRAYS", 0.5f, StickerArt(2, 1, byteArrayOf(StickerArt.DARK, StickerArt.LIGHT)))
+        for (dots in listOf(384, 576)) {
+            val p = MarksDots.sticker(PlacedSticker(1, grays, 0.5f, 0.25f, 0.5f), dots)
+            assertEquals(dots / 4, p.left)
+            assertEquals(dots / 2, p.width)
+            fun black(from: Int) = (0 until 48).sumOf { y -> (0 until 48).count { x -> p.dots[y * p.width + from + x] == StickerArt.BLACK } }
+            assertEquals(43, black(0) * 64 / (48 * 48))
+            assertEquals(21, black(p.width / 2) * 64 / (48 * 48))
+            assertFalse(p.dots.any { it != StickerArt.BLACK && it != StickerArt.WHITE })
+        }
+    }
+
+    /** The pattern is the sheet's, so it does not move with a sticker. */
+    @Test fun aMovedStickerKeepsTheSheetsPattern() {
+        val gray = Sticker("gray", "GRAY", 0.5f, StickerArt(1, 1, byteArrayOf(StickerArt.DARK)))
+        val a = MarksDots.sticker(PlacedSticker(1, gray, 0.5f, 0.5f, 0.5f), 384)
+        val b = MarksDots.sticker(PlacedSticker(1, gray, 0.5f + 3f / 384, 0.5f + 5f / 384, 0.5f), 384)
+        fun DotPicture.at(x: Int, y: Int) = dots[(y - top) * width + x - left]
+        for (y in 150 until 200) for (x in 150 until 200) assertEquals(a.at(x, y), b.at(x, y))
+    }
+
+    @Test fun previewsInkInWholeDots() {
+        assertNull(MarksDots.strokes(emptyList(), 384))
+        val p = MarksDots.strokes(listOf(stroke(0.25f, 0.5f, 0.75f, 0.5f)), 384)!!
+        val rows = (0 until p.height).count { p.dots[it * p.width + p.width / 2] == StickerArt.BLACK }
+        assertTrue("$rows rows", rows in 3..4)
+        assertFalse(p.dots.any { it != StickerArt.BLACK && it != StickerArt.CLEAR })
+    }
+
     @Test fun theLongestDrawingIsUnderTwoMegabytes() {
         val random = Random(4)
         val strokes = List(400) {

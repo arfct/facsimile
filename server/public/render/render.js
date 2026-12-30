@@ -884,7 +884,9 @@
     const px = ctx.getImageData(0, 0, dots, h);
     ctx.clearRect(0, 0, dots, h);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 0, 0, dots, full);
+    // Off by a tenth of a dot: at 576 the middle is between two pixels of the
+    // layer, and this takes the same one in every browser, the apps' too.
+    ctx.drawImage(img, -0.1, -0.1, dots, full);
     const middle = ctx.getImageData(0, 0, dots, h).data;
     const d = px.data;
     const luma = (p, i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
@@ -896,7 +898,7 @@
       const dithered = middle[i + 3] >= 128 && gray > 16 && gray < 239;
       const ink = dithered ? gray < ((BAYER[(y % 8) * 8 + (x % 8)] + 0.5) / 64) * 255 : luma(d, i) < 128;
       d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
-      d[i + 3] = d[i + 3] < 128 ? 0 : 255;
+      d[i + 3] = d[i + 3] < 127 ? 0 : 255; // half is 127 or 128
     }
     ctx.putImageData(px, 0, 0);
     c.className = "layer";

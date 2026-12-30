@@ -58,20 +58,22 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
     companion object {
         /** Three pixels a dot at 384 dots, two at 576. */
         const val WIDTH = 1152
+        /** A height of whole dots at 384 and at 576: the renderer would squeeze any other. */
+        private const val WHOLE = 6
         const val MAX_HEIGHT = WIDTH * Marks.MAX_LENGTH.toInt()
 
         /** The layer of [marks]; null with none. */
         fun of(marks: Marks): MarksLayer? {
             if (marks.isEmpty) return null
-            val height = ceil(marks.bottom * WIDTH - 1e-3f).toInt().coerceIn(1, MAX_HEIGHT)
+            val height = (ceil((marks.bottom * WIDTH - 1e-3f) / WHOLE).toInt() * WHOLE).coerceIn(WHOLE, MAX_HEIGHT)
             val pixels = ByteArray(WIDTH * height)
-            for (s in marks.strokes) stroke(s, pixels, height)
+            for (s in marks.strokes) cover(s, height) { x, y -> pixels[y * WIDTH + x] = StickerArt.BLACK }
             for (s in marks.stickers) sticker(s, pixels, height)
             return MarksLayer(height, pixels)
         }
 
         /** Every pixel with its middle within half the pen's width of the line. */
-        private fun stroke(stroke: Stroke, pixels: ByteArray, height: Int) {
+        internal inline fun cover(stroke: Stroke, height: Int, ink: (Int, Int) -> Unit) {
             val line = stroke.line
             val r = Pen.WIDTH * WIDTH / 2
             for (i in 0 until max(1, line.size / 2 - 1)) {
@@ -91,24 +93,20 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
                     val t = if (l == 0f) 0f else ((px * dx + py * dy) / l).coerceIn(0f, 1f)
                     val ex = px - t * dx
                     val ey = py - t * dy
-                    if (ex * ex + ey * ey <= r * r) pixels[y * WIDTH + x] = StickerArt.BLACK
+                    if (ex * ex + ey * ey <= r * r) ink(x, y)
                 }
             }
         }
 
         /** Scaled and turned with nearest neighbour, so its dots stay sharp; what is clear in it leaves what is under it. */
         private fun sticker(s: PlacedSticker, pixels: ByteArray, height: Int) {
-            val art = s.sticker.art
+            val art = StickerPixels(s)
             val x0 = max(0, floor((s.x - s.reachX) * WIDTH).toInt())
             val x1 = min(WIDTH - 1, ceil((s.x + s.reachX) * WIDTH).toInt())
             val y0 = max(0, floor(s.top * WIDTH).toInt())
             val y1 = min(height - 1, ceil(s.bottom * WIDTH).toInt())
             for (y in y0..y1) for (x in x0..x1) {
-                val (u, v) = s.local((x + 0.5f) / WIDTH, (y + 0.5f) / WIDTH)
-                val col = floor((u / s.width + 0.5f) * art.width).toInt()
-                val row = floor((v / s.height + 0.5f) * art.height).toInt()
-                if (col !in 0 until art.width || row !in 0 until art.height) continue
-                val dot = art.dots[row * art.width + col]
+                val dot = art.at(x, y)
                 if (dot != StickerArt.CLEAR) pixels[y * WIDTH + x] = dot
             }
         }
