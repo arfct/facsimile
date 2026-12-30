@@ -18,8 +18,11 @@ import kotlin.math.sin
  * paper's size or SD and HD change. Pure Kotlin, so it is tested on the JVM.
  */
 object Pen {
-    /** The pen's line: 3 dots of a 384-dot sheet. */
-    const val WIDTH = 3f / 384
+    /** The pen's line, one unit of the 192-unit sheet: 2 dots at SD and 3 at HD. */
+    const val WIDTH = 1f / 192
+
+    /** How far from the line there can be ink: half the pen, and a layer pixel for the pen's middle being put on a dot's. */
+    const val REACH = WIDTH / 2 + 1f / 1152
 
     /** How far from the eraser's middle a line is still touched. */
     const val ERASER = 5f / 384
@@ -71,10 +74,13 @@ class Stroke(val points: FloatArray) {
         to(x(count - 1), y(count - 1))
     }
 
-    val left: Float by lazy { edge(0) { a, b -> min(a, b) } - Pen.WIDTH / 2 }
-    val right: Float by lazy { edge(0) { a, b -> max(a, b) } + Pen.WIDTH / 2 }
-    val top: Float by lazy { edge(1) { a, b -> min(a, b) } - Pen.WIDTH / 2 }
-    val bottom: Float by lazy { edge(1) { a, b -> max(a, b) } + Pen.WIDTH / 2 }
+    /** How far from its points there can be ink. A tap is the whole unit it is in. */
+    private val reach: Float get() = if (count == 1) Pen.WIDTH else Pen.REACH
+
+    val left: Float by lazy { edge(0) { a, b -> min(a, b) } - reach }
+    val right: Float by lazy { edge(0) { a, b -> max(a, b) } + reach }
+    val top: Float by lazy { edge(1) { a, b -> min(a, b) } - reach }
+    val bottom: Float by lazy { edge(1) { a, b -> max(a, b) } + reach }
 
     private inline fun edge(axis: Int, pick: (Float, Float) -> Float): Float {
         var e = line[axis]
@@ -314,7 +320,7 @@ class MarksBoard {
         if (penSize + 2 > pen.size) pen = pen.copyOf(max(256, pen.size * 2))
         pen[penSize++] = x
         pen[penSize++] = y
-        if (x in 0f..1f) penBottom = max(penBottom, y + Pen.WIDTH / 2)
+        if (x in 0f..1f) penBottom = max(penBottom, y + Pen.REACH)
     }
 
     /** Shows what the pen has drawn so far. */

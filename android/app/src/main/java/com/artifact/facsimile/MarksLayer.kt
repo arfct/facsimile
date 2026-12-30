@@ -6,6 +6,7 @@ import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -72,28 +73,42 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
             return MarksLayer(height, pixels)
         }
 
-        /** Every pixel with its middle within half the pen's width of the line. */
+        /** The pen, round and 6 pixels wide: how far each row goes either side of its middle. */
+        internal val NIB = intArrayOf(1, 2, 3, 3, 2, 1)
+
+        /** A tap, square: one whole unit of the sheet. */
+        internal val TAP = intArrayOf(3, 3, 3, 3, 3, 3)
+
+        /**
+         * Every pixel under the pen. Its middle goes on the middle of each dot of 576 the line
+         * crosses, so that a line is as thick wherever it is. A pixel can come more than once.
+         */
         internal inline fun cover(stroke: Stroke, height: Int, ink: (Int, Int) -> Unit) {
             val line = stroke.line
-            val r = Pen.WIDTH * WIDTH / 2
+            val tap = line.size == 2
+            val nib = if (tap) TAP else NIB
+            // A tap goes on the middle of its unit of the 192-unit sheet, whole dots at SD and HD.
+            val grid = if (tap) 6 else 2
+            var lastX = Int.MIN_VALUE
+            var lastY = Int.MIN_VALUE
             for (i in 0 until max(1, line.size / 2 - 1)) {
                 val j = min(i + 1, line.size / 2 - 1)
                 val ax = line[2 * i] * WIDTH
                 val ay = line[2 * i + 1] * WIDTH
                 val dx = line[2 * j] * WIDTH - ax
                 val dy = line[2 * j + 1] * WIDTH - ay
-                val l = dx * dx + dy * dy
-                val x0 = max(0, floor(min(ax, ax + dx) - r).toInt())
-                val x1 = min(WIDTH - 1, ceil(max(ax, ax + dx) + r).toInt())
-                val y0 = max(0, floor(min(ay, ay + dy) - r).toInt())
-                val y1 = min(height - 1, ceil(max(ay, ay + dy) + r).toInt())
-                for (y in y0..y1) for (x in x0..x1) {
-                    val px = x + 0.5f - ax
-                    val py = y + 0.5f - ay
-                    val t = if (l == 0f) 0f else ((px * dx + py * dy) / l).coerceIn(0f, 1f)
-                    val ex = px - t * dx
-                    val ey = py - t * dy
-                    if (ex * ex + ey * ey <= r * r) ink(x, y)
+                val steps = max(1, ceil(hypot(dx, dy)).toInt())
+                for (k in 0..steps) {
+                    val cx = floor((ax + dx * k / steps) / grid).toInt() * grid + grid / 2
+                    val cy = floor((ay + dy * k / steps) / grid).toInt() * grid + grid / 2
+                    if (cx == lastX && cy == lastY) continue
+                    lastX = cx
+                    lastY = cy
+                    for (row in nib.indices) {
+                        val y = cy - 3 + row
+                        if (y !in 0 until height) continue
+                        for (x in max(0, cx - nib[row]) until min(WIDTH, cx + nib[row])) ink(x, y)
+                    }
                 }
             }
         }

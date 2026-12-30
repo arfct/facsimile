@@ -60,7 +60,7 @@ struct MarksTests {
         marks.draw(line(0.5))
         marks.draw(line(0.9))
         #expect(marks.strokes.count == 2)
-        #expect(abs(marks.bottom - (0.9 + Marks.pen / 2)) < 1e-9)
+        #expect(abs(marks.bottom - (0.9 + Marks.reach)) < 1e-9)
         // Between the strokes: nothing, and nothing to undo.
         marks.erase(from: CGPoint(x: 0.5, y: 0.6), to: CGPoint(x: 0.5, y: 0.7))
         #expect(marks.strokes.count == 2)
@@ -150,12 +150,12 @@ struct MarksTests {
         let png = try #require(try MarksLayer.png(marks))
         let image = try pixels(png)
         #expect(image.width == 1152)
-        #expect(image.height == Int(((1.1 + Marks.pen / 2) * 1152 / 6).rounded(.up)) * 6)
+        #expect(image.height == Int(((1.1 + Marks.reach) * 1152 / 6).rounded(.up)) * 6)
         #expect(image.all == [black, clear])
         #expect(image.at(576, 691) == black)
         // The dot is as wide as the pen.
-        #expect(image.at(115, 230) == black && image.at(119, 230) == black)
-        #expect(image.at(124, 230) == clear)
+        #expect(image.at(114, 230) == black && image.at(119, 230) == black)
+        #expect(image.at(120, 230) == clear && image.at(113, 230) == clear)
         // No row of the line is missing where two bands meet.
         for y in 500..<530 { #expect((0..<1152).contains { image.at($0, y) == black }, "row \(y)") }
     }
@@ -217,14 +217,23 @@ struct MarksTests {
         #expect(Set(dots.pixels) == [0, 255])
     }
 
-    @Test func previewsInkInWholeDots() throws {
-        #expect(MarksDots(strokes: [], across: 384) == nil)
-        var marks = Marks()
-        marks.draw([CGPoint(x: 0.25, y: 0.5), CGPoint(x: 0.75, y: 0.5)])
-        let dots = try #require(MarksDots(strokes: marks.strokes, across: 384))
-        let rows = (0..<dots.height).count { dots.pixels[($0 * dots.width + dots.width / 2) * 2 + 1] == 255 }
-        #expect((4...5).contains(rows))
-        #expect(Set(dots.pixels) == [0, 255])
+    /// One unit of the 192-unit sheet, wherever the line is.
+    @Test(arguments: [(384, 2), (576, 3)]) func aLineIsOneUnitThick(across: Int, thick: Int) throws {
+        #expect(MarksDots(strokes: [], across: across) == nil)
+        for i in 0..<24 {
+            let at = 0.5 + CGFloat(i) / 4 / 1152
+            let tap = try #require(MarksDots(strokes: [Marks.Stroke(points: [CGPoint(x: at, y: at)])], across: across))
+            #expect((0..<tap.width * tap.height).count { tap.pixels[$0 * 2 + 1] == 255 } == thick * thick)
+            for down in [false, true] {
+                let ends = [0.25, 0.75].map { down ? CGPoint(x: at, y: $0) : CGPoint(x: $0, y: at) }
+                let dots = try #require(MarksDots(strokes: [Marks.Stroke(points: ends)], across: across))
+                let inked = down
+                    ? (0..<dots.width).count { dots.pixels[(dots.height / 2 * dots.width + $0) * 2 + 1] == 255 }
+                    : (0..<dots.height).count { dots.pixels[($0 * dots.width + dots.width / 2) * 2 + 1] == 255 }
+                #expect(inked == thick, "\(at) \(down)")
+                #expect(Set(dots.pixels) == [0, 255])
+            }
+        }
     }
 
     @Test func staysUnderTheLimits() throws {
@@ -377,7 +386,7 @@ struct MarksTests {
             #expect(dot(0.4, 0.7) == 0 && dot(0.6, 0.7) == 255)
             // The sheet ends under the line.
             // The layer ends on a multiple of 6 pixels, 3 dots at 576.
-            #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.pen / 2) * CGFloat(dots)).rounded(.up))))
+            #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.reach) * CGFloat(dots)).rounded(.up))))
         }
     }
 

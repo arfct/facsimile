@@ -15,31 +15,46 @@ struct Marks: Sendable {
 
         init(points: [CGPoint]) {
             self.points = points
+            // A tap is the whole unit it is in.
+            let reach = points.count == 1 ? Marks.pen : Marks.reach
             let xs = points.map(\.x), ys = points.map(\.y)
             bounds = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0),
                             height: (ys.max() ?? 0) - (ys.min() ?? 0))
-                .insetBy(dx: -Marks.pen / 2, dy: -Marks.pen / 2)
+                .insetBy(dx: -reach, dy: -reach)
         }
 
         static func == (a: Stroke, b: Stroke) -> Bool { a.id == b.id }
 
-        /// The line through the points, `scale` to a sheet width: curves
-        /// between the middles of the points. One point is a dot.
-        static func path(_ points: [CGPoint], scale: CGFloat) -> CGPath {
-            let path = CGMutablePath()
+        /// Where the pen's middle goes, in `MarksLayer` pixels: along curves
+        /// between the middles of the points, on the middle of each dot of 576
+        /// it crosses, so that a line is as thick wherever it is. A tap goes on
+        /// the middle of its unit of the 192-unit sheet, whole dots at SD and HD.
+        func centers() -> [(x: Int, y: Int)] {
+            let scale = CGFloat(MarksLayer.width)
             let p = points.map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
-            guard let first = p.first, let last = p.last else { return path }
-            path.move(to: first)
-            guard p.count > 1 else {
-                // A line with no length has no round ends in every drawing.
-                path.addLine(to: CGPoint(x: first.x + 0.01, y: first.y))
-                return path
+            var out: [(x: Int, y: Int)] = []
+            func add(_ q: CGPoint) {
+                let c = (x: Int((q.x / 2).rounded(.down)) * 2 + 1, y: Int((q.y / 2).rounded(.down)) * 2 + 1)
+                if let last = out.last, last == c { return }
+                out.append(c)
             }
-            for i in 1..<p.count {
-                path.addQuadCurve(to: CGPoint(x: (p[i - 1].x + p[i].x) / 2, y: (p[i - 1].y + p[i].y) / 2), control: p[i - 1])
+            guard var from = p.first, let last = p.last else { return out }
+            if p.count == 1 { return [(Int((from.x / 6).rounded(.down)) * 6 + 3, Int((from.y / 6).rounded(.down)) * 6 + 3)] }
+            add(from)
+            func curve(_ control: CGPoint, _ to: CGPoint) {
+                let length = hypot(control.x - from.x, control.y - from.y) + hypot(to.x - control.x, to.y - control.y)
+                let steps = max(1, Int(length.rounded(.up)))
+                for k in 1...steps {
+                    let t = CGFloat(k) / CGFloat(steps), u = 1 - t
+                    add(CGPoint(x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+                                y: u * u * from.y + 2 * u * t * control.y + t * t * to.y))
+                }
+                from = to
             }
-            path.addLine(to: last)
-            return path
+            func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+            for i in 1..<max(1, p.count) { curve(i == 1 ? middle(from, middle(p[0], p[1])) : p[i - 1], middle(p[i - 1], p[i])) }
+            curve(middle(from, last), last)
+            return out
         }
 
         /// Whether it comes within `reach` of the line from `a` to `b`.
@@ -105,8 +120,11 @@ struct Marks: Sendable {
         }
     }
 
-    /// The pen, 4 dots of 384.
-    static let pen: CGFloat = 4.0 / 384
+    /// The pen, one unit of the 192-unit sheet: 2 dots at SD and 3 at HD.
+    static let pen: CGFloat = 1.0 / 192
+    /// How far from the line there can be ink: half the pen, and a layer pixel
+    /// for the pen's middle being put on a dot's.
+    static let reach: CGFloat = pen / 2 + 1.0 / 1152
     /// How far around it the eraser reaches.
     static let eraser: CGFloat = 8.0 / 384
     /// How far down a sheet marks go: the renderer's `MAX_LAYER`.

@@ -19,13 +19,13 @@ enum MarksLayer {
         let scale = CGFloat(width)
         guard !marks.isEmpty else { return nil }
         let height = max(1, Int((marks.bottom * scale / CGFloat(whole)).rounded(.up))) * whole
-        let paths = marks.strokes.map { ($0.bounds, Marks.Stroke.path($0.points, scale: scale)) }
+        let lines = marks.strokes.map { ($0.bounds, $0.centers(), $0.points.count == 1) }
         // Two pixels to a byte, and the filter byte before each row.
         let rowBytes = width / 2 + 1
         var rows = [UInt8](repeating: 0, count: rowBytes * height)
         for top in stride(from: 0, to: height, by: bandHeight) {
             let count = min(bandHeight, height - top)
-            let pixels = try band(marks.stickers, paths: paths, top: top, height: count)
+            let pixels = try band(marks.stickers, lines: lines, top: top, height: count)
             for y in 0..<count {
                 for x in 0..<width {
                     let p = (y * width + x) * 4
@@ -42,12 +42,31 @@ enum MarksLayer {
         return data
     }
 
+    /// The pen, round and 6 pixels wide: how far each row goes either side of its middle.
+    private static let nib = [1, 2, 3, 3, 2, 1]
+    /// A tap, square: one whole unit of the sheet.
+    private static let tap = [3, 3, 3, 3, 3, 3]
+
     /// RGBA, `width` by `height` pixels of the layer from `left`, `top`.
-    static func band(_ stickers: [Marks.Placed], paths: [(CGRect, CGPath)], left: Int = 0, top: Int,
+    static func band(_ stickers: [Marks.Placed], lines: [(CGRect, [(x: Int, y: Int)], Bool)], left: Int = 0, top: Int,
                      width: Int = width, height: Int) throws -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let scale = CGFloat(Self.width)
         let area = CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+        pixels.withUnsafeMutableBufferPointer { buffer in
+            for (bounds, centers, isTap) in lines where bounds.intersects(area) {
+                let nib = isTap ? tap : nib
+                for c in centers where c.y + 3 > top && c.y - 3 < top + height {
+                    for (i, half) in nib.enumerated() {
+                        let y = c.y - 3 + i - top
+                        guard y >= 0, y < height else { continue }
+                        for x in max(0, c.x - half - left)..<max(0, c.x - half - left, min(width, c.x + half - left)) {
+                            buffer[(y * width + x) * 4 + 3] = 255
+                        }
+                    }
+                }
+            }
+        }
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -57,14 +76,6 @@ enum MarksLayer {
             // CGContext's origin is the bottom left.
             ctx.translateBy(x: CGFloat(-left), y: CGFloat(height + top))
             ctx.scaleBy(x: 1, y: -1)
-            ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
-            ctx.setLineWidth(Marks.pen * scale)
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
-            for (bounds, path) in paths where bounds.intersects(area) {
-                ctx.addPath(path)
-                ctx.strokePath()
-            }
             for placed in stickers where placed.bounds.intersects(area) {
                 ctx.saveGState()
                 ctx.translateBy(x: placed.center.x * scale, y: placed.center.y * scale)
