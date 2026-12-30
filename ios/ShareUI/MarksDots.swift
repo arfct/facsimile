@@ -20,21 +20,20 @@ struct MarksDots {
         let bounds = strokes.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
             .intersection(CGRect(x: 0, y: 0, width: 1, height: Marks.maxHeight))
         guard !bounds.isEmpty else { return nil }
-        let scale = CGFloat(MarksLayer.width)
-        self.init(stickers: [], paths: strokes.map { ($0.bounds, Marks.Stroke.path($0.points, scale: scale)) }, bounds: bounds, across: across)
+        self.init(stickers: [], lines: strokes.map { ($0.bounds, $0.centers(), $0.points.count == 1) }, bounds: bounds, across: across)
     }
 
     /// One sticker, its parts off the sheet's sides too.
     init?(_ placed: Marks.Placed, across: Int) {
-        self.init(stickers: [placed], paths: [], bounds: placed.bounds, across: across)
+        self.init(stickers: [placed], lines: [], bounds: placed.bounds, across: across)
     }
 
-    private init?(stickers: [Marks.Placed], paths: [(CGRect, CGPath)], bounds: CGRect, across: Int) {
+    private init?(stickers: [Marks.Placed], lines: [(CGRect, [(x: Int, y: Int)], Bool)], bounds: CGRect, across: Int) {
         let k = MarksLayer.width / across, scale = CGFloat(across)
         let left = Int((bounds.minX * scale).rounded(.down)), top = Int((bounds.minY * scale).rounded(.down))
         let width = max(1, Int((bounds.maxX * scale).rounded(.up)) - left)
         let height = max(1, Int((bounds.maxY * scale).rounded(.up)) - top)
-        guard let layer = try? MarksLayer.band(stickers, paths: paths, left: left * k, top: top * k, width: width * k, height: height * k)
+        guard let layer = try? MarksLayer.band(stickers, lines: lines, left: left * k, top: top * k, width: width * k, height: height * k)
         else { return nil }
         let matrix = [0, 2, 3, 1]
         var out = [UInt8](repeating: 0, count: width * height * 2)

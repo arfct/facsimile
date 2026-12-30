@@ -52,7 +52,7 @@ class MarksTest {
         assertFalse(board.canUndo)
         board.stroke(0.1f, 0.2f, 0.5f, 0.4f)
         assertFalse(board.marks.isEmpty)
-        assertEquals(0.4f + Pen.WIDTH / 2, board.bottom, 1e-6f)
+        assertEquals(0.4f + Pen.REACH, board.bottom, 1e-6f)
         assertNull(board.live)
     }
 
@@ -204,24 +204,27 @@ class MarksTest {
         val layer = MarksLayer.of(marks)!!
         val image = decode(layer.png())
         assertEquals(1152, image.width)
-        // Just under the line: 0.1 x 1152 and half the pen's 9 pixels.
+        // Just under the line: 0.1 x 1152 and half the pen's 6 pixels, to a multiple of 6.
         assertEquals(120, image.height)
         assertEquals(layer.height, image.height)
         assertEquals(0xFF000000.toInt(), image.getRGB(576, 115))
         assertEquals(0, image.getRGB(576, 60) ushr 24)
         assertEquals(0, image.getRGB(200, 115) ushr 24)
-        assertEquals("nine pixels thick", 9, (0 until image.height).count { image.getRGB(576, it) ushr 24 != 0 })
+        assertEquals("six pixels thick", 6, (0 until image.height).count { image.getRGB(576, it) ushr 24 != 0 })
         for (y in 0 until image.height) for (x in 0 until image.width) {
             val p = image.getRGB(x, y)
             assertTrue("$x,$y", p ushr 24 == 0 || p == 0xFF000000.toInt())
         }
     }
 
-    @Test fun aDotIsRound() {
+    @Test fun aTapIsOneUnit() {
         val layer = MarksLayer.of(Marks(listOf(stroke(0.5f, 0.5f))))!!
         val ink = layer.pixels.count { it == StickerArt.BLACK }
-        // 4.5 pixels round: 64.
-        assertTrue("$ink", ink in 58..70)
+        assertEquals(36, ink)
+        for ((dots, thick) in listOf(384 to 2, 576 to 3)) for (i in 0 until 24) {
+            val at = 0.5f + i / 4f / 1152
+            assertEquals(thick * thick, MarksDots.strokes(listOf(stroke(at, at)), dots)!!.dots.count { it == StickerArt.BLACK })
+        }
     }
 
     @Test fun aStickerKeepsItsWhiteAndItsClear() {
@@ -283,12 +286,17 @@ class MarksTest {
         for (y in 150 until 200) for (x in 150 until 200) assertEquals(a.at(x, y), b.at(x, y))
     }
 
-    @Test fun previewsInkInWholeDots() {
+    /** One unit of the 192-unit sheet, wherever the line is. */
+    @Test fun aLineIsOneUnitThick() {
         assertNull(MarksDots.strokes(emptyList(), 384))
-        val p = MarksDots.strokes(listOf(stroke(0.25f, 0.5f, 0.75f, 0.5f)), 384)!!
-        val rows = (0 until p.height).count { p.dots[it * p.width + p.width / 2] == StickerArt.BLACK }
-        assertTrue("$rows rows", rows in 3..4)
-        assertFalse(p.dots.any { it != StickerArt.BLACK && it != StickerArt.CLEAR })
+        for ((dots, thick) in listOf(384 to 2, 576 to 3)) for (i in 0 until 24) {
+            val at = 0.5f + i / 4f / 1152
+            val across = MarksDots.strokes(listOf(stroke(0.25f, at, 0.75f, at)), dots)!!
+            assertEquals("$dots across at $at", thick, (0 until across.height).count { across.dots[it * across.width + across.width / 2] == StickerArt.BLACK })
+            val down = MarksDots.strokes(listOf(stroke(at, 0.25f, at, 0.75f)), dots)!!
+            assertEquals("$dots down at $at", thick, (0 until down.width).count { down.dots[down.height / 2 * down.width + it] == StickerArt.BLACK })
+            assertFalse(across.dots.any { it != StickerArt.BLACK && it != StickerArt.CLEAR })
+        }
     }
 
     @Test fun theLongestDrawingIsUnderTwoMegabytes() {

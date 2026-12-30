@@ -27,6 +27,7 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 - ERASER removes the stroke it touches. A stylus's own eraser end or button does the same. It does not remove stickers.
 - STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
 - UNDO takes back the last change to the drawing or the stickers.
+- The pen is one unit of the 192-unit sheet: 2 dots at SD and 3 at HD. Its middle goes on the middle of an HD dot, so a level line is as thick wherever it is.
 - Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The sticker sheet shows the grays.
 - An attached fax with no cover cannot be drawn on. ADD COVER first.
 - The labels are in capitals, as the rest of the bar. VoiceOver and TalkBack read them.
