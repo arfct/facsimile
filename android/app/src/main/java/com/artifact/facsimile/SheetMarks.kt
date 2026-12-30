@@ -182,7 +182,7 @@ private class MarksTouch(
             }
             if (enabled && canMark) {
                 // A stylus's own buttons are the primary and the secondary; its tip alone is none.
-                line(stylus, stylus.type == PointerType.Eraser || event.buttons.isPrimaryPressed || event.buttons.isSecondaryPressed || erases)
+                line(stylus, stylus.type == PointerType.Eraser || event.buttons.isPrimaryPressed || event.buttons.isSecondaryPressed)
             } else {
                 stop()
                 stylus.consume()
@@ -202,8 +202,6 @@ private class MarksTouch(
         if (mode !is Mode.None) board.cancel()
         mode = Mode.None
     }
-
-    private val erases: Boolean get() = board.drawing && board.tool == MarksBoard.Tool.ERASER
 
     // MARK: Drawing
 
@@ -272,8 +270,8 @@ private class MarksTouch(
                 stop()
                 mode = Mode.Scroll()
             }
-            now is Mode.Line -> touching.firstOrNull { it.id == now.id }?.let { line(it, erases) }
-            touching[0].changedToDownIgnoreConsumed() -> line(touching[0], erases)
+            now is Mode.Line -> touching.firstOrNull { it.id == now.id }?.let { line(it, erasing = false) }
+            touching[0].changedToDownIgnoreConsumed() -> line(touching[0], erasing = false)
         }
         for (c in touching) c.consume()
     }

@@ -436,9 +436,11 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
                 BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
                 BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
                 BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
-                BarItem.ERASER -> tool(item, MarksBoard.Tool.ERASER)
                 BarItem.UNDO -> BarButton(item.label, icon = item.icon, enabled = edit.enabled && composer.canUndo) { board.undo() }
-                BarItem.DONE -> BarButton(item.label, icon = item.icon) { board.draw(false) }
+                BarItem.DONE -> {
+                    Spacer(Modifier.weight(1f))
+                    BarButton(item.label, icon = item.icon) { board.draw(false) }
+                }
             }
             // The page shown is the form, so a tap moves the pager and the form follows.
             if (!isSelf && !board.drawing) {

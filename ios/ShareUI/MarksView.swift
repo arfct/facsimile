@@ -441,8 +441,8 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
 }
 
 extension MarksSurfaceView: UIPencilInteractionDelegate {
-    /// A double tap on an Apple Pencil, set to switch to the eraser: DRAW's
-    /// bar shows which it is.
+    /// A double tap on an Apple Pencil, set to switch to the eraser. No
+    /// tool in DRAW's bar is filled while it erases.
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
         guard enabled, [.switchEraser, .switchPrevious].contains(UIPencilInteraction.preferredTapAction) else { return }
         composer.draw(with: composer.isDrawing && composer.tool == .eraser ? composer.pen : .eraser)

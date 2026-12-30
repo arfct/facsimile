@@ -493,7 +493,7 @@ class MarksTest {
         assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW, BarItem.STICKERS), BarItem.shown(drawing = false, hasStickers = true, canUndo = false))
         assertEquals(BarItem.UNDO, BarItem.shown(drawing = false, hasStickers = true, canUndo = true).last())
         for (has in listOf(false, true)) {
-            assertEquals(listOf(BarItem.THIN, BarItem.THICK, BarItem.WHITEOUT, BarItem.ERASER, BarItem.UNDO, BarItem.DONE), BarItem.shown(drawing = true, hasStickers = has, canUndo = true))
+            assertEquals(listOf(BarItem.THIN, BarItem.THICK, BarItem.WHITEOUT, BarItem.UNDO, BarItem.DONE), BarItem.shown(drawing = true, hasStickers = has, canUndo = true))
         }
     }
 }

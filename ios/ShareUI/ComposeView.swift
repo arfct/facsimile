@@ -108,8 +108,10 @@ final class Composer {
     /// The middle of what each page shows of its sheet, in sheet widths.
     @ObservationIgnored var middles: [FaxForm: CGPoint] = [:]
 
-    enum Tool: CaseIterable {
-        case thin, thick, whiteout, eraser
+    enum Tool {
+        case thin, thick, whiteout
+        /// Not in the bar: a double tap on an Apple Pencil turns to it and back.
+        case eraser
 
         /// Nil for the eraser.
         var nib: Marks.Nib? {
@@ -736,10 +738,10 @@ struct ComposeView: View {
         Group {
             if composer.isDrawing {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) { tools; Spacer(minLength: 0); undo; done }
+                    HStack(spacing: 0) { tools; undo; Spacer(minLength: 0); done }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 0) { tools }
-                        HStack(spacing: 0) { undo; done }
+                        HStack(spacing: 0) { undo; Spacer(minLength: 0); done }
                     }
                 }
             } else {
@@ -812,9 +814,9 @@ struct ComposeView: View {
         }
     }
 
-    /// The pens, WHITEOUT and ERASER, the one in use filled.
+    /// The pens and WHITEOUT, the one in use filled.
     @ViewBuilder private var tools: some View {
-        ForEach(Composer.Tool.allCases, id: \.self) { tool in
+        ForEach([Composer.Tool.thin, .thick, .whiteout], id: \.self) { tool in
             let on = composer.tool == tool
             Button { composer.draw(with: tool) } label: {
                 DrawIcon(kind: tool.nib.map(DrawIcon.Kind.line) ?? .symbol("eraser"))

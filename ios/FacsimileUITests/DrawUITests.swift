@@ -71,12 +71,11 @@ final class DrawUITests: XCTestCase {
         XCTAssertEqual(urgent.value as? String, "NOT TICKED")
         shoot("draw-bar")
 
-        app.buttons["ERASER"].tap()
-        XCTAssertTrue(app.buttons["ERASER"].isSelected)
-        let mid = message.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
-        mid.withOffset(CGVector(dx: 0, dy: -30)).press(forDuration: 0, thenDragTo: mid.withOffset(CGVector(dx: 0, dy: 70)))
-        XCTAssertEqual(drawing.value as? String, "3 STROKES", "the eraser removed no stroke, or too many")
+        XCTAssertFalse(app.buttons["ERASER"].exists)
+        XCTAssertGreaterThan(app.buttons["DONE"].frame.maxX, app.frame.maxX - 24, "DONE is not at the right")
         app.buttons["UNDO"].tap()
+        XCTAssertEqual(drawing.value as? String, "3 STROKES")
+        urgent.tap()
         XCTAssertEqual(drawing.value as? String, "4 STROKES")
 
         // Whiteout over the end of the first line, then the thick pen on it.

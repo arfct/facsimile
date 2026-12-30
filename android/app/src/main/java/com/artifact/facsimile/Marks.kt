@@ -289,10 +289,10 @@ data class Marks(val strokes: List<Stroke> = emptyList(), val stickers: List<Pla
  * it is one step to UNDO, however many strokes the eraser took.
  */
 class MarksBoard {
-    enum class Tool(/** Null for the eraser. */ val nib: Nib?) {
-        THIN(Nib.THIN), THICK(Nib.THICK), WHITEOUT(Nib.WHITEOUT), ERASER(null);
+    enum class Tool(val nib: Nib) {
+        THIN(Nib.THIN), THICK(Nib.THICK), WHITEOUT(Nib.WHITEOUT);
 
-        val isPen: Boolean get() = nib?.isWhite == false
+        val isPen: Boolean get() = !nib.isWhite
     }
 
     var marks by mutableStateOf(Marks())
@@ -345,7 +345,7 @@ class MarksBoard {
 
     fun begin() {
         before = marks
-        nib = (tool.nib ?: lastPen.nib)!!
+        nib = tool.nib
     }
 
     fun commit() {

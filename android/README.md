@@ -212,7 +212,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   stylus draws on the sheet at once and never scrolls, pages or writes in a
   field; its button or its other end erases, and a hand resting on the screen
   does nothing. DRAW lets a finger draw, with PEN 1, PEN 2, WHITEOUT,
-  ERASER, UNDO and DONE in the bar, and two fingers scroll. The eraser takes
+  UNDO and DONE in the bar, and two fingers scroll. A stylus's eraser takes
   whole strokes. STICKERS puts one on the sheet: one finger
   moves it, two scale and turn it, a tap selects it and shows REMOVE. TalkBack
   has the same as actions on each sticker. The touches are in `SheetMarks.kt`,

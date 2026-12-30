@@ -66,7 +66,7 @@ object Stickers {
 enum class BarItem(val label: String, /** Shown in place of the label, which TalkBack still reads. */ @DrawableRes val icon: Int? = null) {
     PHOTOS("ADD PHOTOS"), DRAW("DRAW"), STICKERS("STICKERS"),
     THIN("PEN 1", R.drawable.ic_draw_thin), THICK("PEN 2", R.drawable.ic_draw_thick),
-    WHITEOUT("WHITEOUT", R.drawable.ic_draw_whiteout), ERASER("ERASER", R.drawable.ic_draw_eraser),
+    WHITEOUT("WHITEOUT", R.drawable.ic_draw_whiteout),
     UNDO("UNDO", R.drawable.ic_draw_undo), DONE("DONE", R.drawable.ic_draw_done);
 
     companion object {
@@ -75,7 +75,7 @@ enum class BarItem(val label: String, /** Shown in place of the label, which Tal
          * none, and UNDO once there is something to take back, as a stylus draws with DRAW off.
          */
         fun shown(drawing: Boolean, hasStickers: Boolean, canUndo: Boolean): List<BarItem> =
-            if (drawing) listOf(THIN, THICK, WHITEOUT, ERASER, UNDO, DONE)
+            if (drawing) listOf(THIN, THICK, WHITEOUT, UNDO, DONE)
             else listOfNotNull(PHOTOS, DRAW, STICKERS.takeIf { hasStickers }, UNDO.takeIf { canUndo })
     }
 }
