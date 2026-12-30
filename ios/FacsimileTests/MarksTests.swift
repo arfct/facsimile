@@ -350,7 +350,7 @@ struct MarksTests {
         let html = Payload.html(form: .form("stamp"), re: "Hi", message: "There.", photos: styles, layer: true)
         #expect(html.hasSuffix("<img src=\"photo:1\" data-dither=\"dbs\" data-levels>\n<img src=\"photo:2\" data-layer=\"\">\n</article>"))
         #expect(Payload.html(form: .none, re: nil, message: nil, photos: [], layer: true)
-            == "<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article>")
+            == "<article>\n<h1>\u{2060}</h1>\n<p>\u{2060}</p>\n<img src=\"photo:0\" data-layer=\"\">\n</article>")
         #expect(!Payload.html(form: .form("stamp"), re: "Hi", message: "There.", photos: styles).contains("data-layer"))
     }
 
@@ -364,7 +364,9 @@ struct MarksTests {
         let drawn = try c.outgoing()
         #expect(drawn.photos.map(\.type) == ["image/jpeg", "image/png"])
         #expect(drawn.photos.last?.data == (try MarksLayer.png(c.marks)))
-        #expect(drawn.html == plain.html.replacingOccurrences(of: "</article>", with: "<img src=\"photo:1\" data-layer=\"\">\n</article>"))
+        #expect(drawn.html == plain.html
+            .replacingOccurrences(of: "<article>\n", with: "<article>\n<h1>\(Payload.blank)</h1>\n<p>\(Payload.blank)</p>\n")
+            .replacingOccurrences(of: "</article>", with: "<img src=\"photo:1\" data-layer=\"\">\n</article>"))
         // Taken back, the payload is what it was.
         c.undo()
         #expect(try c.outgoing().html == plain.html)
@@ -390,7 +392,7 @@ struct MarksTests {
         #expect(AttachedKey(composer: c).covered)
         let content = try c.outgoing()
         #expect(content.photos.map(\.type) == Array(repeating: "image/png", count: 6))
-        #expect(content.html.hasPrefix("<article>\n<img src=\"photo:0\" data-layer=\"\">\n</article><article data-attached=\"again\""))
+        #expect(content.html.hasPrefix("<article>\n<h1>\u{2060}</h1>\n<p>\u{2060}</p>\n<img src=\"photo:0\" data-layer=\"\">\n</article><article data-attached=\"again\""))
         #expect(content.html.contains("<img src=\"photo:1\">"))
         // Kept with the cover, and not sent without it.
         c.draw(with: .eraser)
@@ -442,6 +444,33 @@ struct MarksTests {
             // The sheet ends under the line.
             // The layer ends on a multiple of 6 pixels, 3 dots at 576.
             #expect((0...3).contains(bitmap.height - Int(((1.5 + Marks.Nib.thin.reach) * CGFloat(dots)).rounded(.up))))
+        }
+    }
+
+    /// Marks are kept from the sheet's top, so the sheet that prints has to be
+    /// the one they were put on, with the RE line and the message empty too.
+    @Test func printsTheSheetItWasWrittenOn() async throws {
+        #expect(!Payload.html(form: .form("routing"), re: nil, message: nil, photos: [], layer: true).contains("<h1>"))
+        #expect(!Payload.html(form: .form("stamp"), re: nil, message: nil, photos: []).contains(Payload.blank))
+        let c = Composer(content: SharedContent(), store: try store())
+        c.marks.draw([CGPoint(x: 0.4, y: 0.1), CGPoint(x: 0.6, y: 0.1)])
+        for form in FaxForm.all where form != .none {
+            // Both widths where the message has a label or a box; each drawing takes a second.
+            for dots in ["standard", "banner"].contains(form.id) ? [384, 576] : [384] {
+                c.form = form
+                let input = CoverInput(composer: c), date = Date()
+                let written = try #require(try await FaxRenderer.shared.render(transmission: input.transmission(form: form, date: date), photos: [], dots: dots, fields: true).fields)
+                let line = try #require(written.message?.style.line)
+                for (re, message) in [("", ""), ("Lunch", "Hi")] {
+                    c.re = re
+                    c.typed = message
+                    let content = try c.outgoing()
+                    let t = input.transmission(html: content.html, photos: content.photos.count, date: date)
+                    let printed = try #require(try await FaxRenderer.shared.render(transmission: t, photos: content.dataURLs, dots: dots, fields: true).fields)
+                    #expect(printed.height == written.height(content: line), "\(form.id) at \(dots), RE \(re), message \(message)")
+                    #expect(printed.message?.box.y == written.cut, "\(form.id) at \(dots), RE \(re), message \(message)")
+                }
+            }
         }
     }
 

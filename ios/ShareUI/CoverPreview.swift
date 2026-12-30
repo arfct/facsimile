@@ -49,15 +49,16 @@ struct CoverInput: Equatable, Sendable {
         return copy
     }
 
-    /// Stands for the RE line while the form is drawn: a word joiner, which
-    /// has no width and is not trimmed as a space, so the form keeps its RE
-    /// row and leaves the value blank for the field.
-    static let blankRE = "\u{2060}"
+    /// Stands for the RE line while the form is drawn, so the form keeps its
+    /// RE row and leaves the value blank for the field.
+    static let blankRE = Payload.blank
 
     /// The payload the page is drawn from: the form, its ticked check boxes,
-    /// a blank RE line where the form prints one, and no message.
+    /// a blank RE line where the form prints one, and a blank message. STANDARD
+    /// sets its MESSAGE label on the message's first line, so with no line at
+    /// all the message would be drawn lower than it prints.
     func html(form: FaxForm) -> String {
-        Payload.html(form: form, re: form != .none && form.printsRE ? Self.blankRE : nil, message: nil, photos: [], checks: checks)
+        Payload.html(form: form, re: form != .none && form.printsRE ? Self.blankRE : nil, message: form == .none ? nil : Payload.blank, photos: [], checks: checks)
     }
 
     /// The transmission `render()` takes, for `form`. The ref is empty: the
@@ -94,13 +95,15 @@ struct CoverInput: Equatable, Sendable {
 }
 
 /// A drawn form, cut at its message: what prints above the message, what
-/// prints under it, and one row of dots from beside the message (a box's
-/// side borders) to draw behind the typed message as it grows.
+/// prints under it, what prints beside its first line (a label), and one row
+/// of dots from beside the message (a box's side borders) to draw behind the
+/// typed message as it grows.
 struct CoverSheet {
     var fields: SheetFields
     var top: UIImage?
     var bottom: UIImage?
     var fill: UIImage?
+    var beside: UIImage?
 
     init(fields: SheetFields, bitmap: Threshold.Bitmap) {
         self.fields = fields
@@ -113,6 +116,7 @@ struct CoverSheet {
         }
         let cut = Int(fields.cut.rounded())
         top = rows(0, cut)
+        beside = rows(cut, Int((fields.message?.box.maxY ?? 0).rounded()))
         bottom = rows(Int((fields.message?.box.maxY ?? fields.height).rounded()), height)
         if let row = fields.fillRow(pixels: bitmap.pixels, width: width, height: height),
            let image = Threshold.cgImage(Threshold.Bitmap(width: width, height: 1, pixels: row)) {
@@ -126,6 +130,7 @@ struct CoverSheet {
         top = nil
         bottom = nil
         fill = nil
+        beside = nil
     }
 }
 

@@ -34,12 +34,13 @@ struct SheetFieldsTests {
         #expect(Payload.html(form: .none, re: nil, message: "Hi", photos: [], checks: ["reply"]).hasPrefix("<article>\n"))
     }
 
-    @Test func pageIsDrawnWithABlankREAndNoMessage() {
+    @Test func pageIsDrawnWithABlankREAndMessage() {
         let input = CoverInput(toName: "B", checks: ["reply", "keep"])
         let standard = input.html(form: .form("standard"))
         #expect(standard.contains("<h1>\(CoverInput.blankRE)</h1>"))
         #expect(standard.contains("data-checks=\"reply\""))
-        #expect(!standard.contains("<p>"))
+        #expect(standard.contains("<p>\(Payload.blank)</p>"))
+        #expect(!input.html(form: .none).contains("<p>"))
         // No RE row to keep on a form without one, or on a sheet with no form.
         #expect(!input.html(form: .form("phone")).contains("<h1>"))
         #expect(!input.html(form: .none).contains("<h1>"))
@@ -84,6 +85,11 @@ struct SheetFieldsTests {
         #expect(f.height(content: 100) == 500)
         #expect(f.resume(content: 160) == 400)
         #expect(f.height(content: 160) == 560)
+        // The line drawn in the box is not slack: the content takes its place first.
+        let lined = SheetFields(width: 384, height: 500, message: slot(y: 300, h: 20), slack: 80)
+        #expect(lined.resume(content: 20) == 320)
+        #expect(lined.height(content: 20) == 500)
+        #expect(lined.height(content: 160) == 560)
     }
 
     @Test func noMessageSlotIsAllTop() {

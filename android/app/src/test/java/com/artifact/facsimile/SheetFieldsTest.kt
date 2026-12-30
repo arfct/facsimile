@@ -87,6 +87,13 @@ class SheetFieldsTest {
         assertEquals(660.0, f.height(100.0), 0.0)
         // A negative height is no content.
         assertEquals(600.0, f.height(-5.0), 0.0)
+        // The line drawn in the box is not slack: the content takes its place first.
+        val m = f.message!!
+        val lined = f.copy(message = m.copy(box = m.box.copy(h = 20.0)), slack = 20.0)
+        assertEquals(320.0, lined.resume(20.0), 0.0)
+        assertEquals(600.0, lined.height(20.0), 0.0)
+        assertEquals(600.0, lined.height(40.0), 0.0)
+        assertEquals(660.0, lined.height(100.0), 0.0)
     }
 
     @Test fun aBoxUnderTheMessageMovesWithTheContent() {
@@ -110,14 +117,14 @@ class SheetFieldsTest {
         assertEquals(30.0, wide.message!!.style.line, 0.0)
     }
 
-    @Test fun aFormIsDrawnEmptyWithABlankRELine() {
+    @Test fun aFormIsDrawnWithABlankRELineAndMessage() {
         val input = CoverInput("MARGOT", null, null, null, null, checks = setOf("reply", "shred", "urgent"))
         assertEquals(
-            "<article data-form=\"stamp\" data-checks=\"reply shred\">\n<h1>\u200B</h1>\n</article>",
+            "<article data-form=\"stamp\" data-checks=\"reply shred\">\n<h1>\u2060</h1>\n<p>\u2060</p>\n</article>",
             input.html(FaxForm.form("stamp")),
         )
-        // A form with no RE line, and the sheet with no form, get none.
-        assertEquals("<article data-form=\"routing\">\n</article>", input.html(FaxForm.form("routing")))
+        // A form with no RE line gets none, and the sheet with no form gets neither.
+        assertEquals("<article data-form=\"routing\">\n<p>\u2060</p>\n</article>", input.html(FaxForm.form("routing")))
         assertEquals("<article>\n</article>", input.html(FaxForm.NONE))
     }
 

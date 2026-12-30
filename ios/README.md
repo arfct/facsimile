@@ -104,7 +104,7 @@ extension.
 What the sheet shows is the phone's own drawing. The receiving machine draws
 the fax again from the payload, so line breaks can differ on a machine of
 another width. A form's RE row shows while RE is empty, and is left out of the
-print.
+print unless the fax has marks, which are placed from the sheet's top.
 
 ## Build
 
