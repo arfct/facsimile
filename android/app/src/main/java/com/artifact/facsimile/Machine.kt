@@ -392,6 +392,7 @@ class Machine private constructor(private val app: Context) {
         _config.value?.takeIf { it.isRegistered }?.let { Push.unregisterLater(app, it) }
         store.removeAllFaxes()
         sentStore.removeAll()
+        _unsent.value = emptyList()
         _sent.value = emptyList()
         changeDeletes { SentDeletes() }
         store.forgetRecents()
@@ -582,6 +583,74 @@ class Machine private constructor(private val app: Context) {
             renderSent()
             reportSent()
         }
+    }
+
+    // The FAX view (docs/plans/2026-12-30-draw-and-stickers.md, "Sending"). Kept here, not in the
+    // activity, so that a send goes on with the view closed and a turn of the phone loses nothing.
+
+    /** The FAX view open over the roll, or waiting under another sheet. */
+    private val _composing = MutableStateFlow<Composer?>(null)
+    val composing: StateFlow<Composer?> = _composing.asStateFlow()
+    /** Faxes that were not sent, to open again, oldest first. */
+    private val _unsent = MutableStateFlow<List<Composer>>(emptyList())
+    val unsent: StateFlow<List<Composer>> = _unsent.asStateFlow()
+
+    /** Opens [composer] in the FAX view. One not sent that was open there waits to open again. */
+    fun compose(composer: Composer) {
+        _composing.value?.takeIf { it !== composer }?.let { if (it.state is SendState.Failed) _unsent.value += it else it.close() }
+        _composing.value = composer
+    }
+
+    /** The next fax to open again, taken off the list. */
+    fun reopenUnsent(): Boolean {
+        val next = _unsent.value.firstOrNull() ?: return false
+        _unsent.value -= next
+        compose(next)
+        return true
+    }
+
+    /** The FAX view closed with nothing sent from here. */
+    fun doneComposing() {
+        _composing.value?.close()
+        _composing.value = null
+    }
+
+    /**
+     * SEND: the view is closed, and the fax comes out of the slot in SENT once it has gone
+     * ([arriving]). One that does not go opens again as it was, with what went wrong.
+     */
+    fun send(composer: Composer) {
+        _composing.compareAndSet(composer, null)
+        scope.launch {
+            val sent = composer.send()
+            if (sent != null) {
+                composer.close()
+                showSent(sent.id)
+            } else {
+                reloadSent()
+                _unsent.value += composer
+            }
+        }
+    }
+
+    /** The fax just sent, coming out of the slot in SENT; null once it is out. */
+    private val _arriving = MutableStateFlow<String?>(null)
+    val arriving: StateFlow<String?> = _arriving.asStateFlow()
+
+    private suspend fun showSent(id: String) {
+        val list = sentStore.list()
+        // Not kept, so there is nothing to feed.
+        if (list.none { it.id == id }) return
+        _arriving.value = id
+        _sent.value = list
+        renderSent()
+        // It could not be drawn: it is shown by its number.
+        if (_sent.value.none { it.id == id && it.isRendered }) arrived(id)
+        refreshSent()
+    }
+
+    fun arrived(id: String) {
+        _arriving.compareAndSet(id, null)
     }
 
     /** Draws a fax sent while SENT is showing. */

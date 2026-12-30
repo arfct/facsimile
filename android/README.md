@@ -89,7 +89,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   and a network failure no connection. A send answered `403 unverified` (a
   machine claimed before verification) says to claim the number again.
 - **Email addresses (hidden).** Anything with an `@` typed as the FAX NO. in
-  setup, or as a typed recipient in the compose sheet, is taken as an email
+  setup, or as a typed recipient in the FAX view, is taken as an email
   address: checked simply (one `@`, a dotted domain, at most 254 characters)
   and lower-cased, as the server does (`PhoneNumber.address`). The code is then
   mailed rather than texted, and the note under CODE reads
@@ -166,14 +166,15 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   are scaled to 576 px wide. The app is a share target for text and images,
   and publishes MYSELF first, then up to three recent recipients, as sharing
   shortcuts, so they appear by name in Android's share sheet.
-- **The FAX sheet.** The sheet of paper is the compose surface
-  (`ComposeSheet.kt`, `CoverPager.kt`). TO and SEND stay in the bars above it
-  and ADD PHOTOS in the bar below; the paper between them is a pager of the
+- **The FAX view.** It fills the screen, inside the status bar, the cutout, the
+  navigation bar and the keyboard, and closes with CANCEL or back. The sheet of paper is the compose surface
+  (`ComposeSheet.kt`, `CoverPager.kt`), at most 608 dp wide. TO and SEND stay in the bars above it
+  and ADD PHOTOS, DRAW and STICKERS in the bar below; the paper between them is a pager of the
   thirteen cover sheets, swiped sideways, and the page shown is the form
   sent. The bar under it has the form's name over a dot per form, and a tap
   on a dot goes to its page (`FormIndicator`). Each page is the form drawn empty by the bundled renderer in
   SD (384 dots), or in HD (576) with HD PREVIEWS on in FAX NUMBER
-  (`PreviewDots.kt`), taken when the sheet opens. The default printer does not
+  (`PreviewDots.kt`), taken when the view opens. The default printer does not
   change it, and what is sent and printed does not follow it. The sheet, its
   photos, the large photo, the roll and the widget fill the width they have and
   are smoothed (`DotFit`), so the paper is the same width in SD and HD. With HD
@@ -195,13 +196,32 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   on the phone from the photo decoded at up to 1728 pixels wide and scaled
   to 576 wide, so the send, the preview and a print on this phone all take
   the cropped photo (`docs/plans/2026-12-19-photo-crop.md`). The paper takes the room the
-  keyboard leaves (`imePadding`), and the field being typed in scrolls clear
+  keyboard leaves (`safeDrawingPadding`), and the field being typed in scrolls clear
   of the keyboard with SEND still in the bar above. The inline text is set
   in the renderer's faces (`res/font`, Roboto Flex and Roboto Mono) and is a
   close match to the print, not the print itself: the receiving machine
   renders the fax.
+- **Sending.** SEND closes the FAX view and the line dials the number. What is
+  written is in a `Composer`, and `Machine` sends it, so a turn of the phone
+  does not stop it. Once sent, the roll goes to SENT and the fax comes out of the slot
+  at the printer's pace, or at once with animations off. A fax not sent opens
+  the view again as it was, with what went wrong, once no other sheet is open.
+  The share target and PRINT on this phone keep the view open and show how it
+  went there.
+- **Drawing and stickers** (`docs/plans/2026-12-30-draw-and-stickers.md`). A
+  stylus draws on the sheet at once and never scrolls, pages or writes in a
+  field; its button or its other end erases, and a hand resting on the screen
+  does nothing. DRAW lets a finger draw, with PEN, ERASER, UNDO and DONE in the
+  bar, and two fingers scroll. The eraser takes whole strokes. STICKERS puts one on the sheet: one finger
+  moves it, two scale and turn it, a tap selects it and shows REMOVE. TalkBack
+  has the same as actions on each sticker. The touches are in `SheetMarks.kt`,
+  the marks and their undo in `Marks.kt`, in sheet widths. `MarksLayer.kt` draws them as one
+  PNG 1152 pixels wide, black and white on a clear ground, sent as the last
+  photo of the cover (`data-layer`). Over an attached fax it takes one of the 8
+  photos. The stickers are `stickers/` at the root of the repo, bundled by
+  `bundleStickers`; with none in `stickers.json` there is no STICKERS button.
 - **Forward and send again.** FORWARD on a received fax and SEND AGAIN on a
-  sent one open the FAX sheet with that fax attached (`AttachedFax.kt`,
+  sent one open the FAX view with that fax attached (`AttachedFax.kt`,
   docs/plans/2026-12-29-forward-and-resend.md). FORWARD is offered while the
   fax's source is kept with all its photos and it is not printing, and TO
   starts empty. SEND AGAIN is offered in every delivery state while the HTML
@@ -209,8 +229,8 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   attached fax is locked and drawn as it will print now. ADD COVER puts the
   usual forms, fields and photos over it, on the first form after NONE, with
   the attached fax under it on the same paper; REMOVE COVER keeps what was
-  typed. NONE with nothing typed and no photo is no cover. A cover takes up to
-  4 photos, and no more than 8 less the attached fax's.
+  typed. NONE with nothing typed, no photo and nothing drawn is no cover. A cover takes up to
+  4 photos, and no more than 8 less the attached fax's and the drawing.
   SEND AGAIN with no cover posts the kept HTML and photo bytes unchanged. Any
   other builds the payload in `AttachedPayload.kt`: the cover's article or an
   empty one, then the attached faxes, read from their HTML and written again
@@ -219,7 +239,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   payload, so a forward can be sent again. `docs/fixtures/forward` has the
   cases iOS and Android both test.
 - **Myself.** A fax to one of the account's own addresses prints the content
-  alone: no TTI header and no form, so the FAX sheet shows one bare sheet,
+  alone: no TTI header and no form, so the FAX view shows one bare sheet,
   written on in place like a form's page, and no pager
   (`docs/plans/2026-12-19-print-to-myself.md`). MYSELF, picked in the TO sheet
   or from the share sheet's MYSELF shortcut, opens a device list rather than
@@ -345,7 +365,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `skip_setup=1` | Do not open setup when there is no machine. |
 | `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
 | `fake_numbers=1` | Give the machine (a made-up one if none is claimed) a made-up account of three addresses: an email address, the default, and two phone numbers. ADD NUMBER, MAKE DEFAULT and REMOVE then change it on the phone, without the server. |
-| `compose_photos=N` | Open the FAX sheet with N sample photos attached (at most 4). |
+| `compose_photos=N` | Open the FAX view with N sample photos attached (at most 4). |
 | `compose_preview=N` | With `compose_photos`, open photo N (from 1) large, on the page of its dither method. |
 | `compose_dither=NAME` | The sample photos' dither method: `von-b` (the default), `atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone` or `threshold`. |
 | `compose_levels=1` | The sample photos' AUTO LEVELS on. |
@@ -365,14 +385,14 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `net_found=HOST:PORT` | Run ADD MACHINE's network search on that host only. |
 | `found=P1-85F9,+GB03,AirPods` | Fill ADD MACHINE's NEARBY list with made-up devices; `+` marks one that advertises a printer service. |
 
-| `form=RAW` | Open the compose sheet on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
-| `re=…` `message=…` | Fill the compose sheet's RE line and message. |
-| `to=NUMBER` `to_name=…` | Open the compose sheet to that recipient. |
-| `send_again=N` | Open the FAX sheet with sent fax N (from 1, oldest first) attached, as SEND AGAIN does. For made-up ones, launch with `sent_fixtures=1` too (the second is to `fake_machine`'s own handle, so it draws as a self send). |
-| `forward=N` | Open the FAX sheet with received fax N (from 1, oldest first) attached, as FORWARD does. |
+| `form=RAW` | Open the FAX view on that cover sheet (`standard`, `stamp`, … `FaxForm.raw`). |
+| `re=…` `message=…` | Fill the FAX view's RE line and message. |
+| `to=NUMBER` `to_name=…` | Open the FAX view to that recipient. |
+| `send_again=N` | Open the FAX view with sent fax N (from 1, oldest first) attached, as SEND AGAIN does. For made-up ones, launch with `sent_fixtures=1` too (the second is to `fake_machine`'s own handle, so it draws as a self send). |
+| `forward=N` | Open the FAX view with received fax N (from 1, oldest first) attached, as FORWARD does. |
 | `cover=1` | With `send_again` or `forward`, open with the cover on. |
-| `form_swipe=0.5` | Leave the compose sheet's FORM pager that far towards the next page, as if held mid-swipe. |
-| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the compose sheet, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
+| `form_swipe=0.5` | Leave the FAX view's FORM pager that far towards the next page, as if held mid-swipe. |
+| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the FAX view, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

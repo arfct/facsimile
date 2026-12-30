@@ -442,7 +442,7 @@ internal class PayloadReader(private val html: String, private val photos: Int) 
         const val MAX_CHECKS = 16
         private val NAME = Regex("[a-z0-9][a-z0-9-]{0,31}")
         private val PHOTO = Regex("photo:([0-9]{1,2})")
-        private val FLAGS = listOf("data-levels", "data-contrast")
+        private val FLAGS = listOf("data-levels", "data-contrast", "data-layer")
         private val SPACES = Regex("\\s+")
 
         private val DROPPED_VOID = setOf("frame", "embed", "input", "link", "meta", "base")
