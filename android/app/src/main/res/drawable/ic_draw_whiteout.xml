@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Whiteout: the line it draws, four times the thin pen, in outline. Tinted where used. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:pivotX="12" android:pivotY="12" android:rotation="-45">
+        <path android:strokeColor="#FF000000" android:strokeWidth="1.5" android:pathData="M4.25,8.75H19.75A3.25,3.25 0,0 1,19.75 15.25H4.25A3.25,3.25 0,0 1,4.25 8.75Z" />
+    </group>
+</vector>

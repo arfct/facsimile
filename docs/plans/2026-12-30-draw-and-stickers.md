@@ -9,7 +9,7 @@ The drawing and the stickers go out as one picture, the layer:
 - It is a PNG with a clear ground, uploaded as a photo, after the cover's own photos: with two photos it is `photo:2`.
 - Its element is the last thing in the cover's `article`: `<img src="photo:2" data-layer="">`. It has no `data-dither` and no other flag.
 - It is 1152 pixels wide, for the sheet's whole width, and starts at the top left corner of the cover's sheet. A pixel is square. It ends just under the last mark, on a multiple of 6 pixels so that it is whole dots at SD and HD, and is at most 20 widths tall.
-- Ink is `#000`. A sticker is `#000`, `#555`, `#aaa` and `#fff`; what is outside it is clear.
+- Ink is `#000` and whiteout `#fff`. A sticker is `#000`, `#555`, `#aaa` and `#fff`; what is outside it is clear.
 - It counts towards the server's 8 photos and 2 MB a photo. The sheet still takes 4 photos of its own. Over an attached fax, a drawing takes one of the places the attached fax leaves.
 - With no marks there is no layer, and the payload is what it was before.
 
@@ -23,14 +23,15 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 
 - Marks are kept in sheet widths from the sheet's top left corner, so they stay where they are when the form, the paper's size or SD and HD change. They stay over the same place on the sheet when typing moves what is under them.
 - A stylus draws at once, anywhere on the sheet, with no mode to turn on. Fingers scroll, swipe between forms, tap fields and move stickers as before. Nothing drawn with a stylus scrolls the sheet.
-- DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows PEN, ERASER, UNDO and DONE.
-- ERASER removes the stroke it touches. A stylus's own eraser end or button does the same. It does not remove stickers.
+- DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows PEN 1, PEN 2, WHITEOUT and UNDO, with DONE at the far right.
+- There is no eraser in the bar. A stylus's own eraser end or button removes the stroke it touches, as does an Apple Pencil after a double tap set to switch to the eraser. It does not remove stickers.
 - STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
 - UNDO takes back the last change to the drawing or the stickers.
-- The pen is one unit of the 192-unit sheet: 2 dots at SD and 3 at HD. Its middle goes on the middle of an HD dot, so a level line is as thick wherever it is.
+- There are two pens, one and two units of the 192-unit sheet wide: 2 and 4 dots at SD, 3 and 6 at HD. Each is put on whole HD dots, so a level line is as thick wherever it is. DRAW opens on the pen last chosen, and a stylus draws with it when DRAW is off.
+- WHITEOUT is a white line four units wide, 8 dots at SD and 12 at HD. It covers the form, the text and the ink drawn before it, and is drawn over in turn. It does not cover stickers. A stylus's eraser and UNDO take it off, and what was under it is there again.
 - Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The sticker sheet shows the grays.
 - An attached fax with no cover cannot be drawn on. ADD COVER first.
-- The labels are in capitals, as the rest of the bar. VoiceOver and TalkBack read them.
+- DRAW's tools, UNDO and DONE are icons, so that they fit one row. A pen and whiteout are the line they draw, one, two and four wide, whiteout's in outline. VoiceOver and TalkBack read the names, in capitals as the rest of the bar.
 
 ## The sticker files
 

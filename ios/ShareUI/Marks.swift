@@ -6,17 +6,73 @@ import Foundation
 /// widths from the sheet's top left corner, down as well as across, so marks
 /// stay where they are on any form and at any size.
 struct Marks: Sendable {
-    /// One line of the pen.
+    /// What draws a stroke: a pen, or whiteout.
+    enum Nib: CaseIterable, Sendable {
+        case thin, thick, whiteout
+
+        /// Units of the 192-unit sheet, each 2 dots at SD and 3 at HD.
+        var units: Int {
+            switch self {
+            case .thin: 1
+            case .thick: 2
+            case .whiteout: 4
+            }
+        }
+
+        /// Covers what is under it, the form and the text too, and prints as
+        /// bare paper.
+        var isWhite: Bool { self == .whiteout }
+
+        /// In sheet widths.
+        var width: CGFloat { CGFloat(units) / 192 }
+
+        /// How far from a line there can be ink: half the nib, and a layer
+        /// pixel for its middle being put on the dots.
+        var reach: CGFloat { width / 2 + 1.1 / 1152 }
+
+        /// The same for a tap, which is put on the units of the sheet.
+        var tapReach: CGFloat { width / 2 + 3.1 / 1152 }
+
+        /// How far each row of `MarksLayer` pixels goes either side of the
+        /// middle. The wider two are whole dots of 576, two pixels each.
+        var rows: [Int] {
+            switch self {
+            case .thin: [1, 2, 3, 3, 2, 1]
+            case .thick: Self.thickRows
+            case .whiteout: Self.whiteoutRows
+            }
+        }
+
+        private static let thickRows = dotRows([2, 3, 3, 3, 3, 2])
+        private static let whiteoutRows = dotRows([2, 4, 5, 5, 6, 6, 6, 6, 5, 5, 4, 2])
+        private static func dotRows(_ half: [Int]) -> [Int] { half.flatMap { [$0 * 2, $0 * 2] } }
+
+        /// A tap: the thinnest is square, one whole unit.
+        var tap: [Int] { self == .thin ? [3, 3, 3, 3, 3, 3] : rows }
+
+        /// Where the nib's middle goes for a place in layer pixels, so that
+        /// its sides are on the sides of dots of 576, and a tap's on those of
+        /// the units of the 192-unit sheet, whole dots at SD and HD.
+        func snap(_ at: CGFloat, tap: Bool = false) -> Int {
+            let grid = tap ? 6 : 2
+            // Off by a little: a level line where two places meet would go to both.
+            let to = (at + 0.01) / CGFloat(grid)
+            return units % 2 == 1 ? Int(to.rounded(.down)) * grid + grid / 2 : Int((to + 0.5).rounded(.down)) * grid
+        }
+    }
+
+    /// One line of a nib.
     struct Stroke: Identifiable, Equatable, Sendable {
         let id = UUID()
         let points: [CGPoint]
-        /// What it covers, the pen's width with it.
+        let nib: Nib
+        /// What it covers, the nib's width with it.
         let bounds: CGRect
 
-        init(points: [CGPoint]) {
+        init(points: [CGPoint], nib: Nib = .thin) {
             self.points = points
-            // A tap is the whole unit it is in.
-            let reach = points.count == 1 ? Marks.pen : Marks.reach
+            self.nib = nib
+            let reach = points.count == 1 ? nib.tapReach : nib.reach
             let xs = points.map(\.x), ys = points.map(\.y)
             bounds = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0),
                             height: (ys.max() ?? 0) - (ys.min() ?? 0))
@@ -25,21 +81,20 @@ struct Marks: Sendable {
 
         static func == (a: Stroke, b: Stroke) -> Bool { a.id == b.id }
 
-        /// Where the pen's middle goes, in `MarksLayer` pixels: along curves
-        /// between the middles of the points, on the middle of each dot of 576
-        /// it crosses, so that a line is as thick wherever it is. A tap goes on
-        /// the middle of its unit of the 192-unit sheet, whole dots at SD and HD.
+        /// Where the nib's middle goes, in `MarksLayer` pixels: along curves
+        /// between the middles of the points, where `Nib.snap` puts it, so that
+        /// a line is as thick wherever it is.
         func centers() -> [(x: Int, y: Int)] {
             let scale = CGFloat(MarksLayer.width)
             let p = points.map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
             var out: [(x: Int, y: Int)] = []
             func add(_ q: CGPoint) {
-                let c = (x: Int((q.x / 2).rounded(.down)) * 2 + 1, y: Int((q.y / 2).rounded(.down)) * 2 + 1)
+                let c = (x: nib.snap(q.x), y: nib.snap(q.y))
                 if let last = out.last, last == c { return }
                 out.append(c)
             }
             guard var from = p.first, let last = p.last else { return out }
-            if p.count == 1 { return [(Int((from.x / 6).rounded(.down)) * 6 + 3, Int((from.y / 6).rounded(.down)) * 6 + 3)] }
+            if p.count == 1 { return [(nib.snap(from.x, tap: true), nib.snap(from.y, tap: true))] }
             add(from)
             func curve(_ control: CGPoint, _ to: CGPoint) {
                 let length = hypot(control.x - from.x, control.y - from.y) + hypot(to.x - control.x, to.y - control.y)
@@ -62,7 +117,7 @@ struct Marks: Sendable {
             let box = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
                 .insetBy(dx: -reach, dy: -reach)
             guard bounds.intersects(box), let first = points.first else { return false }
-            let near = reach + Marks.pen / 2
+            let near = reach + nib.width / 2
             if points.count == 1 { return Self.distance(first, a, b) <= near }
             return zip(points, points.dropFirst()).contains { Self.distance($0, $1, a, b) <= near }
         }
@@ -120,18 +175,14 @@ struct Marks: Sendable {
         }
     }
 
-    /// The pen, one unit of the 192-unit sheet: 2 dots at SD and 3 at HD.
-    static let pen: CGFloat = 1.0 / 192
-    /// How far from the line there can be ink: half the pen, and a layer pixel
-    /// for the pen's middle being put on a dot's.
-    static let reach: CGFloat = pen / 2 + 1.0 / 1152
-    /// How far around it the eraser reaches.
+    /// How far around its middle the eraser reaches.
     static let eraser: CGFloat = 8.0 / 384
     /// How far down a sheet marks go: the renderer's `MAX_LAYER`.
     static let maxHeight: CGFloat = 20
     static let stickerWidths: ClosedRange<CGFloat> = 0.06...1.5
 
     private struct Contents: Equatable {
+        /// Each over those before it.
         var strokes: [Stroke] = []
         /// The last on top.
         var stickers: [Placed] = []
@@ -181,9 +232,9 @@ struct Marks: Sendable {
         if alone { end() }
     }
 
-    /// Keeps a line of the pen, unless none of it is on the sheet.
-    mutating func draw(_ points: [CGPoint]) {
-        let stroke = Stroke(points: points)
+    /// Keeps a line, unless none of it is on the sheet.
+    mutating func draw(_ points: [CGPoint], with nib: Nib = .thin) {
+        let stroke = Stroke(points: points, nib: nib)
         guard !points.isEmpty, stroke.bounds.intersects(CGRect(x: 0, y: 0, width: 1, height: Self.maxHeight)) else { return }
         change { $0.strokes.append(stroke) }
     }

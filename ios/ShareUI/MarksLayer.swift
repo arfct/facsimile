@@ -19,7 +19,7 @@ enum MarksLayer {
         let scale = CGFloat(width)
         guard !marks.isEmpty else { return nil }
         let height = max(1, Int((marks.bottom * scale / CGFloat(whole)).rounded(.up))) * whole
-        let lines = marks.strokes.map { ($0.bounds, $0.centers(), $0.points.count == 1) }
+        let lines = marks.strokes.map(Line.init)
         // Two pixels to a byte, and the filter byte before each row.
         let rowBytes = width / 2 + 1
         var rows = [UInt8](repeating: 0, count: rowBytes * height)
@@ -42,26 +42,42 @@ enum MarksLayer {
         return data
     }
 
-    /// The pen, round and 6 pixels wide: how far each row goes either side of its middle.
-    private static let nib = [1, 2, 3, 3, 2, 1]
-    /// A tap, square: one whole unit of the sheet.
-    private static let tap = [3, 3, 3, 3, 3, 3]
+    /// A stroke ready to draw.
+    struct Line {
+        let bounds: CGRect
+        let isWhite: Bool
+        let rows: [Int]
+        let centers: [(x: Int, y: Int)]
+
+        init(_ stroke: Marks.Stroke) {
+            bounds = stroke.bounds
+            isWhite = stroke.nib.isWhite
+            centers = stroke.centers()
+            rows = stroke.points.count == 1 ? stroke.nib.tap : stroke.nib.rows
+        }
+    }
 
     /// RGBA, `width` by `height` pixels of the layer from `left`, `top`.
-    static func band(_ stickers: [Marks.Placed], lines: [(CGRect, [(x: Int, y: Int)], Bool)], left: Int = 0, top: Int,
+    static func band(_ stickers: [Marks.Placed], lines: [Line], left: Int = 0, top: Int,
                      width: Int = width, height: Int) throws -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let scale = CGFloat(Self.width)
         let area = CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         pixels.withUnsafeMutableBufferPointer { buffer in
-            for (bounds, centers, isTap) in lines where bounds.intersects(area) {
-                let nib = isTap ? tap : nib
-                for c in centers where c.y + 3 > top && c.y - 3 < top + height {
-                    for (i, half) in nib.enumerated() {
-                        let y = c.y - 3 + i - top
+            for line in lines where line.bounds.intersects(area) {
+                let gray: UInt8 = line.isWhite ? 255 : 0
+                let half = line.rows.count / 2
+                for c in line.centers where c.y + half > top && c.y - half < top + height {
+                    for (i, reach) in line.rows.enumerated() {
+                        let y = c.y - half + i - top
                         guard y >= 0, y < height else { continue }
-                        for x in max(0, c.x - half - left)..<max(0, c.x - half - left, min(width, c.x + half - left)) {
-                            buffer[(y * width + x) * 4 + 3] = 255
+                        let from = max(0, c.x - reach - left)
+                        for x in from..<max(from, min(width, c.x + reach - left)) {
+                            let p = (y * width + x) * 4
+                            buffer[p] = gray
+                            buffer[p + 1] = gray
+                            buffer[p + 2] = gray
+                            buffer[p + 3] = 255
                         }
                     }
                 }

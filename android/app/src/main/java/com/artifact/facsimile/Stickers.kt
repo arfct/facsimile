@@ -2,6 +2,7 @@ package com.artifact.facsimile
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,9 +63,11 @@ object Stickers {
 }
 
 /** What the bar under the sheet has on its left, in order. */
-enum class BarItem(val label: String) {
+enum class BarItem(val label: String, /** Shown in place of the label, which TalkBack still reads. */ @DrawableRes val icon: Int? = null) {
     PHOTOS("ADD PHOTOS"), DRAW("DRAW"), STICKERS("STICKERS"),
-    PEN("PEN"), ERASER("ERASER"), UNDO("UNDO"), DONE("DONE");
+    THIN("PEN 1", R.drawable.ic_draw_thin), THICK("PEN 2", R.drawable.ic_draw_thick),
+    WHITEOUT("WHITEOUT", R.drawable.ic_draw_whiteout),
+    UNDO("UNDO", R.drawable.ic_draw_undo), DONE("DONE", R.drawable.ic_draw_done);
 
     companion object {
         /**
@@ -72,7 +75,7 @@ enum class BarItem(val label: String) {
          * none, and UNDO once there is something to take back, as a stylus draws with DRAW off.
          */
         fun shown(drawing: Boolean, hasStickers: Boolean, canUndo: Boolean): List<BarItem> =
-            if (drawing) listOf(PEN, ERASER, UNDO, DONE)
+            if (drawing) listOf(THIN, THICK, WHITEOUT, UNDO, DONE)
             else listOfNotNull(PHOTOS, DRAW, STICKERS.takeIf { hasStickers }, UNDO.takeIf { canUndo })
     }
 }

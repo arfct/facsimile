@@ -20,7 +20,7 @@ struct MarksDots {
         let bounds = strokes.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
             .intersection(CGRect(x: 0, y: 0, width: 1, height: Marks.maxHeight))
         guard !bounds.isEmpty else { return nil }
-        self.init(stickers: [], lines: strokes.map { ($0.bounds, $0.centers(), $0.points.count == 1) }, bounds: bounds, across: across)
+        self.init(stickers: [], lines: strokes.map(MarksLayer.Line.init), bounds: bounds, across: across)
     }
 
     /// One sticker, its parts off the sheet's sides too.
@@ -28,7 +28,7 @@ struct MarksDots {
         self.init(stickers: [placed], lines: [], bounds: placed.bounds, across: across)
     }
 
-    private init?(stickers: [Marks.Placed], lines: [(CGRect, [(x: Int, y: Int)], Bool)], bounds: CGRect, across: Int) {
+    private init?(stickers: [Marks.Placed], lines: [MarksLayer.Line], bounds: CGRect, across: Int) {
         let k = MarksLayer.width / across, scale = CGFloat(across)
         let left = Int((bounds.minX * scale).rounded(.down)), top = Int((bounds.minY * scale).rounded(.down))
         let width = max(1, Int((bounds.maxX * scale).rounded(.up)) - left)

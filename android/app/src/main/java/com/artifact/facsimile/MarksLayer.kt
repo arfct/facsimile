@@ -68,27 +68,23 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
             if (marks.isEmpty) return null
             val height = (ceil((marks.bottom * WIDTH - 1e-3f) / WHOLE).toInt() * WHOLE).coerceIn(WHOLE, MAX_HEIGHT)
             val pixels = ByteArray(WIDTH * height)
-            for (s in marks.strokes) cover(s, height) { x, y -> pixels[y * WIDTH + x] = StickerArt.BLACK }
+            for (s in marks.strokes) {
+                val ink = if (s.nib.isWhite) StickerArt.WHITE else StickerArt.BLACK
+                cover(s, height) { x, y -> pixels[y * WIDTH + x] = ink }
+            }
             for (s in marks.stickers) sticker(s, pixels, height)
             return MarksLayer(height, pixels)
         }
 
-        /** The pen, round and 6 pixels wide: how far each row goes either side of its middle. */
-        internal val NIB = intArrayOf(1, 2, 3, 3, 2, 1)
-
-        /** A tap, square: one whole unit of the sheet. */
-        internal val TAP = intArrayOf(3, 3, 3, 3, 3, 3)
-
         /**
-         * Every pixel under the pen. Its middle goes on the middle of each dot of 576 the line
-         * crosses, so that a line is as thick wherever it is. A pixel can come more than once.
+         * Every pixel under the nib, whose middle goes along the line where [Nib.snap] puts it, so
+         * that a line is as thick wherever it is. A pixel can come more than once.
          */
         internal inline fun cover(stroke: Stroke, height: Int, ink: (Int, Int) -> Unit) {
             val line = stroke.line
+            val nib = stroke.nib
             val tap = line.size == 2
-            val nib = if (tap) TAP else NIB
-            // A tap goes on the middle of its unit of the 192-unit sheet, whole dots at SD and HD.
-            val grid = if (tap) 6 else 2
+            val rows = if (tap) nib.tap else nib.rows
             var lastX = Int.MIN_VALUE
             var lastY = Int.MIN_VALUE
             for (i in 0 until max(1, line.size / 2 - 1)) {
@@ -99,15 +95,15 @@ class MarksLayer private constructor(val height: Int, /** A byte a pixel, as [St
                 val dy = line[2 * j + 1] * WIDTH - ay
                 val steps = max(1, ceil(hypot(dx, dy)).toInt())
                 for (k in 0..steps) {
-                    val cx = floor((ax + dx * k / steps) / grid).toInt() * grid + grid / 2
-                    val cy = floor((ay + dy * k / steps) / grid).toInt() * grid + grid / 2
+                    val cx = nib.snap(ax + dx * k / steps, tap)
+                    val cy = nib.snap(ay + dy * k / steps, tap)
                     if (cx == lastX && cy == lastY) continue
                     lastX = cx
                     lastY = cy
-                    for (row in nib.indices) {
-                        val y = cy - 3 + row
+                    for (row in rows.indices) {
+                        val y = cy - rows.size / 2 + row
                         if (y !in 0 until height) continue
-                        for (x in max(0, cx - nib[row]) until min(WIDTH, cx + nib[row])) ink(x, y)
+                        for (x in max(0, cx - rows[row]) until min(WIDTH, cx + rows[row])) ink(x, y)
                     }
                 }
             }

@@ -53,7 +53,7 @@ final class DrawUITests: XCTestCase {
         XCTAssertFalse(drawing.exists, "a finger drew with DRAW off")
 
         app.buttons["DRAW"].tap()
-        XCTAssertTrue(app.buttons["PEN"].isSelected)
+        XCTAssertTrue(app.buttons["PEN 1"].isSelected)
         XCTAssertFalse(app.buttons["UNDO"].isEnabled)
         // Across a field, sideways and down: no keyboard, no swipe, no scroll.
         let before = message.frame
@@ -71,12 +71,25 @@ final class DrawUITests: XCTestCase {
         XCTAssertEqual(urgent.value as? String, "NOT TICKED")
         shoot("draw-bar")
 
-        app.buttons["ERASER"].tap()
-        XCTAssertTrue(app.buttons["ERASER"].isSelected)
-        let mid = message.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
-        mid.withOffset(CGVector(dx: 0, dy: -30)).press(forDuration: 0, thenDragTo: mid.withOffset(CGVector(dx: 0, dy: 70)))
-        XCTAssertEqual(drawing.value as? String, "3 STROKES", "the eraser removed no stroke, or too many")
+        XCTAssertFalse(app.buttons["ERASER"].exists)
+        XCTAssertGreaterThan(app.buttons["DONE"].frame.maxX, app.frame.maxX - 24, "DONE is not at the right")
         app.buttons["UNDO"].tap()
+        XCTAssertEqual(drawing.value as? String, "3 STROKES")
+        urgent.tap()
+        XCTAssertEqual(drawing.value as? String, "4 STROKES")
+
+        // Whiteout over the end of the first line, then the thick pen on it.
+        app.buttons["WHITEOUT"].tap()
+        XCTAssertTrue(app.buttons["WHITEOUT"].isSelected)
+        for dy in stride(from: -4.0, through: 12, by: 4) {
+            from.withOffset(CGVector(dx: 0, dy: dy)).press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 110, dy: dy)))
+        }
+        shoot("whiteout")
+        app.buttons["PEN 2"].tap()
+        from.withOffset(CGVector(dx: 5, dy: 8)).press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 100, dy: 2)))
+        XCTAssertEqual(drawing.value as? String, "10 STROKES")
+        shoot("thick-pen")
+        for _ in 0..<6 { app.buttons["UNDO"].tap() }
         XCTAssertEqual(drawing.value as? String, "4 STROKES")
         app.buttons["DONE"].tap()
 

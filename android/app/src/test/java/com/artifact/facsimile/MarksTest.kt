@@ -52,7 +52,7 @@ class MarksTest {
         assertFalse(board.canUndo)
         board.stroke(0.1f, 0.2f, 0.5f, 0.4f)
         assertFalse(board.marks.isEmpty)
-        assertEquals(0.4f + Pen.REACH, board.bottom, 1e-6f)
+        assertEquals(0.4f + Nib.THIN.reach, board.bottom, 1e-6f)
         assertNull(board.live)
     }
 
@@ -97,7 +97,7 @@ class MarksTest {
         assertEquals(0.3f, board.marks.strokes.single().y(0))
         assertEquals(1, board.marks.stickers.size)
         board.begin()
-        board.erase(0.5f, 0.3f + Pen.ERASER, 0.5f, 0.3f + Pen.ERASER)
+        board.erase(0.5f, 0.3f + ERASER_REACH, 0.5f, 0.3f + ERASER_REACH)
         board.commit()
         assertTrue(board.marks.strokes.isEmpty())
     }
@@ -299,6 +299,66 @@ class MarksTest {
         }
     }
 
+    @Test fun theWiderNibsAreTwoAndFourUnitsThick() {
+        for ((nib, units) in listOf(Nib.THICK to 2, Nib.WHITEOUT to 4)) for (unit in 2..3) for (i in 0 until 24) {
+            val dots = 192 * unit
+            val ink = if (nib.isWhite) StickerArt.WHITE else StickerArt.BLACK
+            val at = 0.5f + i / 4f / 1152
+            val across = MarksDots.strokes(listOf(Stroke(floatArrayOf(0.25f, at, 0.75f, at), nib)), dots)!!
+            assertEquals("$nib $dots across at $at", units * unit, (0 until across.height).count { across.dots[it * across.width + across.width / 2] == ink })
+            val down = MarksDots.strokes(listOf(Stroke(floatArrayOf(at, 0.25f, at, 0.75f), nib)), dots)!!
+            assertEquals("$nib $dots down at $at", units * unit, (0 until down.width).count { down.dots[down.height / 2 * down.width + it] == ink })
+            assertTrue(across.dots.all { it == ink || it == StickerArt.CLEAR })
+        }
+    }
+
+    @Test fun whiteoutCoversWhatIsBeforeItAndNotWhatIsAfter() {
+        val before = stroke(0.3f, 0.5f, 0.7f, 0.5f)
+        val whiteout = Stroke(floatArrayOf(0.5f, 0.4f, 0.5f, 0.6f), Nib.WHITEOUT)
+        val after = stroke(0.3f, 0.55f, 0.7f, 0.55f)
+        val marks = Marks(listOf(before, whiteout, after))
+        val layer = MarksLayer.of(marks)!!
+        assertEquals(StickerArt.BLACK, layer.pixel(400, 576))
+        assertEquals(StickerArt.WHITE, layer.pixel(576, 576))
+        assertEquals(StickerArt.BLACK, layer.pixel(576, 634))
+        // White is ink in the picture sent, as clear would leave what is under it on the sheet.
+        assertEquals(0xFFFFFFFF.toInt(), decode(layer.png()).getRGB(576, 576))
+        for (dots in listOf(384, 576)) {
+            val p = MarksDots.strokes(marks.strokes, dots)!!
+            fun at(x: Float, y: Float) = p.dots[((y * dots).toInt() - p.top) * p.width + (x * dots).toInt() - p.left]
+            assertEquals(StickerArt.BLACK, at(0.35f, 0.5f))
+            assertEquals(StickerArt.WHITE, at(0.5f, 0.5f))
+            assertEquals(StickerArt.BLACK, at(0.5f, 0.55f))
+        }
+    }
+
+    @Test fun aStrokeKeepsTheToolItBeganWith() {
+        val board = MarksBoard()
+        board.draw(true)
+        assertEquals(MarksBoard.Tool.THIN, board.tool)
+        board.choose(MarksBoard.Tool.THICK)
+        board.begin()
+        board.pen(0.2f, 0.2f)
+        board.choose(MarksBoard.Tool.WHITEOUT)
+        board.pen(0.4f, 0.2f)
+        board.commit()
+        board.stroke(0.2f, 0.4f, 0.4f, 0.4f)
+        assertEquals(listOf(Nib.THICK, Nib.WHITEOUT), board.marks.strokes.map { it.nib })
+        // A stylus goes back to the pen last chosen, and so does DRAW.
+        board.draw(false)
+        board.stroke(0.2f, 0.6f, 0.4f, 0.6f)
+        assertEquals(Nib.THICK, board.marks.strokes.last().nib)
+        board.draw(true)
+        assertEquals(MarksBoard.Tool.THICK, board.tool)
+        // The eraser takes whiteout off as it does ink, and what was under it is back.
+        board.begin()
+        board.erase(0.3f, 0.35f, 0.3f, 0.45f)
+        board.commit()
+        assertEquals(listOf(Nib.THICK, Nib.THICK), board.marks.strokes.map { it.nib })
+        board.undo()
+        assertEquals(3, board.marks.strokes.size)
+    }
+
     @Test fun theLongestDrawingIsUnderTwoMegabytes() {
         val random = Random(4)
         val strokes = List(400) {
@@ -433,7 +493,7 @@ class MarksTest {
         assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW, BarItem.STICKERS), BarItem.shown(drawing = false, hasStickers = true, canUndo = false))
         assertEquals(BarItem.UNDO, BarItem.shown(drawing = false, hasStickers = true, canUndo = true).last())
         for (has in listOf(false, true)) {
-            assertEquals(listOf(BarItem.PEN, BarItem.ERASER, BarItem.UNDO, BarItem.DONE), BarItem.shown(drawing = true, hasStickers = has, canUndo = true))
+            assertEquals(listOf(BarItem.THIN, BarItem.THICK, BarItem.WHITEOUT, BarItem.UNDO, BarItem.DONE), BarItem.shown(drawing = true, hasStickers = has, canUndo = true))
         }
     }
 }

@@ -97,14 +97,41 @@ final class Composer {
     var selected: Marks.Placed.ID?
     /// DRAW is on: a finger draws as a stylus does.
     private(set) var isDrawing = false
-    private(set) var tool: Tool = .pen
+    private(set) var tool: Tool = .thin
+    /// The pen last chosen, which DRAW opens on and a stylus draws with.
+    private(set) var pen: Tool = .thin
+    /// What a stroke is drawn with.
+    var nib: Marks.Nib { tool.nib ?? pen.nib ?? .thin }
     /// The stickers to choose from.
     let stickers: [Sticker]
     var showsStickers: Bool { !stickers.isEmpty }
     /// The middle of what each page shows of its sheet, in sheet widths.
     @ObservationIgnored var middles: [FaxForm: CGPoint] = [:]
 
-    enum Tool { case pen, eraser }
+    enum Tool {
+        case thin, thick, whiteout
+        /// Not in the bar: a double tap on an Apple Pencil turns to it and back.
+        case eraser
+
+        /// Nil for the eraser.
+        var nib: Marks.Nib? {
+            switch self {
+            case .thin: .thin
+            case .thick: .thick
+            case .whiteout: .whiteout
+            case .eraser: nil
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .thin: "PEN 1"
+            case .thick: "PEN 2"
+            case .whiteout: "WHITEOUT"
+            case .eraser: "ERASER"
+            }
+        }
+    }
 
     let store: FaxStore
     let config: MachineConfig?
@@ -199,9 +226,10 @@ final class Composer {
 
     // MARK: Marks
 
-    /// DRAW, PEN and ERASER.
+    /// DRAW and its tools.
     func draw(with tool: Tool) {
         self.tool = tool
+        if tool.nib?.isWhite == false { pen = tool }
         isDrawing = true
         selected = nil
     }
@@ -209,7 +237,7 @@ final class Composer {
     /// DONE. A stylus draws with the pen again.
     func stopDrawing() {
         isDrawing = false
-        tool = .pen
+        tool = pen
     }
 
     /// Not when it would bring marks back with no place left for them.
@@ -710,10 +738,10 @@ struct ComposeView: View {
         Group {
             if composer.isDrawing {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { tools; Spacer(minLength: 0); undo; done }
+                    HStack(spacing: 0) { tools; undo; Spacer(minLength: 0); done }
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) { tools }
-                        HStack(spacing: 8) { undo; done }
+                        HStack(spacing: 0) { tools }
+                        HStack(spacing: 0) { undo; Spacer(minLength: 0); done }
                     }
                 }
             } else {
@@ -760,7 +788,7 @@ struct ComposeView: View {
             .disabled(composer.photosLeft == 0 || locked)
         Button("DRAW") {
             focus = nil
-            composer.draw(with: .pen)
+            composer.draw(with: composer.pen)
         }
         .disabled(!composer.takesMarks || locked)
         if composer.showsStickers {
@@ -786,30 +814,30 @@ struct ComposeView: View {
         }
     }
 
-    /// PEN and ERASER, the one in use filled.
+    /// The pens and WHITEOUT, the one in use filled.
     @ViewBuilder private var tools: some View {
-        ForEach([Composer.Tool.pen, .eraser], id: \.self) { tool in
+        ForEach([Composer.Tool.thin, .thick, .whiteout], id: \.self) { tool in
             let on = composer.tool == tool
             Button { composer.draw(with: tool) } label: {
-                Text(tool == .pen ? "PEN" : "ERASER")
+                DrawIcon(kind: tool.nib.map(DrawIcon.Kind.line) ?? .symbol("eraser"))
                     .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.tint))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Capsule())
-                    .contentShape(Capsule())
+                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Circle().inset(by: 3))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(tool.label)
             .accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 
     private var undo: some View {
-        Button { composer.undo() } label: { Text("UNDO").padding(.horizontal, 8).padding(.vertical, 6) }
+        Button { composer.undo() } label: { DrawIcon(kind: .symbol("arrow.uturn.backward")) }
+            .accessibilityLabel("UNDO")
             .disabled(!composer.canUndo)
     }
 
     private var done: some View {
-        Button { composer.stopDrawing() } label: { Text("DONE").padding(.horizontal, 8).padding(.vertical, 6) }
+        Button { composer.stopDrawing() } label: { DrawIcon(kind: .symbol("checkmark")) }
+            .accessibilityLabel("DONE")
     }
 
     private var status: String? {
@@ -957,5 +985,39 @@ struct PhotoPreview: View {
             let image = await Task.detached(priority: .userInitiated) { Dither.image(luminance, style: key) }.value
             cache[key] = image
         }
+    }
+}
+
+/// A button of DRAW's bar. A pen and whiteout are the line they draw, in the
+/// widths they have to each other; whiteout's is an outline.
+private struct DrawIcon: View {
+    enum Kind {
+        case line(Marks.Nib)
+        case symbol(String)
+    }
+
+    let kind: Kind
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 44
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .line(let nib):
+                let width = CGFloat(nib.units) * side / 22
+                Group {
+                    if nib.isWhite {
+                        Capsule().strokeBorder(lineWidth: side / 29)
+                    } else {
+                        Capsule()
+                    }
+                }
+                .frame(width: side * 0.5, height: width)
+                .rotationEffect(.degrees(-45))
+            case .symbol(let name):
+                Image(systemName: name).font(.system(size: side * 0.41))
+            }
+        }
+        .frame(width: side, height: side)
+        .contentShape(Rectangle())
     }
 }

@@ -185,7 +185,7 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
 
     /// What a touch is doing.
     private enum Work {
-        case draw([CGPoint])
+        case draw([CGPoint], Marks.Nib)
         case erase(CGPoint)
         /// Moving a sticker: where the fingers were, and whether they moved.
         case sticker(Marks.Placed.ID, Grip, moved: Bool)
@@ -318,8 +318,8 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
             work = .erase(p)
         } else {
             guard composer.takesMarks else { return false }
-            work = .draw([p])
-            show([Marks.Stroke(points: [p])], in: live)
+            work = .draw([p], composer.nib)
+            show([Marks.Stroke(points: [p], nib: composer.nib)], in: live)
         }
         composer.selected = nil
         // A hand resting on the sheet does not scroll it as the stylus draws.
@@ -351,8 +351,8 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
         case .sticker(let id, _, _):
             work = .sticker(id, grip(touches), moved: true)
             return true
-        case .draw(let points):
-            let box = Marks.Stroke(points: points).bounds
+        case .draw(let points, let nib):
+            let box = Marks.Stroke(points: points, nib: nib).bounds
             finish(keeping: max(box.width, box.height) > 0.1)
             return false
         default:
@@ -371,13 +371,13 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
     fileprivate func move(_ touches: [UITouch], event: UIEvent) {
         guard let touch = touches.first else { return }
         switch work {
-        case .draw(var points):
+        case .draw(var points, let nib):
             for t in event.coalescedTouches(for: touch) ?? [touch] {
                 let p = place(t)
                 if p.y <= limit, let last = points.last, hypot(p.x - last.x, p.y - last.y) > 0.001 { points.append(p) }
             }
-            work = .draw(points)
-            show([Marks.Stroke(points: points)], in: live)
+            work = .draw(points, nib)
+            show([Marks.Stroke(points: points, nib: nib)], in: live)
         case .erase(var last):
             for t in event.coalescedTouches(for: touch) ?? [touch] {
                 let p = place(t)
@@ -410,8 +410,8 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
         live.contents = nil
         for scroll in scrolls where !scroll.panGestureRecognizer.isEnabled { scroll.panGestureRecognizer.isEnabled = true }
         switch done {
-        case .draw(let points):
-            if keeping { composer.marks.draw(points) }
+        case .draw(let points, let nib):
+            if keeping { composer.marks.draw(points, with: nib) }
         case .erase:
             composer.marks.end()
         case .sticker(let id, _, let moved):
@@ -441,11 +441,11 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
 }
 
 extension MarksSurfaceView: UIPencilInteractionDelegate {
-    /// A double tap on an Apple Pencil, set to switch to the eraser: DRAW's
-    /// bar shows which it is.
+    /// A double tap on an Apple Pencil, set to switch to the eraser. No
+    /// tool in DRAW's bar is filled while it erases.
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
         guard enabled, [.switchEraser, .switchPrevious].contains(UIPencilInteraction.preferredTapAction) else { return }
-        composer.draw(with: composer.isDrawing && composer.tool == .eraser ? .pen : .eraser)
+        composer.draw(with: composer.isDrawing && composer.tool == .eraser ? composer.pen : .eraser)
     }
 }
 

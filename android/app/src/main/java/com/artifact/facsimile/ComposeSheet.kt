@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -79,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -422,16 +425,22 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
         HorizontalDivider()
         // The bar under the sheet: what goes on it, then the forms. It takes a second line where one is too narrow.
         FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun tool(item: BarItem, tool: MarksBoard.Tool) = BarButton(item.label, icon = item.icon, selected = board.tool == tool) { board.choose(tool) }
             for (item in BarItem.shown(board.drawing, stickers.isNotEmpty(), composer.canUndo)) when (item) {
                 BarItem.PHOTOS -> BarButton(if (photos.isEmpty()) item.label else "ADD MORE PHOTOS", enabled = edit.enabled && photos.size < composer.photoLimit) {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { board.draw(true) }
                 BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { choosingSticker = true }
-                BarItem.PEN -> BarButton(item.label, selected = board.tool == MarksBoard.Tool.PEN) { board.tool = MarksBoard.Tool.PEN }
-                BarItem.ERASER -> BarButton(item.label, selected = board.tool == MarksBoard.Tool.ERASER) { board.tool = MarksBoard.Tool.ERASER }
-                BarItem.UNDO -> BarButton(item.label, enabled = edit.enabled && composer.canUndo) { board.undo() }
-                BarItem.DONE -> BarButton(item.label) { board.draw(false) }
+                BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
+                BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
+                BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
+                BarItem.UNDO -> BarButton(item.label, icon = item.icon, enabled = edit.enabled && composer.canUndo) { board.undo() }
+                BarItem.DONE -> {
+                    Spacer(Modifier.weight(1f))
+                    BarButton(item.label, icon = item.icon) { board.draw(false) }
+                }
             }
             // The page shown is the form, so a tap moves the pager and the form follows.
             if (!isSelf && !board.drawing) {
@@ -450,24 +459,26 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
     }
 }
 
-/** A word in the bar under the sheet. [selected] is whether a tool is the one in use; null for what is no tool. */
+/** A word in the bar under the sheet, or its [icon]. [selected] is whether a tool is the one in use; null for what is no tool. */
 @Composable
-private fun BarButton(label: String, enabled: Boolean = true, selected: Boolean? = null, onClick: () -> Unit) {
+private fun BarButton(label: String, enabled: Boolean = true, selected: Boolean? = null, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onBackground
     val action = if (selected != null) Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
     else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    val color = when {
+        selected == true -> MaterialTheme.colorScheme.background
+        enabled -> ink
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val ground = Modifier.background(if (selected == true) ink else Color.Transparent)
+    if (icon != null) {
+        Box(action.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = label, tint = color, modifier = ground.padding(8.dp).size(24.dp))
+        }
+        return
+    }
     Box(action.heightIn(min = 48.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(
-            label,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            color = when {
-                selected == true -> MaterialTheme.colorScheme.background
-                enabled -> ink
-                else -> MaterialTheme.colorScheme.secondary
-            },
-            modifier = Modifier.background(if (selected == true) ink else Color.Transparent).padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, color = color, modifier = ground.padding(horizontal = 8.dp, vertical = 6.dp))
     }
 }
 
