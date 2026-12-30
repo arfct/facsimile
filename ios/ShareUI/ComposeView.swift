@@ -370,7 +370,17 @@ protocol FaxActivityStarter: AnyObject {
 /// which the keyboard never covers.
 struct ComposeView: View {
     @Bindable var composer: Composer
+    /// SEND, in the app: closes this and sends `composer`. Nil in the share
+    /// extension, which has no roll to show and sends from here. PRINT on
+    /// this phone stays here either way.
+    var onSend: (() -> Void)?
     var onDone: () -> Void
+
+    init(composer: Composer, onSend: (() -> Void)? = nil, onDone: @escaping () -> Void) {
+        self.composer = composer
+        self.onSend = onSend
+        self.onDone = onDone
+    }
 
     @State private var picking = Self.opensPicker
     @State private var listingMyself = Self.opensMyself
@@ -486,7 +496,11 @@ struct ComposeView: View {
                         Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
                             focus = nil
                             composer.re = composer.re.uppercased()
-                            Task { await composer.send() }
+                            if let onSend, composer.device?.isLocal != true {
+                                onSend()
+                            } else {
+                                Task { await composer.send() }
+                            }
                         }
                         .disabled(!composer.canSend)
                     }

@@ -152,6 +152,8 @@ struct RootView: View {
     /// The FAX sheet, with the recipient it opens on (from the add sheet or
     /// REPLY), or nil for the last recipient.
     @State private var composing: ComposeRequest?
+    /// Faxes that were not sent, to open again.
+    @State private var failed: [ComposeRequest] = []
     /// The link the add sheet is showing.
     @State private var adding: DeepLink?
     /// A link opened before setup, kept until the machine is claimed.
@@ -178,10 +180,8 @@ struct RootView: View {
                 SetupView()
                 #endif
             }
-            .sheet(item: $composing) { request in
-                ComposeView(composer: Composer(content: Self.composeContent, attachment: request.attachment,
-                                               recipient: request.recipient, phone: machine,
-                                               activities: LiveActivities.shared)) { composing = nil }
+            .fullScreenCover(item: $composing, onDismiss: reopenFailed) { request in
+                ComposeView(composer: request.composer, onSend: { send(request) }) { composing = nil }
             }
             .sheet(item: $adding, onDismiss: {
                 if let r = afterAdd {
@@ -243,8 +243,41 @@ struct RootView: View {
         #endif
     }
 
-    private func compose(to recipient: Recipient?) {
-        composing = ComposeRequest(recipient: recipient)
+    private func compose(to recipient: Recipient?, attachment: FaxAttachment? = nil) {
+        composing = ComposeRequest(composer: Composer(content: Self.composeContent, attachment: attachment, recipient: recipient,
+                                                      phone: machine, activities: LiveActivities.shared))
+    }
+
+    /// SEND: the FAX view closes at once, to the sound of the number being
+    /// dialled, and the fax comes out of the slot in SENT once it has gone.
+    /// One that does not go opens again as it was, with what went wrong.
+    private func send(_ request: ComposeRequest) {
+        composing = nil
+        let known = Set(machine.store.listSent().map(\.id))
+        let app = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            app.endBackgroundTask(background)
+            background = .invalid
+        }
+        background = app.beginBackgroundTask(withName: "send") { MainActor.assumeIsolated { end() } }
+        Task {
+            await request.composer.send()
+            if case .failed = request.composer.state {
+                failed.append(request)
+                reopenFailed()
+            } else {
+                await machine.showSent(notIn: known)
+            }
+            end()
+        }
+    }
+
+    /// Opens a fax that was not sent, unless something else is open.
+    private func reopenFailed() {
+        guard composing == nil, !showSetup, adding == nil, pairing == nil, let request = failed.first else { return }
+        failed.removeFirst()
+        composing = request
     }
 
     /// The FAX sheet with a received fax attached, to nobody yet.
@@ -253,7 +286,7 @@ struct RootView: View {
             Log.machine.error("Fax \(fax.id, privacy: .public) has no source to forward")
             return
         }
-        composing = ComposeRequest(attachment: FaxAttachment(.forward, source: source))
+        compose(to: nil, attachment: FaxAttachment(.forward, source: source))
     }
 
     /// The FAX sheet with a sent fax attached, to its first recipient.
@@ -262,7 +295,7 @@ struct RootView: View {
             Log.machine.error("Sent \(fax.id, privacy: .public) has no source to send again")
             return
         }
-        composing = ComposeRequest(recipient: fax.recipients.first?.recipient, attachment: FaxAttachment(source: source))
+        compose(to: fax.recipients.first?.recipient, attachment: FaxAttachment(source: source))
     }
 
     /// A link to a person or to a reader's code; anything else is ignored.
@@ -317,10 +350,9 @@ struct RootView: View {
     }
 }
 
-/// One opening of the FAX sheet.
+/// One opening of the FAX view. It keeps what was written, so a fax that was
+/// not sent opens again as it was.
 struct ComposeRequest: Identifiable {
     let id = UUID()
-    var recipient: Recipient?
-    /// The fax forwarded, or sent again.
-    var attachment: FaxAttachment?
+    let composer: Composer
 }

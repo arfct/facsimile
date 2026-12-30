@@ -483,6 +483,25 @@ final class Machine {
         }
     }
 
+    /// The fax just sent, coming out of the slot in SENT; nil once it is out.
+    private(set) var arriving: String?
+
+    /// Shows the fax sent since `known` was listed, once it is drawn.
+    func showSent(notIn known: Set<String>) async {
+        let list = store.listSent()
+        guard let new = list.first(where: { !known.contains($0.id) }) else { return }
+        arriving = new.id
+        sent = list
+        await renderSent()
+        // It could not be drawn: nothing to feed.
+        if arriving == new.id, sent.first(where: { $0.id == new.id })?.isRendered != true { arriving = nil }
+        refreshSent()
+    }
+
+    func arrived(_ id: String) {
+        if arriving == id { arriving = nil }
+    }
+
     private func renderSent() async {
         for fax in sent where !fax.isRendered {
             guard let html = store.sentHTML(fax) else { continue }
