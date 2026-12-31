@@ -125,7 +125,7 @@ HTML and CSS with no build step. This Worker serves them at `facsimile.fyi`.
   Wrangler runs the script before `dev` and `deploy` (`build.command` in
   `wrangler.jsonc`) and `vitest.config.ts` runs it before the tests. It stops
   if a name is in both folders.
-- `/`, `/privacy`, `/terms` and `/support` go to the Worker first
+- `/`, `/privacy`, `/terms`, `/support` and `/printers` go to the Worker first
   (`run_worker_first`), which hands them to the static files, except on
   `print.facsimile.fyi`, where it answers `404 {"error":"not-found"}`. The
   other site files (`/style.css`, `/img/*`, `/favicon.png`) and an unknown

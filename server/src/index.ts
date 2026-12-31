@@ -1689,7 +1689,7 @@ const ROUTES: [string, RegExp, Handler][] = [
 
 // The product site's pages (../site), which wrangler.jsonc sends here first.
 // Everything else static is served without the Worker.
-const PAGES = new Set(["/", "/privacy", "/terms", "/support"]);
+const PAGES = new Set(["/", "/privacy", "/terms", "/support", "/printers"]);
 // A link to a person, /to/<handle>/<name> in any case. The handle is not read:
 // the page is the same for every handle, known or not.
 const PERSON = /^\/to\/[^/]+(?:\/([^/]*))?\/?$/i;

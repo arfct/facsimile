@@ -78,4 +78,31 @@ final class AddMachineUITests: XCTestCase {
         app.swipeUp()
         shot("4-end")
     }
+
+    /// GET A PRINTER opens the printers page over ADD MACHINE, and closing it
+    /// comes back. The page itself needs `npm run dev`; the view does not.
+    @MainActor
+    func testGetAPrinterOpensOverAddMachine() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.artifact.facsimile")
+        app.launchEnvironment = ["FACSIMILE_RESET": "1", "FACSIMILE_FAKE_MACHINE": "MARGOT", "FACSIMILE_SHOW": "add-machine", "FACSIMILE_FOUND": "P1-85F9"]
+        func shot(_ name: String) {
+            guard let dir = ProcessInfo.processInfo.environment["FACSIMILE_MACHINE_SHOTS"] else { return }
+            sleep(2)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("ios-\(name).png"))
+        }
+        app.launch()
+        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 0)
+        if refuse.waitForExistence(timeout: 5) { refuse.tap() }
+        let row = app.buttons["printer-get"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        shot("get-1-row")
+        row.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15), "no page")
+        shot("get-2-page")
+        let done = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close'}")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+        done.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isHittable, "not back at ADD MACHINE")
+    }
 }

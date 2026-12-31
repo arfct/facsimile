@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get a printer · Facsimile</title>
+<meta name="description" content="The five printers Facsimile knows how to drive, with their prices, their paper and how they connect.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://facsimile.fyi/printers">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <!-- Ragged edges with a hard threshold, for display type, bands and stamps. -->
+  <filter id="rough" x="-2%" y="-10%" width="104%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.09 0.5" numOctaves="2" seed="384" result="noise"/>
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    <feComponentTransfer><feFuncA type="discrete" tableValues="0 1"/></feComponentTransfer>
+  </filter>
+</svg>
+<!-- The home page's printers alone, for GET A PRINTER in the apps, which open it
+     over ADD MACHINE. No header or footer: the way back is the app's own. The
+     table is the one in index.html, word for word; server/test/site.test.ts
+     fails if they differ. -->
+<main class="doc printers">
+<h1>Get a printer</h1>
+<p>Facsimile knows how to drive five printers, each sold as a receipt printer or a sticker printer and none as a fax machine.</p>
+  <div class="table">
+    <table>
+      <thead>
+        <tr><th scope="col">Printer</th><th scope="col">Price</th><th scope="col">Paper</th><th scope="col">Connects over</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row"><img class="device" src="/img/printers/epson-tm-m30iii.png" width="120" height="120" loading="lazy" alt="A white Epson TM-m30III, a squat cube with the paper slot on top, in black dots."><a href="https://www.amazon.com/dp/B0BXH4B5DT/ref=nosim?tag=artifact0e-20">Epson TM-m30III</a></th><td data-label="Price">$350+</td><td data-label="Paper">80mm<br>300mm/s<br>Cutter</td><td data-label="Connects over">Wi-Fi, Ethernet, Bluetooth on Android<span class="note">An iPhone reaches it over the network only.</span></td></tr>
+        <tr><th scope="row"><img class="device" src="/img/printers/netum-nt-861.png" width="120" height="120" loading="lazy" alt="A black NETUM NT-861 cube with a receipt curling out of its top, in black dots."><a href="https://www.amazon.com/dp/B0GY93MPXG/ref=nosim?tag=artifact0e-20">NETUM NT-861</a></th><td data-label="Price">$100+</td><td data-label="Paper">80mm<br>260mm/s<br>Cutter</td><td data-label="Connects over">Ethernet, Bluetooth<span class="note">Shows up in the Bluetooth list as TM-m30III.</span></td></tr>
+        <tr><th scope="row"><img class="device" src="/img/printers/core-innovations-ctp500.png" width="120" height="120" loading="lazy" alt="The Core Innovations CTP500 from the front, a rounded square with a paper slot across it and a ring-shaped button, in black dots."><a href="https://www.amazon.com/dp/B0CSQMKL46/ref=nosim?tag=artifact0e-20">Core Innovations CTP500</a></th><td data-label="Price">$25+</td><td data-label="Paper">58mm<br>No cutter</td><td data-label="Connects over">Bluetooth<span class="note">Some have only Bluetooth Classic, and those work with Android alone.</span></td></tr>
+        <tr><th scope="row"><img class="device" src="/img/printers/phomemo-m02.png" width="120" height="120" loading="lazy" alt="A Phomemo M02, a small box with the Phomemo mushroom logo on its face, in black dots."><a href="https://www.amazon.com/dp/B08X44GGBQ/ref=nosim?tag=artifact0e-20">Phomemo M02</a></th><td data-label="Price">$50+</td><td data-label="Paper">53mm<br>No cutter</td><td data-label="Connects over">Bluetooth<span class="note">Sold as a mini sticker printer. It prints faxes regardless.</span></td></tr>
+        <tr><th scope="row"><a href="https://www.amazon.com/dp/B0HNVL97VY/ref=nosim?tag=artifact0e-20">AiPrint, from NEWISION</a></th><td data-label="Price">$65+</td><td data-label="Paper">58mm<br>No cutter</td><td data-label="Connects over">Bluetooth</td></tr>
+      </tbody>
+    </table>
+    <p class="disclosure">As an Amazon Associate, Artifact earns from qualifying purchases.</p>
+  </div>
+</main>
+
+</body>
+</html>

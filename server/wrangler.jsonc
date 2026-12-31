@@ -22,7 +22,7 @@
   "triggers": { "crons": ["*/15 * * * *"] },
   // Static files are served from .assets: public/ with the product site from
   // ../site laid over it, put together by the build command before `dev` and
-  // `deploy`. The four pages go through the Worker so that only facsimile.fyi
+  // `deploy`. The five pages go through the Worker so that only facsimile.fyi
   // answers them; site/_headers sets the response headers. Links to a person
   // (/to/*, in every case, since the patterns are case-sensitive and the links
   // are not), an e-reader's pairing code (/r/*, either case), the CrossPoint
@@ -44,6 +44,7 @@
       "/privacy",
       "/terms",
       "/support",
+      "/printers",
       "/to/*",
       "/TO/*",
       "/To/*",

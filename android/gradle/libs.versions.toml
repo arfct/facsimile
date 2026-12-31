@@ -7,6 +7,7 @@ activityCompose = "1.9.3"
 coreKtx = "1.16.0"
 work = "2.12.0"
 webkit = "1.14.0"
+browser = "1.8.0"
 coroutines = "1.10.2"
 junit = "4.13.2"
 json = "20240303"
@@ -25,6 +26,7 @@ androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling
 androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
