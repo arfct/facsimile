@@ -46,6 +46,7 @@ targets:
     dependencies:
       - target: FacsimileWidget
       - target: FacsimileShare
+      - target: FacsimileMessages
     entitlements:
       path: Facsimile/Facsimile.entitlements
       properties:
@@ -204,6 +205,64 @@ targets:
       base:
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.share
+        SKIP_INSTALL: YES
+    postBuildScripts:
+      - name: Stamp the build number and commit
+        script: '"$SRCROOT/scripts/stamp-build.sh"'
+        basedOnDependencyAnalysis: false
+      - name: Drop the localhost ATS exception from Release
+        script: |
+          if [ "$CONFIGURATION" = "Release" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" || true
+          fi
+        basedOnDependencyAnalysis: false
+
+  # PROTOTYPE: a fax as a bubble in Messages.
+  FacsimileMessages:
+    type: app-extension.messages
+    platform: iOS
+    sources:
+      - path: FacsimileMessages
+        excludes:
+          - "Info.plist"
+      - path: Shared
+      - path: ShareUI
+      # The renderer page again: a bubble draws its fax on the phone it is on.
+      - path: ../server/public
+        type: folder
+        buildPhase: resources
+      # The prototype's sample photo (FacsimileMessages/FaxMessage.swift).
+      - path: ../tools/photos/bath.jpg
+        buildPhase: resources
+    entitlements:
+      path: FacsimileMessages/FacsimileMessages.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.artifact.facsimile
+    info:
+      path: FacsimileMessages/Info.plist
+      properties:
+        # XcodeGen writes 1.0 unless told; the first TestFlight builds went
+        # out as 1.0 that way. The version is MARKETING_VERSION, as on Play.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The commit the build was made from (ios/scripts/stamp-build.sh).
+        FacsimileCommit: $(FACSIMILE_COMMIT)
+        # XcodeGen leaves this out for a Messages extension, and iOS then
+        # does not register it.
+        CFBundlePackageType: XPC!
+        CFBundleDisplayName: Facsimile
+        NSContactsUsageDescription: Facsimile uses your contacts to address a fax. They stay on this phone.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.message-payload-provider
+          NSExtensionPrincipalClass: MessagesViewController
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: iMessage App Icon
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.messages
         SKIP_INSTALL: YES
     postBuildScripts:
       - name: Stamp the build number and commit
