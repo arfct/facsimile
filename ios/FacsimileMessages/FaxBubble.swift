@@ -2,30 +2,33 @@ import SwiftUI
 
 /// The bubble's measures, the same for the view and for the size Messages asks for.
 enum BubbleLayout {
-    static let slot: CGFloat = 40
-    /// Messages draws the app's icon over the bubble's top left corner.
-    static let badge: CGFloat = 46
+    static let slot: CGFloat = 44
     static let inset: CGFloat = 10
-    /// How far the paper starts up inside the slot.
+    /// Room above the torn edge for its shadow: Messages clips at the bubble's edge.
+    static let lift: CGFloat = 4
+    /// How far the paper runs down behind the slot.
     static let tuck: CGFloat = 6
-    static let head: CGFloat = 12
-    /// The most of a sheet the thread shows; a longer one is torn off here.
+    /// Blank paper above the print. Messages draws the app's icon over the
+    /// bubble's top left corner, so the print starts below it.
+    static let head: CGFloat = 30
+    /// Blank paper below the print.
+    static let margin: CGFloat = 12
+    /// The most of a sheet the thread shows; the rest is still in the slot.
     static let cut: CGFloat = 380
-    static let more: CGFloat = 30
-    static let foot: CGFloat = 8
 
     static func paper(rows: Int, width: CGFloat) -> (height: CGFloat, isCut: Bool) {
-        let whole = CGFloat(rows) * (width - 2 * inset) / CGFloat(FaxMessage.dots) + 2 * head
-        return whole > cut + more ? (cut, true) : (whole, false)
+        let whole = CGFloat(rows) * (width - 2 * inset) / CGFloat(FaxMessage.dots) + head + margin
+        return whole > cut + 30 ? (cut, true) : (whole, false)
     }
 
     static func height(rows: Int, width: CGFloat) -> CGFloat {
-        let paper = paper(rows: rows, width: width)
-        return slot - tuck + paper.height + (paper.isCut ? more : 0) + foot
+        lift + paper(rows: rows, width: width).height + slot
     }
 }
 
-/// A fax in the thread: the slot with its state, and the paper hanging out of it.
+/// A fax in the thread, as on the app's roll: the paper stands up out of the
+/// slot, torn along its top edge, and the slot holds its state and buttons.
+/// Nothing is drawn behind the paper, so the thread shows around it.
 struct FaxBubble: View {
     var fax: FaxMessage
     var image: UIImage?
@@ -34,19 +37,16 @@ struct FaxBubble: View {
     var isKept: Bool
     var onPrint: () -> Void
     var onOpen: () -> Void
+    /// A dark thread is black, and would hide the housing.
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geo in
             let paper = BubbleLayout.paper(rows: fax.rows, width: geo.size.width)
             VStack(spacing: 0) {
-                slot.zIndex(1)
-                sheet(width: geo.size.width - 2 * BubbleLayout.inset, height: paper.height)
-                    .padding(.top, -BubbleLayout.tuck)
-                if paper.isCut {
-                    Text("SHOW ALL").font(.footnote.monospaced().weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity).frame(height: BubbleLayout.more)
-                }
+                sheet(width: geo.size.width - 2 * BubbleLayout.inset, height: paper.height + BubbleLayout.tuck)
+                    .padding(.top, BubbleLayout.lift).padding(.bottom, -BubbleLayout.tuck)
+                slot(isCut: paper.isCut)
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpen)
@@ -54,34 +54,42 @@ struct FaxBubble: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var slot: some View {
-        HStack {
+    private func slot(isCut: Bool) -> some View {
+        HStack(spacing: 8) {
             if isMine {
                 TimelineView(.periodic(from: fax.date, by: 1)) { Text(StandIn.state(sent: fax.date, now: $0.date)) }
             } else {
                 Text("FROM \(fax.from)")
-                Spacer()
-                Button(action: onPrint) {
-                    Text(isKept ? "ON THE ROLL" : "PRINT")
-                        .foregroundStyle(isKept ? .white : .black)
-                        .padding(.horizontal, 12).frame(height: 26)
-                        .background(isKept ? .clear : .white, in: .capsule)
-                }
-                .buttonStyle(.plain).disabled(isKept)
+            }
+            Spacer(minLength: 0)
+            if isCut { button("SHOW ALL", filled: false, action: onOpen) }
+            if !isMine {
+                if isKept { Text("ON THE ROLL") } else { button("PRINT", filled: true, action: onPrint) }
             }
         }
         .font(.footnote.monospaced().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.7)
         .foregroundStyle(.white)
-        .padding(.leading, BubbleLayout.badge).padding(.trailing, 14).padding(.bottom, 5)
+        .padding(.leading, 16).padding(.trailing, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: BubbleLayout.slot)
-        .background(alignment: .bottom) { Capsule().fill(Color(white: 0.3)).frame(height: 3).padding(.horizontal, 8).padding(.bottom, 5) }
-        .background(Palette.housing, in: .rect(cornerRadius: 13))
+        .background(scheme == .dark ? Color(white: 0.17) : Palette.housing)
+    }
+
+    private func button(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .foregroundStyle(filled ? .black : .white)
+                .fixedSize()
+                .padding(.horizontal, 11).frame(height: 28)
+                .background(filled ? Color.white : Color(white: scheme == .dark ? 0.32 : 0.24), in: .capsule)
+        }
+        .buttonStyle(.plain)
     }
 
     private func sheet(width: CGFloat, height: CGFloat) -> some View {
-        ZStack(alignment: .top) {
+        let shape = TornPaper(top: true, bottom: false)
+        return ZStack(alignment: .top) {
             Palette.paper
             if let image {
                 Image(uiImage: image).resizable().interpolation(.high)
@@ -93,8 +101,11 @@ struct FaxBubble: View {
             }
         }
         .frame(width: width, height: height, alignment: .top)
-        .clipShape(TornPaper(top: false, bottom: true))
-        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        .clipShape(shape)
+        // The tight shadow draws the teeth on a white thread.
+        .background(shape.fill(Palette.paper)
+            .shadow(color: .black.opacity(0.45), radius: 0.7)
+            .shadow(color: .black.opacity(0.2), radius: 3, y: 1))
     }
 }
 
