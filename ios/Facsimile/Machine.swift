@@ -559,9 +559,13 @@ final class Machine {
                     Log.machine.error("Report on \(fax.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
-            guard let next, next != fax else { continue }
-            try? store.updateSent(next)
-            replaceSent(next)
+            // While the server was asked, the fax may have been drawn or
+            // deleted: only what the server said goes on it as it is now.
+            guard let next, next != fax, var now = sent.first(where: { $0.id == fax.id }) else { continue }
+            now.recipients = next.recipients
+            now.checkedAt = next.checkedAt
+            try? store.updateSent(now)
+            replaceSent(now)
         }
     }
 

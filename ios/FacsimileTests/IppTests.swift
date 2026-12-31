@@ -43,6 +43,8 @@ final class FakeIpp: @unchecked Sendable {
     let response: [UInt8]
     private let lock = NSLock()
     private var got: [[UInt8]] = []
+    /// Answers waiting for `release`; nil when each goes at once.
+    private var held: [@Sendable () -> Void]?
     var port: UInt16 { listener.port?.rawValue ?? 0 }
     var requests: [[UInt8]] { lock.lock(); defer { lock.unlock() }; return got }
 
@@ -66,8 +68,9 @@ final class FakeIpp: @unchecked Sendable {
         let box = Box()
         func whole() -> Bool {
             let text = String(decoding: box.got, as: UTF8.self)
-            guard let end = text.range(of: "\r\n\r\n"), let r = text.range(of: "Content-Length: "),
-                  let n = Int(text[r.upperBound...].prefix { $0.isNumber }) else { return false }
+            guard let end = text.range(of: "\r\n\r\n") else { return false }
+            // A GET has no body and no length.
+            let n = text.range(of: "Content-Length: ").flatMap { Int(text[$0.upperBound...].prefix { $0.isNumber }) } ?? 0
             return box.got.count >= text.utf8.distance(from: text.startIndex, to: end.upperBound) + n
         }
         func next() {
@@ -75,10 +78,17 @@ final class FakeIpp: @unchecked Sendable {
                 guard let self else { return }
                 if let data { box.got += data }
                 if whole() || complete || error != nil {
-                    self.lock.lock(); self.got.append(box.got); self.lock.unlock()
-                    c.send(content: Data(self.response), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-                        self.queue.asyncAfter(deadline: .now() + 0.1) { c.cancel() }
-                    })
+                    let answer: @Sendable () -> Void = {
+                        c.send(content: Data(self.response), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
+                            self.queue.asyncAfter(deadline: .now() + 0.1) { c.cancel() }
+                        })
+                    }
+                    self.lock.lock()
+                    self.got.append(box.got)
+                    let waits = self.held != nil
+                    self.held?.append(answer)
+                    self.lock.unlock()
+                    if !waits { answer() }
                 } else {
                     next()
                 }
@@ -86,6 +96,17 @@ final class FakeIpp: @unchecked Sendable {
         }
         c.start(queue: queue)
         next()
+    }
+
+    /// Requests from now on wait for `release` for their answers.
+    func hold() { lock.lock(); held = []; lock.unlock() }
+
+    func release() {
+        lock.lock()
+        let answers = held ?? []
+        held = nil
+        lock.unlock()
+        for answer in answers { answer() }
     }
 
     func stop() { listener.cancel() }
