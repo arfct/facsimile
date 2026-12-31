@@ -330,8 +330,8 @@ Asked for by Nicholas in Discord #a-facsimile.
 Asked for by Nicholas in Discord #a-facsimile.
 
 - ADD MACHINE's NEARBY ends with GET A PRINTER, under the search. It opens
-  `https://facsimile.fyi/printers` over the app: in a Safari view on iOS, in a
+  `https://facsimile.fyi/machines` over the app: in a Safari view on iOS, in a
   Custom Tab on Android.
-- The page (`site/printers.html`) is the home page's printers table with no
+- The page (`site/machines.html`) is the home page's printers table with no
   header, footer or other sections. The table is in both files, and
   `server/test/site.test.ts` fails if they differ.

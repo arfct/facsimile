@@ -348,10 +348,10 @@ fun AddMachineSheet(onReader: () -> Unit, onServer: () -> Unit, onDone: () -> Un
     }
 }
 
-/** GET A PRINTER: the printers Facsimile drives and where they are sold (`site/printers.html`), in a Custom Tab over the app. */
+/** GET A PRINTER: the printers Facsimile drives and where they are sold (`site/machines.html`), in a Custom Tab over the app. */
 private fun openPrinters(context: Context) {
     try {
-        CustomTabsIntent.Builder().build().launchUrl(context, "${Servers.default}/printers".toUri())
+        CustomTabsIntent.Builder().build().launchUrl(context, "${Servers.default}/machines".toUri())
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "NO BROWSER ON THIS DEVICE.", Toast.LENGTH_SHORT).show()
     }

@@ -15,7 +15,7 @@ describe("the site", () => {
     ["/privacy", "<h1>Privacy</h1>"],
     ["/terms", "<h1>Terms</h1>"],
     ["/support", "<h1>Support</h1>"],
-    ["/printers", "<h1>Get a printer</h1>"],
+    ["/machines", "<h1>Get a printer</h1>"],
   ])("serves %s with the response headers", async (path, text) => {
     const r = await get(path);
     expect(r.status).toBe(200);
@@ -23,7 +23,7 @@ describe("the site", () => {
     const html = await r.text();
     expect(html).toContain(text);
     // Opened over the app, the printers page has no header.
-    if (path !== "/printers") {
+    if (path !== "/machines") {
       expect(html).toContain('<a class="eyebrow" href="https://artifact.com/" aria-label="Artifact"><svg ');
     }
     const csp = r.headers.get("content-security-policy") ?? "";
@@ -39,19 +39,19 @@ describe("the site", () => {
     const home = (await get("/")).headers.get("content-security-policy") ?? "";
     expect(home).toContain("script-src 'self'");
     expect(home).toContain("media-src 'self'");
-    for (const path of ["/privacy", "/terms", "/support", "/printers"]) {
+    for (const path of ["/privacy", "/terms", "/support", "/machines"]) {
       const csp = (await get(path)).headers.get("content-security-policy") ?? "";
       expect(csp, path).not.toContain("script-src");
       expect(csp, path).not.toContain("media-src");
     }
   });
 
-  it("lists the same printers on /printers as on the home page", async () => {
+  it("lists the same printers on /machines as on the home page", async () => {
     const table = async (path: string) =>
       /<div class="table">[\s\S]*?<\/div>/.exec(await (await get(path)).text())?.[0];
     const home = await table("/");
     expect(home).toContain("<tbody>");
-    expect(await table("/printers")).toBe(home);
+    expect(await table("/machines")).toBe(home);
   });
 
   it("answers an unknown path with the 404 page", async () => {
@@ -70,7 +70,7 @@ describe("the site", () => {
   });
 
   it("does not serve the pages on the print host", async () => {
-    for (const path of ["/", "/privacy", "/terms", "/support", "/printers"]) {
+    for (const path of ["/", "/privacy", "/terms", "/support", "/machines"]) {
       const r = await get(path, "print.facsimile.fyi");
       expect(r.status).toBe(404);
       expect(await r.json()).toEqual({ error: "not-found" });

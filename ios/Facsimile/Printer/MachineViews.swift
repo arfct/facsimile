@@ -416,8 +416,8 @@ struct AddMachineView: View {
 
 /// A web page in Safari's own view, over the app.
 private struct SafariView: UIViewControllerRepresentable {
-    /// The printers Facsimile drives and where they are sold: `site/printers.html`.
-    static let printers = URL(string: MachineConfig.defaultServer + "/printers")!
+    /// The printers Facsimile drives and where they are sold: `site/machines.html`.
+    static let printers = URL(string: MachineConfig.defaultServer + "/machines")!
 
     let url: URL
 
