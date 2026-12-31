@@ -53,8 +53,8 @@ final class MessagesViewController: MSMessagesAppViewController {
         load()
     }
 
-    /// Messages fills the bubble with this. No alpha, so only the paper and
-    /// the slot show against the thread.
+    /// Messages fills the bubble with this. No alpha, so the thread
+    /// shows around the paper.
     override var messageTintColor: UIColor? { UIColor(red: 1, green: 1, blue: 1, alpha: 0) }
 
     override func contentSizeThatFits(_ size: CGSize) -> CGSize {
