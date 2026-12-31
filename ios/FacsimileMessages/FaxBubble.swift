@@ -11,6 +11,10 @@ enum BubbleLayout {
     /// Blank paper above the print. Messages draws the app's icon over the
     /// bubble's top left corner, so the print starts below it.
     static let head: CGFloat = 30
+    /// The icon's height and its distance from the bubble's edges, as measured
+    /// on iOS 27.2. PRINT mirrors it in the other corner.
+    static let badge: CGFloat = 24
+    static let badgeInset: CGFloat = 6
     /// Blank paper below the print.
     static let margin: CGFloat = 12
     /// The most of a sheet the thread shows; the rest is still in the slot.
@@ -27,7 +31,8 @@ enum BubbleLayout {
 }
 
 /// A fax in the thread, as on the app's roll: the paper stands up out of the
-/// slot, torn along its top edge, and the slot holds its state and buttons.
+/// slot, torn along its top edge, and the slot holds its state. PRINT is on the
+/// paper, across from the app's icon.
 /// Nothing is drawn behind the paper, so the thread shows around it.
 struct FaxBubble: View {
     var fax: FaxMessage
@@ -50,6 +55,7 @@ struct FaxBubble: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpen)
+            .overlay(alignment: .topTrailing) { if !isMine { printButton } }
         }
         .accessibilityElement(children: .contain)
     }
@@ -62,10 +68,7 @@ struct FaxBubble: View {
                 Text("FROM \(fax.from)")
             }
             Spacer(minLength: 0)
-            if isCut { button("SHOW ALL", filled: false, action: onOpen) }
-            if !isMine {
-                if isKept { Text("ON THE ROLL") } else { button("PRINT", filled: true, action: onPrint) }
-            }
+            if isCut { showAll }
         }
         .font(.footnote.monospaced().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.7)
@@ -76,15 +79,34 @@ struct FaxBubble: View {
         .background(scheme == .dark ? Color(white: 0.17) : Palette.housing)
     }
 
-    private func button(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .foregroundStyle(filled ? .black : .white)
+    private var showAll: some View {
+        Button(action: onOpen) {
+            Text("SHOW ALL")
                 .fixedSize()
                 .padding(.horizontal, 11).frame(height: 28)
-                .background(filled ? Color.white : Color(white: scheme == .dark ? 0.32 : 0.24), in: .capsule)
+                .background(Color(white: scheme == .dark ? 0.32 : 0.24), in: .capsule)
         }
         .buttonStyle(.plain)
+    }
+
+    /// The size of the app's icon, which does not grow with the text size.
+    private var printButton: some View {
+        Button(action: onPrint) {
+            Text(isKept ? "ON THE ROLL" : "PRINT")
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(isKept ? .black : .white)
+                .fixedSize()
+                .padding(.horizontal, 10).frame(height: BubbleLayout.badge)
+                .background(isKept ? Palette.paper : .black, in: .capsule)
+                .overlay { if isKept { Capsule().strokeBorder(Color(white: 0.85), lineWidth: 1) } }
+                .padding([.top, .trailing], BubbleLayout.badgeInset)
+                // A finger gets more than the capsule.
+                .padding([.leading, .bottom], 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // `disabled` would fade the words.
+        .allowsHitTesting(!isKept)
     }
 
     private func sheet(width: CGFloat, height: CGFloat) -> some View {

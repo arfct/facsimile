@@ -81,7 +81,7 @@ final class MessagesUITests: XCTestCase {
             print.tap()
             sleep(2)
             shoot("\(prefix)-printed")
-            XCTAssertTrue(messages.staticTexts["ON THE ROLL"].firstMatch.exists)
+            XCTAssertTrue(messages.buttons["ON THE ROLL"].firstMatch.exists)
         }
         messages.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.65)).tap()
         sleep(5)
