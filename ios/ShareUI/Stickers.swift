@@ -26,16 +26,23 @@ struct Sticker: Identifiable, Equatable, Sendable {
         picture = Picture(image)
     }
 
-    /// One whose picture is read when it is first shown; nil when `url` is no picture.
-    private init?(id: String, name: String, url: URL) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = size[kCGImagePropertyPixelWidth] as? Int, let height = size[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0 else { return nil }
+    /// One whose picture is read when it is first shown. `hint` is its size in
+    /// pixels as the pack gives it; without one the file is opened for it, and
+    /// nil is for a file that is no picture.
+    private init?(id: String, name: String, hint: (width: Int, height: Int)?, url: URL) {
+        guard let (width, height) = hint ?? Self.size(of: url), width > 0, height > 0 else { return nil }
         (self.id, self.name) = (id, name)
         self.width = CGFloat(width) / Self.sheetPixels
         ratio = CGFloat(height) / CGFloat(width)
         picture = Picture(url)
+    }
+
+    /// A picture's size in pixels, from its file.
+    static func size(of url: URL) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = size[kCGImagePropertyPixelWidth] as? Int, let height = size[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (width, height)
     }
 
     static func == (a: Sticker, b: Sticker) -> Bool { a.id == b.id }
@@ -63,7 +70,13 @@ struct Sticker: Identifiable, Equatable, Sendable {
             struct Properties: Decodable {
                 var filename: String
                 var label: String?
-                enum CodingKeys: String, CodingKey { case filename, label = "accessibility-label" }
+                /// The picture's size in pixels. Ours: Xcode and Messages pass over them.
+                var width, height: Int?
+                var size: (width: Int, height: Int)? {
+                    guard let width, let height, width > 0, height > 0 else { return nil }
+                    return (width, height)
+                }
+                enum CodingKeys: String, CodingKey { case filename, width, height, label = "accessibility-label" }
             }
             var properties: Properties
         }
@@ -80,6 +93,7 @@ struct Sticker: Identifiable, Equatable, Sendable {
                 let id = folder.deletingPathExtension().lastPathComponent
                 guard let contents = try? read(Contents.self, in: folder),
                       let sticker = Sticker(id: id, name: (contents.properties.label ?? id).uppercased(),
+                                            hint: contents.properties.size,
                                             url: folder.appendingPathComponent(contents.properties.filename)) else {
                     Log.share.error("Sticker \(id, privacy: .public) not read")
                     return nil

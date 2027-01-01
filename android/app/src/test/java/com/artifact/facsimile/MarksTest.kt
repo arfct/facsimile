@@ -490,6 +490,7 @@ class MarksTest {
             assertTrue("${e.id} has ink", art.dots.any { it != StickerArt.CLEAR && it != StickerArt.WHITE })
             assertEquals("${e.id} is at a pixel a dot", 0, image.width % art.width)
             assertTrue("${e.id} is ${art.width} dots wide", art.width in 2..192)
+            assertEquals("${e.id} has its picture's size", image.width to image.height, e.width to e.height)
             assertEquals("${e.id} is put on at its size", image.width / Stickers.SHEET_PIXELS, Stickers.width(image.width))
         }
     }
@@ -497,11 +498,11 @@ class MarksTest {
     @Test fun readsAPackForMessages() {
         val files = mapOf(
             "Contents.json" to """{"stickers":[{"filename":"b.sticker"},{"filename":"gone.sticker"},{"filename":"empty.sticker"},{"filename":"a.sticker"}]}""",
-            "b.sticker/Contents.json" to """{"properties":{"accessibility-label":"Bee","filename":"b.png"}}""",
+            "b.sticker/Contents.json" to """{"properties":{"accessibility-label":"Bee","filename":"b.png","width":768,"height":512}}""",
             "empty.sticker/Contents.json" to """{"properties":{}}""",
             "a.sticker/Contents.json" to """{"properties":{"filename":"a.gif"}}""",
         )
-        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png"), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
+        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png", 768, 512), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
         assertTrue(Stickers.parse { """{"stickers":[]}""" }.isEmpty())
         assertTrue(Stickers.parse { "{}" }.isEmpty())
         assertEquals("magiccap.stickerpack", Stickers.pack(listOf("facsimile.stickerpack", "magiccap.stickerpack")))

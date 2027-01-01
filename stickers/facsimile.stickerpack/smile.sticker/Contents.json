@@ -5,6 +5,8 @@
   },
   "properties" : {
     "accessibility-label" : "Smile",
-    "filename" : "smile.png"
+    "filename" : "smile.png",
+    "height" : 768,
+    "width" : 768
   }
 }

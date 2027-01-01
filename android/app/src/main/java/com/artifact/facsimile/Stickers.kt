@@ -15,8 +15,11 @@ import org.json.JSONObject
  * (docs/plans/2026-12-30-draw-and-stickers.md, "The sticker files").
  */
 object Stickers {
-    /** One sticker of a pack: its picture's path in the pack. */
-    data class Entry(val id: String, val name: String, val file: String)
+    /**
+     * One sticker of a pack: its picture's path in the pack, and the picture's size in pixels, 0
+     * when the pack does not give it. The size is ours: Xcode and Messages pass over it.
+     */
+    data class Entry(val id: String, val name: String, val file: String, val width: Int = 0, val height: Int = 0)
 
     private const val DIR = "stickers"
     private const val PUBLIC = "facsimile.stickerpack"
@@ -41,7 +44,7 @@ object Stickers {
             val file = properties?.optString("filename").orEmpty()
             if (file.isEmpty()) return@mapNotNull null
             val id = folder.substringBeforeLast('.')
-            Entry(id, properties?.optString("accessibility-label").orEmpty().ifEmpty { id }.uppercase(), "$folder/$file")
+            Entry(id, properties?.optString("accessibility-label").orEmpty().ifEmpty { id }.uppercase(), "$folder/$file", properties?.optInt("width") ?: 0, properties?.optInt("height") ?: 0)
         }
     }
 
@@ -62,13 +65,18 @@ object Stickers {
             return emptyList()
         }
         return entries.mapNotNull { entry ->
-            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            runCatching { context.assets.open("$dir/${entry.file}").use { BitmapFactory.decodeStream(it, null, size) } }
-            if (size.outWidth <= 0 || size.outHeight <= 0) {
+            var (width, height) = entry.width to entry.height
+            if (width <= 0 || height <= 0) {
+                val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                runCatching { context.assets.open("$dir/${entry.file}").use { BitmapFactory.decodeStream(it, null, size) } }
+                width = size.outWidth
+                height = size.outHeight
+            }
+            if (width <= 0 || height <= 0) {
                 logError(Tag.SHARE, "Could not read sticker ${entry.id}")
                 return@mapNotNull null
             }
-            Sticker(entry.id, entry.name, width(size.outWidth), size.outHeight.toFloat() / size.outWidth) { art(context, "$dir/${entry.file}") }
+            Sticker(entry.id, entry.name, width(width), height.toFloat() / width) { art(context, "$dir/${entry.file}") }
         }
     }
 

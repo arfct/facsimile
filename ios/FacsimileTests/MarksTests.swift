@@ -333,6 +333,21 @@ struct MarksTests {
         #expect(Sticker.pack(in: nil) == nil)
     }
 
+    /// A wrong one would stretch the sticker.
+    @Test func theBundledSizesAreThePictures() throws {
+        struct Contents: Decodable {
+            struct Properties: Decodable { var filename: String; var width, height: Int }
+            var properties: Properties
+        }
+        let pack = try #require(Sticker.pack(in: Bundle.main.url(forResource: "stickers", withExtension: nil)))
+        for sticker in Sticker.all {
+            let folder = pack.appendingPathComponent("\(sticker.id).sticker", isDirectory: true)
+            let p = try JSONDecoder().decode(Contents.self, from: Data(contentsOf: folder.appendingPathComponent("Contents.json"))).properties
+            let size = try #require(Sticker.size(of: folder.appendingPathComponent(p.filename)))
+            #expect(size == (p.width, p.height), "\(sticker.id)")
+        }
+    }
+
     /// A pack as Xcode writes it: the order, the label, the blown up pixels.
     @Test func readsAPackForMessages() throws {
         let pack = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).stickerpack", isDirectory: true)
@@ -348,7 +363,7 @@ struct MarksTests {
         let blown = try #require(large.makeImage())
         let png = try #require(UIImage(cgImage: blown).pngData())
         for id in ["b", "a"] {
-            let label = id == "b" ? #""accessibility-label" : "Bee", "# : ""
+            let label = id == "b" ? #""accessibility-label" : "Bee", "width" : 1536, "height" : 768, "# : ""
             try write(#"{"properties" : {\#(label)"filename" : "\#(id).png"}}"#, "\(id).sticker/Contents.json")
             try png.write(to: pack.appendingPathComponent("\(id).sticker/\(id).png"))
         }
@@ -358,7 +373,9 @@ struct MarksTests {
         let stickers = Sticker.list(in: pack)
         #expect(stickers.map(\.id) == ["b", "a"])
         #expect(stickers.map(\.name) == ["BEE", "A"])
-        #expect(stickers[0].width == 0.25)
+        // By the size the pack gives, else the picture's.
+        #expect(stickers.map(\.width) == [0.5, 0.25])
+        #expect(stickers.map(\.ratio) == [0.5, 1])
         #expect(stickers[0].image.width == 2 && stickers[0].image.height == 2)
     }
 

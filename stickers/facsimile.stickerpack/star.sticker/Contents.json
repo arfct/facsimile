@@ -5,6 +5,8 @@
   },
   "properties" : {
     "accessibility-label" : "Star",
-    "filename" : "star.png"
+    "filename" : "star.png",
+    "height" : 768,
+    "width" : 768
   }
 }
