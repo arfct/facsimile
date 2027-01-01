@@ -313,33 +313,62 @@ struct MarksTests {
     @Test func readsTheBundledStickers() throws {
         let stickers = Sticker.all
         #expect(!stickers.isEmpty)
+        #expect(Set(stickers.map(\.id)).count == stickers.count)
         for s in stickers {
             #expect(s.name == s.name.uppercased())
-            #expect(s.width > 0 && s.width <= 1)
+            #expect(Marks.stickerWidths.contains(s.width), "\(s.id) is \(s.width) wide")
+            // Read, and at one pixel a pixel of the art.
+            #expect(s.image.width > 1 && s.image.width <= 192, "\(s.id) is \(s.image.width) pixels wide")
+            #expect(abs(s.ratio - CGFloat(s.image.height) / CGFloat(s.image.width)) < 0.001)
         }
     }
 
-    @Test func fetchedStickersReplaceThePublicOnes() throws {
+    @Test func theFetchedPackReplacesThePublicOne() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
-        let fetched = folder.appendingPathComponent("magiccap", isDirectory: true)
+        let fetched = folder.appendingPathComponent("magiccap.stickerpack", isDirectory: true)
         try FileManager.default.createDirectory(at: fetched, withIntermediateDirectories: true)
-        #expect(Sticker.folder(in: folder) == folder)
-        try Data(#"{"stickers": []}"#.utf8).write(to: fetched.appendingPathComponent("stickers.json"))
-        #expect(Sticker.folder(in: folder)?.lastPathComponent == "magiccap")
-        #expect(Sticker.folder(in: nil) == nil)
+        #expect(Sticker.pack(in: folder)?.lastPathComponent == "facsimile.stickerpack")
+        try Data(#"{"stickers": []}"#.utf8).write(to: fetched.appendingPathComponent("Contents.json"))
+        #expect(Sticker.pack(in: folder)?.lastPathComponent == "magiccap.stickerpack")
+        #expect(Sticker.pack(in: nil) == nil)
     }
 
-    @Test func anEmptyListHidesStickers() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let list = folder.appendingPathComponent("stickers.json")
-        try Data(#"{"stickers": []}"#.utf8).write(to: list)
-        #expect(Sticker.list(in: folder).isEmpty)
-        #expect(!Composer(content: SharedContent(), store: try store(), stickers: Sticker.list(in: folder)).showsStickers)
+    /// A pack as Xcode writes it: the order, the label, the blown up pixels.
+    @Test func readsAPackForMessages() throws {
+        let pack = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).stickerpack", isDirectory: true)
+        func write(_ text: String, _ path: String) throws {
+            let url = pack.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let large = try #require(CGContext(data: nil, width: 768, height: 768, bitsPerComponent: 8, bytesPerRow: 768 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        large.interpolationQuality = .none
+        large.draw(check.image, in: CGRect(x: 0, y: 0, width: 768, height: 768))
+        let blown = try #require(large.makeImage())
+        let png = try #require(UIImage(cgImage: blown).pngData())
+        for id in ["b", "a"] {
+            let label = id == "b" ? #""accessibility-label" : "Bee", "# : ""
+            try write(#"{"properties" : {\#(label)"filename" : "\#(id).png"}}"#, "\(id).sticker/Contents.json")
+            try png.write(to: pack.appendingPathComponent("\(id).sticker/\(id).png"))
+        }
+        // One with no picture is left out.
+        try write(#"{"properties" : {"filename" : "gone.png"}}"#, "gone.sticker/Contents.json")
+        try write(#"{"stickers" : [{"filename" : "b.sticker"}, {"filename" : "gone.sticker"}, {"filename" : "a.sticker"}]}"#, "Contents.json")
+        let stickers = Sticker.list(in: pack)
+        #expect(stickers.map(\.id) == ["b", "a"])
+        #expect(stickers.map(\.name) == ["BEE", "A"])
+        #expect(stickers[0].width == 0.25)
+        #expect(stickers[0].image.width == 2 && stickers[0].image.height == 2)
+    }
+
+    @Test func anEmptyPackHidesStickers() throws {
+        let pack = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).stickerpack", isDirectory: true)
+        try FileManager.default.createDirectory(at: pack, withIntermediateDirectories: true)
+        try Data(#"{"stickers": []}"#.utf8).write(to: pack.appendingPathComponent("Contents.json"))
+        #expect(Sticker.list(in: pack).isEmpty)
+        #expect(!Composer(content: SharedContent(), store: try store(), stickers: Sticker.list(in: pack)).showsStickers)
         #expect(Composer(content: SharedContent(), store: try store(), stickers: [check]).showsStickers)
-        // One with no picture is left out; no folder is no stickers.
-        try Data(#"{"stickers": [{"id": "gone", "name": "GONE", "file": "gone.png", "width": 0.2}]}"#.utf8).write(to: list)
-        #expect(Sticker.list(in: folder).isEmpty)
         #expect(Sticker.list(in: nil).isEmpty)
     }
 
@@ -425,6 +454,19 @@ struct MarksTests {
         #expect(c.marks[id]?.width == 0.25)
         c.undo()
         #expect(c.selected == nil && c.marks.isEmpty)
+    }
+
+    /// Let go over the sheet it goes on there; anywhere else it does not.
+    @Test func putsACarriedStickerWhereItIsLetGo() throws {
+        let c = Composer(content: SharedContent(), store: try store(), stickers: [check])
+        c.lifted = .init(sticker: check, at: .zero, place: CGPoint(x: 0.3, y: 0.9), paper: 300)
+        c.drop()
+        let id = try #require(c.selected)
+        #expect(c.marks[id]?.center == CGPoint(x: 0.3, y: 0.9))
+        #expect(c.lifted == nil)
+        c.lifted = .init(sticker: check, at: .zero, place: nil, paper: 300)
+        c.drop()
+        #expect(c.marks.stickers.count == 1 && c.lifted == nil)
     }
 
     /// The renderer draws it where it was drawn, on a sheet with no words.

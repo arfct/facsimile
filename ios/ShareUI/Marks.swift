@@ -179,7 +179,7 @@ struct Marks: Sendable {
     static let eraser: CGFloat = 8.0 / 384
     /// How far down a sheet marks go: the renderer's `MAX_LAYER`.
     static let maxHeight: CGFloat = 20
-    static let stickerWidths: ClosedRange<CGFloat> = 0.06...1.5
+    static let stickerWidths: ClosedRange<CGFloat> = 0.04...1.5
 
     private struct Contents: Equatable {
         /// Each over those before it.

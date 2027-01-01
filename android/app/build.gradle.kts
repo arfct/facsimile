@@ -82,11 +82,11 @@ val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/renderer"))
 }
 
-// The sticker sheet's stickers (docs/plans/2026-12-30-draw-and-stickers.md).
+// The sticker drawer's stickers (docs/plans/2026-12-30-draw-and-stickers.md).
 val bundleStickers = tasks.register<BundleFiles>("bundleStickers") {
     source.set(repo.dir("stickers"))
     into.set("stickers")
-    patterns.set(listOf("stickers.json", "*.png", "magiccap/stickers.json", "magiccap/*.png"))
+    patterns.set(listOf("*.stickerpack/**"))
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/stickers"))
 }
 

@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -72,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
@@ -80,7 +84,10 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -227,6 +234,11 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
     var cropping by remember { mutableStateOf(DebugHooks.composeCropOpen?.takeIf { it in photos.indices }) }
     var choosingSticker by remember { mutableStateOf(false) }
     val frame = remember { SheetFrame() }
+    val lift = remember(board) { StickerLift(board, frame) { composer.attached != null } }
+    val focus = LocalFocusManager.current
+    // The keyboard takes the drawer's place.
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    LaunchedEffect(typing) { if (typing) choosingSticker = false }
     val dithers = remember { DitherCache() }
     DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
@@ -289,13 +301,14 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
     BackHandler(onBack = onDone)
     // A finger that draws to the edge must not close the view: back leaves DRAW first.
     BackHandler(enabled = board.drawing) { board.draw(false) }
+    BackHandler(enabled = choosingSticker) { choosingSticker = false }
 
     fun send() {
         board.draw(false)
         if (onSend != null && !composer.printsHere) onSend() else composer.sendHere()
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().carries(lift).background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         val sent = state is SendState.Sent || state is SendState.Printed
         SheetBar(
             title = "FAX",
@@ -331,6 +344,7 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
                 color = if (changes) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.fillMaxWidth().clickable(enabled = changes, role = Role.Button) {
                     board.draw(false)
+                    choosingSticker = false
                     composer.covered = !covered
                 }.padding(horizontal = 16.dp, vertical = 14.dp),
             )
@@ -431,8 +445,14 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
                 BarItem.PHOTOS -> BarButton(if (photos.isEmpty()) item.label else "ADD MORE PHOTOS", enabled = edit.enabled && photos.size < composer.photoLimit) {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
-                BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { board.draw(true) }
-                BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { choosingSticker = true }
+                BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) {
+                    choosingSticker = false
+                    board.draw(true)
+                }
+                BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark, open = choosingSticker) {
+                    focus.clearFocus()
+                    choosingSticker = !choosingSticker
+                }
                 BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
                 BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
                 BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
@@ -447,30 +467,26 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
                 FormIndicator(composer.form, forms, onPage = { page -> formScope.launch { formPager.animateScrollToPage(page) } }, modifier = Modifier.weight(1f))
             }
         }
-        if (choosingSticker) {
-            StickerSheet(
-                stickers,
-                onPick = {
-                    choosingSticker = false
-                    board.place(it, frame.middle)
-                },
-            ) { choosingSticker = false }
+        if (choosingSticker && edit.enabled && composer.canMark) {
+            HorizontalDivider()
+            // Leaves the larger part for the sheet.
+            StickerDrawer(stickers, lift, Modifier.height(minOf(296.dp, LocalConfiguration.current.screenHeightDp.dp * 0.38f))) { board.place(it, frame.middle) }
         }
     }
 }
 
-/** A word in the bar under the sheet, or its [icon]. [selected] is whether a tool is the one in use; null for what is no tool. */
+/** A word in the bar under the sheet, or its [icon]. [selected] is whether a tool is the one in use; null for what is no tool. [open] is whether what it opens is. */
 @Composable
-private fun BarButton(label: String, enabled: Boolean = true, selected: Boolean? = null, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
+private fun BarButton(label: String, enabled: Boolean = true, selected: Boolean? = null, open: Boolean = false, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onBackground
     val action = if (selected != null) Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
-    else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { if (open) this.selected = true }
     val color = when {
-        selected == true -> MaterialTheme.colorScheme.background
+        selected == true || open -> MaterialTheme.colorScheme.background
         enabled -> ink
         else -> MaterialTheme.colorScheme.secondary
     }
-    val ground = Modifier.background(if (selected == true) ink else Color.Transparent)
+    val ground = Modifier.background(if (selected == true || open) ink else Color.Transparent)
     if (icon != null) {
         Box(action.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), contentDescription = label, tint = color, modifier = ground.padding(8.dp).size(24.dp))

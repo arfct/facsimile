@@ -102,20 +102,35 @@ final class DrawUITests: XCTestCase {
         XCTAssertEqual(drawing.value as? String, "4 STROKES")
         shoot("drawing-on-banner")
 
-        app.buttons["CANCEL"].tap()
+        app.navigationBars.buttons["CANCEL"].tap()
         let compose = app.buttons["SEND A FAX"]
         XCTAssertTrue(compose.waitForExistence(timeout: 5) && compose.isHittable, "CANCEL did not close the view")
+    }
+
+    /// Opens STICKERS and scrolls the drawer to one: those not near yet do not exist.
+    @MainActor
+    private func find(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["STICKERS"].tap()
+        let drawer = app.descendants(matching: .any)["STICKER DRAWER"].firstMatch
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "the drawer did not open")
+        sleep(1)
+        shoot("sticker-drawer")
+        let choice = app.buttons[name]
+        for _ in 0..<40 where !(choice.exists && drawer.frame.insetBy(dx: 0, dy: 8).contains(choice.frame)) {
+            drawer.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(choice.exists, "no \(name) in the drawer")
+        return choice
     }
 
     @MainActor
     func testMovingASticker() throws {
         let app = open()
-        app.buttons["STICKERS"].tap()
-        let choice = app.buttons["SMILE"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), "no stickers to choose")
-        sleep(1)
-        shoot("sticker-sheet")
+        let choice = find("SMILE", in: app)
         choice.tap()
+        // The drawer stays for the next one, until STICKERS closes it.
+        XCTAssertTrue(choice.exists)
+        app.buttons["STICKERS"].tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
         let sticker = app.descendants(matching: .any)["STICKER SMILE"].firstMatch
         let remove = app.buttons["REMOVE"]
@@ -154,15 +169,37 @@ final class DrawUITests: XCTestCase {
     }
 
     @MainActor
+    func testDraggingAStickerFromTheDrawer() throws {
+        let app = open()
+        let choice = find("STAR", in: app)
+        let sticker = app.descendants(matching: .any)["STICKER STAR"].firstMatch
+        let middle = choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+
+        // Let go in the drawer, it goes back.
+        middle.press(forDuration: 0.6, thenDragTo: middle.withOffset(CGVector(dx: 30, dy: 30)))
+        XCTAssertFalse(sticker.exists, "one let go in the drawer went on the sheet")
+
+        let message = app.textFields["MESSAGE"].firstMatch
+        let field = message.frame
+        let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: app.frame.height * 0.5))
+        middle.press(forDuration: 0.6, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5), "the drag put nothing on")
+        XCTAssertEqual(sticker.frame.midX, app.frame.width * 0.3, accuracy: 6)
+        // It is carried over the finger.
+        XCTAssertEqual(sticker.frame.midY, app.frame.height * 0.5 - 36, accuracy: 6)
+        XCTAssertEqual(message.frame, field, "the drag scrolled the sheet")
+        XCTAssertTrue(choice.exists, "the drawer closed")
+        shoot("sticker-dragged")
+    }
+
+    @MainActor
     private func mark(_ app: XCUIApplication) {
         app.buttons["DRAW"].tap()
         let message = app.textFields["MESSAGE"].firstMatch
         let from = message.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
         from.press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 180, dy: 50)))
         app.buttons["DONE"].tap()
-        app.buttons["STICKERS"].tap()
-        XCTAssertTrue(app.buttons["STAR"].waitForExistence(timeout: 5))
-        app.buttons["STAR"].tap()
+        find("STAR", in: app).tap()
         XCTAssertTrue(app.buttons["REMOVE"].waitForExistence(timeout: 5))
     }
 
@@ -171,17 +208,17 @@ final class DrawUITests: XCTestCase {
     func testAFailedSendOpensAgain() throws {
         let app = open(["FACSIMILE_SERVER": "http://127.0.0.1:1"])
         mark(app)
-        app.buttons["SEND"].tap()
+        app.navigationBars.buttons["SEND"].tap()
         let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'NOT SENT.'")).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 30), "it did not open again")
         XCTAssertEqual(app.descendants(matching: .any)["DRAWING"].firstMatch.value as? String, "1 STROKE")
         XCTAssertTrue(app.descendants(matching: .any)["STICKER STAR"].firstMatch.exists)
         XCTAssertEqual(app.textFields["MESSAGE"].firstMatch.value as? String, "See you at noon.")
-        XCTAssertTrue(app.buttons["SEND"].isEnabled)
+        XCTAssertTrue(app.navigationBars.buttons["SEND"].isEnabled)
         XCTAssertTrue(app.buttons["URGENT"].firstMatch.isHittable, "it opened on another form")
         sleep(1)
         shoot("failed-reopened")
-        app.buttons["CANCEL"].tap()
+        app.navigationBars.buttons["CANCEL"].tap()
         XCTAssertTrue(status.waitForNonExistence(timeout: 5))
     }
 
@@ -203,8 +240,8 @@ final class DrawUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.textFields["MESSAGE"].firstMatch.waitForExistence(timeout: 30))
         mark(app)
-        XCTAssertTrue(app.buttons["SEND"].isEnabled, "the machine was not claimed")
-        app.buttons["SEND"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["SEND"].isEnabled, "the machine was not claimed")
+        app.navigationBars.buttons["SEND"].tap()
         // Drawn first, which takes some seconds here, then fed for about
         // three: a frame is kept each time the paper has moved.
         var last = Data(), moved = 0
@@ -221,7 +258,7 @@ final class DrawUITests: XCTestCase {
             usleep(100_000)
         }
         XCTAssertGreaterThan(moved, 5, "the paper did not move")
-        XCTAssertFalse(app.buttons["CANCEL"].exists, "SEND did not close the view")
+        XCTAssertFalse(app.navigationBars.buttons["CANCEL"].exists, "SEND did not close the view")
         XCTAssertTrue(app.buttons["SENT"].isSelected, "the roll is not on SENT")
         sleep(2)
         shoot("sent-done")

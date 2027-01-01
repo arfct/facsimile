@@ -26,22 +26,25 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 - A stylus draws at once, anywhere on the sheet, with no mode to turn on. Fingers scroll, swipe between forms, tap fields and move stickers as before. Nothing drawn with a stylus scrolls the sheet.
 - DRAW in the bar lets a finger draw too, for a phone with no stylus. While it is on, one finger draws and two scroll, and the bar shows PEN 1, PEN 2, WHITEOUT and UNDO, with DONE at the far right.
 - There is no eraser in the bar. A stylus's own eraser end or button removes the stroke it touches, as does an Apple Pencil after a double tap set to switch to the eraser. It does not remove stickers.
-- STICKERS in the bar opens the sticker sheet. A tap puts one on the middle of what is showing. One finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
+- STICKERS in the bar opens the drawer under the sheet, and closes it. The sheet stays in view and the drawer stays open. A sticker held there lifts off and is carried over the finger to where it is let go; let go off the sheet, it goes back. One let go under a short sheet lengthens it, unless an attached fax follows. A tap puts one on the middle of what is showing. On the sheet, one finger moves it, two scale and turn it, and a tap selects it, with REMOVE on it. Stickers lie over the drawing, the last one touched on top.
 - UNDO takes back the last change to the drawing or the stickers.
 - There are two pens, one and two units of the 192-unit sheet wide: 2 and 4 dots at SD, 3 and 6 at HD. Each is put on whole HD dots, so a level line is as thick wherever it is. DRAW opens on the pen last chosen, and a stylus draws with it when DRAW is off.
 - WHITEOUT is a white line four units wide, 8 dots at SD and 12 at HD. It covers the form, the text and the ink drawn before it, and is drawn over in turn. It does not cover stickers. A stylus's eraser and UNDO take it off, and what was under it is there again.
-- Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The sticker sheet shows the grays.
+- Lines and stickers are shown in the dots they print in, SD or HD as the sheet's preview is, with a sticker's grays dithered as the renderer dithers them. The drawer shows the grays.
 - An attached fax with no cover cannot be drawn on. ADD COVER first.
 - DRAW's tools, UNDO and DONE are icons, so that they fit one row. A pen and whiteout are the line they draw, one, two and four wide, whiteout's in outline. VoiceOver and TalkBack read the names, in capitals as the rest of the bar.
 
 ## The sticker files
 
-`stickers/` at the root of the repo is bundled by both apps at build time:
+`stickers/` at the root of the repo is bundled by both apps at build time. It holds packs in the format Xcode has for Messages stickers, so one pack serves Messages and the fax:
 
-- `stickers/stickers.json`: `{"stickers": [{"id": "coconut", "name": "COCONUT", "file": "coconut.png", "width": 0.25}]}`, in the order shown. `width` is how wide it is put on, in sheet widths.
-- `stickers/<file>`: a grayscale PNG with a clear ground, in up to four grays: 0, 85, 170 and 255. Others go to the nearest. It is scaled with nearest neighbour, so its pixels stay sharp.
+- `<name>.stickerpack/Contents.json`: `{"stickers": [{"filename": "star.sticker"}]}`, in the order shown.
+- `<name>.stickerpack/star.sticker/Contents.json`: `{"properties": {"accessibility-label": "Star", "filename": "star.png"}}`. The label is the name read out, in capitals here; without one it is the folder's name.
+- The picture beside it, a PNG or a GIF with a clear ground, in up to four grays: 0, 85, 170 and 255. Others go to the nearest. An animated one is its first frame. An `.stickersequence` is not read.
 
-The Magic Cap stickers are in the private `arfct/magiccap`, in the same form, because this repo is public. `scripts/fetch-stickers.sh` copies them to `stickers/magiccap/`, which is git-ignored, and `scripts/release.sh` runs it. A build with that folder shows its stickers in place of the ones above.
+The format has no width, so the picture's own size is how wide it is put on: 3072 pixels are the sheet's width. Pixel art is blown up in a pack; the apps find the block that is one pixel and go back to it, so it scales with nearest neighbour and stays sharp. The Magic Cap art is at 16, so one of its pixels is 2 dots at SD and 3 at HD.
+
+`facsimile.stickerpack` is the public pack. The Magic Cap pack is in the private `arfct/magiccap`, because this repo is public. `scripts/fetch-stickers.sh` copies it as it is to `stickers/magiccap.stickerpack`, which is git-ignored, and `scripts/release.sh` runs it. A build with that folder shows it in place of the public one.
 
 With no stickers in the list, STICKERS is not shown.
 
