@@ -269,7 +269,7 @@ fun SetupSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("VERSION", color = MaterialTheme.colorScheme.secondary)
-                Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
+                Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.COMMIT))
             }
         }
     }
@@ -313,14 +313,14 @@ fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: 
 }
 
 /**
- * Setup's VERSION row: versionName, the build number and the commit the
- * build was made from, as "0.1 (22) · 0AEFDFC", the same line as iOS's
- * BuildInfo. versionName and versionCode come from android/app/build.gradle.kts.
+ * Setup's VERSION row: versionName, which ends in the build number, and the
+ * commit the build was made from, as "0.1 (22) · 0AEFDFC", the same line as
+ * iOS's BuildInfo. versionName comes from android/app/build.gradle.kts.
  */
 object BuildLine {
-    fun of(version: String, build: Int, commit: String): String {
+    fun of(versionName: String, commit: String): String {
         val short = commit.take(7).uppercase()
-        return if (short.isEmpty()) "$version ($build)" else "$version ($build) · $short"
+        return if (short.isEmpty()) versionName else "$versionName · $short"
     }
 }
 
