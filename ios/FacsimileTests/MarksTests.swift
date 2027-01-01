@@ -348,7 +348,7 @@ struct MarksTests {
         let blown = try #require(large.makeImage())
         let png = try #require(UIImage(cgImage: blown).pngData())
         for id in ["b", "a"] {
-            let label = id == "b" ? #""accessibility-label" : "Bee", "# : ""
+            let label = id == "b" ? #""accessibility-label" : "Bee", "facsimile-width" : 0.4, "# : ""
             try write(#"{"properties" : {\#(label)"filename" : "\#(id).png"}}"#, "\(id).sticker/Contents.json")
             try png.write(to: pack.appendingPathComponent("\(id).sticker/\(id).png"))
         }
@@ -358,7 +358,8 @@ struct MarksTests {
         let stickers = Sticker.list(in: pack)
         #expect(stickers.map(\.id) == ["b", "a"])
         #expect(stickers.map(\.name) == ["BEE", "A"])
-        #expect(stickers[0].width == 0.25)
+        // As the pack gives it, else by the picture's size.
+        #expect(stickers.map(\.width) == [0.4, 0.25])
         #expect(stickers[0].image.width == 2 && stickers[0].image.height == 2)
     }
 

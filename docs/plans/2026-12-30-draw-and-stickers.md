@@ -42,7 +42,7 @@ An attached fax's own layer stays with it: `AttachedPayload` on both platforms k
 - `<name>.stickerpack/star.sticker/Contents.json`: `{"properties": {"accessibility-label": "Star", "filename": "star.png"}}`. The label is the name read out, in capitals here; without one it is the folder's name.
 - The picture beside it, a PNG or a GIF with a clear ground, in up to four grays: 0, 85, 170 and 255. Others go to the nearest. An animated one is its first frame. An `.stickersequence` is not read.
 
-The format has no width, so the picture's own size is how wide it is put on: 3072 pixels are the sheet's width. Pixel art is blown up in a pack; the apps find the block that is one pixel and go back to it, so it scales with nearest neighbour and stays sharp. The Magic Cap art is at 16, so one of its pixels is 2 dots at SD and 3 at HD.
+The format has no width, so `properties` takes one key of ours: `"facsimile-width": 0.25`, how wide the sticker is put on, in sheet widths. It is optional. Without it the picture's own size decides: 3072 pixels are the sheet's width. Xcode 27.2 builds a pack with the key without a warning, and leaves it out of what Messages gets. Pixel art is blown up in a pack; the apps find the block that is one pixel and go back to it, so it scales with nearest neighbour and stays sharp. The Magic Cap art is at 16, so one of its pixels is 2 dots at SD and 3 at HD.
 
 `facsimile.stickerpack` is the public pack. The Magic Cap pack is in the private `arfct/magiccap`, because this repo is public. `scripts/fetch-stickers.sh` copies it as it is to `stickers/magiccap.stickerpack`, which is git-ignored, and `scripts/release.sh` runs it. A build with that folder shows it in place of the public one.
 

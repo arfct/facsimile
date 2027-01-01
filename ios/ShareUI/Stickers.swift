@@ -17,7 +17,7 @@ struct Sticker: Identifiable, Equatable, Sendable {
     /// Read and reduced the first time, which takes some milliseconds.
     var image: CGImage { picture.image }
 
-    /// A picture's pixels for the sheet's whole width.
+    /// A picture's pixels for the sheet's whole width, when the pack gives no width.
     static let sheetPixels: CGFloat = 3072
 
     init(id: String, name: String, width: CGFloat, image: CGImage) {
@@ -27,13 +27,14 @@ struct Sticker: Identifiable, Equatable, Sendable {
     }
 
     /// One whose picture is read when it is first shown; nil when `url` is no picture.
-    private init?(id: String, name: String, url: URL) {
+    private init?(id: String, name: String, width given: CGFloat?, url: URL) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = size[kCGImagePropertyPixelWidth] as? Int, let height = size[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0 else { return nil }
         (self.id, self.name) = (id, name)
-        self.width = CGFloat(width) / Self.sheetPixels
+        let wide = given.flatMap { $0 > 0 ? $0 : nil } ?? CGFloat(width) / Self.sheetPixels
+        self.width = min(Marks.stickerWidths.upperBound, max(Marks.stickerWidths.lowerBound, wide))
         ratio = CGFloat(height) / CGFloat(width)
         picture = Picture(url)
     }
@@ -63,7 +64,9 @@ struct Sticker: Identifiable, Equatable, Sendable {
             struct Properties: Decodable {
                 var filename: String
                 var label: String?
-                enum CodingKeys: String, CodingKey { case filename, label = "accessibility-label" }
+                /// Ours, in sheet widths. Xcode and Messages pass over it.
+                var width: CGFloat?
+                enum CodingKeys: String, CodingKey { case filename, label = "accessibility-label", width = "facsimile-width" }
             }
             var properties: Properties
         }
@@ -80,6 +83,7 @@ struct Sticker: Identifiable, Equatable, Sendable {
                 let id = folder.deletingPathExtension().lastPathComponent
                 guard let contents = try? read(Contents.self, in: folder),
                       let sticker = Sticker(id: id, name: (contents.properties.label ?? id).uppercased(),
+                                            width: contents.properties.width,
                                             url: folder.appendingPathComponent(contents.properties.filename)) else {
                     Log.share.error("Sticker \(id, privacy: .public) not read")
                     return nil
