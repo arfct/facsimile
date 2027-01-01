@@ -1,25 +1,40 @@
 package com.artifact.facsimile
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -28,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -42,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -58,10 +75,13 @@ class StickerLift(private val board: MarksBoard, private val frame: SheetFrame, 
         lifted = Lifted(sticker, at, frame.inWindow(at, ends = isAttached()), frame.width)
     }
 
-    /** Lets it go: on the sheet where it is, or back in the drawer. */
-    fun drop() {
-        lifted?.let { l -> l.place?.let { board.drop(l.sticker, it.x, it.y) } }
+    /** Lets it go: on the sheet where it is, or back in the drawer. Whether it went on. */
+    fun drop(): Boolean {
+        val l = lifted
         lifted = null
+        val place = l?.place ?: return false
+        board.drop(l.sticker, place.x, place.y)
+        return true
     }
 
     fun cancel() {
@@ -89,34 +109,66 @@ fun Modifier.carries(lift: StickerLift): Modifier = composed {
 }
 
 /**
- * STICKERS, under the sheet: a tap puts one on the middle of what is showing ([onPick]), and one
- * held lifts off and goes where it is let go. A finger that moves at once scrolls the drawer.
+ * STICKERS, a bottom sheet that scrolling takes to full height: a tap puts one on the middle of
+ * what is showing ([onPick]), and one held lifts off and goes where it is let go. Either closes it
+ * ([onClose]). A finger that moves at once scrolls.
+ *
+ * It is in the page's own window, not a dialog's, so a sticker is carried from one to the other.
+ * Meanwhile it is out of sight but still there, as removing it would end the touch.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StickerDrawer(stickers: List<Sticker>, lift: StickerLift, modifier: Modifier = Modifier, onPick: (Sticker) -> Unit) {
+fun StickerDrawer(stickers: List<Sticker>, lift: StickerLift, onPick: (Sticker) -> Unit, onClose: () -> Unit) {
     val base = LocalViewConfiguration.current
     val quick = remember(base) {
         object : ViewConfiguration by base {
             override val longPressTimeoutMillis = 200L
         }
     }
-    CompositionLocalProvider(LocalViewConfiguration provides quick) {
-        // White: the paper they go on, in either theme.
-        LazyVerticalGrid(
-            GridCells.Adaptive(72.dp),
-            modifier.fillMaxWidth().background(Color.White).semantics { contentDescription = "STICKER DRAWER" },
-            contentPadding = PaddingValues(8.dp),
+    val close by rememberUpdatedState(onClose)
+    val sheet = rememberStandardBottomSheetState(initialValue = SheetValue.Hidden, skipHiddenState = false)
+    LaunchedEffect(sheet) {
+        sheet.partialExpand()
+        snapshotFlow { sheet.currentValue }.first { it == SheetValue.Hidden }
+        close()
+    }
+    val shown by animateFloatAsState(if (lift.lifted == null) 1f else 0f, tween(150), label = "drawer")
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) {
+        Box(Modifier.fillMaxSize().background(BottomSheetDefaults.ScrimColor))
+        BottomSheetScaffold(
+            scaffoldState = rememberBottomSheetScaffoldState(sheet),
+            modifier = Modifier.statusBarsPadding(),
+            sheetPeekHeight = 320.dp,
+            // White: the paper they go on, in either theme.
+            sheetContainerColor = Color.White,
+            sheetContentColor = Color.Black,
+            sheetDragHandle = { BottomSheetDefaults.DragHandle(color = Color.Gray) },
+            containerColor = Color.Transparent,
+            sheetContent = {
+                CompositionLocalProvider(LocalViewConfiguration provides quick) {
+                    LazyVerticalGrid(
+                        GridCells.Adaptive(72.dp),
+                        Modifier.fillMaxSize().semantics { contentDescription = "STICKER DRAWER" },
+                        contentPadding = PaddingValues(8.dp, 0.dp, 8.dp, 8.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                    ) {
+                        items(stickers, key = { it.id }) { StickerCell(it, lift, onPick, onClose) }
+                    }
+                }
+            },
         ) {
-            items(stickers, key = { it.id }) { StickerCell(it, lift, onPick) }
+            Box(
+                Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "CLOSE STICKERS") { close() },
+            )
         }
     }
 }
 
 @Composable
-private fun StickerCell(sticker: Sticker, lift: StickerLift, onPick: (Sticker) -> Unit) {
+private fun StickerCell(sticker: Sticker, lift: StickerLift, onPick: (Sticker) -> Unit, onPlaced: () -> Unit) {
     val image by produceState<ImageBitmap?>(null, sticker) { value = withContext(Dispatchers.IO) { StickerImages.of(sticker) } }
     val haptics = LocalHapticFeedback.current
     val pick by rememberUpdatedState(onPick)
+    val placed by rememberUpdatedState(onPlaced)
     var cell by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Box(
         Modifier
@@ -133,7 +185,7 @@ private fun StickerCell(sticker: Sticker, lift: StickerLift, onPick: (Sticker) -
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         carry(it)
                     },
-                    onDragEnd = lift::drop,
+                    onDragEnd = { if (lift.drop()) placed() },
                     onDragCancel = lift::cancel,
                 ) { change, _ -> carry(change.position) }
             }

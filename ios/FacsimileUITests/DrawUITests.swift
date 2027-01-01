@@ -128,10 +128,7 @@ final class DrawUITests: XCTestCase {
         let app = open()
         let choice = find("SMILE", in: app)
         choice.tap()
-        // The drawer stays for the next one, until STICKERS closes it.
-        XCTAssertTrue(choice.exists)
-        app.buttons["STICKERS"].tap()
-        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "the drawer stayed open")
         let sticker = app.descendants(matching: .any)["STICKER SMILE"].firstMatch
         let remove = app.buttons["REMOVE"]
         XCTAssertTrue(sticker.waitForExistence(timeout: 5) && remove.waitForExistence(timeout: 5))
@@ -171,24 +168,31 @@ final class DrawUITests: XCTestCase {
     @MainActor
     func testDraggingAStickerFromTheDrawer() throws {
         let app = open()
+        let message = app.textFields["MESSAGE"].firstMatch
+        let field = message.frame
         let choice = find("STAR", in: app)
         let sticker = app.descendants(matching: .any)["STICKER STAR"].firstMatch
         let middle = choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let corner = app.coordinate(withNormalizedOffset: .zero)
 
-        // Let go in the drawer, it goes back.
-        middle.press(forDuration: 0.6, thenDragTo: middle.withOffset(CGVector(dx: 30, dy: 30)))
-        XCTAssertFalse(sticker.exists, "one let go in the drawer went on the sheet")
+        // Scrolling up took the drawer to full height.
+        let drawer = app.descendants(matching: .any)["STICKER DRAWER"].firstMatch
+        XCTAssertLessThan(drawer.frame.minY, app.frame.height * 0.2, "the drawer is not at full height")
 
-        let message = app.textFields["MESSAGE"].firstMatch
-        let field = message.frame
-        let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: app.frame.height * 0.5))
+        // Let go off the page, over the title, it goes back.
+        middle.press(forDuration: 0.6, thenDragTo: corner.withOffset(CGVector(dx: app.frame.width / 2, dy: 70)))
+        sleep(1)
+        XCTAssertTrue(choice.isHittable, "the drawer did not come back")
+        XCTAssertFalse(sticker.exists, "one let go off the page went on it")
+
+        let to = corner.withOffset(CGVector(dx: app.frame.width * 0.3, dy: app.frame.height * 0.5))
         middle.press(forDuration: 0.6, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertTrue(sticker.waitForExistence(timeout: 5), "the drag put nothing on")
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "the drawer stayed open")
         XCTAssertEqual(sticker.frame.midX, app.frame.width * 0.3, accuracy: 6)
         // It is carried over the finger.
         XCTAssertEqual(sticker.frame.midY, app.frame.height * 0.5 - 36, accuracy: 6)
         XCTAssertEqual(message.frame, field, "the drag scrolled the sheet")
-        XCTAssertTrue(choice.exists, "the drawer closed")
         shoot("sticker-dragged")
     }
 
