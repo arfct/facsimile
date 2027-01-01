@@ -22,9 +22,9 @@ object Stickers {
     data class Entry(val id: String, val name: String, val file: String, val width: Int = 0, val height: Int = 0)
 
     private const val DIR = "stickers"
-    private const val PUBLIC = "facsimile.stickerpack"
+    private const val PUBLIC = "facsimile"
     /** The private one scripts/fetch-stickers.sh adds, shown in place of [PUBLIC]. */
-    private const val PRIVATE = "magiccap.stickerpack"
+    private const val PRIVATE = "magiccap"
     private const val CONTENTS = "Contents.json"
     /** A picture's pixels for the sheet's whole width. */
     const val SHEET_PIXELS = 3072f

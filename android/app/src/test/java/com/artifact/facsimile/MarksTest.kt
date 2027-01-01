@@ -471,11 +471,11 @@ class MarksTest {
 
     private val stickers = File(BundledManifest.public.parentFile!!.parentFile!!, "stickers")
 
-    @Test fun readsTheBundledPack() = checkPack(File(stickers, "facsimile.stickerpack"))
+    @Test fun readsTheBundledPack() = checkPack(File(stickers, "facsimile"))
 
     /** The private one, when scripts/fetch-stickers.sh has been run. */
     @Test fun readsTheFetchedPack() {
-        val fetched = File(stickers, "magiccap.stickerpack")
+        val fetched = File(stickers, "magiccap")
         assumeTrue(fetched.exists())
         checkPack(fetched)
     }
@@ -505,8 +505,8 @@ class MarksTest {
         assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png", 768, 512), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
         assertTrue(Stickers.parse { """{"stickers":[]}""" }.isEmpty())
         assertTrue(Stickers.parse { "{}" }.isEmpty())
-        assertEquals("magiccap.stickerpack", Stickers.pack(listOf("facsimile.stickerpack", "magiccap.stickerpack")))
-        assertEquals("facsimile.stickerpack", Stickers.pack(listOf("facsimile.stickerpack")))
+        assertEquals("magiccap", Stickers.pack(listOf("facsimile", "magiccap")))
+        assertEquals("facsimile", Stickers.pack(listOf("facsimile")))
     }
 
     @Test fun reducesPixelArtBlownUp() {

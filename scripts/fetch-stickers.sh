@@ -1,8 +1,8 @@
 #!/bin/sh
 # Copies the Magic Cap sticker pack from the private arfct/magiccap into
-# stickers/magiccap.stickerpack, which is git-ignored: the art stays out of
+# stickers/magiccap, which is git-ignored: the art stays out of
 # this public repo. It is the pack that goes in Messages, as it is. A build
-# with that folder shows it in place of stickers/facsimile.stickerpack. Run it
+# with that folder shows it in place of stickers/facsimile. Run it
 # before a build; scripts/release.sh does.
 #
 #   scripts/fetch-stickers.sh [ref]     default main
@@ -16,7 +16,8 @@ trap 'rm -rf "$work"' EXIT
 gh repo clone arfct/magiccap "$work/magiccap" -- -q --depth 1 --branch "$ref"
 pack="$work/magiccap/stickers/MagicCap.xcstickers/Sticker Pack.stickerpack"
 [ -f "$pack/Contents.json" ] || { echo "error: no sticker pack in arfct/magiccap at $ref" >&2; exit 1; }
-# stickers/magiccap is where this put them before.
+# Without the .stickerpack: App Store Connect takes a folder named so for a
+# bundle, and refuses the app for its missing Info.plist. This put it there before.
 rm -rf "$root/stickers/magiccap" "$root/stickers/magiccap.stickerpack"
-cp -R "$pack" "$root/stickers/magiccap.stickerpack"
-echo "$(ls -d "$root"/stickers/magiccap.stickerpack/*.sticker | wc -l | tr -d ' ') stickers from arfct/magiccap $(git -C "$work/magiccap" rev-parse --short HEAD)"
+cp -R "$pack" "$root/stickers/magiccap"
+echo "$(ls -d "$root"/stickers/magiccap/*.sticker | wc -l | tr -d ' ') stickers from arfct/magiccap $(git -C "$work/magiccap" rev-parse --short HEAD)"

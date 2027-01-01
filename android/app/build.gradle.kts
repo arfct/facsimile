@@ -86,7 +86,7 @@ val bundleRenderer = tasks.register<BundleFiles>("bundleRenderer") {
 val bundleStickers = tasks.register<BundleFiles>("bundleStickers") {
     source.set(repo.dir("stickers"))
     into.set("stickers")
-    patterns.set(listOf("*.stickerpack/**"))
+    patterns.set(listOf("*/**"))
     outputDir.set(layout.buildDirectory.dir("generated/facsimile/stickers"))
 }
 
