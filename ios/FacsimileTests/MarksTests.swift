@@ -325,11 +325,11 @@ struct MarksTests {
 
     @Test func theFetchedPackReplacesThePublicOne() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stickers-\(UUID().uuidString)", isDirectory: true)
-        let fetched = folder.appendingPathComponent("magiccap.stickerpack", isDirectory: true)
+        let fetched = folder.appendingPathComponent("magiccap", isDirectory: true)
         try FileManager.default.createDirectory(at: fetched, withIntermediateDirectories: true)
-        #expect(Sticker.pack(in: folder)?.lastPathComponent == "facsimile.stickerpack")
+        #expect(Sticker.pack(in: folder)?.lastPathComponent == "facsimile")
         try Data(#"{"stickers": []}"#.utf8).write(to: fetched.appendingPathComponent("Contents.json"))
-        #expect(Sticker.pack(in: folder)?.lastPathComponent == "magiccap.stickerpack")
+        #expect(Sticker.pack(in: folder)?.lastPathComponent == "magiccap")
         #expect(Sticker.pack(in: nil) == nil)
     }
 

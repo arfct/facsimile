@@ -54,12 +54,13 @@ struct Sticker: Identifiable, Equatable, Sendable {
     /// public one when it is there.
     static func pack(in stickers: URL?) -> URL? {
         guard let stickers else { return nil }
-        let fetched = stickers.appendingPathComponent("magiccap.stickerpack", isDirectory: true)
+        let fetched = stickers.appendingPathComponent("magiccap", isDirectory: true)
         if FileManager.default.fileExists(atPath: fetched.appendingPathComponent("Contents.json").path) { return fetched }
-        return stickers.appendingPathComponent("facsimile.stickerpack", isDirectory: true)
+        return stickers.appendingPathComponent("facsimile", isDirectory: true)
     }
 
-    /// Those in `pack`, a `.stickerpack` folder as Xcode has it for Messages.
+    /// Those in `pack`, laid out as Xcode's `.stickerpack` for Messages is.
+    /// Its folder isn't named so: App Store Connect refuses the app if it is.
     /// One whose picture cannot be read is left out.
     static func list(in pack: URL?) -> [Sticker] {
         struct Pack: Decodable {
