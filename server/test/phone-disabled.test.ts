@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { address, claim, DEV_CODE, number, TWILIO } from "./helpers";
 
-// The Worker as deployed until texts are switched on: ENABLE_PHONE "false",
-// with the Twilio secrets set.
+// ENABLE_PHONE "false", which turns numbers off again, with the Twilio secrets
+// set.
 const OFF = { ENABLE_PHONE: "false", ...TWILIO };
 
 async function direct(overrides: Record<string, string>, path: string, body: unknown, token?: string) {

@@ -211,9 +211,8 @@ struct FaxNumberField: View {
     @Binding var text: String
     var id: String
 
-    /// Under the field. Numbers are off on the server (ENABLE_PHONE) until
-    /// the SMS number is approved.
-    static let note = "EMAIL FOR NOW. PHONE SUPPORT COMING SOON"
+    /// Under the field: says before VERIFY that a text may come.
+    static let note = "A CODE GOES TO IT BY TEXT MESSAGE OR EMAIL."
 
     var body: some View {
         TextField("FAX NO.", text: $text)

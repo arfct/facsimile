@@ -40,7 +40,6 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | Developer name on the listing | TBD (Nicholas) | Whatever the Play developer account says. |
 | The privacy policy and push | Not updated | `site/privacy.html` does not name Firebase Cloud Messaging or the push token. Data safety below declares the token. |
 | Foreground service declaration | Not filed | The manifest holds `FOREGROUND_SERVICE_CONNECTED_DEVICE` for `PrintService`. Play Console asks what each foreground service type is for, with a video. |
-| The feature graphic | Says `YOUR PHONE NUMBER TAKES FAXES` | A phone number cannot be claimed while `ENABLE_PHONE` is `"false"`. The graphic was not redrawn. |
 | Blocking and reporting | Not built | Play's user-generated content policy asks for in-app reporting and blocking. The support page takes reports by email. |
 | Screenshots | Not captured | See "Screenshots still needed". |
 
@@ -56,12 +55,12 @@ Facsimile
 A pocket fax machine. Faxes print on your screen, or on a receipt printer.
 ```
 
-## Full description — 3424 / 4000
+## Full description — 3414 / 4000
 
 ```
 A friend sends you a fax. The small receipt printer beside you starts, and a strip of paper feeds out: URGENT across the top in heavy black, then your name, the sender's, and a line about dinner on Saturday. You tear it off. With no printer, the same strip feeds down your screen one row at a time, to the sound of a motor.
 
-Facsimile is a pocket fax machine. You claim a fax number with a six-digit code, and after that anyone on Facsimile can fax you, and you can fax them. For now a fax number is an email address. Phone numbers are not accepted yet.
+Facsimile is a pocket fax machine. You claim a fax number with a six-digit code, and after that anyone on Facsimile can fax you, and you can fax them. A fax number is a US or Canadian phone number, or an email address.
 
 Every fax is drawn the way a thermal printer draws it: black dots on white paper, 384 dots across. Photos are dithered into dots. Nothing is grey and nothing is in colour.
 
@@ -100,11 +99,11 @@ PRIVACY
 The app does not read your address book. Only the address a fax is sent to goes to the server. The server holds a fax until it has printed on every phone it was sent to, or for 99 hours, then deletes its text, its photos and the record of who sent it to whom. To wake the app when a fax comes, Google's Firebase Cloud Messaging is given a token for this install. The message it carries says only that a fax is waiting. Faxes are not encrypted end to end. There are no ads, no analytics and no tracking.
 ```
 
-The description leaves out CHOOSE A CONTACT. The system's contact picker hands
-back a phone number (`ACTION_PICK` on `Phone.CONTENT_URI`), and no phone number
-can be claimed while `ENABLE_PHONE` is `"false"`.
+The description leaves out CHOOSE A CONTACT. It was written while no phone
+number could be claimed, and the system's contact picker hands back only phone
+numbers (`ACTION_PICK` on `Phone.CONTENT_URI`).
 
-## Release notes, 1.0 (en-US) — 402 / 500
+## Release notes, 1.0 (en-US) — 413 / 500
 
 ```
 Facsimile 1.0.
@@ -113,9 +112,9 @@ Facsimile 1.0.
 - NUMBERS: add more addresses, and choose the DEFAULT your faxes go out from.
 - FAX MACHINES: the CTP500, the NT-861 and the M02 receipt printers.
 - Twelve cover sheets under FORM.
-- A fax number is an email address for now.
+- A fax number is a US or Canadian phone number, or an email address.
 
-Not in this build: phone numbers, blocking a sender, deleting a machine in the app.
+Not in this build: blocking a sender, deleting a machine in the app.
 ```
 
 Internal testing needs no notes; closed and open testing do.
@@ -190,7 +189,7 @@ where noted:
 | Play's data type | What it is here | Rests on |
 |---|---|---|
 | Personal info: Email address | The address claimed as the fax number, and any added under NUMBERS. Kept by the server. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
-| Personal info: Phone number | Optional. Not claimable today: `ENABLE_PHONE` is `"false"`. Declared because CHOOSE A CONTACT and the TO field still take a phone number as a recipient, and because claiming returns when the flag is turned on, with Twilio texting the code. | `phoneEnabled` in `server/src/store.ts`; `ContactsSource.kt`. |
+| Personal info: Phone number | Optional: an email address can be used instead. The number claimed as the fax number, kept by the server and sent to Twilio, which texts the code. CHOOSE A CONTACT and the TO field also take one as a recipient. | `phoneEnabled` in `server/src/store.ts`; `ContactsSource.kt`. |
 | Personal info: Name | The machine's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/machines` field `name`. |
 | Personal info: User IDs | The machine's ID and its bearer token (hashed on the server). The address's handle, ten characters that stand for it. | D1 `machines.id`, `machines.token_hash`, `handles`. |
 | Messages: Other in-app messages | The text of a fax. Held until printed at every machine it was sent to, and 99 hours at most (`HOLD_MS` in `server/src/store.ts`). | `POST /api/v1/faxes`; R2. |

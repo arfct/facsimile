@@ -5,13 +5,13 @@ code is at commit 38d3942. The first part is the text for the Notes field. The
 second part is for us: what is likely to be rejected, and what has to be
 decided before anything is submitted. Revised 2026-12-14.
 
-## Notes field — 3899 / 4000
+## Notes field — 3817 / 4000
 
 ```
 Facsimile is a small messaging app in the form of a fax machine. A person claims an address as a "fax number", and their phone becomes a "machine". Anyone with a machine can send a fax to any claimed address. A fax is text and photos, drawn in black dots 384 across, and shown as a strip of thermal receipt paper that prints down the screen with sound. It does not connect to the telephone network or to real fax machines; "fax" is the app's word for a message.
 
 SIGNING IN
-The app asks for a name and a FAX NO. For now a FAX NO. is an email address: the app mails a six-digit code from hello@facsimile.fyi and takes it on a second step. Phone numbers are switched off on our server, and the form says EMAIL FOR NOW. PHONE SUPPORT COMING SOON. There is no password.
+The app asks for a name and a FAX NO. A FAX NO. is a US or Canadian phone number, or an email address: a six-digit code goes to it by text or email, and the app takes it on a second step. There is no password.
 Review account: type <REVIEW_ADDRESS> in the FAX NO. field, any name, and tap VERIFY. No code is needed and no mail is sent: it signs in at once.
 
 TO SEE A FAX PRINT
@@ -65,7 +65,7 @@ support@artifact.com
 
 6. **The privacy policy does not mention push.** `site/privacy.html` (last updated December 12) names Cloudflare and Twilio and says nothing of Apple's push service or the device token. The App Privacy answers in `listing.md` declare the token. Reviewers compare the label, the manifest and the policy. The site also still says the app sends no notifications.
 
-7. **The app says "phone" and takes only email.** The subtitle and the site speak of phone numbers; setup says EMAIL FOR NOW. PHONE SUPPORT COMING SOON. Guideline 2.3 asks the listing to match the app, and Apple has rejected copy that promises what is coming. The description says "Phone numbers are not accepted yet" and promises no date. Turning `ENABLE_PHONE` on needs the Twilio secrets.
+7. **Send a build that takes phone numbers.** Builds from before phone numbers were turned on say EMAIL FOR NOW. PHONE SUPPORT COMING SOON, and the listing no longer does. Guideline 2.3 asks the two to match.
 
 8. **Features outside the listing.** The e-reader, network printers and links to a person are not in the description. Guideline 2.3.1 forbids hidden features, so the Notes field tells review about each.
 

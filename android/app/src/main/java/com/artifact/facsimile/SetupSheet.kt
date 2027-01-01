@@ -227,8 +227,7 @@ fun SetupSheet(
                         ) { Text(if (busy && !rename) "SENDING" else "VERIFY") }
                     }
                     Text(
-                        // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-                        "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
+                        FAX_NUMBER_NOTE,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(top = 6.dp),
@@ -347,6 +346,9 @@ object BuildLine {
         return if (short.isEmpty()) "$version ($build)" else "$version ($build) · $short"
     }
 }
+
+/** Under the FAX NO. field: says before VERIFY that a text may come. */
+internal const val FAX_NUMBER_NOTE = "A CODE GOES TO IT BY TEXT MESSAGE OR EMAIL."
 
 /**
  * The FAX NO. field's keyboard: no capitals, no corrections. Its ?123 page
