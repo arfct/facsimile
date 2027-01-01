@@ -43,6 +43,7 @@ class ClaimTest {
         assertSame(ClaimFailure.CodeRejected, ClaimFailure.from(ApiError(400, "bad-code")))
         assertSame(ClaimFailure.BadNumber, ClaimFailure.from(ApiError(400, "bad-number")))
         assertSame(ClaimFailure.PhoneDisabled, ClaimFailure.from(ApiError(403, "phone-disabled")))
+        assertSame(ClaimFailure.UnsupportedDestination, ClaimFailure.from(ApiError(400, "unsupported-destination")))
         assertSame(ClaimFailure.TooManyTries, ClaimFailure.from(ApiError(429, "too-many-requests")))
         assertSame(ClaimFailure.Unavailable, ClaimFailure.from(ApiError(503, "verification-unavailable")))
         assertSame(ClaimFailure.Offline, ClaimFailure.from(UnknownHostException("x")))
@@ -54,6 +55,7 @@ class ClaimTest {
         assertEquals("WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.", ClaimFailure.CodeRejected.message)
         assertEquals("TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.", ClaimFailure.TooManyTries.message)
         assertEquals("CODES CANNOT BE SENT NOW. TRY AGAIN LATER.", ClaimFailure.Unavailable.message)
+        assertEquals("CODES CANNOT BE TEXTED TO THAT FAX NO. WRITE AN EMAIL ADDRESS.", ClaimFailure.UnsupportedDestination.message)
         assertEquals("NO CONNECTION. TRY AGAIN WHEN THERE IS ONE.", ClaimFailure.Offline.message)
         assertEquals("NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142.", ClaimFailure.BadNumber.message)
     }

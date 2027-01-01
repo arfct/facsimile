@@ -26,47 +26,207 @@ Part of the renderer's check draws sheets in a headless Chrome
 
 ## Secrets
 
-Claiming a number is proven by a code the Worker makes and texts to it
-through Twilio Messaging. In production these are Workers secrets:
+Claiming a number is proven by a code the Worker makes, texts to it and checks
+itself. In production these are Workers secrets, set with
+`npx wrangler secret put <name>`:
 
-| Secret               | What                                                  |
-| -------------------- | ----------------------------------------------------- |
-| `TWILIO_ACCOUNT_SID` | The Twilio account                                    |
-| `TWILIO_AUTH_TOKEN`  | Its auth token (HTTP Basic auth with the SID)         |
-| `TWILIO_FROM`        | The verified toll-free number the codes are sent from |
+| Secret                      | What                                                          | Needed for                        |
+| --------------------------- | ------------------------------------------------------------- | --------------------------------- |
+| `CODE_KEY`                  | What codes and numbers are hashed with: 32 characters or more | Every way of texting              |
+| `TWILIO_ACCOUNT_SID`        | The Twilio account                                            | Both `twilio-` ways               |
+| `TWILIO_AUTH_TOKEN`         | Its auth token (HTTP Basic auth with the SID)                 | Both `twilio-` ways               |
+| `TWILIO_VERIFY_SERVICE_SID` | The Verify service (`VA...`), with custom codes on            | `SMS_DELIVERY` `twilio-verify`    |
+| `TWILIO_FROM`               | The toll-free number, approved for codes                      | `SMS_DELIVERY` `twilio-messaging` |
+| `TELNYX_API_KEY`            | A Telnyx API v2 key                                           | `SMS_DELIVERY` `telnyx-verify`    |
+| `TELNYX_VERIFY_PROFILE_ID`  | The Verify profile (a UUID)                                   | `SMS_DELIVERY` `telnyx-verify`    |
 
-The number must pass Twilio's toll-free verification before texts to US and
-Canadian numbers are delivered; until then Twilio accepts each send and the
-carrier blocks it (error 30032), so the app waits for a code that never comes.
-So `ENABLE_PHONE`, a var in `wrangler.jsonc`, is `"false"` until the number is
-approved: then no number can be claimed, by code or by token, and only email
-addresses can. Asking for a code for a number, or claiming one, answers
-`403 { "error": "phone-disabled" }`, and nothing is sent. Anything but `"true"`
-is off.
+And these are vars in `wrangler.jsonc`:
 
-Without all three, `POST /api/v1/verifications` and a claim by code answer
-`503 { "error": "verification-unavailable" }`, and nobody can claim a number.
+| Var             | What                                                                               |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `ENABLE_PHONE`  | `"true"` lets numbers be claimed. Anything else answers `403 phone-disabled`       |
+| `SMS_DELIVERY`  | `"twilio-verify"`, `"twilio-messaging"` or `"telnyx-verify"`                       |
+| `TEXTS_PER_DAY` | The most texts in 24 hours, over everyone. `"0"` stops them. 200 when not a number |
+
+With a setting missing, `POST /api/v1/verifications` and a claim by code answer
+`503 { "error": "verification-unavailable" }` for a number, and the log line
+`verifier-unset` names the missing settings. See [Texting codes](#texting-codes).
 
 **Local development and tests** use `VERIFY_DEV_CODE` instead. Put it in
 `.dev.vars` (not committed; `.dev.vars.example` has the names): with it set and
-the Twilio secrets blank, no text is sent and that code is accepted. When all
-three Twilio secrets are set it is ignored. It is never set in production.
-`vitest.config.ts` sets `VERIFY_DEV_CODE=000000` and blanks the Twilio
-secrets, so tests never reach Twilio; the Twilio client is tested against a
-stubbed `fetch` (`test/twilio.test.ts`).
+the Twilio and Telnyx secrets blank, no text is sent and that code is accepted.
+When all of the provider secrets for any one value of `SMS_DELIVERY` are set, it
+is ignored, even if `CODE_KEY` is missing. It is never set in production.
+`vitest.config.ts` sets `VERIFY_DEV_CODE=000000` and blanks the Twilio and
+Telnyx secrets, so tests never reach either; the adapters are tested against a
+stubbed `fetch` (`test/twilio.test.ts`, `test/telnyx.test.ts`).
 
 **The review account** is the Workers secret `REVIEW_ADDRESS`
 (`wrangler secret put REVIEW_ADDRESS`), for Apple's and Google's app review.
 The address is in App Store Connect's and Play's sign-in fields; the repo
-does not hold it. It signs in with no code and needs neither Twilio nor
-`EMAIL`; see [The review account](#the-review-account). Delete the secret to
+does not hold it. It signs in with no code and needs neither a text
+provider nor `EMAIL`; see [The review account](#the-review-account). Delete the secret to
 turn it off. Tests set it to `review@example.com` in `vitest.config.ts`.
 
 Email codes (below) need no secret: they go out through the `EMAIL`
 binding (Cloudflare Email Sending, `send_email` in `wrangler.jsonc`) from the
 var `SEND_FROM_EMAIL` (`hello@facsimile.fyi`), which needs facsimile.fyi
 onboarded in Email Sending. `VERIFY_DEV_CODE` covers them too: with it set
-(and no Twilio secrets) no mail is sent and the dev code is accepted.
+(and no Twilio or Telnyx secrets) no mail is sent and the dev code is accepted.
+
+## Texting codes
+
+The Worker owns the code; Twilio or Telnyx only carries it. `src/phone-codes.ts`
+makes, stores and checks codes, and each value of `SMS_DELIVERY` has one adapter
+(`src/delivery.ts` for Twilio, `src/telnyx.ts` for Telnyx). A code does not
+record which adapter sent it, so a code sent before `SMS_DELIVERY` changes is
+still good after.
+
+- **`twilio-verify`** posts the code to Twilio Verify as `CustomCode`. Verify's own
+  check is never called. Its template gives the words of the text. Verify keeps
+  its own 10-minute verification for the number, and a different code needs
+  that one
+  [canceled first](https://www.twilio.com/docs/verify/api/verification#update-a-verification-status),
+  so the Worker cancels it before it sends again. After a good check it reports
+  `approved`, which Twilio
+  [recommends](https://www.twilio.com/docs/verify/api/customization-options)
+  for custom codes. A failed report does not fail the claim.
+- **`twilio-messaging`** texts the code from `TWILIO_FROM`, in the words of
+  `codeText`. Verify's Fraud Guard does not cover it: the Worker's limits and
+  the account's SMS geo permissions do.
+- **`telnyx-verify`** posts the code to
+  [Telnyx Verify](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification)
+  as `custom_code`, with `timeout_secs` at the code's own 10 minutes. Telnyx's
+  check is never called, so its verifications expire unanswered. The docs show
+  no way to cancel one, and do not say what a second code does while the first
+  is pending.
+
+There is no falling back from one to another, because that could text twice.
+Verify is for codes only. Any other text, such as a notice, goes another way.
+
+**Errors.** The pages read for this (Twilio Verify's Verification and
+customization pages and Telnyx's SMS verification reference, 2027-01-01)
+document no idempotency key, so the Worker never sends again
+by itself:
+
+| What happened                                   | The code       | Answer                                              |
+| ----------------------------------------------- | -------------- | --------------------------------------------------- |
+| The provider took it                            | good           | `202`                                               |
+| No answer in 10 seconds, or a 5xx               | good           | `202`, logged `code-uncertain`: it may have gone    |
+| Asked again within 30 seconds                   | good, the same | `202`, nothing sent, logged `code-repeat`           |
+| The provider refused the number                 | none           | `400 bad-number`                                    |
+| The provider refused the country                | none           | `400 unsupported-destination`                       |
+| The provider's own limit                        | none           | `429 too-many-requests`                             |
+| The provider refused us, or its fraud guard did | none           | `503`, logged `verifier-failed` with its error code |
+| Twilio Verify's cancel before a resend failed   | the old one    | `503`, nothing sent                                 |
+
+Telnyx documents a 400 for this endpoint and not which codes come with it. The
+adapter reads them from its
+[general list](https://developers.telnyx.com/docs/development/api-fundamentals/api-errors),
+and one it does not know answers `503`.
+
+**Where.** Set by `SMS_DELIVERY` in `src/destinations.ts`. Any other number
+answers `400 unsupported-destination`, counts against no limit and is not sent
+to the provider, whose own list of countries applies as well.
+
+| `SMS_DELIVERY`                      | Numbers texted                                                     |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `twilio-verify`, `twilio-messaging` | The US, its territories and Canada                                 |
+| `telnyx-verify`                     | The US without its territories, and mobiles in Australia and Japan |
+
+The territories are left out for Telnyx because its profile lists countries by
+ISO code and they have their own (`PR`, `GU`). Canadian and US numbers are told
+apart by area code, from NANPA's report of 2027-01-01. A new Canadian area code
+passes as US until it is added.
+
+### Turning texts on
+
+`ENABLE_PHONE` is `"false"`. Nothing here has sent a real text: the tests stub
+both providers. These steps are for Twilio Verify; for Telnyx, see
+[Using Telnyx](#using-telnyx).
+
+1. Set `CODE_KEY` and the Twilio secrets for `twilio-verify`. Make the key in the
+   password manager and paste it at the prompt. Changing it later kills the
+   codes of the last 10 minutes and starts the limits again.
+2. In Twilio, check that the service has Enable Custom Verification Code on
+   (error 60204 otherwise), that Fraud Guard is at Standard or Max, which are
+   [the levels that cover custom codes](https://www.twilio.com/docs/verify/preventing-toll-fraud/sms-fraud-guard),
+   and that geo permissions allow only the US and Canada. Set a usage trigger
+   on spend: `TEXTS_PER_DAY` counts requests, not cost.
+3. Upgrade the account. A trial account texts only recipients verified in it
+   (error 21608).
+4. Try it with `npm run dev`, the secrets in `.dev.vars`, and one phone of our
+   own, on iPhone and Android: a first code, a resend after 30 seconds, a claim,
+   and a second phone on the same number. Check in Verify's logs that the first
+   verification is `canceled` and the last `approved`. With RCS on for the
+   service, try a phone that has it: the docs do not say how custom codes behave
+   there.
+5. Take the note "EMAIL FOR NOW. PHONE SUPPORT COMING SOON" out of both apps
+   (`FaxNumberField.note` in `ios/Facsimile/NumbersViews.swift`; `SetupSheet.kt`
+   and `NumberSheets.kt` on Android). The fields take a number already.
+6. Set `ENABLE_PHONE` to `"true"` and merge it. CI deploys every green push to
+   `main`, and applies migration `0015` first.
+7. Watch the logs for `verifier-failed`, `code-uncertain` and `code-limited`.
+   To stop, set `ENABLE_PHONE` to `"false"`, or `TEXTS_PER_DAY` to `"0"` to stop
+   texts and leave codes already sent good. Both take a deploy.
+
+### Changing to Programmable Messaging
+
+Only once Twilio has approved the toll-free number for sending codes. Before
+that Twilio accepts each message and the carrier blocks it (error 30032), so
+the app waits for a code that never comes and the Worker sees no error.
+
+1. In Twilio, check that the number's toll-free verification is approved and
+   that its use case is verification codes.
+2. Set the secret `TWILIO_FROM`, in E.164. Keep the Verify secret, to go back.
+3. Try it with `SMS_DELIVERY=twilio-messaging` in `.dev.vars` and a phone of our
+   own, and see `delivered` in the message's log in Twilio.
+4. Set `SMS_DELIVERY` to `"twilio-messaging"` in `wrangler.jsonc` and deploy. Codes
+   already sent stay good. Verify is not told how they ended, and its open
+   verifications expire.
+5. To go back, set it to `"twilio-verify"` and deploy.
+
+### Using Telnyx
+
+Live delivery is untested. As of 2027-01-01 the Facsimile Verify profile sends
+SMS to the US, Australia and Japan only, and **its daily spend limit is not
+enabled**: what Telnyx can charge in a day is held only by the limits
+[below](#accounts) and `TEXTS_PER_DAY`, which counts requests and not cost.
+
+1. Set the secrets. Each command asks for the value, so neither goes in the
+   shell history. The profile ID is not a credential; it is kept out of this
+   public repository and is in the Telnyx portal, on the Verify profile.
+
+   ```sh
+   npx wrangler secret put TELNYX_API_KEY
+   npx wrangler secret put TELNYX_VERIFY_PROFILE_ID
+   ```
+
+   `CODE_KEY` is needed too. Keep the one that is set, if there is one: a new
+   one kills the codes already sent. The Twilio secrets can stay.
+2. In Telnyx, turn on the profile's daily spend limit
+   (`daily_spend_limit_enabled`, `daily_spend_limit` in USD). Check that its
+   allowed destinations are still the US, Australia and Japan. A country added
+   there also needs adding in `src/destinations.ts`.
+3. Check the profile's message template. Telnyx's
+   [default](https://developers.telnyx.com/docs/identity/verify/quickstart) is
+   "Your verification code is" and the code, without the name Facsimile.
+4. Name Telnyx as a processor of phone numbers, next to or in place of Twilio,
+   in `site/privacy.html`, `site/support.html`, and the privacy answers in
+   `.artifact/app-store/listing.md` and `.artifact/play/listing.md`. They name
+   only Twilio now.
+5. Try it with `npm run dev`, `SMS_DELIVERY=telnyx-verify` and the secrets in
+   `.dev.vars`, and a phone of our own in each country: a first code, a second
+   one after 30 seconds while the first is pending, and a claim. Check in
+   Telnyx that each send is one text. What Telnyx asks of senders in Australia
+   and Japan was not checked.
+6. Set `SMS_DELIVERY` to `"telnyx-verify"` in `wrangler.jsonc`, and
+   `ENABLE_PHONE` to `"true"` if it is off, and deploy. Codes already sent stay
+   good. Numbers in Canada and the US territories stop getting codes.
+7. Watch the logs for `verifier-failed`, `code-uncertain`, `code-refused` and
+   `code-limited`. `verifier-failed` with error `40020` means Telnyx took the
+   traffic for fraud and has blocked codes for 24 hours; `10009` is a bad key.
+8. To go back, set `SMS_DELIVERY` to `"twilio-verify"` and deploy.
 
 ## Push secrets
 
@@ -94,8 +254,13 @@ and posts to FCM HTTP v1. Tests generate throwaway keys; no key is committed.
 | Path                        | What                                                                                                    |
 | --------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`              | Routes, accounts, sending, receiving                                                                    |
-| `src/verify.ts`             | Codes for numbers: texted by Twilio Messaging over `fetch`, or the dev code                             |
-| `src/codes.ts`              | Codes the Worker makes: six digits, hashed in D1, checked once                                          |
+| `src/verify.ts`             | Codes for numbers: made, sent and checked, or the dev code                                              |
+| `src/phone-codes.ts`        | Codes for numbers in D1: keyed hashes, used once, guesses counted                                       |
+| `src/delivery.ts`           | How a code is texted: Twilio Verify or Programmable Messaging                                           |
+| `src/telnyx.ts`             | How a code is texted: Telnyx Verify                                                                     |
+| `src/limits.ts`             | Limits on asking for codes, counted in D1                                                               |
+| `src/destinations.ts`       | The numbers a code may be texted to, by `SMS_DELIVERY`                                                  |
+| `src/codes.ts`              | Making codes, and the codes for email addresses in D1                                                   |
 | `src/email.ts`              | Email-address machines (hidden): codes made, hashed, mailed and checked                                 |
 | `src/review.ts`             | The review account: no-code sign-in, sample faxes, fax only itself                                      |
 | `src/sample-fax.ts`         | The review account's sample faxes, text and picture                                                     |
@@ -176,25 +341,40 @@ call except asking for a code and claiming by code needs
 
 ### Accounts
 
-**Ask for a code:** `POST /api/v1/verifications` with `{ number }`.
+**Ask for a code:** `POST /api/v1/verifications` with `{ number, session }`.
+`session` is optional: a UUID the app makes at each launch and does not store.
 
-- `202`, no body. The Worker texts a six-digit code to the number through
-  Twilio Messaging: `FACSIMILE CODE 123456. IT WORKS ONCE, FOR 10 MINUTES.`
-  and a last line `@facsimile.fyi #123456`, for iOS and the browser to offer it.
+- `202`, no body. The Worker texts a six-digit code to the number (see
+  [Texting codes](#texting-codes)). Asked again within 30 seconds for a number
+  whose code is still good, it answers `202` and sends nothing.
 - `403` `phone-disabled` for a number while `ENABLE_PHONE` is off.
-- `400` `bad-number` if `number` is not E.164, or Twilio will not text it
-  (not a mobile, a country not allowed, or the number texted STOP).
-- `429` `too-many-requests` beyond 3 requests an hour for one number or 10 an
-  hour from one client address (`CF-Connecting-IP`), or when Twilio's own
-  request limit is reached.
-- `503` `verification-unavailable` without the Twilio secrets (and no dev
-  code), or when Twilio fails or refuses our credentials or our number.
+- `400` `bad-number` if `number` is not E.164, or the provider will not text it
+  (a landline, or the number texted STOP). `400` `unsupported-destination` if
+  codes are not texted [there](#texting-codes). `400` `bad-session` if `session` is not a lower-case UUID.
+- `429` `too-many-requests` beyond a limit below, or at the provider's own.
+- `503` `verification-unavailable` without the settings (and no dev code), when
+  the provider fails or refuses us, or beyond `TEXTS_PER_DAY`.
 
-The hourly limits are counted in D1 (`verification_requests`), one row per
-request under `number:` or `address:` and a SHA-256 hex digest, never the
-number or the address itself. Rows older than an hour are deleted on each
-request. A request counts before the text is sent. Not the Workers rate
-limiting binding: its period is 10 or 60 seconds, which cannot say "an hour".
+| Limit                                                  | Codes           | For     |
+| ------------------------------------------------------ | --------------- | ------- |
+| One number or email address                            | 3 an hour       | both    |
+| One client address (`CF-Connecting-IP`; an IPv6 `/64`) | 10 an hour      | both    |
+| One `session`                                          | 5 an hour       | both    |
+| One number                                             | 6 in 24 hours   | numbers |
+| Numbers that differ only in the last four digits       | 10 an hour      | numbers |
+| Everyone                                               | `TEXTS_PER_DAY` | numbers |
+
+The session limit holds an honest app only: a script can leave `session` out or
+change it. Nobody is signed in yet at this step, so the server has no session
+of its own to count.
+
+The limits are counted in D1 (`verification_requests`), one row per request
+and limit under a hash, never the number or the address itself: HMAC-SHA-256
+with `CODE_KEY`, or plain SHA-256 without it. Rows are deleted after an hour,
+or a day for the two daily limits. A request counts against every limit or, when
+one is full, against none. It counts before the text is sent. Not the Workers
+rate limiting binding: its period is 10 or 60 seconds, which cannot say "an
+hour".
 
 **Claim:** `POST /api/v1/machines` with `{ name, number, kind, width, code }`.
 
@@ -242,12 +422,13 @@ before verification existed are not. Only a machine on a verified number can
 send: `POST /api/v1/faxes` and `PUT /api/v1/photos/{id}` answer
 `403 { "error": "unverified" }` otherwise. Receiving is not restricted.
 
-The server stores no code and no number for it: `email_codes` (migration
-`0003`, named before numbers used it) keys a number's row by SHA-256 of
-`number:` and the number, and keeps SHA-256 of the key and the code. A code
-lives 10 minutes, works once, dies at the fifth wrong guess, and is replaced
-by the next one asked for. A failed send removes it. Checking a code does not
-call Twilio, which bills the text only.
+The server stores no code and no number for it: `phone_codes` (migration
+`0015`) keys a number's row by HMAC-SHA-256 of the number with `CODE_KEY`, and
+keeps the same of the key and the code. A copy of the database without the
+secret cannot be searched for either. A code lives 10 minutes, works once, dies
+at the fifth wrong guess, and is replaced by the next one sent. Two claims at
+once cannot both use a code, and guesses at once are each counted. Checking a
+code does not ask Twilio.
 
 #### Handles
 
@@ -279,13 +460,12 @@ renderer where the number would be (cut to 24 characters around `...` when
 longer, to fit the strip), and never logged.
 
 - The Worker makes the code itself: six digits from `crypto.getRandomValues`,
-  mailed as plain text by `env.EMAIL.send(...)`, as a number's code is texted
-  (`src/codes.ts`). No Twilio; claiming by email works with no Twilio secrets.
+  mailed as plain text by `env.EMAIL.send(...)` (`src/codes.ts`). No Twilio; claiming by email works with no Twilio secrets.
 - D1 keeps only hashes (`email_codes`, migration `0003`): the key is SHA-256 of
   the address, the code is SHA-256 of the key and the code. A code lives 10
   minutes, works once, dies at the fifth wrong guess, and is replaced by the
   next one asked for. Expired rows are deleted whenever a code is asked for.
-- The same hourly limits apply (3 per address, 10 per client).
+- The hourly limits above marked "both" apply.
 - `503` `verification-unavailable` without the `EMAIL` binding (and no dev
   code), or when the send fails.
 

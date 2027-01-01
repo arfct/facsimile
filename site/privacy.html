@@ -42,7 +42,7 @@
 <main class="doc">
 <span class="stamp small" aria-hidden="true">Copy</span>
 <h1>Privacy</h1>
-<p class="updated">Last updated December 29, 2026</p>
+<p class="updated">Last updated January 1, 2027</p>
 
 <p>Facsimile is published by Artifact Creative Foundation. This page covers the Facsimile apps for iPhone and Android, the server they talk to at facsimile.fyi, and this website. Facsimile is in testing, and this page describes it as it works today.</p>
 
@@ -64,7 +64,7 @@
   <li><strong>The record of each fax</strong> says which phone sent it and from which number, the number it was sent to, how many photos it had, when it was sent, how many times it was tried, when it printed or failed, and why it failed if it did. This is how a fax is delivered. It is kept only while the fax is held.</li>
   <li><strong>Receipts.</strong> When a fax is delivered, the server keeps a receipt for the sender: the fax's ID, the sending account, the number or handle it was sent to, the machine that received it, and when it was delivered, viewed and printed. It holds no text, photos or names. A fax counts as viewed when its sheet has been on screen in the app for a second, and as printed when a receipt printer has printed it. The sender's phone reads the receipt to show DELIVERED, VIEWED or PRINTED under the fax it sent. Turn RECEIPTS off in the settings sheet and your phone reports neither viewed nor printed; the sender still learns the fax was delivered. A Raspberry Pi or Epson printer set up as a machine has no such setting: the fax printing is its delivery, so it is reported as printed.</li>
   <li><strong>The ID the server gives your phone</strong>, the width of its paper in dots, and a hash of the token that signs your phone in. The token itself is kept only on your phone.</li>
-  <li><strong>Requests for a code.</strong> To limit how many codes can be asked for, the server keeps a hash of the phone number and a hash of the network address each request came from, for about an hour.</li>
+  <li><strong>Requests for a code.</strong> To limit how many codes can be asked for, the server keeps a hash of the phone number, for about a day, and hashes of the network address each request came from and of a random ID the app makes each time it starts, for about an hour.</li>
 </ul>
 <p>The address a phone is set up on can be an email address instead of a phone number. If you use one, it is kept and handled as a phone number is, and its code is kept only as a hash, for ten minutes.</p>
 
@@ -94,7 +94,7 @@
   <li><strong>The record of each fax</strong> is deleted with its text and photos. What is kept for 99 hours after the fax was sent is its ID and reference number, which name no one, so that a send the app retries is not delivered twice.</li>
   <li><strong>Your phone number, the name you gave, your phone's ID and token hash</strong> are kept until your phone is removed from the number.</li>
   <li><strong>Receipts</strong> are deleted 99 hours after the fax was sent, even when the fax itself was deleted sooner.</li>
-  <li><strong>Hashes kept to limit code requests</strong> are deleted after about an hour.</li>
+  <li><strong>Hashes kept to limit code requests</strong> are deleted after about an hour, or about a day for the hash of a phone number.</li>
 </ul>
 
 <h2>Security</h2>

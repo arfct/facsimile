@@ -1,6 +1,9 @@
 // The Facsimile Worker. `/api/v1` is for sending and accounts, `/v1` for
 // receiving machines. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
+import { waitUntil } from "cloudflare:workers";
+import { VerifierBadDestination, VerifierBadNumber, VerifierLimited, VerifierUnavailable } from "./delivery";
+import { canText } from "./destinations";
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import {
   base64,
@@ -18,6 +21,7 @@ import {
 } from "./epson";
 import { epsonRenderer } from "./epson-render";
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
+import { clientNetwork, DAY_MS, HOUR_MS, type Limit, reserve } from "./limits";
 import {
   APPLE_APP_SITE_ASSOCIATION,
   ASSET_LINKS,
@@ -28,6 +32,7 @@ import {
   wellKnown,
 } from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
+import { hmac } from "./phone-codes";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
 import { articleBytes, MAX_BYTES, sanitize } from "./sanitize";
@@ -45,11 +50,15 @@ import {
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
+  CODES_PER_NUMBER_DAY,
+  CODES_PER_RANGE,
+  CODES_PER_SESSION,
   devCode,
+  missingSettings,
   phoneEnabled,
-  VerifierBadNumber,
-  VerifierLimited,
-  VerifierUnavailable,
+  smsDelivery,
+  textsPerDay,
+  type Verifier,
   verifierFor,
 } from "./verify";
 
@@ -66,7 +75,6 @@ const MAX_BODY_BYTES = 64 * 1024;
 // and whatever the filter removes.
 const MAX_FAX_BODY_BYTES = 256 * 1024;
 const CODE = /^[0-9]{4,10}$/;
-const HOUR_MS = 60 * 60 * 1000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
 
 interface MachineRow {
@@ -183,12 +191,44 @@ function cleanNumber(v: unknown): string {
   return a;
 }
 
-// POST /api/v1/verifications {number}: text a code to the number. Limited to
-// CODES_PER_NUMBER an hour for a number and CODES_PER_ADDRESS an hour for a
-// client address, counted in D1 under hashes of each.
+// The limits one request for a code counts against. Keys are hashes, made with
+// CODE_KEY when there is one: a number could be guessed from a plain hash.
+async function codeLimits(req: Request, env: Env, number: string, session: string | null): Promise<Limit[]> {
+  const hash = (v: string) => (env.CODE_KEY ? hmac(env.CODE_KEY, `limit:${v}`) : sha256(v));
+  const numberHash = await hash(number);
+  const client = clientNetwork(req.headers.get("cf-connecting-ip") ?? "unknown");
+  const limits: Limit[] = [
+    { by: "number", key: `number:${numberHash}`, max: CODES_PER_NUMBER, windowMs: HOUR_MS },
+    { by: "address", key: `address:${await hash(client)}`, max: CODES_PER_ADDRESS, windowMs: HOUR_MS },
+  ];
+  if (session) {
+    limits.push({ by: "session", key: `session:${await hash(session)}`, max: CODES_PER_SESSION, windowMs: HOUR_MS });
+  }
+  if (!isEmail(number)) {
+    limits.push(
+      { by: "number-day", key: `day:${numberHash}`, max: CODES_PER_NUMBER_DAY, windowMs: DAY_MS },
+      { by: "range", key: `range:${await hash(number.slice(0, -4))}`, max: CODES_PER_RANGE, windowMs: HOUR_MS },
+      { by: "total", key: "day:total", max: textsPerDay(env), windowMs: DAY_MS },
+    );
+  }
+  return limits;
+}
+
+function phoneVerifier(env: Env): Verifier {
+  const verifier = verifierFor(env);
+  if (verifier) return verifier;
+  log("verifier-unset", { missing: missingSettings(env).join(",") });
+  throw new HttpError(503, "verification-unavailable");
+}
+
+// POST /api/v1/verifications {number, session?}: text a code to the number.
 async function requestCode(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const number = cleanNumber(b.number);
+  const session = b.session ?? null;
+  if (session !== null && (typeof session !== "string" || !UUID.test(session))) {
+    throw new HttpError(400, "bad-session");
+  }
   // The review account signs in without a code: nothing is sent or counted.
   if (isReview(env, number)) {
     log("code-skipped", { by: "review" });
@@ -197,32 +237,32 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
   const email = isEmail(number);
   if (!email && !phoneEnabled(env)) throw new HttpError(403, "phone-disabled");
   const dev = devCode(env);
-  // A number needs Twilio (or the dev code); an address needs the EMAIL binding.
-  const verifier = email ? null : verifierFor(env);
-  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
+  // A number needs a provider (or the dev code); an address needs the EMAIL binding.
+  const verifier = email ? null : phoneVerifier(env);
+  if (email && !dev && !env.EMAIL) throw new HttpError(503, "verification-unavailable");
+  const delivery = dev || email ? null : smsDelivery(env);
+  if (delivery && !canText(number, delivery)) {
+    log("code-refused", { by: "destination", delivery });
+    throw new HttpError(400, "unsupported-destination");
+  }
+  // A repeat, such as a retry after a lost answer: the code is on its way.
+  if (await verifier?.isRecent(number)) {
+    log("code-repeat", {});
+    return empty(202);
+  }
 
-  const now = Date.now();
-  const since = now - HOUR_MS;
-  const numberKey = `number:${await sha256(number)}`;
-  const addressKey = `address:${await sha256(req.headers.get("cf-connecting-ip") ?? "unknown")}`;
-  const count = "SELECT COUNT(*) AS n FROM verification_requests WHERE key = ? AND created > ?";
-  const [, byNumber, byAddress] = await env.DB.batch<{ n: number }>([
-    env.DB.prepare("DELETE FROM verification_requests WHERE created <= ?").bind(since),
-    env.DB.prepare(count).bind(numberKey, since),
-    env.DB.prepare(count).bind(addressKey, since),
-  ]);
-  const limited = (byNumber?.results[0]?.n ?? 0) >= CODES_PER_NUMBER ? "number" : null;
-  const limitedAddress = (byAddress?.results[0]?.n ?? 0) >= CODES_PER_ADDRESS ? "address" : null;
-  if (limited || limitedAddress) {
-    log("code-limited", { by: limited ?? limitedAddress });
+  // Counted before the text is sent: a text costs money even if it fails.
+  const limited = await reserve(env.DB, await codeLimits(req, env, number, session));
+  if (limited) {
+    log("code-limited", { by: limited });
+    // The day's total is not this person's doing.
+    if (limited === "total") throw new HttpError(503, "verification-unavailable");
     throw new HttpError(429, "too-many-requests");
   }
-  // Counted before the text is sent: a text costs money even if it fails.
-  const insert = "INSERT INTO verification_requests (key, created) VALUES (?, ?)";
-  await env.DB.batch([env.DB.prepare(insert).bind(numberKey, now), env.DB.prepare(insert).bind(addressKey, now)]);
 
+  let result = "sent";
   try {
-    if (!email) await (verifier as NonNullable<typeof verifier>).start(number);
+    if (verifier) result = await verifier.start(number);
     else if (!dev) await startEmail(env.DB, env.EMAIL, env.SEND_FROM_EMAIL, number);
   } catch (e) {
     if (e instanceof MailUnavailable) {
@@ -230,14 +270,23 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
       throw new HttpError(503, "verification-unavailable");
     }
     if (e instanceof VerifierBadNumber) throw new HttpError(400, "bad-number");
-    if (e instanceof VerifierLimited) throw new HttpError(429, "too-many-requests");
+    if (e instanceof VerifierBadDestination) {
+      log("code-refused", { by: "provider", delivery });
+      throw new HttpError(400, "unsupported-destination");
+    }
+    if (e instanceof VerifierLimited) {
+      log("code-limited", { by: "provider", delivery });
+      throw new HttpError(429, "too-many-requests");
+    }
     if (e instanceof VerifierUnavailable) {
-      log("verifier-failed", { step: "start", status: e.status });
+      log("verifier-failed", { delivery, status: e.status, error: e.providerCode });
       throw new HttpError(503, "verification-unavailable");
     }
     throw e;
   }
-  log("code-sent", { by: email ? "mail" : "text", dev: dev ? 1 : 0 });
+  // "uncertain" answers 202 too: the text may have gone, and an error would
+  // make the person ask for a second one.
+  log(`code-${result}`, { by: email ? "mail" : "text", dev: dev ? 1 : 0, ...(delivery && { delivery }) });
   return empty(202);
 }
 
@@ -335,28 +384,23 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   );
 }
 
-// Checks a code sent to the address by POST /api/v1/verifications: by Twilio
-// for a number, against email_codes for an address, or the dev code. Throws
+// Checks a code sent to the address by POST /api/v1/verifications: against
+// phone_codes for a number, email_codes for an address, or the dev code. Throws
 // the HttpError a claim or a link answers when it is not the code.
 async function checkCode(env: Env, number: string, code: unknown): Promise<void> {
   if (typeof code !== "string" || !CODE.test(code)) throw new HttpError(400, "bad-code");
   const email = isEmail(number);
   const dev = devCode(env);
-  const verifier = email ? null : verifierFor(env);
-  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
+  const verifier = email ? null : phoneVerifier(env);
+  if (email && !dev && !env.EMAIL) throw new HttpError(503, "verification-unavailable");
   let ok: boolean;
-  try {
-    if (!email) ok = await (verifier as NonNullable<typeof verifier>).check(number, code);
-    else ok = dev ? code === dev : await checkEmail(env.DB, number, code);
-  } catch (e) {
-    if (!(e instanceof VerifierUnavailable)) throw e;
-    log("verifier-failed", { step: "check", status: e.status });
-    throw new HttpError(503, "verification-unavailable");
-  }
+  if (verifier) ok = await verifier.check(number, code);
+  else ok = dev ? code === dev : await checkEmail(env.DB, number, code);
   if (!ok) {
     log("code-rejected", {});
     throw new HttpError(403, "code-rejected");
   }
+  if (verifier) waitUntil(verifier.settle(number));
 }
 
 // The account an address is in, or null for an address nobody has claimed.

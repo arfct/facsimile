@@ -2,7 +2,8 @@
 // binding that keeps what it was asked to send; no mail leaves the test.
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CODE_TTL_MS, cleanEmail, codeMail, MAX_WRONG, maskEmail, newCode } from "../src/email";
+import { putCode, takeCode } from "../src/codes";
+import { addressKey, CODE_TTL_MS, cleanEmail, codeMail, MAX_WRONG, maskEmail, newCode } from "../src/email";
 import worker, { mask } from "../src/index";
 import { CODES_PER_NUMBER } from "../src/verify";
 import { address, call, claim, DEV_CODE, number, poll, requestCode, send } from "./helpers";
@@ -178,6 +179,18 @@ describe("email addresses", () => {
     };
     expect(await tryWith(MAX_WRONG - 1)).toBe(201);
     expect(await tryWith(MAX_WRONG)).toBe(403);
+  });
+
+  it("counts guesses made at once, and takes the right code once", async () => {
+    const key = await addressKey(email());
+    const code = await putCode(env.DB, key);
+    const wrong = code === "999999" ? "999998" : "999999";
+    const guesses = [...Array<string>(20).fill(wrong), code];
+    expect(await Promise.all(guesses.map((g) => takeCode(env.DB, key, g)))).not.toContain(true);
+
+    const fresh = await putCode(env.DB, key);
+    const claims = await Promise.all(Array.from({ length: 5 }, () => takeCode(env.DB, key, fresh)));
+    expect(claims.filter(Boolean)).toHaveLength(1);
   });
 
   it("replaces the code when another is asked for", async () => {

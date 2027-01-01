@@ -1,16 +1,11 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { address, claim, DEV_CODE, number } from "./helpers";
+import { address, claim, DEV_CODE, number, TWILIO } from "./helpers";
 
-// The Worker as deployed until the toll-free number is approved: ENABLE_PHONE
-// "false", with the Twilio secrets set.
-const OFF = {
-  ENABLE_PHONE: "false",
-  TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
-  TWILIO_AUTH_TOKEN: "test-auth-token",
-  TWILIO_FROM: "+18005550100",
-};
+// The Worker as deployed until texts are switched on: ENABLE_PHONE "false",
+// with the Twilio secrets set.
+const OFF = { ENABLE_PHONE: "false", ...TWILIO };
 
 async function direct(overrides: Record<string, string>, path: string, body: unknown, token?: string) {
   const headers: Record<string, string> = { "cf-connecting-ip": address(), "content-type": "application/json" };
@@ -55,7 +50,7 @@ describe("ENABLE_PHONE off", () => {
 
   it("still claims an email address", async () => {
     const mail = `x${crypto.randomUUID().slice(0, 8)}@example.com`;
-    const dev = { ...OFF, TWILIO_ACCOUNT_SID: "", TWILIO_AUTH_TOKEN: "", TWILIO_FROM: "" };
+    const dev = { ...OFF, TWILIO_ACCOUNT_SID: "", TWILIO_AUTH_TOKEN: "" };
     expect((await direct(dev, "/api/v1/verifications", { number: mail })).status).toBe(202);
     const r = await direct(dev, "/api/v1/machines", {
       name: "M",

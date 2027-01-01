@@ -7,14 +7,25 @@ declare global {
       CONTENT: R2Bucket;
       ASSETS: Fetcher;
       MACHINE: DurableObjectNamespace<import("./machine").Machine>;
-      // Workers secrets. Without all three nobody can claim a number.
-      // TWILIO_FROM is the verified toll-free number the codes are texted from.
+      // How codes are texted, "twilio-verify", "twilio-messaging" or
+      // "telnyx-verify" (src/delivery.ts), and the most texts in a day, both
+      // vars in wrangler.jsonc.
+      SMS_DELIVERY?: string;
+      TEXTS_PER_DAY?: string;
+      // Workers secrets. Nobody can claim a number without CODE_KEY (what the
+      // codes are hashed with) and what SMS_DELIVERY needs: Twilio's account
+      // and its Verify service or approved toll-free number, or Telnyx's key
+      // and Verify profile.
+      CODE_KEY?: string;
+      TWILIO_VERIFY_SERVICE_SID?: string;
+      TELNYX_API_KEY?: string;
+      TELNYX_VERIFY_PROFILE_ID?: string;
       TWILIO_ACCOUNT_SID?: string;
       TWILIO_AUTH_TOKEN?: string;
       TWILIO_FROM?: string;
       // "true" lets numbers be claimed; anything else allows email addresses only.
       ENABLE_PHONE?: string;
-      // .dev.vars and tests only: accepted as the code when Twilio is not set.
+      // .dev.vars and tests only: accepted as the code when no provider is set.
       VERIFY_DEV_CODE?: string;
       // Cloudflare Email Sending: codes for email-address machines.
       EMAIL?: SendEmail;

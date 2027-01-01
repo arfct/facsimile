@@ -1,98 +1,101 @@
-// Proving a number: the Worker makes a six-digit code (src/codes.ts), keeps
-// only its hash, and texts it through Twilio Messaging from our verified
-// toll-free number. The claim brings the code back and the Worker checks it
-// itself. Twilio bills the text only: $0.0083 plus the carrier's fee in the
-// US. Nothing here logs a number or a code.
+// Proving a number: the Worker makes a six-digit code, keeps only a keyed hash
+// of it (src/phone-codes.ts) and texts it through the adapter SMS_DELIVERY
+// names (src/delivery.ts). The claim brings the code back and the Worker checks
+// it itself. Nothing here logs a number or a code.
 
-import { codeKey, dropCode, putCode, takeCode } from "./codes";
+import {
+  type Delivery,
+  DeliveryUncertain,
+  messagingDelivery,
+  SMS_DELIVERIES,
+  type SmsDelivery,
+  UNKNOWN_REF,
+  VerifierLimited,
+  verifyDelivery,
+} from "./delivery";
+import { PhoneCodes } from "./phone-codes";
+import { telnyxDelivery } from "./telnyx";
 
-// Requests for a code an hour, per number and per client address. They live
-// here, not in index.ts: the Worker's main module may export only handlers.
-export const CODES_PER_NUMBER = 3;
-export const CODES_PER_ADDRESS = 10;
+// Requests for a code. They live here, not in index.ts: the Worker's main
+// module may export only handlers. The first two cover email addresses too.
+export const CODES_PER_NUMBER = 3; // an hour
+export const CODES_PER_ADDRESS = 10; // an hour, per client address
+export const CODES_PER_SESSION = 5; // an hour, per run of the app
+export const CODES_PER_NUMBER_DAY = 6;
+export const CODES_PER_RANGE = 10; // an hour, per 10,000 numbers that differ in the last four digits
+export const TEXTS_PER_DAY = 200; // in all, unless the var TEXTS_PER_DAY says otherwise
+
+export const MIN_KEY_LENGTH = 32;
+
+/** `repeat`: a live code went out moments ago, so nothing was sent. */
+export type StartResult = "sent" | "uncertain" | "repeat";
 
 export interface Verifier {
+  /** True when `start` would send nothing because a code has just gone out. */
+  isRecent(number: string): Promise<boolean>;
   /** Texts a code to `number`. */
-  start(number: string): Promise<void>;
+  start(number: string): Promise<StartResult>;
   /** True, once, when `code` is the code last texted to `number` and still good. */
   check(number: string, code: string): Promise<boolean>;
+  /** After a good check: tells the provider, whose routing uses it. Never throws. */
+  settle(number: string): Promise<void>;
 }
-
-/** Twilio failed or refused us (bad credentials, our sender, an outage). */
-export class VerifierUnavailable extends Error {
-  constructor(readonly status: number) {
-    super(`verifier ${status}`);
-  }
-}
-
-/** Twilio refused to text the number (not one it can reach, or opted out). */
-export class VerifierBadNumber extends Error {}
-
-/** Twilio's own request limit was reached. */
-export class VerifierLimited extends Error {}
 
 export interface VerifyEnv {
+  SMS_DELIVERY?: string;
+  CODE_KEY?: string;
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
+  TWILIO_VERIFY_SERVICE_SID?: string;
   TWILIO_FROM?: string;
+  TELNYX_API_KEY?: string;
+  TELNYX_VERIFY_PROFILE_ID?: string;
   VERIFY_DEV_CODE?: string;
 }
 
-/** The text: one GSM-7 segment. The last line lets iOS and browsers offer the code for facsimile.fyi. */
-export function codeText(code: string): string {
-  return `FACSIMILE CODE ${code}. IT WORKS ONCE, FOR 10 MINUTES.\n\n@facsimile.fyi #${code}`;
-}
-
-// 400s that are about our account or sender, not the number: a From we do
-// not own or that cannot send SMS, and a bad Messaging service.
-// https://www.twilio.com/docs/api/errors
-const OUR_FAULT = new Set([21212, 21606, 21659, 21701, 21703]);
-
-/**
- * Codes made here and texted by Twilio Messaging over its REST API, with
- * HTTP Basic auth.
- * https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource
- */
-export function twilioVerifier(
-  db: D1Database,
-  accountSid: string,
-  authToken: string,
-  from: string,
-  fetchFn: typeof fetch = (...a) => fetch(...a),
-): Verifier {
-  const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`;
-  const auth = `Basic ${btoa(`${accountSid}:${authToken}`)}`;
+export function smsVerifier(codes: PhoneCodes, delivery: Delivery): Verifier {
+  const close = async (number: string, key: string, outcome: "approved" | "canceled") => {
+    if (!delivery.close) return;
+    const ref = await codes.openRef(key);
+    if (ref === null) return;
+    await delivery.close(number, ref, outcome);
+    await codes.clearRef(key, ref);
+  };
 
   return {
+    async isRecent(number) {
+      return codes.isRecent(await codes.keyFor(number));
+    },
+
     async start(number) {
-      const key = await codeKey("number", number);
-      const code = await putCode(db, key);
-      let r: Response;
+      const key = await codes.keyFor(number);
+      if (await codes.isRecent(key)) return "repeat";
+      // Before the old code is replaced: if this fails nothing is sent and the
+      // old code still works.
+      await close(number, key, "canceled");
+      const code = await codes.issue(key);
+      if (code === null) return "repeat";
+      let ref: string | null;
       try {
-        r = await fetchFn(url, {
-          method: "POST",
-          headers: { authorization: auth, "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ To: number, From: from, Body: codeText(code) }).toString(),
-        });
-      } catch {
-        await dropCode(db, key);
-        throw new VerifierUnavailable(0);
+        ref = await delivery.send(number, code);
+      } catch (e) {
+        // The text may be on its way, so the code stays good.
+        if (e instanceof DeliveryUncertain) return "uncertain";
+        // At its limit Verify may still hold a verification open.
+        await codes.revoke(key, code, e instanceof VerifierLimited ? UNKNOWN_REF : null);
+        throw e;
       }
-      if (r.ok) return;
-      await dropCode(db, key);
-      if (r.status === 429) throw new VerifierLimited();
-      if (r.status === 400) {
-        const b = (await r.json().catch(() => null)) as { code?: unknown } | null;
-        if (typeof b?.code === "number" && OUR_FAULT.has(b.code)) throw new VerifierUnavailable(400);
-        // 21211 not a valid number, 21614 not a mobile, 21408 a country we
-        // have not allowed, 21610 the number texted STOP, and kin.
-        throw new VerifierBadNumber();
-      }
-      throw new VerifierUnavailable(r.status);
+      await codes.setRef(key, code, ref);
+      return "sent";
     },
 
     async check(number, code) {
-      return takeCode(db, await codeKey("number", number), code);
+      return codes.take(await codes.keyFor(number), code);
+    },
+
+    async settle(number) {
+      // When this fails the ref stays, and the next start cancels it.
+      await close(number, await codes.keyFor(number), "approved").catch(() => {});
     },
   };
 }
@@ -100,46 +103,78 @@ export function twilioVerifier(
 /** Local development and tests: nothing is texted and `code` is accepted. */
 export function devVerifier(code: string): Verifier {
   return {
-    async start() {},
+    async isRecent() {
+      return false;
+    },
+    async start() {
+      return "sent";
+    },
     async check(_number, given) {
       return given === code;
     },
+    async settle() {},
   };
 }
 
-const hasTwilio = (env: VerifyEnv) => Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
+// What each way of texting needs, besides CODE_KEY.
+const SETTINGS = {
+  "twilio-verify": ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"],
+  "twilio-messaging": ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"],
+  "telnyx-verify": ["TELNYX_API_KEY", "TELNYX_VERIFY_PROFILE_ID"],
+} as const satisfies Record<SmsDelivery, readonly (keyof VerifyEnv)[]>;
+
+const hasProvider = (env: VerifyEnv) => SMS_DELIVERIES.some((d) => SETTINGS[d].every((name) => env[name]));
+
+/** SMS_DELIVERY when it is one of ours, else null. */
+export const smsDelivery = (env: VerifyEnv): SmsDelivery | null =>
+  SMS_DELIVERIES.find((d) => d === env.SMS_DELIVERY) ?? null;
 
 /**
  * Whether numbers can be claimed at all. ENABLE_PHONE is a var in
- * wrangler.jsonc, "false" until the toll-free number passes Twilio's
- * verification; anything but "true" is off. Email addresses are not affected.
+ * wrangler.jsonc; anything but "true" is off. Email addresses are not affected.
  */
 export const phoneEnabled = (env: { ENABLE_PHONE?: string }) => env.ENABLE_PHONE === "true";
 
 /**
- * The dev code when VERIFY_DEV_CODE is set and the Twilio secrets are not:
- * then no text or mail is sent, and this code proves any number or address.
- * A Worker with the Twilio secrets never takes it.
+ * The dev code when VERIFY_DEV_CODE is set and no provider's secrets are: then
+ * no text or mail is sent, and this code proves any number or address. A Worker
+ * with Twilio's or Telnyx's secrets never takes it, whatever SMS_DELIVERY says.
  */
 export function devCode(env: VerifyEnv): string | null {
-  if (hasTwilio(env)) return null;
+  if (hasProvider(env)) return null;
   return env.VERIFY_DEV_CODE || null;
 }
 
-/**
- * Twilio when its three secrets are set, whatever VERIFY_DEV_CODE says; the
- * dev code otherwise; null when there is neither, and nobody can claim.
- */
-export function verifierFor(env: VerifyEnv & { DB: D1Database }, fetchFn?: typeof fetch): Verifier | null {
-  if (hasTwilio(env)) {
-    return twilioVerifier(
-      env.DB,
-      env.TWILIO_ACCOUNT_SID as string,
-      env.TWILIO_AUTH_TOKEN as string,
-      env.TWILIO_FROM as string,
-      fetchFn,
-    );
+/** The most texts in a day, over everyone: the var TEXTS_PER_DAY, where "0" stops them. */
+export function textsPerDay(env: { TEXTS_PER_DAY?: string }): number {
+  return /^[0-9]+$/.test(env.TEXTS_PER_DAY ?? "") ? Number(env.TEXTS_PER_DAY) : TEXTS_PER_DAY;
+}
+
+/** The names of the settings that texting a code still needs: never their values. */
+export function missingSettings(env: VerifyEnv): string[] {
+  const delivery = smsDelivery(env);
+  const missing: string[] = delivery ? SETTINGS[delivery].filter((name) => !env[name]) : ["SMS_DELIVERY"];
+  if ((env.CODE_KEY ?? "").length < MIN_KEY_LENGTH) missing.unshift("CODE_KEY");
+  return missing;
+}
+
+/** The adapter for `name`. There is no falling back to another: that could text twice. */
+function deliveryFor(name: SmsDelivery, env: VerifyEnv, fetchFn?: typeof fetch): Delivery {
+  const value = (setting: keyof VerifyEnv) => env[setting] as string;
+  if (name === "telnyx-verify") {
+    return telnyxDelivery({ apiKey: value("TELNYX_API_KEY"), profileId: value("TELNYX_VERIFY_PROFILE_ID"), fetchFn });
   }
-  if (env.VERIFY_DEV_CODE) return devVerifier(env.VERIFY_DEV_CODE);
-  return null;
+  const account = { accountSid: value("TWILIO_ACCOUNT_SID"), authToken: value("TWILIO_AUTH_TOKEN"), fetchFn };
+  return name === "twilio-messaging"
+    ? messagingDelivery({ ...account, from: value("TWILIO_FROM") })
+    : verifyDelivery({ ...account, serviceSid: value("TWILIO_VERIFY_SERVICE_SID") });
+}
+
+/** The dev code's verifier, or the one SMS_DELIVERY names; null when a setting is missing, and nobody can claim. */
+export function verifierFor(env: VerifyEnv & { DB: D1Database }, fetchFn?: typeof fetch): Verifier | null {
+  const dev = devCode(env);
+  if (dev) return devVerifier(dev);
+  const delivery = smsDelivery(env);
+  if (!delivery || missingSettings(env).length) return null;
+  return smsVerifier(new PhoneCodes(env.DB, env.CODE_KEY as string), deliveryFor(delivery, env, fetchFn));
 }

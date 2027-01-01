@@ -1,13 +1,13 @@
 # Copy to .dev.vars for `npm run dev`. .dev.vars is not committed.
 #
-# With VERIFY_DEV_CODE set and the Twilio secrets blank, no text is sent and
-# this code is accepted by POST /api/v1/machines. It is ignored when all three
-# Twilio secrets are set, and it is never set in production. It covers email
+# With VERIFY_DEV_CODE set and the Twilio and Telnyx secrets blank, no text is sent and
+# this code is accepted by POST /api/v1/machines. It is ignored when
+# either's secrets are set, and it is never set in production. It covers email
 # addresses too: no mail is sent through the EMAIL binding while it is set.
 VERIFY_DEV_CODE=000000
 
-# wrangler.jsonc sets ENABLE_PHONE to "false" until the toll-free number is
-# approved: then only email addresses can be claimed. "true" here lets numbers
+# wrangler.jsonc sets ENABLE_PHONE to "false" until texts are
+# switched on: then only email addresses can be claimed. "true" here lets numbers
 # be claimed locally with the dev code.
 ENABLE_PHONE=true
 
@@ -15,7 +15,15 @@ ENABLE_PHONE=true
 # unless you mean to send real texts.
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
+# For SMS_DELIVERY "twilio-verify": the Verify service (VA...).
+TWILIO_VERIFY_SERVICE_SID=
+# For SMS_DELIVERY "twilio-messaging": the approved toll-free number, in E.164.
 TWILIO_FROM=
+# For SMS_DELIVERY "telnyx-verify": an API key and the Verify profile's ID (a UUID).
+TELNYX_API_KEY=
+TELNYX_VERIFY_PROFILE_ID=
+# What the codes are hashed with: 32 characters or more, random.
+CODE_KEY=
 
 # Push (src/push.ts). Leave blank locally: without them no push is sent.
 # APNS_KEY_P8 is the .p8 PEM; FCM_SERVICE_ACCOUNT is the service account JSON.

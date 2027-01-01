@@ -24,6 +24,10 @@ struct APIClient: Sendable {
         return URLSession(configuration: c)
     }()
 
+    /// Lets the server limit the codes one run of the app asks for. Made anew
+    /// at each launch and never stored, so it does not identify the phone.
+    static let codeSession = UUID().uuidString.lowercased()
+
     init(server: URL, token: String? = nil) {
         self.server = server
         self.token = token
@@ -70,7 +74,7 @@ struct APIClient: Sendable {
     /// Returns false when the server answers `{ "codeRequired": false }` (the
     /// review account): then the claim is made with no code.
     func requestCode(number: String) async throws -> Bool {
-        let data = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+        let data = try await send("POST", "/api/v1/verifications", json: ["number": number, "session": Self.codeSession], auth: false, expect: [200, 202])
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return (body?["codeRequired"] as? Bool) ?? true
     }

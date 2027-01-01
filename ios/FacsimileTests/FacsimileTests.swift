@@ -229,6 +229,7 @@ struct ClaimTests {
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-code")) == .codeRejected)
         #expect(ClaimFailure.from(APIError(status: 400, message: "bad-number")) == .badNumber)
         #expect(ClaimFailure.from(APIError(status: 403, message: "phone-disabled")) == .phoneDisabled)
+        #expect(ClaimFailure.from(APIError(status: 400, message: "unsupported-destination")) == .unsupportedDestination)
         #expect(ClaimFailure.from(APIError(status: 429, message: "too-many-requests")) == .tooManyTries)
         #expect(ClaimFailure.from(APIError(status: 503, message: "verification-unavailable")) == .unavailable)
         #expect(ClaimFailure.from(URLError(.notConnectedToInternet)) == .offline)
@@ -240,11 +241,12 @@ struct ClaimTests {
         #expect(ClaimFailure.codeRejected.errorDescription == "WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.")
         #expect(ClaimFailure.tooManyTries.errorDescription == "TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.")
         #expect(ClaimFailure.unavailable.errorDescription == "CODES CANNOT BE SENT NOW. TRY AGAIN LATER.")
+        #expect(ClaimFailure.unsupportedDestination.errorDescription == "CODES CANNOT BE TEXTED TO THAT FAX NO. WRITE AN EMAIL ADDRESS.")
         #expect(ClaimFailure.offline.errorDescription == "NO CONNECTION. TRY AGAIN WHEN THERE IS ONE.")
     }
 
     @Test func messagesNameNoAppPhoneScreenOrLink() {
-        let all: [ClaimFailure] = [.badNumber, .phoneDisabled, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
+        let all: [ClaimFailure] = [.badNumber, .phoneDisabled, .unsupportedDestination, .badServer, .codeRejected, .tooManyTries, .unavailable, .offline]
         let texts = all.compactMap(\.errorDescription) + [Sender.unverifiedText]
         for text in texts {
             for word in ["APP", "PHONE", "SCREEN", "LINK", "TAP"] {
