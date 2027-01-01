@@ -6,9 +6,8 @@
 # addresses too: no mail is sent through the EMAIL binding while it is set.
 VERIFY_DEV_CODE=000000
 
-# wrangler.jsonc sets ENABLE_PHONE to "false" until texts are
-# switched on: then only email addresses can be claimed. "true" here lets numbers
-# be claimed locally with the dev code.
+# Lets numbers be claimed, as wrangler.jsonc does. "false" allows only email
+# addresses.
 ENABLE_PHONE=true
 
 # Workers secrets in production (`wrangler secret put`). Leave blank locally

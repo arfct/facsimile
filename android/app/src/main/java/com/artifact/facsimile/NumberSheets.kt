@@ -250,8 +250,7 @@ fun AddNumberSheet(machine: Machine, onDone: () -> Unit) {
                     ) { Text(if (busy) "SENDING" else "VERIFY") }
                 }
                 Text(
-                    // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-                    "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
+                    FAX_NUMBER_NOTE,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 6.dp),

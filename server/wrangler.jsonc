@@ -78,7 +78,7 @@
   // before changing ENABLE_PHONE.
   "vars": {
     "SEND_FROM_EMAIL": "hello@facsimile.fyi",
-    "ENABLE_PHONE": "false",
+    "ENABLE_PHONE": "true",
     "SMS_DELIVERY": "twilio-verify",
     "TEXTS_PER_DAY": "200"
   },

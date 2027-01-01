@@ -141,8 +141,10 @@ passes as US until it is added.
 
 ### Turning texts on
 
-`ENABLE_PHONE` is `"false"`. Nothing here has sent a real text: the tests stub
-both providers. These steps are for Twilio Verify; for Telnyx, see
+`ENABLE_PHONE` is `"true"` and codes go through Twilio Verify. On 2027-01-01,
+from a local server, real texts arrived, a resend replaced the first code, and
+each code worked once. A claim from the apps was not part of that. These are the
+steps for Twilio Verify, as for a new account; for Telnyx, see
 [Using Telnyx](#using-telnyx).
 
 1. Set `CODE_KEY` and the Twilio secrets for `twilio-verify`. Make the key in the
@@ -161,12 +163,9 @@ both providers. These steps are for Twilio Verify; for Telnyx, see
    verification is `canceled` and the last `approved`. With RCS on for the
    service, try a phone that has it: the docs do not say how custom codes behave
    there.
-5. Take the note "EMAIL FOR NOW. PHONE SUPPORT COMING SOON" out of both apps
-   (`FaxNumberField.note` in `ios/Facsimile/NumbersViews.swift`; `SetupSheet.kt`
-   and `NumberSheets.kt` on Android). The fields take a number already.
-6. Set `ENABLE_PHONE` to `"true"` and merge it. CI deploys every green push to
-   `main`, and applies migration `0015` first.
-7. Watch the logs for `verifier-failed`, `code-uncertain` and `code-limited`.
+5. Set `ENABLE_PHONE` to `"true"` and merge it. CI deploys every green push to
+   `main`, migrations first.
+6. Watch the logs for `verifier-failed`, `code-uncertain` and `code-limited`.
    To stop, set `ENABLE_PHONE` to `"false"`, or `TEXTS_PER_DAY` to `"0"` to stop
    texts and leave codes already sent good. Both take a deploy.
 
