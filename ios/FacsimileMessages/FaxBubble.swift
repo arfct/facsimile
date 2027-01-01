@@ -12,17 +12,8 @@ enum BubbleLayout {
     static let bottom: CGFloat = 12
     /// Blank paper above and below the print.
     static let margin: CGFloat = 12
-    /// The most of a sheet the thread shows; a longer one is torn off here.
-    static let cut: CGFloat = 380
 
     static func paper(rows: Int, width: CGFloat) -> CGFloat {
-        isCut(rows: rows, width: width) ? cut : whole(rows: rows, width: width)
-    }
-
-    /// The thread shows only the top of it.
-    static func isCut(rows: Int, width: CGFloat) -> Bool { whole(rows: rows, width: width) > cut + 30 }
-
-    private static func whole(rows: Int, width: CGFloat) -> CGFloat {
         CGFloat(rows) * (width - 2 * inset) / CGFloat(FaxMessage.dots) + 2 * margin
     }
 
@@ -89,18 +80,6 @@ struct FaxBubble: View {
             .background(isButton ? (dark ? .white : .black) : Color(white: dark ? 0.2 : 0.9), in: .capsule)
     }
 
-    /// Over the tear of a fax cut short: the rest is a tap away.
-    private var more: some View {
-        Text("TAP FOR THE REST")
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(.black)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 7).padding(.bottom, 13)
-            .background(Palette.paper)
-            .overlay(alignment: .top) { Rectangle().fill(.black).frame(height: 1) }
-            .accessibilityHidden(true)
-    }
-
     private func sheet(width: CGFloat, height: CGFloat) -> some View {
         let shape = TornPaper()
         return ZStack(alignment: .top) {
@@ -116,9 +95,6 @@ struct FaxBubble: View {
             }
         }
         .frame(width: width, height: height, alignment: .top)
-        .overlay(alignment: .bottom) {
-            if image != nil, BubbleLayout.isCut(rows: fax.rows, width: width + 2 * BubbleLayout.inset) { more }
-        }
         .clipShape(shape)
         // The tight shadow draws the teeth on a white thread.
         .background(shape.fill(Palette.paper)

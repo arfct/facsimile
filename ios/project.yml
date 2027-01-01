@@ -263,7 +263,10 @@ targets:
       base:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: iMessage App Icon
-        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.messages
+        # Was com.artifact.facsimile.messages until build 133, whose icon is
+        # missing from Messages' app list on a phone and not in the simulator.
+        # iOS may keep a blank icon for an ID for good.
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.facsimile.imessage
         SKIP_INSTALL: YES
     postBuildScripts:
       - name: Stamp the build number and commit

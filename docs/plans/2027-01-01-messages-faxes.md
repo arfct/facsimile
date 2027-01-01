@@ -4,7 +4,7 @@ Replaces the sample faxes of the Messages prototype with real ones.
 
 ## What happens
 
-1. WRITE A FAX in Messages opens the FAX sheet, without TO.
+1. SEND A FAX in Messages opens the FAX sheet, without TO.
 2. ADD posts the fax and puts its bubble in the message field. The person sends
    the message. Removing the bubble first deletes the fax.
 3. Everyone in the thread sees the fax. PRINT sends it to the machines of
@@ -29,6 +29,8 @@ Replaces the sample faxes of the Messages prototype with real ones.
 - **Posted when added, not when sent.** An extension may not be running when
   the message goes. A fax added and never sent, where Messages does not say it
   was removed, is held unread until its 99 hours are over.
+- **The whole fax is in the thread**, however long. The prototype cut it at 380
+  points. Messages in the simulator gave 1,720 when asked.
 - **PRINT does not print by itself.** The fax reaches the phone as any other
   does, when the app polls.
 
