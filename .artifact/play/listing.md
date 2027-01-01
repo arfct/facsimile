@@ -1,7 +1,7 @@
 # Facsimile: Google Play
 
-Package `com.artifact.facsimile`. Version 1.0 (`versionName` is read from
-`MARKETING_VERSION` in `ios/project.yml`). Android 12 (API 31) or later
+Package `com.artifact.facsimile`. Version 1.0 (`versionName` is
+`MARKETING_VERSION` in `ios/project.yml` and the build number). Android 12 (API 31) or later
 (`minSdk` in `android/app/build.gradle.kts`). Revised 2026-12-14. Nothing here
 has been entered in Play Console; the full description that is live there is
 the one from 2026-12-12, which this replaces.

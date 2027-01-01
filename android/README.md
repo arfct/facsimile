@@ -32,8 +32,9 @@ on 2026-12-12; its certificate's SHA-256 is
 Play App Signing holds the app signing key, so a lost upload key is reset
 through Play Console, not lost with the app.
 
-`versionName` is `MARKETING_VERSION` from `ios/project.yml`, so both stores
-show the same version. `versionCode` is the commit count at HEAD
+`versionName` is `MARKETING_VERSION` from `ios/project.yml` with the build
+number after it, e.g. `1.0 (130)`, because Android's App info and Play show
+`versionName` alone. `versionCode` is the commit count at HEAD
 (`git rev-list --count HEAD`, no offset; Primer, "Version and build numbers"),
 so a build from `main` rises by one per merged PR and nothing is committed for
 a release. `-PversionCode=N` overrides it. `BuildConfig.COMMIT` is the commit

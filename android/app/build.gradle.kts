@@ -121,7 +121,9 @@ android {
         minSdk = 31
         targetSdk = 37
         versionCode = buildNumber
-        versionName = marketingVersion
+        // Android's App info and Play show versionName alone, so it carries the
+        // build number too: "1.0 (130)".
+        versionName = "$marketingVersion ($buildNumber)"
         // The commit the build was made from, so a build traces back to it.
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "PUBLIC_SERVER", "\"https://facsimile.fyi\"")
