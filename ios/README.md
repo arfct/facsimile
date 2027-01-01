@@ -11,7 +11,7 @@ committed.
 | Facsimile (app) | `com.artifact.facsimile` | `Facsimile/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileWidget | `com.artifact.facsimile.widget` | `FacsimileWidget/`, `Shared/` |
 | FacsimileShare | `com.artifact.facsimile.share` | `FacsimileShare/`, `Shared/`, `ShareUI/` |
-| FacsimileMessages | `com.artifact.facsimile.messages` | `FacsimileMessages/`, `Shared/`, `ShareUI/`, `../server/public` |
+| FacsimileMessages | `com.artifact.facsimile.imessage` | `FacsimileMessages/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileTests | | `FacsimileTests/` |
 
 - `Shared/`: models, the API client, the app group store, the HTML payload
@@ -134,14 +134,15 @@ Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator
 ## The Messages extension
 
 A fax written and sent in iMessage
-([plan](../docs/plans/2027-01-01-messages-faxes.md)). WRITE A FAX opens the FAX
+([plan](../docs/plans/2027-01-01-messages-faxes.md)). SEND A FAX opens the FAX
 sheet with no TO. ADD posts the fax and puts its bubble in the message field;
 the person sends it with Messages' own button. Removing it from the field
 deletes it from the server.
 
 The message's URL carries the fax's ID and a secret (`Shared/FaxMessage.swift`).
 Each bubble fetches the fax with them, draws it once, and asks every 10 seconds
-while it is on screen how far it got. PRINT on a received bubble sends the fax
+while it is on screen how far it got. The whole fax is in the thread: Messages
+gave a bubble 1,720 points when asked, in the iOS 27.2 simulator. PRINT on a received bubble sends the fax
 to the machines of whoever pressed it.
 
 The iOS 27.2 simulator never gives a live bubble its message, so there a bubble

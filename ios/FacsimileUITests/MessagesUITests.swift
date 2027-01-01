@@ -30,7 +30,7 @@ final class MessagesUITests: XCTestCase {
             messages.buttons["add"].firstMatch.tap()
             _ = apps.firstMatch.waitForExistence(timeout: 4)
         }
-        let cell = messages.cells.matching(NSPredicate(format: "identifier CONTAINS 'com.artifact.facsimile.messages'")).firstMatch
+        let cell = messages.cells.matching(NSPredicate(format: "identifier CONTAINS 'com.artifact.facsimile.imessage'")).firstMatch
         for _ in 0..<6 where !(cell.exists && cell.isHittable) {
             messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.75))
                 .press(forDuration: 0.05, thenDragTo: messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
@@ -39,8 +39,9 @@ final class MessagesUITests: XCTestCase {
         if !cell.exists { shoot("no-app") }
         XCTAssertTrue(cell.exists, "Facsimile is not in the app list")
         sleep(2)
+        shoot("apps")
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(messages.buttons["WRITE A FAX"].waitForExistence(timeout: 15))
+        XCTAssertTrue(messages.buttons["SEND A FAX"].waitForExistence(timeout: 15))
         sleep(1)
     }
 
@@ -53,12 +54,12 @@ final class MessagesUITests: XCTestCase {
         sleep(2)
     }
 
-    /// WRITE A FAX, typed on and added: its bubble is in the message field.
+    /// SEND A FAX, typed on and added: its bubble is in the message field.
     @MainActor
     private func stage() {
         openTray()
         shoot("tray")
-        messages.buttons["WRITE A FAX"].tap()
+        messages.buttons["SEND A FAX"].tap()
         let add = messages.buttons["ADD"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         sleep(3)
@@ -107,7 +108,7 @@ final class MessagesUITests: XCTestCase {
         let remove = messages.buttons["Remove app from message"].firstMatch
         XCTAssertTrue(remove.exists)
         remove.tap()
-        XCTAssertTrue(messages.buttons["WRITE A FAX"].waitForExistence(timeout: 10))
+        XCTAssertTrue(messages.buttons["SEND A FAX"].waitForExistence(timeout: 10))
         shoot("taken-back")
     }
 }

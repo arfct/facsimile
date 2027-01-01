@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The drawer over Messages' keyboard. The fax is written in the whole screen,
-/// which WRITE A FAX opens.
+/// which SEND A FAX opens.
 struct MessageTray: View {
     /// A fax is in the message field, for the person to send.
     var isStaged: Bool
@@ -18,7 +18,7 @@ struct MessageTray: View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
             if !isStaged {
-                Button("WRITE A FAX", action: onWrite)
+                Button("SEND A FAX", action: onWrite)
                     .font(.body.monospaced().weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
