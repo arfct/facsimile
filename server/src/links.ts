@@ -1,6 +1,7 @@
 // What facsimile.fyi answers for links without the app: the page for a person
 // at /to/<handle>/<name>, the page for an e-reader's pairing code at
-// /r/<code>, the page for the CrossPoint plugin at /crosspoint/, and the two
+// /r/<code>, the page for the CrossPoint plugin at /crosspoint/, the page for a
+// fax in an iMessage at /f/<id>, and the two
 // files that let the apps open those links (Universal Links and Android App
 // Links). See "The server" in docs/plans/2026-12-12-deep-links.md and
 // docs/plans/2026-12-13-reader-pairing.md.
@@ -93,6 +94,8 @@ function page(o: {
   kicker: string;
   h1: string;
   body: string;
+  // A script of the site's own, which may ask this origin and frame it.
+  script?: string;
 }): Response {
   const html = `<!doctype html>
 <html lang="en">
@@ -145,14 +148,23 @@ ${o.body}
   <span class="copyright">© 2026 Artifact</span>
 </footer>
 <div class="trail" aria-hidden="true"></div>
-
+${o.script ? `<script src="${o.script}"></script>` : ""}
 </body>
 </html>
 `;
-  return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SITE_HEADERS },
+  const headers = new Headers({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    ...SITE_HEADERS,
   });
+  if (o.script) {
+    const csp = SITE_HEADERS["content-security-policy"];
+    headers.set("content-security-policy", `${csp}; script-src 'self'; connect-src 'self'; frame-src 'self'`);
+  }
+  return new Response(html, { headers });
 }
+
+const APPS = `iOS on <a href="https://testflight.apple.com/join/mpBa86KZ">TestFlight</a> and Android on <a href="https://play.google.com/apps/testing/com.artifact.facsimile">Play Store testing</a>`;
 
 // The page for a link to a person. It depends on the name only: the handle is
 // never looked up, so the page is the same whether it exists or not.
@@ -166,7 +178,7 @@ export function personPage(name: string): Response {
     kicker: "Fax",
     h1: who,
     body: `<p>This link adds ${name ? who : "a person"} to Facsimile, an app that sends faxes from one phone to another. The fax prints down their screen on a strip of receipt paper.</p>
-<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is for iOS on <a href="https://testflight.apple.com/join/mpBa86KZ">TestFlight</a> and Android on <a href="https://play.google.com/apps/testing/com.artifact.facsimile">Play Store testing</a>.</p>`,
+<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is for ${APPS}.</p>`,
   });
 }
 
@@ -184,6 +196,25 @@ export function readerPairPage(code: string | null): Response {
     h1: shown ?? "Pair an e-reader",
     body: `<p>This code pairs a CrossPoint e-reader with a Facsimile machine, so the reader shows the newest fax the machine received each time it goes to sleep.</p>
 <p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to FAX NUMBER, ADD MACHINE, ADD CROSSPOINT E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
+  });
+}
+
+// The page for a fax in an iMessage, where the app is not installed. It is
+// the same for every fax: site/message-fax.js reads the secret after the #,
+// fetches the fax with it and draws it with the renderer, in the frame.
+export function messageFaxPage(): Response {
+  return page({
+    title: "A fax for you",
+    description: "A fax sent in a message with Facsimile.",
+    to: "YOU",
+    stamp: "Fax",
+    kicker: "Fax",
+    h1: "A fax for you",
+    body: `<p data-fax-note role="status">Receiving the fax.</p>
+<noscript><p>This page needs JavaScript to draw the fax.</p></noscript>
+<iframe class="fax" data-fax title="The fax" src="/render/" hidden></iframe>
+<p>Sent with Facsimile, an app that sends faxes from one phone to another. To print it, open the message on an iPhone with Facsimile installed and press PRINT. Facsimile is for ${APPS}.</p>`,
+    script: "/message-fax.js",
   });
 }
 

@@ -166,3 +166,30 @@ describe("the review account's roll", () => {
     expect(byHandle.status).toBe(404);
   });
 });
+
+describe("a fax in a message and the review account", () => {
+  it("stays between reviewers, both ways", async () => {
+    const secret = "r".repeat(43);
+    const post = async (from: Machine) => {
+      const id = crypto.randomUUID();
+      const r = await call("/api/v1/faxes", {
+        method: "POST",
+        token: from.token,
+        body: { id, html: HTML, photos: [], link: { secret, prints: 1 } },
+      });
+      expect(r.status).toBe(201);
+      return `/api/v1/faxes/${id}/link`;
+    };
+    const headers = { "facsimile-link": secret };
+    const reviewer = await reviewMachine();
+    const margot = await claim("Margot");
+
+    const fromReview = await post(reviewer);
+    expect((await call(fromReview, { headers })).status).toBe(404);
+    expect((await call(fromReview, { method: "POST", token: margot.token, headers })).status).toBe(404);
+    expect((await call(fromReview, { token: reviewer.token, headers })).status).toBe(200);
+
+    const toReview = await post(margot);
+    expect((await call(toReview, { method: "POST", token: reviewer.token, headers })).status).toBe(404);
+  });
+});

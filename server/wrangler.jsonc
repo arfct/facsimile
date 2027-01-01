@@ -25,7 +25,8 @@
   // `deploy`. The five pages go through the Worker so that only facsimile.fyi
   // answers them; site/_headers sets the response headers. Links to a person
   // (/to/*, in every case, since the patterns are case-sensitive and the links
-  // are not), an e-reader's pairing code (/r/*, either case), the CrossPoint
+  // are not), an e-reader's pairing code (/r/*, either case), a fax in
+  // an iMessage (/f/*, either case), the CrossPoint
   // plugin's page (/crosspoint/; its files, from ../crosspoint/plugin, are
   // static) and the two .well-known files are made by the Worker.
   "build": {
@@ -51,6 +52,8 @@
       "/tO/*",
       "/r/*",
       "/R/*",
+      "/f/*",
+      "/F/*",
       "/crosspoint",
       "/crosspoint/",
       "/.well-known/apple-app-site-association",
