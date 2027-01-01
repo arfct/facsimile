@@ -18,6 +18,10 @@ struct PrintJob: Codable, Equatable, Sendable {
     var printerName: String?
     /// It may only print on `printer`: part of it is on that printer's paper.
     var held = false
+    /// The person picked `printer` (PRINT TO, or MYSELF): it is never freed for
+    /// another. Optional, so jobs saved before it still decode.
+    /// docs/plans/2026-12-29-print-to-menu.md.
+    var chosen: Bool?
     /// The last failure, short.
     var reason: String?
     /// When it printed.
@@ -81,7 +85,7 @@ struct PrintJobs: Codable, Equatable, Sendable {
             job.reason = error
         case .retryAnywhere:
             job.state = .waiting
-            job.held = false
+            job.held = job.chosen == true
             job.reason = error
         case .gaveUp:
             job.state = .failed
@@ -91,15 +95,15 @@ struct PrintJobs: Codable, Equatable, Sendable {
         return with(fax, job)
     }
 
-    /// MYSELF: the fax prints on this one printer, claimed now rather than
-    /// left for the nearest, and held for it. Nil while it is printing.
+    /// PRINT TO and MYSELF: the fax prints on this one printer, claimed now
+    /// rather than left for the nearest, and held for it. Nil while it is printing.
     /// docs/plans/2026-12-19-print-to-myself.md.
     func claimOnly(_ fax: String, on printer: UUID, name: String) -> PrintJobs? {
         if jobs[fax]?.state == .printing { return nil }
-        return with(fax, PrintJob(state: .printing, printer: printer, printerName: name, held: true))
+        return with(fax, PrintJob(state: .printing, printer: printer, printerName: name, held: true, chosen: true))
     }
 
-    /// A MYSELF print ended. What is to print again waits for its printer
+    /// A PRINT TO or MYSELF print ended. What is to print again waits for its printer
     /// alone while `keep` (the printer prints faxes); with the printer off,
     /// nothing waits and the job has failed.
     func settleOnly(_ fax: String, sent: PrintSent, error: String?, keep: Bool, permanent: Bool = false, now: Date = Date()) -> PrintJobs {
@@ -131,11 +135,17 @@ struct PrintJobs: Codable, Equatable, Sendable {
 
     /// After a printer is turned off or removed, with the `printers` that
     /// still print faxes: what was held for one no longer among them is
-    /// free. With none left, nothing waits. A job printing now is left to end.
+    /// free, unless the person chose that printer, when it has failed. With
+    /// none left, nothing waits. A job printing now is left to end.
     func released(keeping printers: Set<UUID>) -> PrintJobs {
         var out = self
         for (fax, job) in jobs where job.state == .waiting {
-            if printers.isEmpty {
+            if job.chosen == true, job.printer.map(printers.contains) != true {
+                var j = job
+                j.state = .failed
+                j.held = false
+                out.jobs[fax] = j
+            } else if printers.isEmpty {
                 out.jobs[fax] = nil
             } else if job.held, job.printer.map(printers.contains) != true {
                 var j = job
@@ -144,6 +154,11 @@ struct PrintJobs: Codable, Equatable, Sendable {
             }
         }
         return out
+    }
+
+    /// Whether a fax waits for `printer` and no other.
+    func holds(_ printer: UUID) -> Bool {
+        jobs.values.contains { $0.state == .waiting && $0.held && $0.printer == printer }
     }
 
     /// When each printer last printed.
@@ -261,6 +276,18 @@ enum PrintOnce {
         return available.first
     }
 
+    /// The printer PRINT names under it: the nearest available, else the only
+    /// one that prints faxes. Nil when several do and none is available: the
+    /// first to be ready takes the fax.
+    static func target(available: [UUID], receivers: [UUID]) -> UUID? {
+        available.first ?? (receivers.count == 1 ? receivers.first : nil)
+    }
+
+    /// Whether PRINT TO is offered: some printer PRINT alone would not mean.
+    static func offersChoice(printers: Int, receivers: Int) -> Bool {
+        printers > 1 || (printers == 1 && receivers == 0)
+    }
+
     /// The next fax `printer` should print: the oldest waiting one that goes to it.
     static func next(for printer: UUID, faxes: [String], jobs: PrintJobs, available: [UUID]) -> String? {
         faxes.first { id in jobs[id].map { Self.printer(for: $0, available: available) == printer } ?? false }
@@ -282,6 +309,7 @@ enum PrintOnce {
         let name = (job.printerName ?? "PRINTER").uppercased()
         switch job.state {
         case .waiting:
+            if job.held, job.chosen == true { return "NOT PRINTED ON \(name): \(job.reason ?? "PRINTER ERROR"). WILL RETRY" }
             if job.held { return "CUT SHORT ON \(name). WILL RETRY" }
             if let reason = job.reason { return "NOT PRINTED: \(reason). WILL RETRY" }
             return "WAITING FOR PRINTER"

@@ -9,7 +9,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** An HTTP error from the server, with the body's text when it has one. */
-class ApiError(val status: Int, val body: String) : IOException("$status $body")
+class ApiError(val status: Int, val body: String) : IOException("$status $body") {
+    /** The server does not know the machine's token. Its own words, so another 401 on the way does not count. */
+    val isSignedOut: Boolean get() = status == 401 && body == "unauthorized"
+}
 
 /**
  * The wire in docs/plans/2026-12-12-first-build.md, "The wire".
@@ -24,7 +27,7 @@ class ApiClient(server: String, private val token: String? = null) {
     /** One recipient's outcome in the send response. */
     data class RecipientResult(val to: String, val status: String, val error: String?)
 
-    data class Sent(val ref: String, val transmissions: Int, val recipients: List<RecipientResult>)
+    data class Sent(val ref: String, val transmissions: Int, val recipients: List<RecipientResult>, /** The fax ID the phone made. */ val id: String = "")
 
     // Accounts
 
@@ -33,7 +36,7 @@ class ApiClient(server: String, private val token: String? = null) {
      * Returns false when the server answers `200 { "codeRequired": false }` (the review account): then claim with no code.
      */
     suspend fun requestCode(number: String): Boolean {
-        val body = JSONObject().put("number", number)
+        val body = JSONObject().put("number", number).put("session", codeSession)
         val text = request("POST", "/api/v1/verifications", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 202, 204)).text
         return runCatching { JSONObject(text).optBoolean("codeRequired", true) }.getOrDefault(true)
     }
@@ -84,8 +87,8 @@ class ApiClient(server: String, private val token: String? = null) {
 
     // Sending
 
-    suspend fun uploadPhoto(id: String, jpeg: ByteArray) {
-        request("PUT", "/api/v1/photos/$id", jpeg, "image/jpeg", auth = true, expect = setOf(200, 201, 204))
+    suspend fun uploadPhoto(id: String, photo: ByteArray, type: String = "image/jpeg") {
+        request("PUT", "/api/v1/photos/$id", photo, type, auth = true, expect = setOf(200, 201, 204))
     }
 
     /** [machines], when given, are the only machines that receive it: the account's own, for a self send to one machine. */
@@ -231,6 +234,11 @@ class ApiClient(server: String, private val token: String? = null) {
 
     companion object {
         private const val JSON = "application/json"
+        /**
+         * Lets the server limit the codes one run of the app asks for. Made anew at each launch and never stored,
+         * so it does not identify the phone.
+         */
+        private val codeSession = java.util.UUID.randomUUID().toString()
         /** Every poll response, 200 or 204, names the machine's own handle here. */
         const val HANDLE_HEADER = "Facsimile-Handle"
 

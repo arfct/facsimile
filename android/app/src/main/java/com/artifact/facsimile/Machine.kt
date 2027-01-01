@@ -48,6 +48,11 @@ class Machine private constructor(private val app: Context) {
 
     val needsSetup: Boolean get() = _config.value?.isRegistered != true
 
+    private val _signedOut = MutableStateFlow(false)
+
+    /** The server ended this machine's claim: its only number was added to another account. Until the next claim. */
+    val signedOut: StateFlow<Boolean> = _signedOut
+
     // Receipts: VIEWED and PRINTED for the senders (docs/plans/2026-12-20-viewed-printed.md)
 
     private val receiptPrefs = app.getSharedPreferences("receipts", Context.MODE_PRIVATE)
@@ -76,7 +81,7 @@ class Machine private constructor(private val app: Context) {
         if (!on) changeReceipts { it.cleared() }
     }
 
-    /** The print jobs changed (`Printer.changeJobs`): a job now printed or unconfirmed is PRINTED (decision 2). */
+    /** The print jobs changed (`Printer.changeJobs`): a job now printed is PRINTED for the sender. */
     fun jobsChanged(before: PrintJobs, after: PrintJobs) {
         val printed = ReceiptOutbox.newlyPrinted(before, after)
         if (printed.isEmpty()) return
@@ -175,6 +180,7 @@ class Machine private constructor(private val app: Context) {
         changeReceipts { it.deleted(fax.id) }
         store.remove(fax.id)
         synchronized(images) { images.remove(fax.id) }
+        forgetHd(fax.id)
         _queue.value = _queue.value.filter { it.id != fax.id }
         onScreen.remove(fax.id)
         updateViewing()
@@ -195,6 +201,7 @@ class Machine private constructor(private val app: Context) {
         printer.deleted(fax.id)
         sentStore.remove(fax)
         synchronized(sentImages) { sentImages.remove(fax.id) }
+        forgetHd("sent-${fax.id}")
         _sent.value = _sent.value.filter { it.id != fax.id }
         changeDeletes { it.deleting(fax) }
         val queued = synchronized(deletesLock) { deletes.pending.any { it.id == fax.id } }
@@ -300,6 +307,7 @@ class Machine private constructor(private val app: Context) {
             val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle, account = reg.account)
             prefs.save(next)
             _config.value = next
+            _signedOut.value = false
             logInfo(Tag.MACHINE, "Registered machine ${reg.id}")
             publishShortcuts()
             stopPolling()
@@ -337,7 +345,25 @@ class Machine private constructor(private val app: Context) {
             throw e
         } catch (e: Exception) {
             logError(Tag.MACHINE, "Account read failed: ${e.message}")
+            signOutIfRefused(e, c.token)
         }
+    }
+
+    /**
+     * Forgets the claim when the server no longer knows [token], keeping the name, the faxes and
+     * the printers: setup then opens again.
+     */
+    private fun signOutIfRefused(e: Exception, token: String?) {
+        // The debug `fake_machine`'s, which no server knows.
+        if (BuildConfig.DEBUG && token == "debug-token") return
+        val current = _config.value ?: return
+        if (e !is ApiError || !e.isSignedOut || current.token != token) return
+        val next = current.copy(machineId = null, token = null, handle = null, account = null)
+        prefs.save(next)
+        Reader.get(app).forget()
+        _config.value = next
+        _signedOut.value = true
+        logInfo(Tag.MACHINE, "Signed out: the server does not know this machine")
     }
 
     private suspend fun changeAccount(what: String, offline: (Account) -> Account, call: suspend (ApiClient) -> Account) {
@@ -390,6 +416,7 @@ class Machine private constructor(private val app: Context) {
         _config.value?.takeIf { it.isRegistered }?.let { Push.unregisterLater(app, it) }
         store.removeAllFaxes()
         sentStore.removeAll()
+        _unsent.value = emptyList()
         _sent.value = emptyList()
         changeDeletes { SentDeletes() }
         store.forgetRecents()
@@ -411,7 +438,8 @@ class Machine private constructor(private val app: Context) {
         if (pollJob?.isActive == true || _config.value?.isRegistered != true) return
         pollJob = scope.launch {
             var backoff = 1_000L
-            while (isActive) {
+            // With no machine pollOnce returns at once, and this would spin.
+            while (isActive && !needsSetup) {
                 try {
                     pollOnce(wait = 25)
                     backoff = 1_000L
@@ -440,7 +468,12 @@ class Machine private constructor(private val app: Context) {
         val config = _config.value ?: return false
         val id = config.machineId ?: return false
         val client = ApiClient(config.server, config.token)
-        val poll = client.poll(id, wait)
+        val poll = try {
+            client.poll(id, wait)
+        } catch (e: ApiError) {
+            signOutIfRefused(e, config.token)
+            throw e
+        }
         learnHandle(poll.handle)
         sendDeletes()
         val text = poll.text ?: return false
@@ -582,14 +615,90 @@ class Machine private constructor(private val app: Context) {
         }
     }
 
-    private suspend fun renderSent() {
+    // The FAX view (docs/plans/2026-12-30-draw-and-stickers.md, "Sending"). Kept here, not in the
+    // activity, so that a send goes on with the view closed and a turn of the phone loses nothing.
+
+    /** The FAX view open over the roll, or waiting under another sheet. */
+    private val _composing = MutableStateFlow<Composer?>(null)
+    val composing: StateFlow<Composer?> = _composing.asStateFlow()
+    /** Faxes that were not sent, to open again, oldest first. */
+    private val _unsent = MutableStateFlow<List<Composer>>(emptyList())
+    val unsent: StateFlow<List<Composer>> = _unsent.asStateFlow()
+
+    /** Opens [composer] in the FAX view. One not sent that was open there waits to open again. */
+    fun compose(composer: Composer) {
+        _composing.value?.takeIf { it !== composer }?.let { if (it.state is SendState.Failed) _unsent.value += it else it.close() }
+        _composing.value = composer
+    }
+
+    /** The next fax to open again, taken off the list. */
+    fun reopenUnsent(): Boolean {
+        val next = _unsent.value.firstOrNull() ?: return false
+        _unsent.value -= next
+        compose(next)
+        return true
+    }
+
+    /** The FAX view closed with nothing sent from here. */
+    fun doneComposing() {
+        _composing.value?.close()
+        _composing.value = null
+    }
+
+    /**
+     * SEND: the view is closed, and the fax comes out of the slot in SENT once it has gone
+     * ([arriving]). One that does not go opens again as it was, with what went wrong.
+     */
+    fun send(composer: Composer) {
+        _composing.compareAndSet(composer, null)
+        scope.launch {
+            val sent = composer.send()
+            if (sent != null) {
+                composer.close()
+                showSent(sent.id)
+            } else {
+                reloadSent()
+                _unsent.value += composer
+            }
+        }
+    }
+
+    /** The fax just sent, coming out of the slot in SENT; null once it is out. */
+    private val _arriving = MutableStateFlow<String?>(null)
+    val arriving: StateFlow<String?> = _arriving.asStateFlow()
+
+    private suspend fun showSent(id: String) {
+        val list = sentStore.list()
+        // Not kept, so there is nothing to feed.
+        if (list.none { it.id == id }) return
+        _arriving.value = id
+        _sent.value = list
+        renderSent()
+        // It could not be drawn: it is shown by its number.
+        if (_sent.value.none { it.id == id && it.isRendered }) arrived(id)
+        refreshSent()
+    }
+
+    fun arrived(id: String) {
+        _arriving.compareAndSet(id, null)
+    }
+
+    /** Draws a fax sent while SENT is showing. */
+    fun drawSent() {
+        scope.launch { renderSent() }
+    }
+
+    // One at a time: refreshSent and drawSent may both ask, and the second finds nothing left.
+    private val drawLock = Mutex()
+
+    private suspend fun renderSent() = drawLock.withLock {
         val dots = _config.value?.width ?: 384
         for (fax in _sent.value.filter { !it.isRendered }) {
             val html = withContext(Dispatchers.IO) { sentStore.html(fax) } ?: continue
             try {
                 val photos = withContext(Dispatchers.IO) {
                     (0 until fax.photos).mapNotNull { n ->
-                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), "image/jpeg") }
+                        sentStore.photoFile(fax, n).takeIf { it.exists() }?.let { FaxRenderer.dataUrl(it.readBytes(), fax.photoType(n)) }
                     }
                 }
                 val result = FaxRenderer.render(app, SentStatus.transmission(fax, html), photos, dots)
@@ -658,6 +767,61 @@ class Machine private constructor(private val app: Context) {
         images.getOrPut(fax.id) { BitmapFactory.decodeFile(store.imageFile(fax).path) }
     }
 
+    // HD PREVIEWS
+
+    private val previewPrefs = app.getSharedPreferences("previews", Context.MODE_PRIVATE)
+    /** HD PREVIEWS: the roll and the FAX sheet at 576 dots, not 384 ([PreviewDots]). Off unless turned on. */
+    private val _hdPreviews = MutableStateFlow(previewPrefs.getBoolean("hd", false))
+    val hdPreviews: StateFlow<Boolean> = _hdPreviews.asStateFlow()
+    /** The faxes on the roll drawn in HD, by ID; a sent fax's is `sent-` and its ID. */
+    private val _hdImages = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val hdImages: StateFlow<Map<String, Bitmap>> = _hdImages.asStateFlow()
+    /** Asked for once: being drawn, drawn, or with no HD drawing to be had. Main thread only. */
+    private val hdAsked = HashSet<String>()
+
+    fun setHdPreviews(on: Boolean) {
+        previewPrefs.edit().putBoolean("hd", on).apply()
+        _hdPreviews.value = on
+        _hdImages.value = emptyMap()
+        hdAsked.clear()
+    }
+
+    /**
+     * Draws a fax on the roll in HD, as a 576-dot printer prints it, and shows it once drawn.
+     * One whose source was not kept stays in SD.
+     */
+    fun showHd(fax: SavedFax) = showHd(fax.id) { PrintWidth.rows(app, fax, PreviewDots.HD, store) }
+
+    fun showHd(fax: SentFax) {
+        if (fax.isRendered) showHd("sent-${fax.id}") { PrintWidth.rows(app, fax, PreviewDots.HD, sentStore, store) }
+    }
+
+    private fun showHd(key: String, rows: suspend () -> PrintWidth.Rows) {
+        if (!_hdPreviews.value || !hdAsked.add(key)) return
+        scope.launch {
+            val drawn = try {
+                rows()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(Tag.MACHINE, "Could not draw $key in HD: ${e.message}")
+                return@launch
+            }
+            if (drawn.width != PreviewDots.HD) return@launch
+            val image = withContext(Dispatchers.Default) {
+                // Half the memory of ARGB; the sheet is only black and white.
+                Bitmap.createBitmap(PrinterRaster.unpack(drawn.rows, drawn.width, drawn.height), drawn.width, drawn.height, Bitmap.Config.RGB_565)
+            }
+            // Turned off, or deleted, while it was drawn.
+            if (_hdPreviews.value && key in hdAsked) _hdImages.value += key to image
+        }
+    }
+
+    private fun forgetHd(key: String) {
+        hdAsked.remove(key)
+        _hdImages.value -= key
+    }
+
     // People
 
     private val _people = MutableStateFlow(store.people())
@@ -699,6 +863,8 @@ class Machine private constructor(private val app: Context) {
     }
 
     companion object {
+        const val SIGNED_OUT = "ANOTHER PHONE ADDED THIS PHONE'S FAX NUMBER. CLAIM A NUMBER TO GET FAXES HERE."
+
         @Volatile private var instance: Machine? = null
 
         fun get(context: Context): Machine {

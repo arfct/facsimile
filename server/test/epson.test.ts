@@ -308,9 +308,9 @@ describe("Epson Server Direct Print", () => {
     const phone = await claim("Nicholas");
     const p = await claimPrinter(phone);
     const sent = await send(margot, [phone.number], HTML);
-    const mine = (sent.body.transmissions as { id: string }[]).map((t) => t.id);
     const tid = await handedOut(await get(p));
-    expect(mine).toContain(tid);
+    const row = await env.DB.prepare("SELECT fax_id, machine FROM transmissions WHERE id = ?").bind(tid).first();
+    expect(row).toEqual({ fax_id: sent.id, machine: p.id });
     expect(await state(tid)).toMatchObject({ state: "sent", attempts: 1 });
     // Drawn as the Pi draws: the poll's JSON.
     expect(drawn.at(-1)).toMatchObject({ id: tid, html: HTML, photos: 0, from: { name: "MARGOT" } });

@@ -71,9 +71,16 @@
   // (src/review.ts), is a Workers secret: `wrangler secret put REVIEW_ADDRESS`.
   // It signs in with no code and receives the sample faxes in
   // src/sample-fax.ts. Delete the secret to turn the account off.
+  // SMS_DELIVERY: how codes for numbers are texted: "twilio-verify",
+  // "telnyx-verify", or "twilio-messaging" (only once the toll-free number is
+  // approved for codes). Nothing falls back to another. TEXTS_PER_DAY: the
+  // most texts in 24 hours, over everyone. See "Texting codes" in README.md
+  // before changing ENABLE_PHONE.
   "vars": {
     "SEND_FROM_EMAIL": "hello@facsimile.fyi",
-    "ENABLE_PHONE": "false"
+    "ENABLE_PHONE": "true",
+    "SMS_DELIVERY": "twilio-verify",
+    "TEXTS_PER_DAY": "200"
   },
   // Cloudflare Browser Rendering: draws each fax for an Epson printer that
   // fetches its own (POST /v1/epson, src/epson-render.ts).

@@ -57,11 +57,11 @@ describe("claiming a number", () => {
     const first = await claim("Margot", num);
     const second = await claim("Margot phone 2", num);
     expect(second.id).not.toBe(first.id);
-    // Both machines on the number receive.
+    // Both machines on the number receive; the sender is told of one recipient.
     const sender = await claim("Nicholas");
     const sent = await send(sender, [num], "<article><p>Hi</p></article>");
     expect(sent.status).toBe(201);
-    expect(sent.body.transmissions).toHaveLength(2);
+    expect(sent.body.transmissions).toHaveLength(1);
     expect((await poll(first)).status).toBe(200);
     expect((await poll(second)).status).toBe(200);
   });

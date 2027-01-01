@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import WidgetKit
+import UserNotifications
 
 /// This phone as a machine: registers, long-polls while the app is open,
 /// renders each transmission, saves it, confirms it.
@@ -47,6 +48,12 @@ final class Machine {
     @ObservationIgnored private var outbox = ReceiptOutbox()
     /// The RECEIPTS setting, on by default.
     private(set) var receiptsOn = ReceiptsSetting.isOn()
+    /// The NOTIFICATIONS switch as the person left it, and what iOS allows
+    /// (`Push.swift`). It shows on only with both.
+    var notificationsWanted = NotificationsSetting.isWanted()
+    var notificationsAllowed: UNAuthorizationStatus = .notDetermined
+    /// The push token was sent since launch.
+    @ObservationIgnored var pushSentSinceLaunch = false
     @ObservationIgnored private var receiptTask: Task<Void, Never>?
     /// Sent faxes deleted here, still to delete on the server (`SentDeletes.swift`).
     @ObservationIgnored private var deletes = SentDeletes()
@@ -60,22 +67,26 @@ final class Machine {
         self.store = store
         self.printer = printer
         self.config = store.loadConfig()
+        self.hdPreviews = store.hdPreviews
         self.faxes = store.listFaxes()
         self.sent = store.listSent()
         self.jobs = Self.loadJobs(store: store, printer: printer, faxes: faxes, sent: Set(sent.map(\.id)))
         self.outbox = store.loadReceipts().pruned()
         self.deletes = store.loadSentDeletes().pruned()
         printer.onReady = { [weak self] id in self?.printerReady(id) }
-        printer.onListChange = { [store] list, d in
+        printer.onListChange = { [store] list, _ in
             store.saveLocalPrinters(list.map(\.local))
-            store.saveDefaultPrinter(PrinterBook.defaultPrinter(list, d))
         }
         store.saveLocalPrinters(printer.printers.map(\.local))
-        store.saveDefaultPrinter(PrinterBook.defaultPrinter(printer.printers, printer.defaultMachine))
         printer.start()
     }
 
     var needsSetup: Bool { config?.isRegistered != true }
+
+    /// The server ended this machine's claim: its only number was added to
+    /// another account. Until the next claim.
+    private(set) var signedOut = false
+    static let signedOutNote = "ANOTHER PHONE ADDED THIS PHONE'S FAX NUMBER. CLAIM A NUMBER TO GET FAXES HERE."
 
     // MARK: Setup
 
@@ -136,6 +147,7 @@ final class Machine {
             try store.saveConfig(next)
             stopPolling()
             config = next
+            signedOut = false
             Log.machine.info("Registered machine \(reg.id, privacy: .public)")
             startPolling()
             pushAfterClaim()
@@ -155,8 +167,32 @@ final class Machine {
         do {
             keep(try await client.account())
         } catch {
+            signOut(ifRefused: error, token: current.token)
             Log.machine.error("Account not read: \(String(describing: AccountFailure.from(error)), privacy: .public)")
         }
+    }
+
+    /// Forgets the claim when the server no longer knows `token`, keeping the
+    /// name, the faxes and the printers: setup then opens again.
+    private func signOut(ifRefused error: Error, token: String?) {
+        #if DEBUG
+        // FACSIMILE_FAKE_MACHINE's, which no server knows.
+        if token == "fake-token" { return }
+        #endif
+        guard let api = error as? APIError, api.isSignedOut, var current = config, current.token == token else { return }
+        current.machineID = nil
+        current.token = nil
+        current.handle = nil
+        current.reader = nil
+        current.account = nil
+        do {
+            try store.saveConfig(current)
+        } catch {
+            Log.machine.error("Could not save the sign-out: \(error.localizedDescription, privacy: .public)")
+        }
+        config = current
+        signedOut = true
+        Log.machine.info("Signed out: the server does not know this machine")
     }
 
     /// Asks for a code to an address to add, as a claim does. Returns the
@@ -221,6 +257,12 @@ final class Machine {
             var backoff: Double = 1
             while !Task.isCancelled {
                 guard let self else { return }
+                // With no machine, pollOnce returns at once: the loop would
+                // hold the main thread.
+                guard self.config?.isRegistered == true else {
+                    self.pollTask = nil
+                    return
+                }
                 do {
                     let got = try await self.pollOnce(wait: 25)
                     backoff = 1
@@ -247,7 +289,14 @@ final class Machine {
     @discardableResult
     func pollOnce(wait: Int) async throws -> Bool {
         guard let config, let id = config.machineID, let client = APIClient(config: config) else { return false }
-        let (data, handle) = try await client.poll(machineID: id, wait: wait)
+        let data: Data?
+        let handle: String?
+        do {
+            (data, handle) = try await client.poll(machineID: id, wait: wait)
+        } catch {
+            signOut(ifRefused: error, token: config.token)
+            throw error
+        }
         learn(handle: handle)
         sendDeletes()
         guard let data else { return false }
@@ -471,27 +520,51 @@ final class Machine {
         }
     }
 
+    /// The fax just sent, coming out of the slot in SENT; nil once it is out.
+    private(set) var arriving: String?
+
+    /// Shows the fax just sent, `ref`, once it is drawn: before any other
+    /// that waits to be.
+    func showSent(ref: String) async {
+        let list = store.listSent()
+        guard let new = list.last(where: { $0.ref == ref }) else { return }
+        arriving = new.id
+        sent = list
+        await drawSent(new)
+        // It could not be drawn: nothing to feed.
+        if sent.first(where: { $0.id == new.id })?.isRendered != true { arrived(new.id) }
+        refreshSent()
+    }
+
+    func arrived(_ id: String) {
+        if arriving == id { arriving = nil }
+    }
+
     private func renderSent() async {
-        for fax in sent where !fax.isRendered {
-            guard let html = store.sentHTML(fax) else { continue }
-            var photos: [String] = []
-            for n in 0..<fax.photos {
-                guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
-                photos.append("data:image/jpeg;base64,\(data.base64EncodedString())")
-            }
-            do {
-                let result = try await FaxRenderer.shared.render(
-                    transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
-                try result.png.write(to: store.sentImageURL(fax), options: .atomic)
-                var next = fax
-                next.width = result.bitmap.width
-                next.height = result.bitmap.height
-                try store.updateSent(next)
-                replaceSent(next)
-                Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
-            } catch {
-                Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
+        // The one arriving is drawn by `showSent`.
+        for fax in sent where !fax.isRendered && fax.id != arriving { await drawSent(fax) }
+    }
+
+    private func drawSent(_ fax: SentFax) async {
+        guard let html = store.sentHTML(fax) else { return }
+        var photos: [String] = []
+        for n in 0..<fax.photos {
+            guard let data = try? Data(contentsOf: store.sentPhotoURL(fax, index: n)) else { continue }
+            photos.append("data:\(fax.photoType(n));base64,\(data.base64EncodedString())")
+        }
+        do {
+            let result = try await FaxRenderer.shared.render(
+                transmission: SentStatus.transmission(for: fax, html: html), photos: photos, dots: config?.width ?? 384)
+            try result.png.write(to: store.sentImageURL(fax), options: .atomic)
+            // Its status may have come while it was drawn.
+            var next = sent.first { $0.id == fax.id } ?? fax
+            next.width = result.bitmap.width
+            next.height = result.bitmap.height
+            try store.updateSent(next)
+            replaceSent(next)
+            Log.machine.info("Drew sent \(fax.id, privacy: .public) as \(next.width ?? 0)x\(next.height ?? 0)")
+        } catch {
+            Log.machine.error("Could not draw sent \(fax.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -523,9 +596,13 @@ final class Machine {
                     Log.machine.error("Report on \(fax.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
-            guard let next, next != fax else { continue }
-            try? store.updateSent(next)
-            replaceSent(next)
+            // While the server was asked, the fax may have been drawn or
+            // deleted: only what the server said goes on it as it is now.
+            guard let next, next != fax, var now = sent.first(where: { $0.id == fax.id }) else { continue }
+            now.recipients = next.recipients
+            now.checkedAt = next.checkedAt
+            try? store.updateSent(now)
+            replaceSent(now)
         }
     }
 
@@ -563,6 +640,39 @@ final class Machine {
         guard !printer.receivers.isEmpty, fax.isRendered else { return }
         changeJobs { $0.again(fax.id) }
         printWaiting()
+    }
+
+    /// What PRINT shows under it: the printer the fax would go to now.
+    var printTarget: String {
+        let id = PrintOnce.target(available: availablePrinters(), receivers: printer.receivers.map(\.id))
+        return id.flatMap { printer.printer($0)?.displayName.uppercased() } ?? "NEAREST PRINTER"
+    }
+
+    /// Whether a fax's menu offers PRINT TO.
+    var offersPrintTo: Bool { PrintOnce.offersChoice(printers: printer.printers.count, receivers: printer.receivers.count) }
+
+    /// PRINT TO in a fax's menu: once, on that printer alone, on or off
+    /// (docs/plans/2026-12-29-print-to-menu.md). How it ends is the line under the fax.
+    func sendToPrinter(_ fax: SavedFax, on id: UUID) {
+        printChosen(.received(fax), on: id)
+    }
+
+    func sendToPrinter(_ fax: SentFax, on id: UUID) {
+        guard fax.isRendered else { return }
+        printChosen(.sent(fax), on: id)
+    }
+
+    /// Prints on the one printer; what still waits for it is tried again
+    /// after 5 s and 15 s, then when the printer is next ready.
+    private func printChosen(_ fax: Printable, on id: UUID) {
+        Task {
+            try? await printOnly(fax, on: id)
+            for tries in 1...2 {
+                guard let job = jobs[fax.id], job.state == .waiting, job.chosen == true else { return }
+                try? await Task.sleep(for: .seconds(PrintOnce.retryDelay(tries: tries)))
+                printWaiting()
+            }
+        }
     }
 
     /// Whether a fax's print job is on a printer now: no DELETE then.
@@ -613,10 +723,10 @@ final class Machine {
             if PrintOnce.next(for: id, faxes: order, jobs: jobs, available: available) != nil { drain(id) }
         }
         // A network printer has no standing connection: with nothing nearer,
-        // ask it now, and it takes what waits once it answers.
-        guard available.isEmpty else { return }
+        // ask it now, and it takes what waits once it answers. One a fax is
+        // held for is asked whatever else is near.
         let now = Date()
-        for p in printer.receivers where p.isNetwork && (avoid[p.id] ?? .distantPast) <= now {
+        for p in printer.receivers where p.isNetwork && (avoid[p.id] ?? .distantPast) <= now && (available.isEmpty || jobs.holds(p.id)) {
             switch printer.status(of: p.id) {
             case .connecting, .printing, .ready: continue
             default: printer.checkNetwork(p.id)
@@ -798,6 +908,7 @@ final class Machine {
         isActive = active
         updateViewing()
         if active {
+            Task { await refreshNotifications() }
             changeReceipts { $0.pruned() }
             sendReceipts()
             changeDeletes { $0.pruned() }
@@ -870,6 +981,7 @@ final class Machine {
         faxes.removeAll { $0.id == fax.id }
         printQueue.removeAll { $0.id == fax.id }
         imageCache[fax.id] = nil
+        forgetHD(fax.id)
         onScreen.remove(fax.id)
         updateViewing()
         WidgetCenter.shared.reloadAllTimelines()
@@ -886,6 +998,7 @@ final class Machine {
         store.removeSent(fax)
         sent.removeAll { $0.id == fax.id }
         sentImageCache[fax.id] = nil
+        forgetHD("sent-\(fax.id)")
         changeDeletes { $0.deleting(fax) }
         Log.machine.info("Deleted sent \(fax.id, privacy: .public); server delete \(self.deletes.pending.contains { $0.id == fax.id } ? "queued" : "not needed", privacy: .public)")
         sendDeletes()
@@ -942,7 +1055,7 @@ final class Machine {
         }
         LiveActivities.shared.syncPrints(jobs: jobs, faxes: faxes + sentFaxes) { fax in
             if let fax, let to = sentTo[fax.id] { return to.isEmpty ? "" : FaxActivity.to(to) }
-            return FaxActivity.from(handle: fax?.from?.handle, name: fax?.from?.name)
+            return FaxActivity.from(name: fax?.from?.name, number: fax?.from?.number)
         }
     }
 
@@ -984,20 +1097,30 @@ final class Machine {
         case .printer(let p): id = p.id
         case .nearby(let n): id = try await printer.addNearby(n)
         }
+        try await printOnly(.received(fax), on: id)
+    }
+
+    /// Prints a fax on one printer only, on or off: PRINT TO and MYSELF.
+    /// Returns at once when the fax is printing already.
+    private func printOnly(_ fax: Printable, on id: UUID) async throws {
         guard let choice = printer.printer(id) else { throw PrinterError.notChosen }
-        guard let rows = await printRows(fax, on: id) else { throw PrinterError.badImage }
         guard let claimed = jobs.claimOnly(fax.id, on: id, name: choice.displayName) else { return }
-        let work = BackgroundWork("Print \(fax.id) for MYSELF")
+        let work = BackgroundWork("Print \(fax.id) on one printer")
         work.begin()
         defer { work.end() }
         changeJobs { _ in claimed }
+        guard let rows = await printRows(fax, on: id) else {
+            changeJobs { $0.settle(fax.id, sent: .nothing, error: PrintOnce.reason(PrinterError.badImage), permanent: true) }
+            throw PrinterError.badImage
+        }
         do {
             try await printer.printOnce(rows, on: id)
-            Log.machine.info("Printed \(fax.id, privacy: .public) for MYSELF on \(choice.name, privacy: .public)")
+            Log.machine.info("Printed \(fax.id, privacy: .public) on \(choice.name, privacy: .public), chosen")
             changeJobs { $0.settle(fax.id, sent: .all, error: nil) }
+            if case .received(let f) = fax { await dismissNotifications(for: f) }
         } catch {
             let sent = printer.sent[id] ?? .nothing
-            Log.machine.error("\(fax.id, privacy: .public) did not print for MYSELF, \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
+            Log.machine.error("\(fax.id, privacy: .public) did not print on \(choice.name, privacy: .public), chosen, \(sent.rawValue, privacy: .public) sent: \(error.localizedDescription, privacy: .public)")
             let keep = printer.receivers.contains { $0.id == id }
             changeJobs { $0.settleOnly(fax.id, sent: sent, error: PrintOnce.reason(error), keep: keep) }
             throw error
@@ -1095,5 +1218,48 @@ final class Machine {
         let image = UIImage(contentsOfFile: store.imageURL(for: fax).path)
         imageCache[fax.id] = image
         return image
+    }
+
+    // MARK: HD PREVIEWS
+
+    /// HD PREVIEWS: the roll and the FAX sheet at 576 dots, not 384 (`PreviewDots`).
+    private(set) var hdPreviews: Bool
+    /// The faxes on the roll drawn in HD, by ID; a sent fax's is `sent-` and its ID.
+    private(set) var hdImages: [String: UIImage] = [:]
+    /// Asked for once: being drawn, drawn, or with no HD drawing to be had.
+    @ObservationIgnored private var hdAsked: Set<String> = []
+
+    func setHDPreviews(_ on: Bool) {
+        store.saveHDPreviews(on)
+        hdPreviews = on
+        hdImages = [:]
+        hdAsked = []
+    }
+
+    /// Draws a fax on the roll in HD, as a 576-dot printer prints it, and
+    /// shows it once drawn. One whose source was not kept stays in SD.
+    func showHD(_ fax: SavedFax) {
+        showHD(fax.id) { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    func showHD(_ fax: SentFax) {
+        guard fax.isRendered else { return }
+        showHD("sent-\(fax.id)") { [store] in await PrintWidth.rows(for: fax, dots: PreviewDots.hd, store: store) }
+    }
+
+    private func forgetHD(_ key: String) {
+        hdImages[key] = nil
+        hdAsked.remove(key)
+    }
+
+    private func showHD(_ key: String, rows: @escaping @MainActor () async -> PrintRows?) {
+        guard hdPreviews, hdAsked.insert(key).inserted else { return }
+        Task { [weak self] in
+            guard let rows = await rows(), rows.width == PreviewDots.hd,
+                  let image = Threshold.cgImage(rows.bitmap) else { return }
+            // Turned off, or deleted, while it was drawn.
+            guard let self, self.hdPreviews, self.hdAsked.contains(key) else { return }
+            self.hdImages[key] = UIImage(cgImage: image)
+        }
     }
 }

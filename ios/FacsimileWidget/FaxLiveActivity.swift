@@ -33,8 +33,9 @@ struct FaxLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        if !a.party.isEmpty {
-                            Text(a.party).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                        let party = FaxActivity.party(a, s)
+                        if !party.isEmpty {
+                            Text(party).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Text(FaxActivity.shownStatus(s, stale: context.isStale))
                             .font(.caption.monospaced())

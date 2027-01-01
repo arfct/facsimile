@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.os.Build
 
 /**
@@ -59,7 +60,7 @@ object FaxProgressNotifications {
                 jobs.jobs.entries.firstOrNull { it.value.state == PrintJob.State.PRINTING && it.key != now?.id }?.let { (id, job) ->
                     val fax = faxes.firstOrNull { it.id == id }
                     val c = FaxProgress.change(job, null) as? FaxProgress.Change.Start
-                    if (c != null) out = Shown(id, FaxProgress.from(fax?.from?.handle, fax?.from?.name), c.state, false).also { shown = it }
+                    if (c != null) out = Shown(id, FaxProgress.from(fax?.from?.name, fax?.from?.number), c.state, false).also { shown = it }
                 }
             }
             if (cancel && out == null) Shown("", "", FaxProgress.dialing(), true) else out
@@ -112,7 +113,7 @@ object FaxProgressNotifications {
         val steps = FaxProgress.steps(kind)
         val text = listOf(party, state.status).filter { it.isNotEmpty() }.joinToString("\n")
         val b = Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(FaxProgress.label(kind, state.phase))
             .setContentText(if (party.isEmpty()) state.status else party)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -124,21 +125,29 @@ object FaxProgressNotifications {
         FaxProgress.shownFor(state.phase)?.let { b.setTimeoutAfter(it) }
         if (Build.VERSION.SDK_INT >= 36) {
             // A Live Update: segments as the iOS steps, the short word as the status bar chip.
+            // The sheet is in one fax machine or the other, or on the bar between them.
+            val sheet = FaxProgress.sheet(state.phase)
             val style = Notification.ProgressStyle()
                 .setStyledByProgress(false)
                 .setProgressSegments((1..steps).map { n ->
                     Notification.ProgressStyle.Segment(1).setColor(if (n <= state.step) tint(state.phase) else Color.argb(64, 128, 128, 128))
                 })
                 .setProgress(state.step)
+                .setProgressStartIcon(icon(context, if (sheet == FaxProgress.Sheet.FROM) R.drawable.ic_progress_fax_from_paper else R.drawable.ic_progress_fax_from))
+                .setProgressEndIcon(icon(context, if (sheet == FaxProgress.Sheet.TO) R.drawable.ic_progress_fax_to_paper else R.drawable.ic_progress_fax_to))
+            if (sheet == FaxProgress.Sheet.BETWEEN) style.setProgressTrackerIcon(icon(context, R.drawable.ic_progress_sheet))
             b.setStyle(style)
                 .setContentText(text.replace("\n", ". "))
                 .setShortCriticalText(FaxProgress.short(state.phase))
-                .setRequestPromotedOngoing(open_)
+            // Added in 36.1: a phone on 36.0 has no such method, and shows the progress without the chip.
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) b.setRequestPromotedOngoing(open_)
         } else if (open_) {
             b.setProgress(steps, state.step, false)
         }
         return b.build()
     }
+
+    private fun icon(context: Context, id: Int): Icon = Icon.createWithResource(context, id)
 
     private fun tint(phase: FaxProgress.Phase): Int = when (phase) {
         FaxProgress.Phase.FAILED -> Color.RED

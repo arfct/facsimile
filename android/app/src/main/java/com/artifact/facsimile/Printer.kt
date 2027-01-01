@@ -163,6 +163,21 @@ data class FoundDevice(val address: String, val name: String, val transport: Pri
     val likely: Boolean get() = match.likely
 }
 
+/** A printer as PRINT TO lists it. */
+data class PrintChoice(val address: String, val name: String, val detail: String) {
+    companion object {
+        /** How the printer is, and a network printer's address, which tells two of one model apart. */
+        fun detail(p: SavedPrinter, status: PrinterStatus, on: Boolean): String {
+            val text = when {
+                !on -> "OFF"
+                status.phase == PrinterStatus.Phase.FAILED -> "NOT CONNECTED"
+                else -> status.label
+            }
+            return if (p.transport == PrinterTransport.NETWORK) "$text, ${p.address}" else text
+        }
+    }
+}
+
 data class PrinterStatus(val phase: Phase = Phase.IDLE, val message: String? = null) {
     enum class Phase { IDLE, CONNECTING, CONNECTED, PRINTING, FAILED, ONLINE, OFFLINE, NO_STATUS }
 
@@ -377,7 +392,7 @@ class Printer private constructor(private val app: Context) {
             _jobs.value = change(_jobs.value)
             persist()
         }
-        // Printed or unconfirmed: PRINTED for the sender (viewed-printed plan, decision 2).
+        // Printed: PRINTED for the sender (fax-states plan).
         Machine.get(app).jobsChanged(before, _jobs.value)
         // The print notification follows the jobs (live-activities plan, decision 2).
         FaxProgressNotifications.syncPrints(app, _jobs.value, Machine.get(app).faxes.value)
@@ -900,7 +915,7 @@ class Printer private constructor(private val app: Context) {
     /**
      * Claims [fax] for [address] and prints it there. Null when the claim fails: another printer
      * has it, or it is done. The job is settled by how much was sent, whatever happens. With
-     * [only] (MYSELF) it is claimed for [address] whatever its state and stays with it.
+     * [only] (PRINT TO, MYSELF) it is claimed for [address] whatever its state and stays with it.
      */
     private suspend fun printOne(address: String, fax: SavedFax, only: Boolean = false): Ended? =
         printOne(address, Printable.Received(fax), only)
@@ -915,7 +930,7 @@ class Printer private constructor(private val app: Context) {
     private suspend fun printOne(address: String, fax: Printable, only: Boolean = false): Ended? {
         val machine = Machine.get(app)
         val u = unit(address)
-        val name = printer(address)?.name ?: address
+        val name = printer(address)?.displayName ?: address
         val claimed = synchronized(queueLock) {
             val jobs = _jobs.value
             val next = (if (only) jobs.claimOnly(fax.id, address, name) else jobs.claim(fax.id, address, name)) ?: return@synchronized false
@@ -1056,6 +1071,42 @@ class Printer private constructor(private val app: Context) {
         if (PrinterBook.receivers(_printers.value, _default.value).isEmpty() || !fax.isRendered) return
         changeJobs { it.again(fax.id) }
         scope.launch { printPasses() }
+    }
+
+    /** What PRINT shows under it: the printer a fax would go to now. */
+    fun printTarget(): String {
+        val receivers = PrinterBook.receivers(_printers.value, _default.value).map { it.address }
+        val address = PrintOnce.target(PrintOnce.nearest(candidates(emptySet())), receivers)
+        return address?.let(::printer)?.displayName?.uppercase() ?: "NEAREST PRINTER"
+    }
+
+    /** The printers PRINT TO lists, on or off; empty when it is not offered. */
+    fun printToChoices(): List<PrintChoice> {
+        val list = _printers.value
+        val receivers = PrinterBook.receivers(list, _default.value)
+        if (!PrintOnce.offersChoice(list.size, receivers.size)) return emptyList()
+        return list.map { p -> PrintChoice(p.address, p.displayName.uppercase(), PrintChoice.detail(p, status(p.address), on = p in receivers)) }
+    }
+
+    /**
+     * PRINT TO from a fax's menu: once, on [address] alone, on or off
+     * (docs/plans/2026-12-29-print-to-menu.md). How it ends is the line under the fax.
+     */
+    fun printTo(fax: SavedFax, address: String) = printTo(Printable.Received(fax), address)
+
+    fun printTo(fax: SentFax, address: String) {
+        if (fax.isRendered) printTo(Printable.Sent(fax), address)
+    }
+
+    private fun printTo(fax: Printable, address: String) {
+        val p = printer(address) ?: return
+        scope.launch {
+            val ended = printOne(p.address, fax, only = true) ?: return@launch
+            // Still waiting for its printer: tried again as any fax is.
+            if (ended.error == null || _jobs.value[fax.id]?.state != PrintJob.State.WAITING) return@launch
+            delay(PrintOnce.RETRY_MS.first())
+            printPasses()
+        }
     }
 
     /** DELETE on either roll: a print job waiting for [id] is dropped (print-and-delete plan, decision 3). */

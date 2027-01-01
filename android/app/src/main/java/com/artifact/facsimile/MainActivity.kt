@@ -1,7 +1,14 @@
 package com.artifact.facsimile
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.view.ViewGroup
@@ -10,10 +17,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
@@ -31,12 +41,13 @@ class MainActivity : ComponentActivity() {
     private var machineShown by mutableStateOf<String?>(null)
     /** The printer by server shown; null is ADD BY SERVER. */
     private var serverPrinterShown by mutableStateOf<String?>(null)
+    /** ADD MACHINE opened the page shown, with this many printers by server then. Null from the list. */
+    private var addingFrom: Int? = null
     /** The address whose page is open (linked numbers). */
     private var numberShown by mutableStateOf<String?>(null)
     private var adding by mutableStateOf<DeepLink?>(null)
     /** The code of the reader a pairing link asks to pair, normalized. */
     private var pairing by mutableStateOf<String?>(null)
-    private var composeTo by mutableStateOf<Recipient?>(null)
     private lateinit var machine: Machine
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,6 +60,8 @@ class MainActivity : ComponentActivity() {
             handleLink(intent)
         }
         val registering = BuildConfig.DEBUG && intent?.getStringExtra("number") != null
+        // Turned with the FAX view open: it opens again as it was.
+        if (sheet == Sheet.NONE && machine.composing.value != null) sheet = Sheet.COMPOSE
         if (machine.needsSetup && sheet == Sheet.NONE && !DebugHooks.skipSetup && !registering) sheet = Sheet.SETUP
         if (!machine.needsSetup) {
             PollWorker.schedule(this)
@@ -61,44 +74,81 @@ class MainActivity : ComponentActivity() {
                 val people by machine.people.collectAsState()
                 val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     logInfo(Tag.PUSH, "Notifications ${if (granted) "allowed" else "not allowed"}")
+                    FaxNotifications.refreshSwitch(this@MainActivity)
                 }
                 // A link kept from before setup opens once the machine is claimed and setup is closed.
-                // Then, once, Android 13 and later ask to allow notifications (push decision 10).
+                // Then, once, Android 13 and later ask to allow notifications (push decision 10): only when the
+                // number was claimed here, not at the launch of a machine already claimed (fax-states plan).
+                var claiming by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(config?.isRegistered, sheet) {
+                    if (config?.isRegistered != true) claiming = true
+                    if (machine.signedOut.value && sheet == Sheet.NONE) sheet = Sheet.SETUP
                     if (config?.isRegistered == true && sheet == Sheet.NONE) {
                         machine.pendingLink?.let {
                             machine.pendingLink = null
                             open(it)
                         }
-                        FaxNotifications.askOnce(this@MainActivity) { notifications.launch(it) }
+                        if (claiming) {
+                            claiming = false
+                            FaxNotifications.askOnce(this@MainActivity) { notifications.launch(it) }
+                        }
                     }
                 }
-                RollScreen(
-                    machine,
-                    onSetup = { sheet = Sheet.SETUP },
-                    onCompose = { composeTo = null; sheet = Sheet.COMPOSE },
-                    onReply = { from ->
-                        val handle = from.handle ?: return@RollScreen
-                        composeTo = machine.people.value.firstOrNull { it.handle == handle }?.recipient
-                            ?: Recipient(from.name, "~$handle")
-                        sheet = Sheet.COMPOSE
-                    },
-                    onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
-                )
+                val onRoll = sheet == Sheet.NONE
+                // Under a sheet the roll is covered, so TalkBack passes over it.
+                Box(if (onRoll) Modifier else Modifier.clearAndSetSemantics {}) {
+                    RollScreen(
+                        machine,
+                        onSetup = { sheet = Sheet.SETUP },
+                        onCompose = { compose(null) },
+                        onReply = { from ->
+                            val handle = from.handle ?: return@RollScreen
+                            compose(machine.people.value.firstOrNull { it.handle == handle }?.recipient ?: Recipient(from.name, "~$handle"))
+                        },
+                        onAddSender = { from -> from.handle?.let { open(DeepLink(it, from.name)) } },
+                        onSendAgain = { sendAgain(it) },
+                        onForward = { forward(it) },
+                    )
+                }
+                // A fax not sent opens again once nothing else is open; so does one a link was opened over.
+                val unsent by machine.unsent.collectAsState()
+                val composing by machine.composing.collectAsState()
+                LaunchedEffect(unsent, composing, sheet) {
+                    if (sheet == Sheet.NONE && (machine.composing.value != null || machine.reopenUnsent())) sheet = Sheet.COMPOSE
+                }
+                // The roll's ground is dark in the dark theme, and its housing at the bottom always is; sheets are light.
+                SystemBars(lightTop = !onRoll || !isSystemInDarkTheme(), lightBottom = !onRoll)
+                // Takes the taps a sheet leaves, which would reach the roll's buttons under it.
+                if (!onRoll) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
                 when (sheet) {
                     Sheet.NONE -> Unit
                     Sheet.SETUP -> SetupSheet(
                         machine,
                         onMachine = { machineShown = it; sheet = Sheet.MACHINE },
                         onAddMachine = { sheet = Sheet.ADD_MACHINE },
-                        onReader = { sheet = Sheet.READER },
+                        onReader = { addingFrom = null; sheet = Sheet.READER },
                         onNumber = { numberShown = it; sheet = Sheet.NUMBER },
                         onAddNumber = { sheet = Sheet.ADD_NUMBER },
-                        onServerPrinter = { serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
+                        onServerPrinter = { addingFrom = null; serverPrinterShown = it; sheet = Sheet.SERVER_PRINTER },
+                        onNotifications = { on -> FaxNotifications.setOn(this@MainActivity, on) { notifications.launch(it) } },
                     ) { sheet = Sheet.NONE }
                     Sheet.NUMBER -> numberShown?.let { NumberSheet(machine, it) { sheet = Sheet.SETUP } }
                     Sheet.ADD_NUMBER -> AddNumberSheet(machine) { sheet = Sheet.SETUP }
-                    Sheet.COMPOSE -> ComposeSheet(machine, SharedContent(images = DebugHooks.composePhotos), null, composeTo) { composeTo = null; sheet = Sheet.NONE }
+                    Sheet.COMPOSE -> composing?.let { composer ->
+                        key(composer) {
+                            ComposeSheet(
+                                machine,
+                                composer,
+                                onSend = {
+                                    sheet = Sheet.NONE
+                                    machine.send(composer)
+                                },
+                            ) {
+                                machine.doneComposing()
+                                sheet = Sheet.NONE
+                            }
+                        }
+                    }
                     Sheet.ADD -> adding?.let { link ->
                         AddPersonSheet(
                             link = link,
@@ -111,8 +161,7 @@ class MainActivity : ComponentActivity() {
                             onFax = { person ->
                                 machine.save(person)
                                 adding = null
-                                composeTo = person.recipient
-                                sheet = Sheet.COMPOSE
+                                compose(person.recipient)
                             },
                             onCancel = { adding = null; sheet = Sheet.NONE },
                         )
@@ -120,9 +169,17 @@ class MainActivity : ComponentActivity() {
                     Sheet.WIDGETS -> WidgetPreviews(machine) { sheet = Sheet.NONE }
                     Sheet.WIDGETS_SHORT -> WidgetPreviews(machine, short = true) { sheet = Sheet.NONE }
                     Sheet.MACHINE -> MachineSheet(machineShown) { sheet = Sheet.SETUP }
-                    Sheet.ADD_MACHINE -> AddMachineSheet { sheet = Sheet.SETUP }
-                    Sheet.SERVER_PRINTER -> ServerPrinterSheet(machine, serverPrinterShown) { sheet = Sheet.SETUP }
-                    Sheet.READER -> ReaderSheet { sheet = if (machine.needsSetup) Sheet.SETUP else Sheet.NONE }
+                    Sheet.ADD_MACHINE -> AddMachineSheet(
+                        onReader = { addingFrom = serverPrinterCount(); sheet = Sheet.READER },
+                        onServer = { addingFrom = serverPrinterCount(); serverPrinterShown = null; sheet = Sheet.SERVER_PRINTER },
+                    ) { sheet = Sheet.SETUP }
+                    Sheet.SERVER_PRINTER -> ServerPrinterSheet(machine, serverPrinterShown) {
+                        // Added, or from the list: the list. Cancelled: back to ADD MACHINE.
+                        sheet = if (addingFrom == serverPrinterCount()) Sheet.ADD_MACHINE else Sheet.SETUP
+                    }
+                    Sheet.READER -> ReaderSheet {
+                        sheet = if (addingFrom != null && !Reader.get(this@MainActivity).isSetUp.value) Sheet.ADD_MACHINE else Sheet.SETUP
+                    }
                     Sheet.PAIR_READER -> pairing?.let { code ->
                         ReaderPairSheet(code) {
                             pairing = null
@@ -133,6 +190,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun serverPrinterCount() = ServerPrinters.get(this).list.value.size
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -165,6 +224,27 @@ class MainActivity : ComponentActivity() {
         open(link)
     }
 
+    private fun compose(to: Recipient?, attached: AttachedFax? = null) {
+        machine.compose(Composer(this, machine, SharedContent(images = DebugHooks.composePhotos), initial = to, attached = attached))
+        sheet = Sheet.COMPOSE
+    }
+
+    /** Opens the FAX sheet with a sent fax attached, once its HTML and photos are read. */
+    private fun sendAgain(fax: SentFax) {
+        lifecycleScope.launch {
+            val attached = withContext(Dispatchers.IO) { AttachedFax.again(fax, machine.sentStore) }
+            if (attached == null) logError(Tag.SHARE, "Nothing kept of ${fax.id} to send again") else compose(null, attached)
+        }
+    }
+
+    /** Opens the FAX sheet with a received fax attached, to nobody yet, once its source is read. */
+    private fun forward(fax: SavedFax) {
+        lifecycleScope.launch {
+            val attached = withContext(Dispatchers.IO) { AttachedFax.forward(fax, machine.store) }
+            if (attached == null) logError(Tag.SHARE, "Nothing kept of ${fax.id} to forward") else compose(null, attached)
+        }
+    }
+
     private fun open(link: DeepLink) {
         adding = link
         sheet = Sheet.ADD
@@ -175,7 +255,15 @@ class MainActivity : ComponentActivity() {
         DebugHooks.run(this, machine, intent) { show ->
             sheet = when (show) {
                 "setup" -> Sheet.SETUP
-                "compose" -> Sheet.COMPOSE
+                "compose" -> { compose(null); Sheet.COMPOSE }
+                "send_again" -> {
+                    DebugHooks.sendAgain?.let { machine.sent.value.getOrNull(it) }?.let { sendAgain(it) }
+                    sheet
+                }
+                "forward" -> {
+                    DebugHooks.forward?.let { machine.faxes.value.getOrNull(it) }?.let { forward(it) }
+                    sheet
+                }
                 "widgets" -> Sheet.WIDGETS
                 "widgets_short" -> Sheet.WIDGETS_SHORT
                 "machine", "printer" -> {
@@ -204,6 +292,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        FaxNotifications.refreshSwitch(this)
         machine.reload()
         machine.startPolling()
         machine.setActive(true)
@@ -225,6 +314,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         FaxRenderer.attachHost(null)
+        if (isFinishing) machine.doneComposing()
         super.onDestroy()
     }
 }

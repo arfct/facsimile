@@ -86,4 +86,10 @@ struct LinkedNumbersTests {
         #expect(AccountFailure.from(APIError(status: 403, message: "unverified")) == .unverified)
         #expect(AccountFailure.lastNumber.errorDescription == "THE ONLY NUMBER CANNOT BE REMOVED.")
     }
+
+    @Test func onlyTheServersOwnRefusalSignsOut() {
+        #expect(APIError(status: 401, message: "unauthorized").isSignedOut)
+        #expect(!APIError(status: 401, message: "LOG IN TO WI-FI").isSignedOut)
+        #expect(!APIError(status: 403, message: "unverified").isSignedOut)
+    }
 }

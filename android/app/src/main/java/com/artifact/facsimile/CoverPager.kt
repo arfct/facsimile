@@ -1,6 +1,7 @@
 package com.artifact.facsimile
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -9,9 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,10 +24,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -52,9 +58,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -104,24 +113,43 @@ data class CoverInput(
     val fromNumber: String?,
     val fromHandle: String?,
     val checks: Set<String> = emptySet(),
+    /** The fax this one is a cover over; it is drawn under every form, and counted. */
+    val attached: AttachedFax? = null,
 ) {
     /** The transmission `render()` takes. The ref is empty: the server gives one only when the fax is sent. */
-    fun transmission(form: FaxForm, date: Instant): JSONObject = JSONObject().apply {
+    fun transmission(form: FaxForm, date: Instant): JSONObject = transmission(html(form), 0, date)
+
+    /** What `render()` takes for [form]: its transmission and the photos, which are the attached fax's. */
+    fun drawing(form: FaxForm, date: Instant, self: Boolean = false): Pair<JSONObject, List<String>> {
+        if (attached == null) return transmission(form, date) to emptyList()
+        val out = attached.preview(html(form))
+        return transmission(out.html, out.photos.size, date, self) to out.photos.map { FaxRenderer.dataUrl(it.data, it.type) }
+    }
+
+    /**
+     * The same for a payload of its own, [html] with [photos] photos: an attached fax
+     * ([AttachedFax]). [self] draws the content alone, as a self send prints.
+     */
+    fun transmission(html: String, photos: Int, date: Instant, self: Boolean = false): JSONObject = JSONObject().apply {
         put("id", "preview")
         put("ref", "")
         put("from", party(fromName, fromNumber, fromHandle))
         put("to", party(toName, toNumber, null))
         put("date", date.toString())
-        put("html", html(form))
-        put("photos", 0)
+        put("html", html)
+        put("photos", photos)
+        if (self) put("self", true)
     }
 
     /**
      * The payload a form is drawn from: the form and its ticked boxes, a
-     * blank RE line where the form prints one, and no message.
+     * blank RE line where the form prints one, and a blank message. STANDARD
+     * sets its MESSAGE label on the message's first line, so with no line at
+     * all the message would be drawn lower than it prints. NONE has one only
+     * over an attached fax, as an empty cover is not drawn.
      */
     fun html(form: FaxForm): String =
-        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, null, emptyList(), checks)
+        Payload.html(form, if (form != FaxForm.NONE && form.printsRe) BLANK_RE else null, if (form != FaxForm.NONE || attached != null) BLANK_RE else null, emptyList(), checks)
 
     private fun party(name: String?, number: String?, handle: String?) = JSONObject().apply {
         name?.let { put("name", it) }
@@ -131,12 +159,12 @@ data class CoverInput(
 
     companion object {
         /**
-         * Stands for the RE line while the form is drawn: a zero-width space,
-         * so the form keeps its RE row and leaves the value blank for the field.
+         * Stands for the RE line and the message while the form is drawn, so
+         * the form keeps their rows and leaves them blank for the fields.
          */
-        const val BLANK_RE = "\u200B"
+        const val BLANK_RE = Payload.BLANK
 
-        fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet()) = CoverInput(
+        fun of(recipient: Recipient?, config: MachineConfig?, checks: Set<String> = emptySet(), attached: AttachedFax? = null) = CoverInput(
             toName = recipient?.name?.uppercase(),
             toNumber = recipient?.let { if (it.handle != null) it.number.uppercase() else SentStatus.mask(it.number) },
             fromName = config?.name?.uppercase(),
@@ -144,16 +172,32 @@ data class CoverInput(
             fromNumber = config?.fromNumber?.let { SentStatus.mask(it) },
             fromHandle = config?.fromHandle,
             checks = checks,
+            attached = attached,
         )
     }
 }
 
-/** A form drawn empty, 1-bit, one pixel per dot, and where its fields are. */
-class DrawnSheet(val image: ImageBitmap, val fields: SheetFields)
+/**
+ * A form drawn empty, 1-bit, one pixel per dot, and where its fields are. Under
+ * a cover the attached fax follows in the same picture, past the fields' height.
+ */
+class DrawnSheet(val image: ImageBitmap, val fields: SheetFields) {
+    companion object {
+        /** Draws [form] from [input], [dots] wide, with the bundled renderer. Null when the picture does not decode. */
+        suspend fun draw(context: Context, form: FaxForm, input: CoverInput, date: Instant, dots: Int, self: Boolean = false): DrawnSheet? {
+            val (transmission, photos) = withContext(Dispatchers.Default) { input.drawing(form, date, self) }
+            val result = FaxRenderer.render(context, transmission, photos, dots, probe = SheetFields.PROBE)
+            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) } ?: return null
+            // A sheet whose fields did not come back is shown whole, with the content under it.
+            val fields = SheetFields.decode(result.probe) ?: SheetFields(bitmap.width.toDouble(), bitmap.height.toDouble())
+            return DrawnSheet(bitmap.asImageBitmap(), fields)
+        }
+    }
+}
 
 /**
- * The drawn forms of one FAX sheet, [dots] wide: the default printer's width
- * ([PreviewDots]). Only the forms asked for (the page shown
+ * The drawn forms of one FAX sheet, [dots] wide: SD, or HD with
+ * HD PREVIEWS on ([PreviewDots]). Only the forms asked for (the page shown
  * and its neighbours) are drawn, one at a time, the page shown first, with
  * [FaxRenderer] and the bundled renderer page; the rest are dropped. A form
  * is drawn again only when the recipient or a check box changes: typing and
@@ -202,14 +246,11 @@ class CoverPreviews(private val context: Context, private val scope: CoroutineSc
 
     private suspend fun draw(form: FaxForm, input: CoverInput) {
         try {
-            val result = FaxRenderer.render(context, input.transmission(form, date), emptyList(), dots, probe = SheetFields.PROBE)
+            val drawn = DrawnSheet.draw(context, form, input, date, dots)
             drawnFrom[form] = input
             failed.remove(form)
             if (form !in wanted) return
-            val bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(result.png, 0, result.png.size) } ?: return
-            // A sheet whose fields did not come back is shown whole, with the content under it.
-            val fields = SheetFields.decode(result.probe) ?: SheetFields(bitmap.width.toDouble(), bitmap.height.toDouble())
-            sheets[form] = DrawnSheet(bitmap.asImageBitmap(), fields)
+            sheets[form] = drawn ?: return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -259,6 +300,12 @@ class SheetEdit(
     /** Counts the photos added since the sheet opened; a new count scrolls the last photo into view. */
     val appended: Int,
     val enabled: Boolean,
+    /** What is drawn and stuck on the sheet, the same on every page as the rest. */
+    val board: MarksBoard,
+    /** Where the page shown has its paper. */
+    val frame: SheetFrame,
+    /** Whether the marks have a place among the fax's photos. */
+    val canMark: Boolean,
 )
 
 /**
@@ -269,13 +316,12 @@ class SheetEdit(
  * iOS's `CoverPager`.
  */
 @Composable
-fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
+fun CoverPager(pager: PagerState, form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val previews = remember(dots) { CoverPreviews(context.applicationContext, scope, dots) }
     // The pages, in picker order, read once from the active manifest.
     val forms = remember { FaxForm.all }
-    val pager = rememberPagerState(initialPage = forms.indexOf(form).coerceAtLeast(0)) { forms.size }
     val latestInput by rememberUpdatedState(input)
 
     // The page shown is the form; a page change draws it (and its neighbours) at once.
@@ -322,17 +368,82 @@ fun CoverPager(form: FaxForm, onForm: (FaxForm) -> Unit, input: CoverInput, edit
     }
 }
 
+private val DOT = 6.dp
+private val DOT_GAP = 6.dp
+
+/** The dot nearest [x], of [count] dots [pitch] apart in a row that starts [inset] in. */
+internal fun dotAt(x: Float, inset: Float, pitch: Float, count: Int): Int =
+    ((x - inset) / pitch).toInt().coerceIn(0, count - 1)
+
 /**
- * The sheet of a self send: no form, the content alone inside the sheet's
- * padding, [dots] wide, edited in place like a form's page.
+ * The name of the form shown, over a dot per form with its own filled; a tap
+ * on a dot goes to its page. As iOS's `FormIndicator`. The row of dots takes
+ * the tap, 48 dp tall with the name, and gives it to the nearest dot.
  */
 @Composable
-fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
-    val fields = remember(dots) { SheetFields.bare(dots) }
-    Box(modifier.fillMaxWidth().semantics { contentDescription = "SHEET" }) {
-        SheetPage(null, fields, headed = true, edit = edit, active = true)
+fun FormIndicator(form: FaxForm, forms: List<FaxForm>, onPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val latestOnPage by rememberUpdatedState(onPage)
+    val current = forms.indexOf(form).coerceAtLeast(0)
+    Column(
+        modifier
+            .heightIn(min = 48.dp)
+            .pointerInput(forms.size) {
+                val pitch = (DOT + DOT_GAP).toPx()
+                // From the row's right edge, where the dots end; half a gap belongs to each dot.
+                detectTapGestures { at ->
+                    val start = size.width - 16.dp.toPx() - pitch * forms.size + DOT_GAP.toPx() / 2
+                    if (at.x >= start) latestOnPage(dotAt(at.x, start, pitch, forms.size))
+                }
+            }
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            form.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.semantics { contentDescription = "FORM ${form.label}" },
+        )
+        Row(
+            Modifier.semantics { contentDescription = "PAGE ${current + 1} OF ${forms.size}" },
+            horizontalArrangement = Arrangement.spacedBy(DOT_GAP),
+        ) {
+            val on = MaterialTheme.colorScheme.onBackground
+            val off = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+            forms.forEachIndexed { i, _ -> Box(Modifier.size(DOT).background(if (i == current) on else off, CircleShape)) }
+        }
     }
 }
+
+/**
+ * The sheet of a self send: no form, the content alone inside the sheet's
+ * padding, [dots] wide, edited in place like a form's page. As a cover, the
+ * fax attached in [input] is drawn under it.
+ */
+@Composable
+fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier, input: CoverInput? = null) {
+    val context = LocalContext.current
+    val date = remember { Instant.now() }
+    val drawn by produceState<DrawnSheet?>(null, input, dots) {
+        if (input?.attached == null) return@produceState
+        try {
+            value = DrawnSheet.draw(context.applicationContext, FaxForm.NONE, input, date, dots, self = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(Tag.SHARE, "Preview of the attached fax failed: ${e.message}")
+        }
+    }
+    val fields = remember(dots) { SheetFields.bare(dots) }
+    Box(modifier.fillMaxWidth().semantics { contentDescription = "SHEET" }) {
+        SheetPage(drawn?.image, drawn?.fields ?: fields, headed = true, edit = edit, active = true)
+    }
+}
+
+/** The paper's widest on a tablet, so that a good part of it is on screen. */
+private val PAPER_MAX = 608.dp
 
 /**
  * One sheet, scrolled down when it is tall: the drawn form cut at its
@@ -342,15 +453,26 @@ fun BareSheet(edit: SheetEdit, dots: Int, modifier: Modifier = Modifier) {
  * sheet with no form ([headed]), as the heading over the message. A form's
  * check boxes are ticked by a tap, and a tap where the recipient prints
  * opens TO. With no [image] the sheet is blank paper around the content.
+ * Rows of [image] past the form's are the fax attached to it, which is locked.
+ * The marks lie over it all; one past the sheet's end lengthens the sheet, as it prints.
  */
 @Composable
 private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean, edit: SheetEdit, active: Boolean, note: String? = null) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val scroll = rememberScrollState()
+    val own = remember { SheetFrame() }
+    val frame = if (active) edit.frame else own
+    Column(
+        Modifier.fillMaxSize()
+            .onPlaced { frame.page = it }
+            .marksInput(edit.board, frame, scroll, enabled = edit.enabled, canMark = edit.canMark)
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BoxWithConstraints(Modifier.widthIn(max = PAPER_MAX).fillMaxWidth()) {
             val density = LocalDensity.current
-            // A whole number of screen pixels per dot, the sheet centred on a whole pixel ([DotScale.fit]):
-            // 576 dots in ~1000 px is 1 px a dot, 576 px wide, not 1.75 stretched unevenly.
-            val fit = DotScale.fit(constraints.maxWidth, fields.width.roundToInt())
+            // The sheet fills the width, in SD and in HD.
+            val fit = DotFit(fields.width.roundToInt(), constraints.maxWidth)
             // Screen pixels per dot.
             val s = fit.scale
             fun dp(dots: Double): Dp = with(density) { (dots * s).roundToInt().toDp() }
@@ -365,14 +487,21 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
             val slot = message?.box ?: bare.box.copy(y = fields.height)
             val style = message?.style ?: bare.style
 
-            Column(Modifier.dotFit(fit).background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
+            Box(Modifier.fillMaxWidth().onPlaced { frame.paper = it }) {
+            Column(Modifier.fillMaxWidth().background(Color.White).border(0.5.dp, Color.Black.copy(alpha = 0.15f))) {
+                Column(Modifier.fillMaxWidth().atLeastMarks(edit.board)) {
                 Box(Modifier.fillMaxWidth().heightPx(rowsPx(0.0, fields.cut))) {
                     if (image != null) SheetSlice(image, 0.0, fields.cut, Modifier.fillMaxSize())
                     SheetOverlays(fields, SheetFields.Part.TOP, headed, edit, s)
                 }
                 Box(Modifier.fillMaxWidth()) {
                     // A box around the message keeps its sides: the row under the cut, drawn the content's height.
-                    if (image != null && fields.slack > 0) SheetSlice(image, fields.cut, fields.cut + 1, Modifier.matchParentSize())
+                    // A bitmap of its own, so smoothing takes nothing from the rows either side of it.
+                    val fill = remember(image, fields) { if (image != null && fields.slack > 0) sheetRow(image, fields.cut) else null }
+                    if (fill != null) SheetSlice(fill, 0.0, 1.0, Modifier.matchParentSize())
+                    // What prints beside the message's first line: STANDARD's MESSAGE label.
+                    val line = message?.box?.maxY ?: fields.cut
+                    if (image != null && line > fields.cut) SheetSlice(image, fields.cut, line, Modifier.fillMaxWidth().heightPx(rowsPx(fields.cut, line)))
                     Column(Modifier.padding(start = dp(slot.x)).width(dp(slot.w)).onSizeChanged { contentPx = it.height }) {
                         if (headed) {
                             InlineField(edit.re, edit.onRe, SheetFields.heading(dots), s, hint = "RE", label = "RE", singleLine = true, enabled = edit.enabled, modifier = Modifier.fillMaxWidth())
@@ -403,14 +532,20 @@ private fun SheetPage(image: ImageBitmap?, fields: SheetFields, headed: Boolean,
                     if (image != null) SheetSlice(image, resume, fields.height, Modifier.fillMaxSize())
                     SheetOverlays(fields, SheetFields.Part.BOTTOM, headed, edit, s)
                 }
+                }
+                if (image != null && image.height > fields.height.roundToInt()) {
+                    val end = image.height.toDouble()
+                    SheetSlice(image, fields.height, end, Modifier.fillMaxWidth().heightPx(rowsPx(fields.height, end)).semantics { contentDescription = "ATTACHED FAX" })
+                }
+            }
+            SheetMarks(edit.board, frame, fit.dots, edit.enabled, Modifier.matchParentSize())
             }
         }
     }
 }
 
 /**
- * The rows [from] to [to] of a drawn sheet, drawn into the space given without smoothing. The
- * sheet sizes that space at a whole number of pixels per dot ([DotScale.fit]), so no dot is stretched.
+ * The rows [from] to [to] of a drawn sheet, scaled to the space given and smoothed.
  */
 @Composable
 private fun SheetSlice(image: ImageBitmap, from: Double, to: Double, modifier: Modifier) {
@@ -423,11 +558,15 @@ private fun SheetSlice(image: ImageBitmap, from: Double, to: Double, modifier: M
                 srcOffset = IntOffset(0, a),
                 srcSize = IntSize(image.width, b - a),
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.None,
+                filterQuality = FilterQuality.Low,
             )
         }
     }
 }
+
+/** The row of dots at [y] of a drawn sheet. */
+private fun sheetRow(image: ImageBitmap, y: Double): ImageBitmap =
+    Bitmap.createBitmap(image.asAndroidBitmap(), 0, y.roundToInt().coerceIn(0, image.height - 1), image.width, 1).asImageBitmap()
 
 /**
  * The fields laid over one part of a drawn form: the RE line, typed in
@@ -583,7 +722,7 @@ private fun SheetPhoto(photo: AttachedPhoto, index: Int, fit: DotFit, edit: Shee
     ) {
         val bitmap = dithered
         if (bitmap != null) {
-            Image(bitmap, contentDescription = null, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+            Image(bitmap, contentDescription = null, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low, modifier = Modifier.fillMaxSize())
         } else {
             CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.Center), color = Color.Black, strokeWidth = 2.dp)
         }

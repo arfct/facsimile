@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FAX for the status bar and notifications: docs/design/logo/fax-status.svg, the full height of the
+     canvas. The launcher's foreground has the adaptive icon's margin, which shows it half this size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="264"
+    android:viewportHeight="264">
+    <group
+        android:translateX="9.5"
+        android:translateY="0.4">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M63 31.5H35.8799V111.131H63V140.881H35.8799V260.57L30.5 255.19L22.5 263.19L14.5 255.19L6.5 263.19L0 256.69V0H63V31.5ZM152.851 260.839L150.5 263.19L142.5 255.19L134.5 263.19L126.5 255.19L118.565 263.124L115.65 211.75H98.29L95.752 256.442L94.5 255.19L86.5 263.19L78.5 255.19L70.5 263.19L62.5 255.19L61.4414 256.248L81.6797 0H132.26L152.851 260.839ZM201.25 44.04L210 0H245L218.75 132.131L244.365 261.056L238.5 255.19L230.5 263.19L222.5 255.19L214.5 263.19L208.621 257.312L201.25 220.21L193.67 258.36L190.5 255.19L182.5 263.19L174.5 255.19L166.5 263.19L159.167 255.857L183.75 132.131L157.5 0H192.5L201.25 44.04ZM99.9697 182H113.96L106.97 58.6309L99.9697 182Z" />
+    </group>
+</vector>

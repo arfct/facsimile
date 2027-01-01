@@ -16,7 +16,10 @@
   const CLASSES = new Set(ALLOW.classes);
   const NAME = new RegExp(ALLOW.namePattern);
   const PHOTO = new RegExp(ALLOW.photoPattern);
+  // The longest a drawing is, in sheet widths.
+  const MAX_LAYER = 20;
   const DITHER = new Set(ALLOW.dither);
+  const ATTACHED = Object.entries(ALLOW.attached).map(([name, pattern]) => [name, new RegExp(pattern, "u")]);
 
   const BOARD = 384; // the design board's dots; figures in templates are in these
   const CAP = 0.712; // fitted-line height: round(size * CAP) + 2
@@ -35,24 +38,64 @@
 
   // ---------------------------------------------------------------- sanitising
 
+  // An article's form and check boxes, into `out`.
+  function readForm(article, out) {
+    const form = article.getAttribute("data-form");
+    if (form && NAME.test(form)) out.form = form;
+    const checks = (article.getAttribute("data-checks") || "").split(/\s+/).filter((c) => NAME.test(c));
+    for (const c of checks.slice(0, ALLOW.maxChecks)) out.checks.add(c);
+  }
+
+  // An attached fax's own fields, as a transmission has them, or null when
+  // `article` is not one. An attribute that does not match its pattern is
+  // left out alone; the values are only ever set as text.
+  function readAttached(article) {
+    const a = {};
+    for (const [name, pattern] of ATTACHED) {
+      const value = article.getAttribute(name);
+      if (value !== null && pattern.test(value)) a[name] = value;
+    }
+    if (!a["data-attached"]) return null;
+    return {
+      kind: a["data-attached"],
+      from: { name: a["data-from"], number: a["data-from-number"], handle: a["data-from-handle"] },
+      to: { name: a["data-to"], number: a["data-to-number"], handle: a["data-to-handle"] },
+      date: a["data-date"],
+      ref: a["data-ref"],
+      self: "data-self" in a,
+      form: null,
+      checks: new Set(),
+      nodes: [],
+    };
+  }
+
   // Filters a payload to the allowlist. Returns detached nodes built in this
   // document; nothing from the parsed document is inserted directly.
+  // `attached` has the attached faxes, in order; everything outside them is
+  // the sender's own sheet.
   function sanitize(html, photoCount) {
-    const out = { form: null, checks: new Set(), nodes: [] };
+    const out = { form: null, checks: new Set(), nodes: [], attached: [] };
     if (typeof html !== "string") return out;
     if (new TextEncoder().encode(html).length > ALLOW.maxBytes * 4) return out;
     const doc = new DOMParser().parseFromString(html, "text/html");
     const body = doc.body;
     if (!body) return out;
-    const root = Array.from(body.children).find((e) => e.localName === "article");
-    if (root) {
-      const form = root.getAttribute("data-form");
-      if (form && NAME.test(form)) out.form = form;
-      const checks = (root.getAttribute("data-checks") || "").split(/\s+/).filter((c) => NAME.test(c));
-      for (const c of checks.slice(0, ALLOW.maxChecks)) out.checks.add(c);
+    const [root, ...later] = Array.from(body.children).filter((e) => e.localName === "article");
+    if (root) readForm(root, out);
+    const attached = later
+      .map((article) => ({ article, fax: readAttached(article) }))
+      .filter((a) => a.fax)
+      .slice(0, ALLOW.maxArticles - 1);
+    // Not copied where they are met: the attached faxes, and the line in each
+    // that is there for a renderer that does not know them.
+    const skip = new Set();
+    for (const { article } of attached) {
+      skip.add(article);
+      for (const e of article.children) if (e.localName === "p" && e.hasAttribute("data-fallback")) skip.add(e);
     }
     const copy = (src, into) => {
       for (const node of Array.from(src.childNodes)) {
+        if (skip.has(node)) continue;
         if (node.nodeType === Node.TEXT_NODE) {
           into.push(document.createTextNode(node.nodeValue));
           continue;
@@ -73,7 +116,7 @@
           el.setAttribute("data-photo", m[1]);
           const dither = node.getAttribute("data-dither");
           if (DITHER.has(dither)) el.setAttribute("data-dither", dither);
-          for (const flag of ["data-levels", "data-contrast"]) {
+          for (const flag of ["data-levels", "data-contrast", "data-layer"]) {
             if (node.hasAttribute(flag)) el.setAttribute(flag, "");
           }
         } else {
@@ -90,6 +133,11 @@
       }
     };
     copy(body, out.nodes);
+    for (const { article, fax } of attached) {
+      readForm(article, fax);
+      copy(article, fax.nodes);
+      out.attached.push(fax);
+    }
     return out;
   }
 
@@ -817,6 +865,49 @@
     }
   }
 
+  // The sender's drawing and stickers: a picture with a clear ground, as wide
+  // as the sheet and laid over it from its top left corner. A dot at least half
+  // covered is black or white, the rest is left as the sheet has it. A sticker's
+  // grays are dithered with Bayer's 2x2 matrix, on the sheet's own dots, by the
+  // color at the dot's middle: the soft edge of a line is not a gray.
+  // Returns its height in dots.
+  async function drawLayer(el, url, dots) {
+    const img = await loadImage(url);
+    const full = Math.max(1, Math.round((img.naturalHeight * dots) / img.naturalWidth));
+    const h = Math.min(MAX_LAYER * dots, full);
+    const c = document.createElement("canvas");
+    c.width = dots;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, dots, full);
+    const px = ctx.getImageData(0, 0, dots, h);
+    ctx.clearRect(0, 0, dots, h);
+    ctx.imageSmoothingEnabled = false;
+    // Off by a tenth of a dot: at 576 the middle is between two pixels of the
+    // layer, and this takes the same one in every browser, the apps' too.
+    ctx.drawImage(img, -0.1, -0.1, dots, full);
+    const middle = ctx.getImageData(0, 0, dots, h).data;
+    const d = px.data;
+    const luma = (p, i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
+    const BAYER = [0, 2, 3, 1];
+    for (let i = 0; i < d.length; i += 4) {
+      const gray = luma(middle, i);
+      const x = (i / 4) % dots;
+      const y = Math.floor(i / 4 / dots);
+      const dithered = middle[i + 3] >= 128 && gray > 16 && gray < 239;
+      const ink = dithered ? gray < ((BAYER[(y % 2) * 2 + (x % 2)] + 0.5) / 4) * 255 : luma(d, i) < 128;
+      d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
+      d[i + 3] = d[i + 3] < 127 ? 0 : 255; // half is 127 or 128
+    }
+    ctx.putImageData(px, 0, 0);
+    c.className = "layer";
+    c.style.width = `${dots}px`;
+    c.style.height = `${h}px`;
+    el.replaceWith(c);
+    return h;
+  }
+
   // ---------------------------------------------------------------- render
 
   // A self send (the transmission's `self`, set by the server) prints the
@@ -862,34 +953,66 @@
     return root;
   }
 
-  async function render(transmission, options) {
-    const opts = options || {};
-    const dots = Math.round(Number(opts.dots) || 384);
-    if (!(dots >= 32 && dots <= 4096)) throw new RangeError("dots must be between 32 and 4096");
-    const photos = Array.isArray(opts.photos) ? opts.photos : [];
-    const t = transmission || {};
-    const d = dots / BOARD;
-    const html = document.documentElement;
-    html.style.setProperty("--d", `${d}px`);
-    html.style.setProperty("--dots", `${dots}px`);
+  // An article with no form and no text or image: not drawn, and not a page.
+  function isEmpty(article) {
+    const hasInk = (n) => n.textContent.trim() || n.localName === "img" || n.querySelector?.("img");
+    return !article.form && !article.nodes.some(hasInk);
+  }
 
-    const pixel = pixelSizes(dots);
-    for (const [role, px] of Object.entries(pixel)) html.style.setProperty(`--px-${role}-size`, `${px}px`);
-    html.style.setProperty("--px-value-weight", String(VALUE_WEIGHT));
-    const loads = [document.fonts.load('700 100px "Roboto Flex"')];
-    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Roboto Flex"`));
-    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Roboto Flex Compact"`));
-    await Promise.all(loads);
-    await document.fonts.ready;
+  // The header over an attached fax: the transmission's TTI line and a label.
+  function buildHeader(v, label) {
+    v.attached = label;
+    const frag = document.createElement("template");
+    frag.innerHTML = BUNDLE.forms._attached;
+    for (const el of frag.content.querySelectorAll("[data-text]")) {
+      el.textContent = fill(el.getAttribute("data-text"), v);
+    }
+    return frag.content;
+  }
 
-    const payload = sanitize(t.html, photos.length);
-    const v = values(t);
-    const sheet = document.getElementById("sheet");
-    sheet.className = "mono";
+  // What to draw, top to bottom, as { form, root, v }: the sender's own sheet,
+  // then each attached fax under its header
+  // (docs/plans/2026-12-29-forward-and-resend.md, "The payload, exactly").
+  // With faxes attached the pages are counted here: one for the cover and one
+  // for each fax, less the empty ones.
+  function planSheets(t, payload) {
     const self = t.self === true;
-    sheet.setAttribute("data-form", sheetForm(payload, self));
+    const own = (v) => ({ form: sheetForm(payload, self), root: buildSheet(payload, v, self), v });
+    const articles = [payload, ...payload.attached];
+    const drawn = articles.filter((a) => !isEmpty(a));
+    if (articles.length === 1 || drawn.length === 0) return [own(values(t))];
+
+    const sheets = [];
+    drawn.forEach((a, i) => {
+      const v = values({ ...t, page: i + 1, pages: drawn.length });
+      if (a === payload) {
+        sheets.push(own(v));
+        return;
+      }
+      // Who forwarded it: the sender of this transmission, or for one that was
+      // attached already, the sender of the fax it was attached to. Never a
+      // name the payload gives for the sender of this one.
+      if (!self) {
+        const n = articles.indexOf(a);
+        const by = n === 1 ? v["from.name"] : String(articles[n - 1].from.name || "").toUpperCase();
+        const label = a.kind === "again" ? "SENT AGAIN" : by ? `FORWARDED BY ${by}` : "FORWARDED";
+        sheets.push({ form: "attached", root: buildHeader(v, label), v });
+      }
+      // Its own count, as it printed: itself and the faxes attached to it.
+      const was = values({ from: a.from, to: a.to, date: a.date, ref: a.ref, pages: drawn.length - i });
+      sheets.push({ form: sheetForm(a, a.self), root: buildSheet(a, was, a.self), v: was });
+    });
+    return sheets;
+  }
+
+  // Draws one sheet into its element and fixes its height to whole dots, so
+  // the next one starts on a whole dot.
+  async function drawSheet(sheet, { form, root, v }, dots, photos, pixel) {
+    const d = dots / BOARD;
+    sheet.className = "mono";
+    sheet.setAttribute("data-form", form);
     sheet.style.height = "";
-    sheet.replaceChildren(buildSheet(payload, v, self));
+    sheet.replaceChildren(root);
 
     const fits = [];
     for (const el of Array.from(sheet.querySelectorAll("[data-fit]"))) fits.push(await drawFit(el, v, d));
@@ -903,6 +1026,9 @@
     for (const c of Array.from(sheet.querySelectorAll("canvas.qr"))) {
       qr = drawQr(c, v.link ? c.getAttribute("data-qr-text") || v.link : null, dots);
     }
+    // Out of the message first, so its box is laid out as with no drawing.
+    const layers = Array.from(sheet.querySelectorAll("img[data-layer]"));
+    for (const img of layers) img.remove();
     for (const img of Array.from(sheet.querySelectorAll("img[data-photo]"))) {
       const url = photos[Number(img.getAttribute("data-photo"))];
       // A photo is as wide as the sheet: one dot of the photo per dot of the
@@ -918,12 +1044,75 @@
     // The tag's frame fills its box, so it is drawn once the box is laid out.
     for (const c of sheet.querySelectorAll("canvas.tag-frame")) drawTag(c, dots);
 
-    const height = Math.ceil(sheet.getBoundingClientRect().height);
+    let height = Math.ceil(sheet.getBoundingClientRect().height);
+    // One drawing a sheet, over everything on it. One that runs past the end
+    // of the sheet makes it longer.
+    if (layers.length) {
+      sheet.append(layers[0]);
+      try {
+        const url = photos[Number(layers[0].getAttribute("data-photo"))];
+        height = Math.max(height, await drawLayer(layers[0], url, dots));
+      } catch {
+        layers[0].remove();
+      }
+    }
     sheet.style.height = `${height}px`;
+    return { height, fits: fits.filter(Boolean), tti, qr };
+  }
+
+  async function render(transmission, options) {
+    const opts = options || {};
+    const dots = Math.round(Number(opts.dots) || 384);
+    if (!(dots >= 32 && dots <= 4096)) throw new RangeError("dots must be between 32 and 4096");
+    const photos = Array.isArray(opts.photos) ? opts.photos : [];
+    const t = transmission || {};
+    const html = document.documentElement;
+    html.style.setProperty("--d", `${dots / BOARD}px`);
+    html.style.setProperty("--dots", `${dots}px`);
+
+    const pixel = pixelSizes(dots);
+    for (const [role, px] of Object.entries(pixel)) html.style.setProperty(`--px-${role}-size`, `${px}px`);
+    html.style.setProperty("--px-value-weight", String(VALUE_WEIGHT));
+    const loads = [document.fonts.load('700 100px "Roboto Flex"')];
+    for (const w of [400, 500, 700]) loads.push(document.fonts.load(`${w} ${pixel.text}px "Integer Roboto Flex"`));
+    loads.push(document.fonts.load(`400 ${pixel.tti}px "Integer Roboto Flex Compact"`));
+    await Promise.all(loads);
+    await document.fonts.ready;
+
+    // Every sheet's element has the id `sheet`: a form's stylesheet selects
+    // all of them by it, and getElementById gives the first, which is the only
+    // one when nothing is attached. Those of an earlier render go first.
+    let sheet = document.getElementById("sheet");
+    while (sheet.nextElementSibling?.id === "sheet") sheet.nextElementSibling.remove();
+    const drawn = [];
+    for (const plan of planSheets(t, sanitize(t.html, photos.length))) {
+      if (drawn.length) {
+        const next = document.createElement("div");
+        next.id = "sheet";
+        sheet.after(next);
+        sheet = next;
+        // Laid out at the top of the page, as it is alone, then put in its
+        // place: WebKit measures text a little differently further down, and
+        // half a dot then went the other way in snapPixelText.
+        sheet.style.position = "absolute";
+        sheet.style.top = "0";
+      }
+      drawn.push(await drawSheet(sheet, plan, dots, photos, pixel));
+      sheet.style.position = "";
+      sheet.style.top = "";
+    }
+
+    const height = drawn.reduce((sum, s) => sum + s.height, 0);
     html.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
     const result = { width: dots, height };
-    window.facsimile.last = { result, fits: fits.filter(Boolean), qr, pixel, tti };
+    window.facsimile.last = {
+      result,
+      fits: drawn.flatMap((s) => s.fits),
+      qr: drawn.find((s) => s.qr)?.qr ?? null,
+      pixel,
+      tti: drawn.find((s) => s.tti)?.tti ?? null,
+    };
     const handler = window.webkit?.messageHandlers?.facsimile;
     if (handler) handler.postMessage(result);
     if (window.parent !== window)

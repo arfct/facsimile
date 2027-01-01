@@ -13,11 +13,17 @@ struct RollView: View {
     /// Long press on a fax with a sender's handle: REPLY and ADD SENDER.
     var onReply: (Recipient) -> Void = { _ in }
     var onAddSender: (DeepLink) -> Void = { _ in }
+    /// Long press on a received fax whose source is kept: FORWARD.
+    var onForward: (SavedFax) -> Void = { _ in }
+    /// Long press on a sent fax: SEND AGAIN.
+    var onSendAgain: (SentFax) -> Void = { _ in }
 
     /// Rows of the printing fax out of the slot so far, and blank rows fed after it.
     @State private var printedRows: CGFloat = 0
     @State private var tailRows: CGFloat = 0
     @State private var feedTask: Task<Void, Never>?
+    /// Rows, and blank rows after them, out of the slot of a fax just sent.
+    @State private var sentRows: CGFloat = 0
     /// RECEIVED or SENT (docs/plans/2026-12-13-sent-faxes.md).
     @State private var mode: Mode = Self.initialMode
     /// The top of each piece on the roll, in the scroll content's coordinates: the detents.
@@ -72,9 +78,8 @@ struct RollView: View {
             // No wider than `maxPaperWidth`, so a wide screen (a foldable's
             // inner display) shows the paper at the size its outer one does.
             let room = min(geo.size.width - 24, Self.maxPaperWidth)
-            let pt = DotScale.pointsPerDot(width: room, dots: Self.paperDots, displayScale: displayScale)
-                ?? (room / CGFloat(Self.paperDots))
-            // The paper centred on a whole device pixel, so each dot falls on whole pixels.
+            let pt = DotScale.points(dots: Self.paperDots, width: room, displayScale: displayScale)
+            // The paper centred on a whole device pixel.
             let inset = DotScale.inset(centring: CGFloat(Self.paperDots) * pt, in: geo.size.width, displayScale: displayScale)
             ZStack(alignment: .bottom) {
                 Palette.ground.ignoresSafeArea()
@@ -112,6 +117,14 @@ struct RollView: View {
                 feed()
             }
         }
+        .onChange(of: machine.arriving, initial: true) { _, id in
+            if id != nil {
+                sentRows = 0
+                mode = .sent
+            }
+        }
+        // Drawn: it comes out of the slot at the printer's pace.
+        .task(id: machine.sent.first { $0.id == machine.arriving && $0.isRendered }?.id) { await feedSent() }
         .onChange(of: mode, initial: true) { _, mode in
             if mode == .sent { machine.refreshSent() }
         }
@@ -123,8 +136,9 @@ struct RollView: View {
     // MARK: Sent
 
     /// The faxes this phone sent, on the same paper, newest nearest the slot.
-    /// No feed; a long press offers PRINT and DELETE
-    /// (docs/plans/2026-12-21-print-and-delete.md).
+    /// No feed; a long press offers SEND AGAIN, PRINT and DELETE
+    /// (docs/plans/2026-12-29-forward-and-resend.md,
+    /// docs/plans/2026-12-21-print-and-delete.md).
     private func sentPaper(pt: CGFloat) -> some View {
         let width = CGFloat(Self.paperDots) * pt
         return VStack(spacing: 0) {
@@ -142,44 +156,58 @@ struct RollView: View {
     }
 
     private func sentRow(_ fax: SentFax, pt: CGFloat, width: CGFloat) -> some View {
-        let rows = fax.isRendered ? CGFloat(fax.height ?? 0) * CGFloat(Self.printDots) / CGFloat(max(fax.width ?? 1, 1)) : 0
-        let shape = TornPaper(top: true, bottom: true)
+        let image = machine.hdImages["sent-\(fax.id)"] ?? machine.image(for: fax)
+        let rows = image.map(Self.rows) ?? 0
+        // Just sent: still on the roll, as a fax that prints (`faxRow`).
+        let isArriving = machine.arriving == fax.id
+        let visibleRows = isArriving ? min(sentRows, rows) : rows
+        let tail = isArriving ? max(0, sentRows - rows) : Self.tailDots
+        let shape = TornPaper(top: true, bottom: !isArriving)
         let inset = CGFloat(Self.marginDots) * pt
         // Where its print job stands, as on RECEIVED, above the TO lines (decision 2).
         let printStatus = machine.printStatus(fax)
         let printingJob = machine.isPrintingJob(fax.id)
+        // In every delivery state, while what it was sent from is still here.
+        let sendsAgain = machine.store.hasSentSource(fax)
         return VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
                 Palette.paper.frame(width: width, height: Self.headDots * pt)
-                if let image = machine.image(for: fax) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.none)
-                        .antialiased(false)
-                        .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
-                        .frame(width: width)
-                        .background(Palette.paper)
-                } else {
+                if let image {
+                    Palette.paper
+                        .frame(width: width, height: visibleRows * pt)
+                        .overlay(alignment: .top) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .interpolation(.high)
+                                .antialiased(true)
+                                .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
+                        }
+                        .clipped()
+                } else if !isArriving {
                     Text(fax.ref)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(Color(white: 0.45))
                         .frame(width: width, height: 80)
                         .background(Palette.paper)
                 }
-                Palette.paper.frame(width: width, height: Self.tailDots * pt)
+                Palette.paper.frame(width: width, height: tail * pt + (isArriving ? Self.tear : 0))
             }
         }
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
-            if machine.printer.hasEnabled, fax.isRendered, !printingJob {
-                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            if sendsAgain, !isArriving {
+                Button("SEND AGAIN", systemImage: "arrow.clockwise") { onSendAgain(fax) }
             }
-            if !printingJob {
+            if fax.isRendered, !printingJob, !isArriving {
+                printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
+            }
+            if !printingJob, !isArriving {
                 Button("DELETE", systemImage: "trash", role: .destructive) { machine.delete(fax) }
             }
         }
         .modifier(PieceTop(id: "sent-\(fax.id)"))
+        .modifier(HDPreview(on: machine.hdPreviews) { machine.showHD(fax) })
         if let printStatus {
             Text(printStatus)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -190,14 +218,26 @@ struct RollView: View {
                 .accessibilityIdentifier("roll-print-status")
         }
         // Under the paper, not on it: who it went to and how far it got.
+        if !isArriving {
         VStack(spacing: 3) {
             ForEach(Array(fax.recipients.enumerated()), id: \.offset) { _, r in
-                HStack(spacing: 8) {
-                    Text("TO \(r.display)").lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(Self.status(of: r))
-                        .fontWeight(r.status.step > 0 ? .medium : .semibold)
-                        .accessibilityIdentifier("sent-status")
+                let to = Text("TO \(r.display)").lineLimit(1)
+                let status = Text(Self.status(of: r))
+                    .fontWeight(r.status.step > 0 ? .medium : .semibold)
+                    .accessibilityIdentifier("sent-status")
+                // The status goes under a name and address too long to share
+                // its line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        to
+                        Spacer(minLength: 8)
+                        status.lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        to.truncationMode(.middle)
+                        status
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -207,9 +247,38 @@ struct RollView: View {
         .frame(width: width, alignment: .leading)
         .padding(.top, Self.statusGap)
         }
-        .padding(.bottom, Self.tear)
+        }
+        .padding(.bottom, isArriving ? 0 : Self.tear)
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
+        .accessibilityActions {
+            if sendsAgain { Button("SEND AGAIN") { onSendAgain(fax) } }
+        }
+    }
+
+    /// PRINT, with the printer it would go to now under it, and PRINT TO,
+    /// each saved printer, on or off (docs/plans/2026-12-29-print-to-menu.md).
+    @ViewBuilder
+    private func printItems(_ print: @escaping () -> Void, to: @escaping (UUID) -> Void) -> some View {
+        if machine.printer.hasEnabled {
+            Button(action: print) {
+                Text("PRINT")
+                Text(machine.printTarget)
+                Image(systemName: "printer")
+            }
+        }
+        if machine.offersPrintTo {
+            Menu {
+                ForEach(machine.printer.printers, id: \.id) { p in
+                    Button { to(p.id) } label: {
+                        Text(p.displayName.uppercased())
+                        Text(MachineView.printToDetail(p, status: machine.printer.status(of: p.id), isDefault: machine.printer.isDefault(p.id)))
+                    }
+                }
+            } label: {
+                Label("PRINT TO…", systemImage: "printer.dotmatrix")
+            }
+        }
     }
 
     static func label(for fax: SentFax) -> String {
@@ -218,7 +287,7 @@ struct RollView: View {
         return parts.joined(separator: " ")
     }
 
-    /// DELIVERED, or VIEWED and PRINTED with the time as the print lines give
+    /// DELIVERED, or PRINTED and SEEN with the time as the print lines give
     /// it (`PrintOnce.time`); the other statuses as they are.
     static func status(of r: SentRecipient, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         guard let at = r.statusTime else { return r.status.label }
@@ -242,7 +311,7 @@ struct RollView: View {
     /// put while the roll scrolls. Torn where the last fax came off; while a
     /// fax prints, the fax's piece runs into it with no edge between them.
     private func lip(width: CGFloat) -> some View {
-        let printing = mode == .received && machine.printing != nil
+        let printing = mode == .received ? machine.printing != nil : machine.arriving != nil
         let shape = TornPaper(top: !printing, bottom: false)
         return piece(shape, width: width) {
             Palette.paper.frame(width: width, height: Self.lip)
@@ -266,12 +335,17 @@ struct RollView: View {
     @ViewBuilder
     private func faxRow(_ fax: SavedFax, pt: CGFloat, width: CGFloat) -> some View {
         let isPrinting = machine.printing?.id == fax.id
-        let rows = CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
+        // It prints in SD, at the length the feed was timed for.
+        let image = (isPrinting ? nil : machine.hdImages[fax.id]) ?? machine.image(for: fax)
+        let rows = image.map(Self.rows) ?? CGFloat(fax.height) * CGFloat(Self.printDots) / CGFloat(max(fax.width, 1))
         let visibleRows = isPrinting ? min(printedRows, rows) : rows
         let tail = isPrinting ? tailRows : Self.tailDots
         // Where its print job stands: under the paper, not on it.
         let status = isPrinting ? nil : machine.printStatus(fax)
         let shape = TornPaper(top: true, bottom: !isPrinting)
+        // Not while it prints, nor for a fax kept before sources were, which
+        // is only a picture.
+        let forwards = !isPrinting && !machine.isPrintingJob(fax.id) && machine.store.hasSource(id: fax.id)
         VStack(spacing: 0) {
         piece(shape, width: width) {
             VStack(spacing: 0) {
@@ -279,11 +353,11 @@ struct RollView: View {
                 Palette.paper
                     .frame(width: width, height: visibleRows * pt)
                     .overlay(alignment: .top) {
-                        if let image = machine.image(for: fax) {
+                        if let image {
                             Image(uiImage: image)
                                 .resizable()
-                                .interpolation(.none)
-                                .antialiased(false)
+                                .interpolation(.high)
+                                .antialiased(true)
                                 .frame(width: CGFloat(Self.printDots) * pt, height: rows * pt)
                         }
                     }
@@ -298,8 +372,11 @@ struct RollView: View {
                 Button("REPLY", systemImage: "arrowshape.turn.up.left") { onReply(sender.recipient) }
                 Button("ADD SENDER", systemImage: "person.badge.plus") { onAddSender(sender.link) }
             }
-            if machine.printer.hasEnabled, !isPrinting {
-                Button("PRINT", systemImage: "printer") { machine.sendToPrinter(fax) }
+            if forwards {
+                Button("FORWARD", systemImage: "arrowshape.turn.up.right") { onForward(fax) }
+            }
+            if !isPrinting, !machine.isPrintingJob(fax.id) {
+                printItems { machine.sendToPrinter(fax) } to: { machine.sendToPrinter(fax, on: $0) }
             }
             // Last, at once, with no confirmation; not while it prints
             // (docs/plans/2026-12-21-print-and-delete.md, decision 3).
@@ -308,9 +385,13 @@ struct RollView: View {
             }
         }
         .modifier(PieceTop(id: "fax-\(fax.id)"))
+        .modifier(HDPreview(on: machine.hdPreviews && !isPrinting) { machine.showHD(fax) })
         .accessibilityElement()
         .accessibilityLabel(Self.label(for: fax))
         .modifier(SenderActions(from: isPrinting ? nil : fax.from, onReply: onReply, onAddSender: onAddSender))
+        .accessibilityActions {
+            if forwards { Button("FORWARD") { onForward(fax) } }
+        }
         if let status {
             Text(status)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -326,6 +407,11 @@ struct RollView: View {
         .onScrollVisibilityChange(threshold: 0.25) { shown in machine.sheet(fax.id, onScreen: shown) }
         .onDisappear { machine.sheet(fax.id, onScreen: false) }
         .padding(.bottom, isPrinting ? 0 : Self.tear)
+    }
+
+    /// A picture's height in the roll's dots, whatever its resolution.
+    private static func rows(_ image: UIImage) -> CGFloat {
+        image.size.height * CGFloat(printDots) / max(1, image.size.width)
     }
 
     static func label(for fax: SavedFax) -> String {
@@ -402,6 +488,21 @@ struct RollView: View {
 
     // MARK: Feeding
 
+    /// Feeds the fax just sent out of the slot. The line sounds; the printer does not.
+    private func feedSent() async {
+        guard let id = machine.arriving, let fax = machine.sent.first(where: { $0.id == id }), let image = machine.image(for: fax) else { return }
+        let total = Self.rows(image) + Self.tailDots
+        let start = Date()
+        while !reduceMotion, !Task.isCancelled {
+            let fed = CGFloat(Date().timeIntervalSince(start)) * Self.dotsPerSecond
+            sentRows = min(fed, total)
+            if fed >= total { break }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        Log.debug.info("Fed sent \(id, privacy: .public), \(Int(total)) rows")
+        machine.arrived(id)
+    }
+
     private func feed() {
         guard let fax = machine.printing else { return }
         feedTask?.cancel()
@@ -463,6 +564,19 @@ struct Detents: ScrollTargetBehavior {
         // A quarter of the view either side of a detent catches.
         let capture = context.containerSize.height / 4
         target.rect.origin.y = RollView.detent(proposed: target.rect.minY, tops: tops, bottom: bottom, capture: capture)
+    }
+}
+
+/// Asks for a fax's HD drawing once any of it is on screen.
+private struct HDPreview: ViewModifier {
+    var on: Bool
+    var draw: () -> Void
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+            .onChange(of: on && visible, initial: true) { _, wanted in if wanted { draw() } }
     }
 }
 

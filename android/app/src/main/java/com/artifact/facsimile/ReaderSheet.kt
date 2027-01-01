@@ -100,10 +100,7 @@ fun ReaderSheet(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(title = "E-READER", leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Note(
-                if (setUp) "PAIRED. THE READER SHOWS THE NEWEST FAX EACH TIME IT SLEEPS."
-                else "NO E-READER. A CROSSPOINT READER CAN SHOW THE NEWEST FAX EACH TIME IT SLEEPS.",
-            )
+            if (setUp) Note("PAIRED.")
             if (!claimed) Text(Reader.SET_UP_FIRST, modifier = Modifier.padding(16.dp).testTag("reader-setup-first"))
             SectionLabel(if (setUp) "PAIR AGAIN" else "ON THE READER")
             Note("1. COPY THE PLUGIN TO /PLUGINS/FACSIMILE/ ON THE READER'S CARD, OVER USB OR THE READER'S FILE TRANSFER PAGE.")
@@ -182,7 +179,7 @@ fun ReaderPairSheet(code: String, onDone: () -> Unit) {
                 Text("MACHINE", color = MaterialTheme.colorScheme.secondary)
                 Text(config?.name?.uppercase().orEmpty(), modifier = Modifier.padding(start = 16.dp).testTag("reader-pair-machine"))
             }
-            Note("THE READER WILL SHOW THIS MACHINE'S NEWEST FAX EACH TIME IT SLEEPS. IT REPLACES ANY OTHER READER.")
+            Note("IT REPLACES ANY OTHER READER.")
         } else {
             Text(Reader.SET_UP_FIRST, modifier = Modifier.padding(16.dp).testTag("reader-setup-first"))
         }

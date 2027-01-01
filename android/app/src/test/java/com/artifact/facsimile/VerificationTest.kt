@@ -43,6 +43,7 @@ class ClaimTest {
         assertSame(ClaimFailure.CodeRejected, ClaimFailure.from(ApiError(400, "bad-code")))
         assertSame(ClaimFailure.BadNumber, ClaimFailure.from(ApiError(400, "bad-number")))
         assertSame(ClaimFailure.PhoneDisabled, ClaimFailure.from(ApiError(403, "phone-disabled")))
+        assertSame(ClaimFailure.UnsupportedDestination, ClaimFailure.from(ApiError(400, "unsupported-destination")))
         assertSame(ClaimFailure.TooManyTries, ClaimFailure.from(ApiError(429, "too-many-requests")))
         assertSame(ClaimFailure.Unavailable, ClaimFailure.from(ApiError(503, "verification-unavailable")))
         assertSame(ClaimFailure.Offline, ClaimFailure.from(UnknownHostException("x")))
@@ -54,6 +55,7 @@ class ClaimTest {
         assertEquals("WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.", ClaimFailure.CodeRejected.message)
         assertEquals("TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.", ClaimFailure.TooManyTries.message)
         assertEquals("CODES CANNOT BE SENT NOW. TRY AGAIN LATER.", ClaimFailure.Unavailable.message)
+        assertEquals("CODES CANNOT BE TEXTED TO THAT FAX NO. WRITE AN EMAIL ADDRESS.", ClaimFailure.UnsupportedDestination.message)
         assertEquals("NO CONNECTION. TRY AGAIN WHEN THERE IS ONE.", ClaimFailure.Offline.message)
         assertEquals("NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142.", ClaimFailure.BadNumber.message)
     }
@@ -93,9 +95,10 @@ class ClaimTest {
 }
 
 class WidgetTeethTest {
-    // The emulator's 2 x 2 widget: 471 x 535 px at 2.625, 37 px inset, 21 px head.
+    // The emulator's 2 x 2 widget: 471 x 535 px at 2.625, 37 px inset, 21 px head:
+    // 397 px inside, so a source that wide is one pixel a row.
     @Test fun longSheetRunsOffWithoutTeeth() {
-        val fit = WidgetFit.of(471, 535, 384, 956, inset = 37, head = 21)
+        val fit = WidgetFit.of(471, 535, 397, 956, inset = 37, head = 21)
         assertFalse(fit.fits)
         assertEquals(535 - 37, fit.pieceHeight)
         assertEquals(535 - 37 - 21, fit.sourceRows)
@@ -103,11 +106,11 @@ class WidgetTeethTest {
 
     @Test fun teethExactlyWhenTheWholeSheetFits() {
         // Inside is 535 - 74 = 461 px; the sheet is its rows plus a 21 px head above and below.
-        val fits = WidgetFit.of(471, 535, 384, 461 - 42, inset = 37, head = 21)
+        val fits = WidgetFit.of(471, 535, 397, 461 - 42, inset = 37, head = 21)
         assertTrue(fits.fits)
         assertEquals(461, fits.pieceHeight)
         assertEquals(461 - 42, fits.sourceRows)
-        val over = WidgetFit.of(471, 535, 384, 461 - 41, inset = 37, head = 21)
+        val over = WidgetFit.of(471, 535, 397, 461 - 41, inset = 37, head = 21)
         assertFalse(over.fits)
         assertEquals(535 - 37, over.pieceHeight)
     }

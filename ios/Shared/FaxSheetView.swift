@@ -56,16 +56,10 @@ struct TornPaper: Shape {
 ///
 /// - A sheet that fits ends in a torn edge and is centred vertically. A
 ///   longer one starts at the top inset and runs off the bottom of the widget.
-/// - `.hard` (medium, large): each dot is a whole number of device pixels, the
-///   largest that fits inside the inset, drawn with no smoothing.
-/// - `.smooth` (small): the sheet is scaled down to the width inside the
-///   inset, smoothed.
+/// - The sheet is scaled to the width inside the inset, smoothed.
 struct FaxSheetView: View {
-    enum Fit { case hard, smooth }
-
     var image: UIImage?
     var dots: Int = 384
-    var fit: Fit
     /// The space between the print and the widget's edges.
     var inset: CGFloat = 14
 
@@ -78,8 +72,7 @@ struct FaxSheetView: View {
         GeometryReader { geo in
             let size = geo.size
             let room = max(0, size.width - 2 * inset)
-            let hard = fit == .hard ? DotScale.pointsPerDot(width: room, dots: dots, displayScale: displayScale) : nil
-            let pt = hard ?? room / CGFloat(dots)
+            let pt = DotScale.points(dots: dots, width: room, displayScale: displayScale)
             let width = CGFloat(dots) * pt
             let rows = image.map { Self.rows(of: $0, dots: dots) * pt }
             // Blank paper fills the inset; a sheet is as tall as it is.
@@ -93,8 +86,8 @@ struct FaxSheetView: View {
                 if let image, let rows {
                     Image(uiImage: image)
                         .resizable()
-                        .interpolation(hard == nil ? .high : .none)
-                        .antialiased(hard == nil)
+                        .interpolation(.high)
+                        .antialiased(true)
                         .widgetAccentedRenderingMode(.fullColor)
                         .frame(width: width, height: rows)
                         .padding(.top, Self.head)

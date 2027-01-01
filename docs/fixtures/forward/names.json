@@ -1,0 +1,33 @@
+{
+  "about": "A name is encoded, put on one line and cut to 96 characters (code points).",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000218",
+    "from": {
+      "name": "A & B <\"C\">\n</article>'S",
+      "number": "+151****0188",
+      "handle": "7K3M9QXA2F"
+    },
+    "to": {
+      "name": "ÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉ",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "<article data-form=\"stamp\" data-checks=\"reply\"><h1>Dinner at ours</h1><p>Saturday, 7pm.</p></article>",
+    "photos": 0
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"forward\" data-form=\"stamp\" data-checks=\"reply\" data-from=\"A &amp; B &lt;&quot;C&quot;&gt; &lt;/article&gt;'S\" data-from-number=\"+151****0188\" data-from-handle=\"7K3M9QXA2F\" data-to=\"ÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉÉ\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000218\"><p data-fallback=\"\">FORWARDED FAX. FROM A &amp; B &lt;&quot;C&quot;&gt; &lt;/ARTICLE&gt;'S, 12 DEC 2026 09:14, FX-000218.</p><h1>Dinner at ours</h1><p>Saturday, 7pm.</p></article>",
+    "photos": [],
+    "pages": 1
+  }
+}

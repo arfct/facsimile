@@ -5,32 +5,34 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 
-/** How far one recipient's copy of a sent fax got (docs/plans/2026-12-13-sent-faxes.md, "Status"). */
-/** docs/plans/2026-12-13-sent-faxes.md, "Status"; docs/plans/2026-12-20-viewed-printed.md for DELIVERED, VIEWED, PRINTED. */
+/**
+ * How far one recipient's copy of a sent fax got (docs/plans/2026-12-13-sent-faxes.md, "Status";
+ * docs/plans/2026-12-29-fax-states.md for the words and their order).
+ */
 enum class DeliveryStatus(val label: String, val isFinal: Boolean) {
     /** The send response said no machine has claimed the address. */
-    UNCLAIMED("UNCLAIMED", true),
+    UNCLAIMED("ERROR: UNCLAIMED", true),
     /** Held for the recipient's machines, not yet handed out. */
-    WAITING("WAITING", false),
-    /** Handed to a machine, not yet confirmed. */
-    SENDING("SENDING", false),
-    /** DELIVERED: every machine has it. Stored as `ok`, as before; the receipts may move it on. */
+    WAITING("WAITING FOR RECEIVER", false),
+    /** Handed to a machine, not yet confirmed: the server still holds it, so it reads as WAITING does. */
+    SENDING("WAITING FOR RECEIVER", false),
+    /** DELIVERED: a machine of the recipient's has it, whichever. Stored as `ok`, as before; the receipts may move it on. */
     OK("DELIVERED", true),
-    /** The sheet was on screen in a recipient's app. */
-    VIEWED("VIEWED", true),
+    /** SEEN: the sheet was on screen in a recipient's app. The last step. */
+    VIEWED("SEEN", true),
     /** A receipt printer printed it. */
     PRINTED("PRINTED", true),
     /** Expired after 99 hours at a machine. */
-    FAIL("FAIL", true),
+    FAIL("ERROR: NOT DELIVERED", true),
     /** Gone from the server with no known outcome. */
-    ENDED("ENDED", true),
+    ENDED("ERROR: OUTCOME UNKNOWN", true),
     ;
 
-    /** Delivered and not yet printed: the receipts may say more. */
-    val awaitsReceipt: Boolean get() = this == OK || this == VIEWED
+    /** Delivered and not yet seen: the receipts may say more. */
+    val awaitsReceipt: Boolean get() = this == OK || this == PRINTED
 
     /** The order of the steps after the send; a receipt never moves a recipient back. */
-    val step: Int get() = when (this) { OK -> 1; VIEWED -> 2; PRINTED -> 3; else -> 0 }
+    val step: Int get() = when (this) { OK -> 1; PRINTED -> 2; VIEWED -> 3; else -> 0 }
 
     companion object {
         fun parse(s: String?): DeliveryStatus = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: WAITING
@@ -46,7 +48,7 @@ data class SentRecipient(
     val viewedAt: Long? = null,
     val printedAt: Long? = null,
 ) {
-    /** The time the line gives after its status: VIEWED and PRINTED have one. */
+    /** The time the line gives after its status: PRINTED and SEEN have one. */
     val statusTime: Long?
         get() = when (status) {
             DeliveryStatus.VIEWED -> viewedAt
@@ -54,10 +56,8 @@ data class SentRecipient(
             else -> null
         }
 
-    /** What the roll prints after TO. */
-    val display: String
-        get() = name?.takeIf { it.isNotBlank() }?.uppercase()
-            ?: if (to.startsWith("~")) to.uppercase() else PhoneNumber.display(to).uppercase()
+    /** What the roll prints after TO: the name, if any, then the address. */
+    val display: String get() = display(name, to)
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("to", to)
@@ -68,6 +68,12 @@ data class SentRecipient(
     }
 
     companion object {
+        /** `DAN +1 415 555 0188`: the name, if any, then the address. */
+        fun display(name: String?, to: String): String {
+            val address = if (to.startsWith("~")) to else PhoneNumber.display(to)
+            return listOf(name.orEmpty().trim().uppercase(), address.uppercase()).filter { it.isNotEmpty() }.distinct().joinToString(" ")
+        }
+
         fun fromJson(o: JSONObject): SentRecipient? {
             val to = o.optStringOrNull("to") ?: return null
             return SentRecipient(
@@ -95,9 +101,13 @@ data class SentFax(
     val checkedAt: Long? = null,
     /** Sent only to this account's own addresses: drawn as it prints, with no header. */
     val isSelf: Boolean = false,
+    /** The photos' MIME types, in order. A forward keeps those it was received with; one not named is a JPEG. */
+    val photoTypes: List<String> = emptyList(),
 ) {
+    fun photoType(index: Int): String = photoTypes.getOrNull(index) ?: "image/jpeg"
+
     val isRendered: Boolean get() = width != null && height != null
-    /** Nothing more to learn: every recipient final and none delivered but not yet printed. */
+    /** Nothing more to learn: every recipient final and none delivered but not yet seen. */
     val isSettled: Boolean get() = recipients.all { it.status.isFinal && !it.status.awaitsReceipt }
     /** Every transmission is done: only the receipts can say more. */
     val isDelivered: Boolean get() = recipients.all { it.status.isFinal }
@@ -116,6 +126,7 @@ data class SentFax(
         height?.let { put("height", it) }
         checkedAt?.let { put("checkedAt", it) }
         if (isSelf) put("self", true)
+        if (photoTypes.isNotEmpty()) put("photoTypes", JSONArray(photoTypes))
     }
 
     companion object {
@@ -132,6 +143,7 @@ data class SentFax(
                 height = if (o.has("height")) o.getInt("height") else null,
                 checkedAt = if (o.has("checkedAt")) o.getLong("checkedAt") else null,
                 isSelf = o.optBoolean("self", false),
+                photoTypes = o.optJSONArray("photoTypes")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
         }.getOrNull()
     }
@@ -153,11 +165,11 @@ object SentStatus {
             SentRecipient(to, names.getOrNull(i), if (unclaimed) DeliveryStatus.UNCLAIMED else DeliveryStatus.WAITING)
         }
 
-    /** One status from a recipient's transmissions (state, result). */
+    /** One status from a recipient's transmissions (state, result): delivered once any machine of theirs has it, failed when all have. */
     fun aggregate(transmissions: List<Pair<String, String?>>): DeliveryStatus? {
         if (transmissions.isEmpty()) return null
-        if (transmissions.any { it.second == "FAIL" }) return DeliveryStatus.FAIL
-        if (transmissions.all { it.first == "done" && it.second == "OK" }) return DeliveryStatus.OK
+        if (transmissions.any { it.second == "OK" }) return DeliveryStatus.OK
+        if (transmissions.all { it.second == "FAIL" }) return DeliveryStatus.FAIL
         if (transmissions.any { it.first == "sent" }) return DeliveryStatus.SENDING
         return DeliveryStatus.WAITING
     }
@@ -202,12 +214,10 @@ object SentStatus {
             val printed = got.mapNotNull { it.second }.minOrNull()
             val viewed = got.mapNotNull { it.first }.minOrNull()
             val status = when {
-                printed != null -> DeliveryStatus.PRINTED
                 viewed != null -> DeliveryStatus.VIEWED
+                printed != null -> DeliveryStatus.PRINTED
                 else -> DeliveryStatus.OK
             }
-            // Delivered to one machine while another still has it to go: SENDING until the report says done.
-            if (status == DeliveryStatus.OK && !r.status.isFinal) return@map r
             if (status.step >= r.status.step) r.copy(status = status, viewedAt = viewed ?: r.viewedAt, printedAt = printed ?: r.printedAt)
             else r
         }
@@ -228,7 +238,7 @@ object SentStatus {
     fun worthAsking(fax: SentFax, now: Long = System.currentTimeMillis()): Boolean =
         !fax.isSettled && now - fax.sentAt < HOLD_MS + SLACK_MS
 
-    /** A fax past the hold with a transmission never done: its open recipients ENDED. DELIVERED and VIEWED stay. */
+    /** A fax past the hold with a transmission never done: its open recipients ENDED. DELIVERED, PRINTED and SEEN stay. */
     fun expired(fax: SentFax, now: Long = System.currentTimeMillis()): SentFax? {
         if (fax.isDelivered || worthAsking(fax, now)) return null
         return fax.copy(recipients = fax.recipients.map { if (it.status.isFinal) it else it.copy(status = DeliveryStatus.ENDED) })
@@ -266,7 +276,7 @@ object SentStatus {
  *
  *     sent/<id>.json      the SentFax record
  *     sent/<id>.html      the HTML as posted
- *     sent/<id>-<n>.jpg   the JPEGs as uploaded
+ *     sent/<id>-<n>.jpg   the photos as uploaded, JPEGs unless the record says otherwise
  *     sent/<id>.png       the rendered sheet, once drawn
  */
 class SentStore(val root: File) {
@@ -313,13 +323,17 @@ class SentStore(val root: File) {
     /** Its rows drawn [dots] wide for a printer, once drawn ([PrintWidth]). */
     fun printRowsFile(fax: SentFax, dots: Int) = file(fax.id, "-print-$dots.rows")
 
+    /** Whether its HTML and every photo are still here: [source] would give them. */
+    fun hasSource(fax: SentFax): Boolean =
+        htmlFile(fax).exists() && (0 until fax.photos).all { photoFile(fax, it).exists() }
+
     /** What it was drawn from, for drawing it again at a printer's width; null when its HTML is gone. */
     fun source(fax: SentFax): FaxSource? {
         val html = html(fax) ?: return null
         val photos = (0 until fax.photos).map { n ->
             val f = photoFile(fax, n)
             if (!f.exists()) return null
-            FaxSource.Photo(f.readBytes(), "image/jpeg")
+            FaxSource.Photo(f.readBytes(), fax.photoType(n))
         }
         return FaxSource(SentStatus.transmission(fax, html), photos)
     }

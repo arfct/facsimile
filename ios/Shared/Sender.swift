@@ -41,41 +41,59 @@ struct Sender: Sendable {
     /// form's check boxes ticked.
     func send(to numbers: [String], names: [String?] = [], machines: [String]? = nil, form: FaxForm, re: String?, message: String?,
               images: [UIImage], styles: [PhotoStyle] = [], checks: Set<String> = []) async throws -> APIClient.Sent {
+        let jpegs = try Self.jpegs(images)
+        let photoStyles = jpegs.indices.map { styles.indices.contains($0) ? styles[$0] : PhotoStyle() }
+        let html = Payload.html(form: form, re: re, message: message, photos: photoStyles, checks: checks)
+        return try await send(to: numbers, names: names, machines: machines, html: html,
+                              photos: jpegs.map { FaxSource.Photo(data: $0, type: "image/jpeg") })
+    }
+
+    /// Sends a payload already made, its `photo:0` the first of `photos`: a new
+    /// fax, with new IDs for it and its photos. The HTML and the photos go as
+    /// they are, each photo as its own type, so a fax sent again is the same
+    /// content.
+    func send(to numbers: [String], names: [String?] = [], machines: [String]? = nil,
+              html: String, photos: [FaxSource.Photo]) async throws -> APIClient.Sent {
         guard config.isRegistered else { throw Failure.notRegistered }
         let to = numbers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !to.isEmpty else { throw Failure.noRecipient }
         guard let client = APIClient(config: config) else { throw Failure.badServer }
 
         var photoIDs: [String] = []
-        var jpegs: [Data] = []
-        for image in images {
-            guard let jpeg = ImageScaler.jpeg(image) else { throw Failure.photoTooLarge }
+        for photo in photos {
             let id = UUID().uuidString.lowercased()
-            try await client.uploadPhoto(id: id, jpeg: jpeg)
-            Log.share.info("Uploaded photo \(id, privacy: .public), \(jpeg.count) bytes")
+            try await client.uploadPhoto(id: id, data: photo.data, type: photo.type)
+            Log.share.info("Uploaded photo \(id, privacy: .public), \(photo.data.count) bytes")
             photoIDs.append(id)
-            jpegs.append(jpeg)
         }
-        let photoStyles = photoIDs.indices.map { styles.indices.contains($0) ? styles[$0] : PhotoStyle() }
-        let html = Payload.html(form: form, re: re, message: message, photos: photoStyles, checks: checks)
         let faxID = UUID().uuidString.lowercased()
         let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs, machines: machines)
         Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")
-        keep(id: faxID, sent: sent, to: to, names: names, html: html, jpegs: jpegs)
+        keep(id: faxID, sent: sent, to: to, names: names, html: html, photos: photos)
         return sent
     }
 
+    /// Each image as the JPEG that is uploaded.
+    static func jpegs(_ images: [UIImage]) throws -> [Data] {
+        try images.map {
+            guard let jpeg = ImageScaler.jpeg($0) else { throw Failure.photoTooLarge }
+            return jpeg
+        }
+    }
+
     /// Writes the SENT copy. A failure here is logged; the fax is sent.
-    private func keep(id: String, sent: APIClient.Sent, to: [String], names: [String?], html: String, jpegs: [Data]) {
+    private func keep(id: String, sent: APIClient.Sent, to: [String], names: [String?], html: String, photos: [FaxSource.Photo]) {
         guard let store else { return }
+        let types = photos.map(\.type)
         let fax = SentFax(
             id: id, ref: sent.ref, sentAt: Date(),
             from: Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle),
-            photos: jpegs.count,
+            photos: photos.count,
             recipients: SentStatus.initial(addresses: to, names: names, response: sent.recipients),
-            isSelf: to.allSatisfy(config.isOwn))
+            isSelf: to.allSatisfy(config.isOwn),
+            photoTypes: types.allSatisfy { $0 == "image/jpeg" } ? nil : types)
         do {
-            try store.saveSent(fax, html: html, jpegs: jpegs)
+            try store.saveSent(fax, html: html, jpegs: photos.map(\.data))
             Log.share.info("Kept fax \(id, privacy: .public) for SENT")
         } catch {
             Log.share.error("Could not keep fax \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")

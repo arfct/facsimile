@@ -24,6 +24,7 @@ final class FaxRenderer: NSObject {
         case badSize
         case snapshot(String)
         case encode
+        case blank
 
         var errorDescription: String? {
             switch self {
@@ -34,6 +35,7 @@ final class FaxRenderer: NSObject {
             case .badSize: "render() returned no usable size"
             case .snapshot(let s): "snapshot failed: \(s)"
             case .encode: "PNG encoding failed"
+            case .blank: "the sheet was drawn with no ink"
             }
         }
     }
@@ -109,27 +111,75 @@ final class FaxRenderer: NSObject {
         webView.layoutIfNeeded()
         try? await Task.sleep(for: .milliseconds(80))
 
-        // Capture at the screen's scale (no snapshotWidth): WebKit's own
-        // downscale to one pixel per CSS pixel greys out strokes thinner than
-        // a pixel, which the cut at 128 then drops ("RLAD AND KLEP").
-        // Threshold.bitmap averages each block of pixels into a dot instead.
-        let config = WKSnapshotConfiguration()
-        config.rect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
-        config.afterScreenUpdates = true
-        let shot: UIImage
+        let bitmap = try await capture(webView, width: width, height: height)
+        guard let png = Threshold.png(bitmap) else { throw Failure.encode }
+        // Every sheet prints at least its header, so one with no ink is a
+        // capture that failed. Throwing keeps it from being saved and
+        // confirmed: the server offers the fax again.
+        guard bitmap.hasInk else { throw Failure.blank }
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        Log.render.info("Rendered \(width)x\(height) in \(ms) ms")
+        return Result(bitmap: bitmap, png: png, fields: fields)
+    }
+
+    /// The sheet as dots, captured `bandHeight` dots at a time. A capture that
+    /// is too tall comes out with parts missing or all white, with no error:
+    /// 576 dots wide, 3,000 dots was whole and 3,500 was not (simulator).
+    private func capture(_ webView: WKWebView, width: Int, height: Int) async throws -> Threshold.Bitmap {
+        var pixels: [UInt8] = []
+        pixels.reserveCapacity(width * height)
+        for top in stride(from: 0, to: height, by: Self.bandHeight) {
+            let rows = min(Self.bandHeight, height - top)
+            let cg = try await captureBand(webView, top: top, width: width, height: rows)
+            guard let band = Threshold.bitmap(from: cg, width: width, height: rows) else { throw Failure.encode }
+            pixels += band.pixels
+        }
+        return Threshold.Bitmap(width: width, height: height, pixels: pixels)
+    }
+
+    private static let bandHeight = 1024
+
+    /// `height` dots of the sheet from `top` as an image, `captureScale`
+    /// pixels per CSS pixel.
+    ///
+    /// Taken as a PDF, not with `takeSnapshot`: a snapshot needs the screen to
+    /// update, so with the app in the background it waits until the app is in
+    /// front again, and gives an all-white image with no error when iOS ends
+    /// the web content process first. The PDF is drawn without the screen.
+    ///
+    /// Captured larger than one pixel per dot because a direct draw at that
+    /// size greys out strokes thinner than a pixel, which the cut at 128 then
+    /// drops ("RLAD AND KLEP"). Threshold.bitmap averages each block of
+    /// pixels into a dot instead.
+    private func captureBand(_ webView: WKWebView, top: Int, width: Int, height: Int) async throws -> CGImage {
+        let size = CGSize(width: width, height: height)
+        let config = WKPDFConfiguration()
+        config.rect = CGRect(origin: CGPoint(x: 0, y: top), size: size)
+        let data: Data
         do {
-            shot = try await webView.takeSnapshot(configuration: config)
+            data = try await webView.pdf(configuration: config)
         } catch {
             throw Failure.snapshot(Self.describe(error))
         }
-        guard let cg = shot.cgImage else { throw Failure.snapshot("no CGImage") }
-        guard let bitmap = Threshold.bitmap(from: cg, width: width, height: height),
-              let png = Threshold.png(bitmap)
-        else { throw Failure.encode }
-        let ms = Int(Date().timeIntervalSince(started) * 1000)
-        Log.render.info("Rendered \(width)x\(height) from a \(cg.width)x\(cg.height) capture in \(ms) ms")
-        return Result(bitmap: bitmap, png: png, fields: fields)
+        guard let provider = CGDataProvider(data: data as CFData),
+              let page = CGPDFDocument(provider)?.page(at: 1)
+        else { throw Failure.snapshot("no PDF page") }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = Self.captureScale
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            // A PDF page's origin is the bottom left.
+            context.cgContext.translateBy(x: 0, y: size.height)
+            context.cgContext.scaleBy(x: 1, y: -1)
+            context.cgContext.drawPDFPage(page)
+        }
+        guard let cg = image.cgImage else { throw Failure.snapshot("no CGImage") }
+        return cg
     }
+
+    private static let captureScale: CGFloat = 3
 
     /// Runs `script` (an async function body) in the loaded renderer page.
     /// Debug builds use it to read the page's built-in samples.

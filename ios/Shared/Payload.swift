@@ -13,6 +13,10 @@ import Foundation
 /// Text is escaped. Blank lines split paragraphs; a single line break is a
 /// `<br>`. A link goes in as text, since a payload may hold no URL attribute.
 enum Payload {
+    /// Stands for a line with nothing typed on it, so it still takes its place
+    /// on the sheet: a word joiner, which has no width and is not trimmed as a space.
+    static let blank = "\u{2060}"
+
     /// `photoCount` photos, each in the default style (Von B, options off).
     static func html(form: FaxForm, re: String?, message: String?, photoCount: Int) -> String {
         html(form: form, re: re, message: message, photos: Array(repeating: PhotoStyle(), count: max(0, photoCount)))
@@ -20,8 +24,13 @@ enum Payload {
 
     /// One `img` per entry of `photos`, `photo:0` first. `checks` are the
     /// check boxes ticked; only those the form has are written, in the
-    /// form's order, as `data-checks="urgent reply"`.
-    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle], checks: Set<String> = []) -> String {
+    /// form's order, as `data-checks="urgent reply"`. With `layer`, the photo
+    /// after them is the drawing and stickers over the sheet, written last
+    /// (docs/plans/2026-12-30-draw-and-stickers.md). The RE line and the
+    /// message then take their place even with nothing typed, as they do where
+    /// the fax is written: without them what is under the marks would move up.
+    static func html(form: FaxForm, re: String?, message: String?, photos: [PhotoStyle], checks: Set<String> = [],
+                     layer: Bool = false) -> String {
         var parts: [String] = []
         if let dataForm = form.dataForm {
             let on = form.checks.filter(checks.contains)
@@ -33,14 +42,18 @@ enum Payload {
         let re = re?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !re.isEmpty {
             parts.append("<h1>\(escape(re))</h1>")
+        } else if layer, form == .none || form.printsRE {
+            parts.append("<h1>\(blank)</h1>")
         }
-        for paragraph in paragraphs(message ?? "") {
+        let typed = paragraphs(message ?? "")
+        for paragraph in typed.isEmpty && layer ? [blank] : typed {
             let lines = paragraph.components(separatedBy: "\n").map(escape)
             parts.append("<p>\(lines.joined(separator: "<br>"))</p>")
         }
         for (n, style) in photos.enumerated() {
             parts.append("<img src=\"photo:\(n)\"\(style.attributes)>")
         }
+        if layer { parts.append("<img src=\"photo:\(photos.count)\" data-layer=\"\">") }
         parts.append("</article>")
         return parts.joined(separator: "\n")
     }

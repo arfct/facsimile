@@ -39,7 +39,7 @@ Nicholas, 2026-12-12, unless the row says otherwise.
 | The privacy policy and push | Not updated | `site/privacy.html` does not name Apple's or Google's push services or the push token. App Privacy below declares the token. Reviewers compare the two. |
 | The widget's private API | Undecided | `ios/FacsimileWidget/TransparentWidgetBackground.m` uses private WidgetKit API. App Review may reject it. See `review-notes.md`. |
 | Blocking and reporting | Not built | Guideline 1.2 asks for both in an app where people send each other content. The support page takes reports by email. |
-| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. A person can remove an address under NUMBERS, but not the last one, and nothing in the app or on the server deletes a machine. |
+| Deleting an account | By email only | Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. A person can remove an address under FAX NUMBERS, but not the last one, and nothing in the app or on the server deletes a machine. |
 | Privacy policy link in the app | None | Guideline 5.1.1(i). No Swift file in `ios/` contains `/privacy`, `/terms` or `/support`. |
 | `PrivacyInfo.xcprivacy` | None | `ios/` has no privacy manifest. |
 | Category | Social Networking, then Utilities | A recommendation, not a decision. Play's category is decided as Communication; the App Store has no category of that name. |
@@ -53,13 +53,12 @@ The copy follows the code in each of these. The site needs the same changes.
 
 | The site says | The code says |
 |---|---|
-| A number is claimed with a code sent by text. | `ENABLE_PHONE` is `"false"` in `server/wrangler.jsonc`. Only an email address can be claimed, and both apps say `EMAIL FOR NOW. PHONE SUPPORT COMING SOON`. |
 | It does not send notifications. | An `INCOMING FAX` alert, removed once the fax prints (`ios/Facsimile/Push.swift`, `server/src/push.ts`). |
 | Tap the gear, then PRINTER. A phone has one printer at a time. | The gear opens FAX NUMBER, which lists FAX MACHINES with ADD MACHINE. Several printers can be saved; one is the DEFAULT, and others print with ALSO PRINTS FAXES on (`ios/Facsimile/Printer/MachineViews.swift`). |
 | There are four forms. | Twelve cover sheets and NONE (`FaxForm` in `ios/Shared/Models.swift`). |
 | A fax to a number nobody has claimed is refused (index), or held (privacy). | Held for 99 hours for whoever claims the address (`sendFax` in `server/src/index.ts`, status 202). The privacy page is right. |
 | On iPhone it does not print on paper in the background. | `bluetooth-central` and `remote-notification` are in `UIBackgroundModes`, and the code prints on a background connect. Not checked on hardware, so the description promises nothing. |
-| Nothing about numbers, e-readers or network printers. | NUMBERS (several addresses and a default), a CrossPoint e-reader, and printers on the network at port 9100. |
+| Nothing about numbers, e-readers or network printers. | FAX NUMBERS (several addresses and a default), a CrossPoint e-reader, and printers on the network at port 9100. |
 
 ## Store listing
 
@@ -81,12 +80,12 @@ Tiny printed memos
 Your phone says INCOMING FAX. A strip of receipt paper feeds down the screen to the sound of a motor, and out of the receipt printer beside you if you have one.
 ```
 
-### Description — 3451 / 4000
+### Description — 3449 / 4000
 
 ```
 Your phone says INCOMING FAX. You open it, and a strip of receipt paper feeds down the screen one row at a time, to the sound of a motor: URGENT across the top in heavy black, then your name, the sender's, and a line about dinner on Saturday. If a receipt printer is on beside you, the same fax comes out of it on paper, and you tear it off.
 
-Facsimile is a pocket fax machine. You claim a fax number with a six-digit code, and after that anyone on Facsimile can fax you, and you can fax them. For now a fax number is an email address. Phone numbers are not accepted yet.
+Facsimile is a pocket fax machine. You claim a fax number with a six-digit code, and after that anyone on Facsimile can fax you, and you can fax them. A fax number is a US or Canadian phone number, or an email address.
 
 Every fax is drawn the way a thermal printer draws it: black dots on white paper, 384 dots across. Photos are dithered into dots. Nothing is grey and nothing is in colour.
 
@@ -103,8 +102,8 @@ TO RECEIVE
 - Prints stay on the roll, on this phone. Scroll back through them. SENT shows what you sent.
 - Put the latest fax on your Home Screen with the widget.
 
-NUMBERS
-- Add more addresses under NUMBERS, each with a code of its own. A fax to any of them comes out on your phone.
+FAX NUMBERS
+- Add more addresses under FAX NUMBERS, each with a code of its own. A fax to any of them comes out on your phone.
 - One is the DEFAULT. Your faxes go out from it.
 
 FAX MACHINES
@@ -189,8 +188,8 @@ is tied to an address) and all for **App Functionality** only:
 
 | Apple's data type | What it is here | Rests on |
 |---|---|---|
-| Contact Info: Email Address | The address claimed as the fax number, and any added under NUMBERS. Sent to the server and kept. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
-| Contact Info: Phone Number | Not claimable today: `ENABLE_PHONE` is `"false"`, and a claim on a number is refused with `phone-disabled`. Declared because the form still takes a number as a recipient, and because claiming returns when the flag is turned on, with Twilio texting the code. | `phoneEnabled` in `server/src/store.ts`; `server/wrangler.jsonc`. |
+| Contact Info: Email Address | The address claimed as the fax number, and any added under FAX NUMBERS. Sent to the server and kept. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
+| Contact Info: Phone Number | The number claimed as the fax number. Sent to the server and kept, and sent to Twilio, which texts the code. | `phoneEnabled` in `server/src/store.ts`; `server/wrangler.jsonc`. |
 | Contact Info: Name | The machine's name, typed at setup. Printed on faxes this person sends. | `POST /api/v1/machines` field `name`; D1 `machines.name`. |
 | User Content: Emails or Text Messages | The text of a fax, as HTML. Held until it has printed at every machine it was sent to, and 99 hours at most. | `POST /api/v1/faxes`; R2; `HOLD_MS` in `server/src/store.ts`. |
 | User Content: Photos or Videos | Photos in a fax, scaled down on the phone before upload. Held the same way. | `PUT /api/v1/photos/{id}`; R2. |
@@ -211,7 +210,7 @@ Notes on these answers:
 - **Contacts is a judgement call.** The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
 - **Fax content is declared** although it is deleted once printed, because it is held for longer than the request that carries it.
 - **What stays on the phone** and is not collected: the prints, the sent copies, the saved people, the last eight recipients, the saved printers and the machine's token.
-- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Apple (APNs). Twilio is named in the privacy policy and is not used while phone numbers are off. Nothing is sold or passed to anyone for their own use.
+- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Apple (APNs). Twilio (Verify or Messaging) texts the codes for phone numbers. Nothing is sold or passed to anyone for their own use.
 - **The privacy policy is behind.** `site/privacy.html` says nothing of push, the token or Apple. It needs a line before this label is entered.
 
 ## Screenshots
@@ -241,23 +240,23 @@ The setup screen is left out on purpose: it changes with verification.
 
 ## TestFlight
 
-### Beta App Description — 539 / 4000
+### Beta App Description — 565 / 4000
 
 ```
-Facsimile is a small network of faxes. You claim a fax number with a six-digit code, and anyone else on Facsimile can fax it. For now a fax number is an email address. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a receipt printer if one is added. Prints stay on a roll on your phone, a notification says INCOMING FAX, and a widget shows the latest print on the Home Screen.
+Facsimile is a small network of faxes. You claim a fax number with a six-digit code, and anyone else on Facsimile can fax it. A fax number is a US or Canadian phone number, or an email address. Each fax is drawn in black dots, 384 across, and prints down the screen on a strip of receipt paper with the sounds of the machine, and on a receipt printer if one is added. Prints stay on a roll on your phone, a notification says INCOMING FAX, and a widget shows the latest print on the Home Screen.
 
 This build is for people who will fax each other and say what breaks.
 ```
 
-### What to Test, build 1.0 — 2571 / 4000
+### What to Test, build 1.0 — 2648 / 4000
 
 ```
-Facsimile 1.0. Your fax number is an email address for now, and faxes print on a roll of paper on the screen and on a receipt printer if you have one.
+Facsimile 1.0. Your fax number is a US or Canadian phone number, or an email address, and faxes print on a roll of paper on the screen and on a receipt printer if you have one.
 
 SETTING UP
-- Enter a name and an email address in FAX NO. and tap VERIFY. A six-digit code arrives by email from hello@facsimile.fyi. Enter it and tap CLAIM.
+- Enter a name and your phone number in FAX NO. and tap VERIFY. A six-digit code arrives by text. Enter it and tap CLAIM. An email address works too: its code comes from hello@facsimile.fyi.
 - Try a wrong code. Try one that is more than ten minutes old.
-- Type a phone number. You should be told to write an email address.
+- Type a phone number outside the US and Canada. You should be told to write an email address.
 - Allow notifications when asked.
 
 RECEIVING
@@ -273,8 +272,8 @@ SENDING
 - From Photos, Safari and Notes, share a photo, a link and some text to Facsimile. Try four photos at once.
 - Refuse access to contacts, then check that you can still type an address.
 
-NUMBERS
-- Tap the gear, then ADD NUMBER, and add a second email address with its code. A fax to either should come out on your phone.
+FAX NUMBERS
+- Tap the gear, then ADD FAX NUMBER, and add a phone number or an email address with its code. A fax to either should come out on your phone.
 - Make the second the DEFAULT and send a fax. It should be headed with that address.
 - REMOVE one. The last one cannot be removed.
 
@@ -288,7 +287,6 @@ WIDGET
 - Add the Facsimile widget to the Home Screen at each of its three sizes.
 
 KNOWN IN THIS BUILD
-- Phone numbers cannot be claimed yet.
 - You cannot block a sender, report a fax or delete your machine in the app.
 
 TELL US ABOUT

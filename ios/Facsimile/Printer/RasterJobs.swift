@@ -187,15 +187,23 @@ enum RasterJobs {
     /// GS ( L fn 50: print the graphic stored in the print buffer.
     static let printStored: [UInt8] = [0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]
 
+    /// NULs between a stored band and its print command. The printer counts a
+    /// band's bytes, so when some are lost on the way it takes as many from
+    /// what follows. Without these it took the 1D of `printStored`, printed
+    /// the rest as `(L02`, and never printed the band (NT-861, 2026-12-24).
+    /// Outside a command a NUL prints nothing. Same as Android's
+    /// `RasterJobs.BAND_GUARD`.
+    static let bandGuard = [UInt8](repeating: 0, count: 512)
+
     /// Bands of at most `bandRows` rows, each stored whole with GS ( L fn 112
     /// (`1D 28 4C pL pH 30 70 30 01 01 31 xL xH yL yH d…`, p = 10 + data,
-    /// monochrome, scale 1 × 1, colour 1), then printed with fn 50, so the
+    /// monochrome, scale 1 × 1, colour 1), then `bandGuard`, then printed with fn 50, so the
     /// motor runs through each band at full speed.
     static func storedBands(rows: [UInt8], rowBytes: Int, height: Int, bandRows: Int? = nil) -> [UInt8] {
         let band = bandRows ?? Self.bandRows(rowBytes: rowBytes)
         let dots = rowBytes * 8
         var out: [UInt8] = []
-        out.reserveCapacity(rows.count + (height / band + 1) * 22)
+        out.reserveCapacity(rows.count + (height / band + 1) * (22 + bandGuard.count))
         var top = 0
         while top < height {
             let lines = min(band, height - top)
@@ -203,6 +211,7 @@ enum RasterJobs {
             out += [0x1D, 0x28, 0x4C, UInt8(p & 0xFF), UInt8((p >> 8) & 0xFF), 0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
                     UInt8(dots & 0xFF), UInt8(dots >> 8), UInt8(lines & 0xFF), UInt8(lines >> 8)]
             out += rows[(top * rowBytes)..<((top + lines) * rowBytes)]
+            out += bandGuard
             out += printStored
             top += lines
         }

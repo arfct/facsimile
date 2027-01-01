@@ -77,6 +77,8 @@ interface Target {
   token: string;
   environment: string | null;
   start_token: string | null;
+  // 0 when the app's NOTIFICATIONS switch is off.
+  alerts: number;
 }
 
 export interface FaxPush {
@@ -85,13 +87,19 @@ export interface FaxPush {
   // The fax's reference, `FX-000025`. It rides in the alert as a custom `ref`
   // key so the app can remove the alert once the fax prints.
   ref: string;
-  // The sender's handle, as `FROM ~HANDLE` in the alert. Null reads `NEW FAX`.
+  // The name of the machine that sent it, as the fax's FROM line has it.
   from: string | null;
+}
+
+// `FROM <NAME>`, or nothing when there is no name.
+function party(push: FaxPush): string {
+  const name = push.from?.trim().toUpperCase();
+  return name ? `FROM ${name}` : "";
 }
 
 // The title and body of a fax's alert, and of its Live Activity's.
 function alertText(push: FaxPush): { title: string; body: string } {
-  return { title: "INCOMING FAX", body: push.from ? `FROM ~${push.from}` : "NEW FAX" };
+  return { title: "INCOMING FAX", body: party(push) || "NEW FAX" };
 }
 
 // The push-to-start payload for a print activity: the kind, the sender and
@@ -101,16 +109,15 @@ function alertText(push: FaxPush): { title: string; body: string } {
 // decision 4.
 export function liveActivityStart(push: FaxPush, now: number): Record<string, unknown> {
   const seconds = Math.floor(now / 1000);
-  const alert = alertText(push);
   return {
     aps: {
       timestamp: seconds,
       event: "start",
       "attributes-type": "FaxActivityAttributes",
-      attributes: { kind: "print", party: push.from ? `FROM ~${push.from}` : "", key: push.ref },
+      attributes: { kind: "print", party: party(push), key: push.ref },
       "content-state": { phase: "waiting", status: "WAITING FOR PRINTER", step: 1 },
       "stale-date": seconds + LIVE_ACTIVITY_STALE_S,
-      alert,
+      alert: alertText(push),
     },
   };
 }
@@ -127,9 +134,9 @@ async function dropStartToken(env: Env, t: Target): Promise<void> {
   log("push-token-dead", { machine: t.machine, platform: "ios", kind: "liveactivity" });
 }
 
-// One iOS install gets two pushes: the alert, and the background push that
-// wakes the app to print; and a third, the Live Activity's push-to-start,
-// when it has a start token. Returns whether the token, or the start token,
+// One iOS install gets two pushes: the background push that wakes the app to
+// print, and the alert; and a third, the Live Activity's push-to-start, when
+// it has a start token. With alerts off, only the background push. Returns whether the token, or the start token,
 // is dead.
 async function sendApns(
   t: Target,
@@ -141,28 +148,34 @@ async function sendApns(
   const host = t.environment === "sandbox" ? APNS_SANDBOX : APNS_PRODUCTION;
   const url = `${host}/3/device/${t.token}`;
   const common = { authorization: `bearer ${jwt}`, "apns-topic": APNS_TOPIC, "content-type": "application/json" };
-  const alert = doFetch(url, {
-    method: "POST",
-    headers: { ...common, "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": push.fax },
-    body: JSON.stringify({
-      aps: {
-        alert: alertText(push),
-        // The fax line's receive sound at a quarter level (tools/fax-line/bake.mjs);
-        // an install without the file plays the default sound.
-        sound: "fax_notify.wav",
-        "thread-id": "faxes",
-      },
-      ref: push.ref,
-    }),
-  });
   const background = doFetch(url, {
     method: "POST",
     headers: { ...common, "apns-push-type": "background", "apns-priority": "5" },
     body: JSON.stringify({ aps: { "content-available": 1 } }),
   });
-  const requests = [alert, background];
-  const kinds = ["alert", "background"];
-  if (t.start_token) {
+  const requests = [background];
+  const kinds = ["background"];
+  // NOTIFICATIONS off in the app: only the push that prints.
+  if (t.alerts) {
+    requests.push(
+      doFetch(url, {
+        method: "POST",
+        headers: { ...common, "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": push.fax },
+        body: JSON.stringify({
+          aps: {
+            alert: alertText(push),
+            // The fax line's receive sound at a quarter level (tools/fax-line/bake.mjs);
+            // an install without the file plays the default sound.
+            sound: "fax_notify.wav",
+            "thread-id": "faxes",
+          },
+          ref: push.ref,
+        }),
+      }),
+    );
+    kinds.push("alert");
+  }
+  if (t.alerts && t.start_token) {
     requests.push(
       doFetch(`${host}/3/device/${t.start_token}`, {
         method: "POST",
@@ -293,7 +306,7 @@ export async function pushFax(
     const targets: Target[] = [];
     for (const machine of new Set(machines)) {
       const row = await env.DB.prepare(
-        "SELECT machine, platform, token, environment, start_token FROM push_tokens WHERE machine = ?",
+        "SELECT machine, platform, token, environment, start_token, alerts FROM push_tokens WHERE machine = ?",
       )
         .bind(machine)
         .first<Target>();

@@ -204,7 +204,8 @@ describe("sending and receiving", () => {
     const phone = await claim("Nicholas");
     const printer = await claim("Nicholas printer", phone.number, phone.token);
     const sent = await send(margot, [phone.number], HTML);
-    expect(sent.body.transmissions).toHaveLength(2);
+    // One recipient, however many machines.
+    expect(sent.body.transmissions).toHaveLength(1);
     const a = (await (await poll(phone)).json()) as { id: string };
     const b = (await (await poll(printer)).json()) as { id: string };
     expect(a.id).not.toBe(b.id);
@@ -253,6 +254,24 @@ describe("sending and receiving", () => {
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
   });
 
+  it("keeps a machine's own failure text from the sender", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    const sent = await send(margot, [nicholas.number], HTML);
+    const t = (await (await poll(nicholas)).json()) as { id: string };
+    const failed = await call(`/v1/transmissions/${t.id}/failed`, {
+      method: "POST",
+      token: nicholas.token,
+      body: { reason: "no printer at kitchen" },
+    });
+    expect(failed.ok).toBe(true);
+    const row = await env.DB.prepare("SELECT reason FROM transmissions WHERE id = ?").bind(t.id).first();
+    expect(row).toEqual({ reason: "no printer at kitchen" });
+    const rep = await report(margot, sent.id);
+    expect(rep.transmissions[0]).toMatchObject({ state: "queued", result: null, reason: null });
+    expect(JSON.stringify(rep)).not.toContain("kitchen");
+  });
+
   it("puts a transmission that fails at the back of the queue", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
@@ -281,8 +300,9 @@ describe("sending and receiving", () => {
     expect(t.html).toBe(HTML);
     await call(`/v1/transmissions/${t.id}/printed`, { method: "POST", token: newPhone.token });
     const rep = await report(margot, sent.id);
-    expect(rep.transmissions).toHaveLength(2);
-    expect(rep.transmissions[1]).toMatchObject({ result: "OK" });
+    // Delivered to one machine is delivered, and the other is not told of.
+    expect(rep.transmissions).toHaveLength(1);
+    expect(rep.transmissions[0]).toMatchObject({ state: "done", result: "OK" });
     // The old machine's copy is still held for it.
     expect(await env.CONTENT.head(`faxes/${sent.id}.html`)).not.toBeNull();
   });
@@ -393,6 +413,38 @@ describe("sending and receiving", () => {
     expect(t.html).toBe("<article><p>hi</p></article>");
     const big = await send(margot, [nicholas.number], `<article><p>${"x".repeat(17000)}</p></article>`);
     expect(big.status).toBe(413);
+  });
+
+  it("carries a forwarded fax and limits each article, not the sum", async () => {
+    const margot = await claim("Margot");
+    const nicholas = await claim("Nicholas");
+    // An article of exactly `size` bytes.
+    const sized = (size: number, attrs = "") => {
+      const empty = `<article${attrs}><p></p></article>`;
+      return empty.replace("<p>", `<p>${"x".repeat(size - empty.length)}`);
+    };
+    const attached = (size: number) => sized(size, ' data-attached="forward" data-from="INES"');
+    // Four articles at the limit: 64 KB together.
+    const html = sized(16384) + attached(16384).repeat(3);
+    expect((await send(margot, [nicholas.number], html)).status).toBe(201);
+    expect(((await (await poll(nicholas)).json()) as { html: string }).html).toBe(html);
+
+    // Any article over its own limit is refused, and a fifth counts with the
+    // fourth.
+    const refused = [
+      sized(16385) + attached(100),
+      `<article></article>${attached(100)}${attached(16385)}`,
+      `<article></article>${attached(9000).repeat(4)}`,
+    ];
+    for (const h of refused) {
+      const r = await send(margot, [nicholas.number], h);
+      expect(r.status).toBe(413);
+      expect(r.body.error).toBe("html-too-large");
+    }
+    // The request itself has a limit, however little is left once filtered.
+    const junk = await send(margot, [nicholas.number], `<script>${"x".repeat(256 * 1024)}</script><p>hi</p>`);
+    expect(junk.status).toBe(413);
+    expect(junk.body.error).toBe("too-large");
   });
 
   it("carries photos to the recipient and deletes them after printing", async () => {

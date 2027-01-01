@@ -38,10 +38,9 @@ struct FaxProvider: TimelineProvider {
 
 struct FaxWidgetView: View {
     var entry: FaxEntry
-    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        FaxSheetView(image: entry.image, fit: family == .systemSmall ? .smooth : .hard)
+        FaxSheetView(image: entry.image)
             // Nothing behind the print: the tile is the system's glass
             // (`TransparentWidgetBackground.m`).
             .containerBackground(.clear, for: .widget)

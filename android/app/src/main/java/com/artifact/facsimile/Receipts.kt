@@ -91,15 +91,18 @@ data class ReceiptOutbox(
             )
         }.getOrDefault(ReceiptOutbox())
 
-        /** The faxes whose print job just ended printed or unconfirmed (decision 2): a failed job reports nothing. */
+        /**
+         * The faxes whose print job just ended printed. One the printer was asked about and did not confirm reports
+         * nothing, nor does a failed one (docs/plans/2026-12-29-fax-states.md).
+         */
         fun newlyPrinted(old: PrintJobs, new: PrintJobs): List<String> {
-            fun printed(j: PrintJob?) = j?.state == PrintJob.State.PRINTED || j?.state == PrintJob.State.UNCONFIRMED
+            fun printed(j: PrintJob?) = j?.state == PrintJob.State.PRINTED
             return new.jobs.keys.filter { printed(new.jobs[it]) && !printed(old.jobs[it]) }.sorted()
         }
     }
 }
 
-/** The status a SENT line gives: DELIVERED, or VIEWED and PRINTED with the time as the print lines give it. */
+/** The status a SENT line gives: DELIVERED, or PRINTED and SEEN with the time as the print lines give it. */
 object ReceiptLine {
     fun status(r: SentRecipient, now: Long = System.currentTimeMillis(), zone: java.util.TimeZone = java.util.TimeZone.getDefault(), hours24: Boolean = false): String {
         val at = r.statusTime ?: return r.status.label

@@ -53,6 +53,8 @@ struct SharedContent: Sendable {
     /// The most photos one fax carries: the share sheet's limit
     /// (`NSExtensionActivationSupportsImageWithMaxCount`), and the picker's.
     static let maxPhotos = 4
+    /// The most the server takes in one fax, an attached fax's with them.
+    static let maxFaxPhotos = 8
 
     var message: String { Payload.message(text: text, url: url) }
 }
@@ -73,6 +75,12 @@ final class Composer {
     }
 
     var content: SharedContent
+    /// The fax forwarded or sent again, locked. The form, message and photos
+    /// are then its cover's, with `hasCover`.
+    let attachment: FaxAttachment?
+    /// ADD COVER was pressed. Off, what was typed is kept and not sent.
+    private(set) var hasCover = false
+    @ObservationIgnored private var hadCover = false
     var recipient: Recipient?
     /// The device picked under MYSELF; the recipient is then this machine.
     var device: MyselfDevice?
@@ -83,6 +91,63 @@ final class Composer {
     /// The check boxes ticked, by name. Each form prints those it has.
     var checks: Set<String> = []
     var state: State = .editing
+    /// What is drawn on the sheet and the stickers on it.
+    var marks = Marks()
+    /// The sticker tapped, with REMOVE on it.
+    var selected: Marks.Placed.ID?
+    /// DRAW is on: a finger draws as a stylus does.
+    private(set) var isDrawing = false
+    private(set) var tool: Tool = .thin
+    /// The pen last chosen, which DRAW opens on and a stylus draws with.
+    private(set) var pen: Tool = .thin
+    /// What a stroke is drawn with.
+    var nib: Marks.Nib { tool.nib ?? pen.nib ?? .thin }
+    /// The stickers to choose from.
+    let stickers: [Sticker]
+    var showsStickers: Bool { !stickers.isEmpty }
+    /// The sticker drawer is open.
+    var choosingSticker = false
+    /// A sticker being carried from the drawer.
+    var lifted: Lifted?
+    /// The marks of the page shown, which know where its sheet is.
+    @ObservationIgnored weak var surface: MarksSurfaceView?
+    /// The middle of what each page shows of its sheet, in sheet widths.
+    @ObservationIgnored var middles: [FaxForm: CGPoint] = [:]
+
+    struct Lifted {
+        let sticker: Sticker
+        /// The sticker's middle in the window.
+        var at: CGPoint
+        /// The same on the sheet, in sheet widths; nil when it is not over it.
+        var place: CGPoint?
+        /// The sheet's width, in points.
+        var paper: CGFloat
+    }
+
+    enum Tool {
+        case thin, thick, whiteout
+        /// Not in the bar: a double tap on an Apple Pencil turns to it and back.
+        case eraser
+
+        /// Nil for the eraser.
+        var nib: Marks.Nib? {
+            switch self {
+            case .thin: .thin
+            case .thick: .thick
+            case .whiteout: .whiteout
+            case .eraser: nil
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .thin: "PEN 1"
+            case .thick: "PEN 2"
+            case .whiteout: "WHITEOUT"
+            case .eraser: "ERASER"
+            }
+        }
+    }
 
     let store: FaxStore
     let config: MachineConfig?
@@ -93,15 +158,18 @@ final class Composer {
     /// which cannot start one (live-activities plan, decision 3).
     let activities: (any FaxActivityStarter)?
 
-    init(content: SharedContent, recipient: Recipient? = nil, store: FaxStore = .shared, phone: (any PhonePrinters)? = nil,
-         activities: (any FaxActivityStarter)? = nil) {
+    init(content: SharedContent, attachment: FaxAttachment? = nil, recipient: Recipient? = nil, store: FaxStore = .shared,
+         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil, stickers: [Sticker] = Sticker.all) {
         self.content = content
+        self.stickers = stickers
+        self.attachment = attachment
         self.store = store
         self.phone = phone
         self.activities = activities
         self.config = store.loadConfig()
-        self.recipient = recipient ?? store.recentRecipients().first
-        self.previews = CoverPreviews(dots: store.previewDots())
+        // A forward's TO is chosen, never guessed.
+        self.recipient = recipient ?? (attachment?.kind == .forward ? nil : store.recentRecipients().first)
+        self.previews = CoverPreviews(dots: store.previewDots)
         self.typed = content.message
         #if DEBUG
         // FACSIMILE_FORM=stamp opens the sheet on that form; FACSIMILE_RE
@@ -114,6 +182,8 @@ final class Composer {
         if let message = env["FACSIMILE_MESSAGE"] { self.typed = message }
         // FACSIMILE_CHECKS=urgent,reply ticks those boxes.
         if let checks = env["FACSIMILE_CHECKS"] { self.checks = Set(checks.split(separator: ",").map(String.init)) }
+        // FACSIMILE_COVER=1 presses ADD COVER.
+        if env["FACSIMILE_COVER"] == "1", attachment != nil { addCover() }
         // FACSIMILE_MYSELF=screen, or a printer's or made-up machine's name,
         // picks that device under MYSELF.
         if let name = env["FACSIMILE_MYSELF"], let config {
@@ -130,8 +200,123 @@ final class Composer {
         PhoneNumber.region(ofE164: config?.number) ?? PhoneNumber.localeRegion
     }
 
+    /// ADD COVER: the form pages, on the first cover sheet the first time.
+    func addCover() {
+        hasCover = true
+        guard !hadCover else { return }
+        hadCover = true
+        if form == .none, let first = FaxForm.all.first(where: { $0 != .none }) { form = first }
+    }
+
+    /// REMOVE COVER: what was typed stays, for ADD COVER again.
+    func removeCover() {
+        hasCover = false
+        choosingSticker = false
+        stopDrawing()
+        selected = nil
+    }
+
+    /// There is a form to type on: always, but for an attached fax with no cover.
+    var hasSheet: Bool { attachment == nil || hasCover }
+
+    /// The form that goes: a self send has none.
+    private var formSent: FaxForm { isSelf ? .none : form }
+
+    /// No form and nothing typed, attached or drawn: no cover prints.
+    var coverIsEmpty: Bool {
+        formSent == .none && content.photos.isEmpty && marks.isEmpty && Payload.paragraphs(message).isEmpty
+            && re.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// How many photos the sheet takes: `SharedContent.maxPhotos`, or what
+    /// an attached fax and the marks, which go as one, leave of the server's
+    /// limit.
+    var photoLimit: Int {
+        let taken = (attachment?.photos.count ?? 0) + (marks.isEmpty ? 0 : 1)
+        return min(SharedContent.maxPhotos, max(0, SharedContent.maxFaxPhotos - taken))
+    }
+
+    /// The fax has a place for the marks' picture.
+    var takesMarks: Bool {
+        !marks.isEmpty || (attachment?.photos.count ?? 0) + content.photos.count < SharedContent.maxFaxPhotos
+    }
+
+    // MARK: Marks
+
+    /// DRAW and its tools.
+    func draw(with tool: Tool) {
+        self.tool = tool
+        if tool.nib?.isWhite == false { pen = tool }
+        isDrawing = true
+        choosingSticker = false
+        selected = nil
+    }
+
+    /// DONE. A stylus draws with the pen again.
+    func stopDrawing() {
+        isDrawing = false
+        tool = pen
+    }
+
+    /// Not when it would bring marks back with no place left for them.
+    var canUndo: Bool { marks.canUndo && takesMarks }
+
+    func undo() {
+        guard canUndo else { return }
+        marks.undo()
+        if let selected, marks[selected] == nil { self.selected = nil }
+    }
+
+    /// Puts a sticker on the middle of what is showing, selected, and closes
+    /// the drawer that covers it.
+    func put(_ sticker: Sticker) {
+        choosingSticker = false
+        guard takesMarks else { return }
+        selected = marks.put(sticker, at: middles[formSent] ?? CGPoint(x: 0.5, y: 0.5))
+    }
+
+    /// How far over the finger a sticker is carried, so that it is seen.
+    private static let carried: CGFloat = 36
+
+    /// Carries a sticker with the finger, at `point` in the window.
+    func lift(_ sticker: Sticker, to point: CGPoint) {
+        guard takesMarks, let surface else { return }
+        let at = CGPoint(x: point.x, y: point.y - Self.carried)
+        lifted = Lifted(sticker: sticker, at: at, place: surface.place(window: at), paper: surface.paperWidth)
+    }
+
+    /// Lets the sticker go: on the sheet where it is, which closes the drawer,
+    /// or back in the drawer. Whether it went on.
+    func drop() -> Bool {
+        defer { lifted = nil }
+        guard takesMarks, let lifted, let place = lifted.place else { return false }
+        selected = marks.put(lifted.sticker, at: place)
+        // It is out of sight already.
+        var closing = Transaction()
+        closing.disablesAnimations = true
+        withTransaction(closing) { choosingSticker = false }
+        return true
+    }
+
+    func remove(sticker id: Marks.Placed.ID) {
+        marks.remove(id)
+        if selected == id { selected = nil }
+    }
+
     /// How many more photos the picker may add.
-    var photosLeft: Int { max(0, SharedContent.maxPhotos - content.photos.count) }
+    var photosLeft: Int { max(0, photoLimit - content.photos.count) }
+
+    /// The payload and its photos, as SEND posts them and PRINT draws them.
+    func outgoing() throws -> FaxContent {
+        if let attachment, !hasCover || coverIsEmpty { return try attachment.content() }
+        var photos = try Sender.jpegs(content.images).map { FaxSource.Photo(data: $0, type: "image/jpeg") }
+        let layer = try MarksLayer.png(marks)
+        if let layer { photos.append(FaxSource.Photo(data: layer, type: "image/png")) }
+        let html = Payload.html(form: formSent, re: re, message: message, photos: content.photos.map(\.style),
+                                checks: isSelf ? [] : checks, layer: layer != nil)
+        guard let attachment else { return FaxContent(html: html, photos: photos) }
+        return try attachment.content(cover: AttachedPayload.Cover(html: html, photos: photos.count), coverPhotos: photos)
+    }
 
     /// Adds photos chosen from the library, scaled as the share sheet scales them.
     func add(_ items: [PhotosPickerItem]) async {
@@ -200,7 +385,7 @@ final class Composer {
     var toLabel: String? {
         if let device { return device.toLabel }
         guard let r = recipient else { return nil }
-        return r.name.map { $0.uppercased() } ?? r.displayAddress
+        return r.display
     }
 
     /// Sent or printed: DONE closes the sheet.
@@ -224,7 +409,7 @@ final class Composer {
         state = .sending
         // A Live Activity while it sends, from the app only (decision 3).
         let activity = UUID().uuidString
-        activities?.started(.send, party: FaxActivity.to(recipient.name ?? recipient.displayAddress), key: activity,
+        activities?.started(.send, party: FaxActivity.to(recipient.display), key: activity,
                             state: FaxActivity.dialing())
         defer {
             switch state {
@@ -240,10 +425,10 @@ final class Composer {
         do {
             var machines: [String]?
             if case .machine(let m) = device { machines = [m.id] }
-            let sent = try await Sender(config: config, store: store).send(
-                to: [recipient.address], names: [recipient.name], machines: machines, form: isSelf ? .none : form,
-                re: re, message: message, images: content.images, styles: content.photos.map(\.style),
-                checks: isSelf ? [] : checks)
+            let sender = Sender(config: config, store: store)
+            let content = try outgoing()
+            let sent = try await sender.send(to: [recipient.address], names: [recipient.name], machines: machines,
+                                             html: content.html, photos: content.photos)
             if device == nil { store.rememberRecipient(recipient) }
             state = .sent(ref: sent.ref)
         } catch where Sender.isUnverified(error) {
@@ -272,22 +457,16 @@ final class Composer {
     private func printHere(on device: MyselfDevice, config: MachineConfig) async {
         state = .sending
         do {
-            let html = Payload.html(form: .none, re: re, message: message, photos: content.photos.map(\.style))
-            var jpegs: [FaxSource.Photo] = []
-            for image in content.images {
-                guard let jpeg = ImageScaler.jpeg(image) else { throw Sender.Failure.photoTooLarge }
-                jpegs.append(FaxSource.Photo(data: jpeg, type: "image/jpeg"))
-            }
-            let photos = jpegs.map { "data:\($0.type);base64,\($0.data.base64EncodedString())" }
+            let content = try outgoing()
             let id = UUID().uuidString.lowercased()
             let now = Date()
             let from = Party(name: config.name.uppercased(), number: SentStatus.mask(config.fromNumber), handle: config.fromHandle)
-            let transmission = Myself.transmission(id: id, html: html, from: from, date: now, photos: photos.count)
-            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: photos,
+            let transmission = Myself.transmission(id: id, html: content.html, from: from, date: now, photos: content.photos.count)
+            let result = try await FaxRenderer.shared.render(transmission: transmission, photos: content.dataURLs,
                                                              dots: config.width, in: previews.window)
             let saved = try store.saveFax(id: id, png: result.png, width: result.bitmap.width, height: result.bitmap.height,
                                           ref: nil, from: from, date: ISO8601DateFormatter().string(from: now), receivedAt: now,
-                                          source: FaxSource(transmission: transmission, photos: jpegs))
+                                          source: FaxSource(transmission: transmission, photos: content.photos))
             Log.share.info("Drew \(id, privacy: .public) for MYSELF, \(saved.width)x\(saved.height)")
             if let phone {
                 phone.keep(saved)
@@ -325,10 +504,21 @@ protocol FaxActivityStarter: AnyObject {
 /// which the keyboard never covers.
 struct ComposeView: View {
     @Bindable var composer: Composer
+    /// SEND, in the app: closes this and sends `composer`. Nil in the share
+    /// extension, which has no roll to show and sends from here. PRINT on
+    /// this phone stays here either way.
+    var onSend: (() -> Void)?
     var onDone: () -> Void
+
+    init(composer: Composer, onSend: (() -> Void)? = nil, onDone: @escaping () -> Void) {
+        self.composer = composer
+        self.onSend = onSend
+        self.onDone = onDone
+    }
 
     @State private var picking = Self.opensPicker
     @State private var listingMyself = Self.opensMyself
+    @State private var pickingPhotos = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
     /// The photo whose crop screen is open from the sheet's menu.
@@ -388,7 +578,15 @@ struct ComposeView: View {
             VStack(spacing: 0) {
                 toRow
                 Divider()
-                if composer.isSelf {
+                if composer.attachment != nil {
+                    coverRow
+                    Divider()
+                }
+                if !composer.hasSheet {
+                    GeometryReader { geo in
+                        AttachedSheet(previews: composer.previews, pageWidth: geo.size.width)
+                    }
+                } else if composer.isSelf {
                     // A self send prints the content alone: one bare sheet, no forms.
                     GeometryReader { geo in
                         SheetPage(composer: composer, previews: composer.previews, form: .none,
@@ -403,7 +601,15 @@ struct ComposeView: View {
                                onCropPhoto: crop)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // An attached fax alone has nothing to add to: only what happened.
+                if composer.hasSheet || status != nil { bar }
+            }
+            .task(id: composer.attachment == nil ? nil : AttachedKey(composer: composer)) {
+                guard let attachment = composer.attachment else { return }
+                let key = AttachedKey(composer: composer)
+                await composer.previews.draw(attachment, input: key.input, isSelf: key.isSelf, covered: key.covered)
+            }
             .font(.body.monospaced())
             .navigationTitle("FAX")
             .navigationBarTitleDisplayMode(.inline)
@@ -424,8 +630,15 @@ struct ComposeView: View {
                     } else {
                         Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
                             focus = nil
+                            composer.stopDrawing()
+                            composer.choosingSticker = false
+                            composer.selected = nil
                             composer.re = composer.re.uppercased()
-                            Task { await composer.send() }
+                            if let onSend, composer.device?.isLocal != true {
+                                onSend()
+                            } else {
+                                Task { await composer.send() }
+                            }
                         }
                         .disabled(!composer.canSend)
                     }
@@ -468,6 +681,9 @@ struct ComposeView: View {
                     .interactiveDismissDisabled()
                 }
             }
+            .background {
+                Color.clear.sheet(isPresented: $composer.choosingSticker) { StickerDrawer(composer: composer) }
+            }
             .onChange(of: composer.content.photos.map(CoverPreviews.PhotoKey.init)) { _, _ in
                 composer.previews.keep(composer.content.photos)
             }
@@ -485,6 +701,7 @@ struct ComposeView: View {
                 }
             }
         }
+        .overlay { LiftedSticker(composer: composer).ignoresSafeArea() }
     }
 
     #if DEBUG
@@ -524,8 +741,26 @@ struct ComposeView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
-    /// Under the sheet, and above the keyboard: what happened, ADD PHOTOS,
-    /// the form shown, and a button that puts the keyboard away.
+    /// ADD COVER or REMOVE COVER, over an attached fax.
+    private var coverRow: some View {
+        Button {
+            focus = nil
+            if composer.hasCover { composer.removeCover() } else { composer.addCover() }
+        } label: {
+            Text(composer.hasCover ? "REMOVE COVER" : "ADD COVER")
+                .foregroundStyle(.tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(composer.state == .sending || composer.isFinished)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    /// Under the sheet, and above the keyboard: what happened, then the
+    /// controls for a sheet that can be typed on.
     private var bar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let status {
@@ -535,37 +770,7 @@ struct ComposeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 12) {
-                // The system picker runs outside the app, so it needs no
-                // photo library permission and sees only what is chosen.
-                PhotosPicker(
-                    selection: $pickedPhotos,
-                    maxSelectionCount: max(1, composer.photosLeft),
-                    selectionBehavior: .ordered,
-                    matching: .images
-                ) {
-                    Text(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS")
-                        .font(.footnote.monospaced().weight(.semibold))
-                }
-                .disabled(composer.photosLeft == 0 || composer.state == .sending || composer.isFinished)
-                .onChange(of: pickedPhotos) { _, items in
-                    guard !items.isEmpty else { return }
-                    Task {
-                        await composer.add(items)
-                        pickedPhotos = []
-                    }
-                }
-                Spacer(minLength: 0)
-                if !composer.isSelf {
-                    FormIndicator(composer: composer)
-                }
-                if focus != nil {
-                    Button { focus = nil } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                    }
-                    .accessibilityLabel("HIDE KEYBOARD")
-                }
-            }
+            if composer.hasSheet { controls }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -574,11 +779,113 @@ struct ComposeView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
+    /// The sheet's controls, or DRAW's while it is on: on one row where they
+    /// fit, and on more on a narrow phone or in large text.
+    private var controls: some View {
+        Group {
+            if composer.isDrawing {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) { tools; undo; Spacer(minLength: 0); done }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 0) { tools }
+                        HStack(spacing: 0) { undo; Spacer(minLength: 0); done }
+                    }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { additions; Spacer(minLength: 0); page }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) { additions }
+                        HStack(spacing: 16) { Spacer(minLength: 0); page }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        additions
+                        HStack(spacing: 16) { Spacer(minLength: 0); page }
+                    }
+                }
+            }
+        }
+        .font(.footnote.monospaced().weight(.semibold))
+        // Larger, it leaves no room for the sheet.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // The system picker runs outside the app, so it needs no
+        // photo library permission and sees only what is chosen.
+        .photosPicker(isPresented: $pickingPhotos, selection: $pickedPhotos, maxSelectionCount: max(1, composer.photosLeft),
+                      selectionBehavior: .ordered, matching: .images)
+        .onChange(of: pickedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                await composer.add(items)
+                pickedPhotos = []
+            }
+        }
+    }
+
+    private var locked: Bool { composer.state == .sending || composer.isFinished }
+
+    /// ADD PHOTOS, DRAW and STICKERS.
+    @ViewBuilder private var additions: some View {
+        Button(composer.content.photos.isEmpty ? "ADD PHOTOS" : "ADD MORE PHOTOS") { pickingPhotos = true }
+            .disabled(composer.photosLeft == 0 || locked)
+        Button("DRAW") {
+            focus = nil
+            composer.draw(with: composer.pen)
+        }
+        .disabled(!composer.takesMarks || locked)
+        if composer.showsStickers {
+            Button("STICKERS") {
+                focus = nil
+                composer.choosingSticker = true
+            }
+            .disabled(!composer.takesMarks || locked)
+        }
+    }
+
+    /// The form shown, and HIDE KEYBOARD.
+    @ViewBuilder private var page: some View {
+        if !composer.isSelf {
+            FormIndicator(composer: composer)
+        }
+        if focus != nil {
+            Button { focus = nil } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+            }
+            .font(.body)
+            .accessibilityLabel("HIDE KEYBOARD")
+        }
+    }
+
+    /// The pens and WHITEOUT, the one in use filled.
+    @ViewBuilder private var tools: some View {
+        ForEach([Composer.Tool.thin, .thick, .whiteout], id: \.self) { tool in
+            let on = composer.tool == tool
+            Button { composer.draw(with: tool) } label: {
+                DrawIcon(kind: tool.nib.map(DrawIcon.Kind.line) ?? .symbol("eraser"))
+                    .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.tint))
+                    .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: Circle().inset(by: 3))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tool.label)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+
+    private var undo: some View {
+        Button { composer.undo() } label: { DrawIcon(kind: .symbol("arrow.uturn.backward")) }
+            .accessibilityLabel("UNDO")
+            .disabled(!composer.canUndo)
+    }
+
+    private var done: some View {
+        Button { composer.stopDrawing() } label: { DrawIcon(kind: .symbol("checkmark")) }
+            .accessibilityLabel("DONE")
+    }
+
     private var status: String? {
         if composer.config?.isRegistered != true { return "THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST." }
         switch composer.state {
         case .editing: return nil
-        case .sending: return composer.device?.isLocal == true ? "PRINTING" : "SENDING"
+        case .sending: return composer.device?.isLocal == true ? "PRINTING" : "TRANSMITTING"
         case .sent(let ref): return ref.isEmpty ? "SENT" : "SENT. REF \(ref)"
         case .printed(let text): return text
         case .failed(let message): return message
@@ -586,7 +893,7 @@ struct ComposeView: View {
     }
 }
 
-/// One photo full width, dithered at the dots it prints at, each dot sharp.
+/// One photo full width, dithered at the sheet's dots.
 /// It swipes between the methods, in `Dither.Method`'s order; the page shown
 /// is the photo's method, and the switches under it are its options.
 struct PhotoPreview: View {
@@ -692,16 +999,15 @@ struct PhotoPreview: View {
         Group {
             if let image = cache[key] {
                 GeometryReader { geo in
-                    // Each dot a whole number of device pixels, the most
-                    // that fit, centred on a whole pixel (`DotScale`).
+                    // As large as fits, centred on a whole pixel (`DotScale`).
                     let across = Int((image.size.width * image.scale).rounded())
                     let down = Int((image.size.height * image.scale).rounded())
-                    let fit = DotScale.fit(dots: across, rows: down, width: geo.size.width,
-                                           height: geo.size.height, displayScale: displayScale)
-                    let width = CGFloat(across) * fit.points, height = CGFloat(down) * fit.points
+                    let pt = DotScale.points(dots: across, rows: down, width: geo.size.width,
+                                             height: geo.size.height, displayScale: displayScale)
+                    let width = CGFloat(across) * pt, height = CGFloat(down) * pt
                     Image(uiImage: image)
                         .resizable()
-                        .interpolation(.none)
+                        .interpolation(.high)
                         .frame(width: width, height: height)
                         .padding(.leading, DotScale.inset(centring: width, in: geo.size.width, displayScale: displayScale))
                         .padding(.top, DotScale.inset(centring: height, in: geo.size.height, displayScale: displayScale))
@@ -720,5 +1026,39 @@ struct PhotoPreview: View {
             let image = await Task.detached(priority: .userInitiated) { Dither.image(luminance, style: key) }.value
             cache[key] = image
         }
+    }
+}
+
+/// A button of DRAW's bar. A pen and whiteout are the line they draw, in the
+/// widths they have to each other; whiteout's is an outline.
+private struct DrawIcon: View {
+    enum Kind {
+        case line(Marks.Nib)
+        case symbol(String)
+    }
+
+    let kind: Kind
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 44
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .line(let nib):
+                let width = CGFloat(nib.units) * side / 22
+                Group {
+                    if nib.isWhite {
+                        Capsule().strokeBorder(lineWidth: side / 29)
+                    } else {
+                        Capsule()
+                    }
+                }
+                .frame(width: side * 0.5, height: width)
+                .rotationEffect(.degrees(-45))
+            case .symbol(let name):
+                Image(systemName: name).font(.system(size: side * 0.41))
+            }
+        }
+        .frame(width: side, height: side)
+        .contentShape(Rectangle())
     }
 }

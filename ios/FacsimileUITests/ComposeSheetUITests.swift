@@ -5,6 +5,47 @@ import XCTest
 /// screenshot of each step into `TEST_RUNNER_FACSIMILE_COMPOSE_SHOTS` (a
 /// directory on the Mac; the Simulator writes there). Runs only with that set.
 final class ComposeSheetUITests: XCTestCase {
+    /// Sends the forward the FAX sheet is open on, its cover removed and
+    /// added again first. Set `TEST_RUNNER_FACSIMILE_FORWARD_SEND=1` and
+    /// launch the app, claimed on a local server, with
+    /// `FACSIMILE_FORWARD=last FACSIMILE_COVER=1 FACSIMILE_TO=…
+    /// FACSIMILE_MESSAGE=…`. `TEST_RUNNER_FACSIMILE_AFTER_SHOT=/path.png`
+    /// saves the sheet once sent, `TEST_RUNNER_FACSIMILE_JOIN_SHOT` the sheet
+    /// scrolled to the attached fax.
+    @MainActor
+    func testForwardWithCover() throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["FACSIMILE_FORWARD_SEND"] == "1", "set TEST_RUNNER_FACSIMILE_FORWARD_SEND=1")
+        let app = XCUIApplication(bundleIdentifier: "com.artifact.facsimile")
+        app.activate()
+        let remove = app.buttons["REMOVE COVER"], add = app.buttons["ADD COVER"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "no cover on the sheet")
+        XCTAssertTrue(app.descendants(matching: .any)["ATTACHED FAX"].firstMatch.waitForExistence(timeout: 20), "the fax is not under the cover")
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'MESSAGE'"))
+        let typed = message.firstMatch.value as? String
+        remove.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(message.firstMatch.exists, "a field is left with no cover")
+        XCTAssertFalse(app.buttons["ADD PHOTOS"].exists)
+        add.tap()
+        XCTAssertTrue(message.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(message.firstMatch.value as? String, typed)
+        if let path = env["FACSIMILE_JOIN_SHOT"], !path.isEmpty {
+            // Where the cover ends and the attached fax starts.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
+                       withVelocity: .slow, thenHoldForDuration: 0.5)
+            sleep(1)
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
+        }
+        app.buttons["SEND"].tap()
+        let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SENT. REF'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 30), "not sent")
+        if let path = env["FACSIMILE_AFTER_SHOT"], !path.isEmpty {
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
     @MainActor
     func testTypingOnTheForm() throws {
         let env = ProcessInfo.processInfo.environment

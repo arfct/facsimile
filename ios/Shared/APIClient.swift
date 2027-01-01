@@ -6,6 +6,10 @@ struct APIError: LocalizedError, Sendable {
     var message: String
 
     var errorDescription: String? { "\(status) \(message)" }
+
+    /// The server does not know the machine's token. Its own words, so
+    /// another 401 on the way does not count.
+    var isSignedOut: Bool { status == 401 && message == "unauthorized" }
 }
 
 /// The wire in docs/plans/2026-12-12-first-build.md, "The wire".
@@ -23,6 +27,10 @@ struct APIClient: Sendable {
         c.waitsForConnectivity = false
         return URLSession(configuration: c)
     }()
+
+    /// Lets the server limit the codes one run of the app asks for. Made anew
+    /// at each launch and never stored, so it does not identify the phone.
+    static let codeSession = UUID().uuidString.lowercased()
 
     init(server: URL, token: String? = nil) {
         self.server = server
@@ -70,7 +78,7 @@ struct APIClient: Sendable {
     /// Returns false when the server answers `{ "codeRequired": false }` (the
     /// review account): then the claim is made with no code.
     func requestCode(number: String) async throws -> Bool {
-        let data = try await send("POST", "/api/v1/verifications", json: ["number": number], auth: false, expect: [200, 202])
+        let data = try await send("POST", "/api/v1/verifications", json: ["number": number, "session": Self.codeSession], auth: false, expect: [200, 202])
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return (body?["codeRequired"] as? Bool) ?? true
     }
@@ -139,10 +147,10 @@ struct APIClient: Sendable {
 
     // MARK: Sending
 
-    func uploadPhoto(id: String, jpeg: Data) async throws {
+    func uploadPhoto(id: String, data: Data, type: String) async throws {
         var request = makeRequest("PUT", "/api/v1/photos/\(id)", auth: true)
-        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-        request.httpBody = jpeg
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
         _ = try await perform(request, expect: [200, 201, 204])
     }
 
@@ -255,8 +263,9 @@ struct APIClient: Sendable {
     /// any earlier one (push plan, decision 2).
     /// `startToken` is the Live Activity push-to-start token; nil forgets
     /// one sent before (live-activities plan, decision 4).
-    func putPush(machineID: String, token: String, environment: String, startToken: String? = nil) async throws {
-        var body = ["platform": "ios", "token": token, "environment": environment]
+    func putPush(machineID: String, token: String, environment: String, startToken: String? = nil,
+                 alerts: Bool = true) async throws {
+        var body: [String: Any] = ["platform": "ios", "token": token, "environment": environment, "alerts": alerts]
         if let startToken { body["startToken"] = startToken }
         _ = try await send("PUT", "/v1/machines/\(machineID)/push", json: body, auth: true, expect: [204])
     }

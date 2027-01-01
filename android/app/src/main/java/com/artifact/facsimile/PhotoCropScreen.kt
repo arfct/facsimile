@@ -62,7 +62,8 @@ fun PhotoCropScreen(source: Bitmap, start: PhotoCrop, index: Int, onDone: (Photo
     val sh = source.height
     var crop by remember(source) { mutableStateOf(start) }
     val image = remember(source) { source.asImageBitmap() }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SystemBars(lightTop = true)
         BackHandler(onBack = onCancel)
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
             SheetBar(

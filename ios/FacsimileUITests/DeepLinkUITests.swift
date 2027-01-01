@@ -27,26 +27,35 @@ final class DeepLinkUITests: XCTestCase {
     }
 
     /// Long-presses the last fax on the roll and presses
-    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, PRINT or DELETE)
+    /// `TEST_RUNNER_FACSIMILE_LONG_PRESS` (REPLY, ADD SENDER, FORWARD, SEND AGAIN, PRINT, PRINT TO… or DELETE)
     /// in its menu. Launch the app with `FACSIMILE_FIXTURES=1` first: the
     /// fixtures' sender has a handle; on SENT (`FACSIMILE_SENT_FIXTURES=1
     /// FACSIMILE_ROLL=sent`) set `TEST_RUNNER_FACSIMILE_ROLL=sent`.
     /// `TEST_RUNNER_FACSIMILE_MENU_SHOT=/path.png` saves the open menu,
     /// `TEST_RUNNER_FACSIMILE_AFTER_SHOT=/path.png` the screen after the press.
+    /// With PRINT TO…, `TEST_RUNNER_FACSIMILE_PRINT_TO=NAME` then picks that
+    /// printer and `TEST_RUNNER_FACSIMILE_PRINT_TO_SHOT=/path.png` saves what follows.
     @MainActor
     func testLongPressFax() throws {
         let env = ProcessInfo.processInfo.environment
         let action = env["FACSIMILE_LONG_PRESS"]
-        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY, ADD SENDER, PRINT or DELETE")
+        try XCTSkipUnless(action != nil, "set TEST_RUNNER_FACSIMILE_LONG_PRESS to REPLY, ADD SENDER, SEND AGAIN, PRINT or DELETE")
         let app = XCUIApplication(bundleIdentifier: "com.artifact.facsimile")
         app.activate()
         let prefix = env["FACSIMILE_ROLL"] == "sent" ? "FAX SENT" : "FAX FROM"
         let faxes = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
         XCTAssertTrue(faxes.firstMatch.waitForExistence(timeout: 10), "no fax on the roll")
         sleep(1)
-        // The middle of the screen is on the roll's paper.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 1.5)
-        let button = app.buttons[action!]
+        // A fax whose middle is on screen above the slot, not the gap between two.
+        let screen = app.frame
+        let fax = faxes.allElementsBoundByIndex.first { $0.frame.midY > screen.height * 0.15 && $0.frame.midY < screen.height * 0.8 }
+        let y = (fax?.frame.midY ?? screen.height * 0.45) / screen.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).press(forDuration: 1.5)
+        // PRINT's label carries its subtitle, the printer: "PRINT, M02 PRO".
+        func item(_ label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")).firstMatch
+        }
+        let button = item(action!)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(action!) in the menu")
         sleep(1)
         save(env["FACSIMILE_MENU_SHOT"])
@@ -55,6 +64,12 @@ final class DeepLinkUITests: XCTestCase {
         button.tap()
         sleep(2)
         save(env["FACSIMILE_AFTER_SHOT"])
+        if let name = env["FACSIMILE_PRINT_TO"] {
+            XCTAssertTrue(item(name).waitForExistence(timeout: 5), "no \(name) in PRINT TO")
+            item(name).tap()
+            sleep(3)
+            save(env["FACSIMILE_PRINT_TO_SHOT"])
+        }
         sleep(env["FACSIMILE_LINK_HOLD"].flatMap(UInt32.init) ?? 5)
     }
 

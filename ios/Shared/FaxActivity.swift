@@ -31,10 +31,14 @@ struct FaxActivityAttributes: ActivityAttributes {
         var status: String
         /// How far it got, 1 to `FaxActivity.steps(kind)`.
         var step: Int
+        /// The other party, once the app has the fax. It replaces the one in
+        /// the attributes, which can't change after the start.
+        var party: String?
     }
 
     var kind: Kind
-    /// `TO <NAME>` or `FROM ~HANDLE`; empty when there is no one to name.
+    /// `TO <NAME>` or `FROM <NAME>`; empty when there is no one to name yet.
+    /// Read it through `FaxActivity.party`.
     var party: String
     /// The fax's ref, or its ID when it has none. One activity per key.
     var key: String
@@ -70,7 +74,7 @@ enum FaxActivity {
         switch (kind, phase) {
         case (.send, .sent): "FAX SENT"
         case (.send, .failed): "FAX NOT SENT"
-        case (.send, _): "SENDING FAX"
+        case (.send, _): "TRANSMITTING FAX"
         case (.print, .waiting), (.print, .dialing): "INCOMING FAX"
         case (.print, .printing): "PRINTING FAX"
         case (.print, .printed), (.print, .sent): "FAX PRINTED"
@@ -79,7 +83,8 @@ enum FaxActivity {
         }
     }
 
-    /// The short word for the compact Dynamic Island and Android's chip.
+    /// The short word for the compact Dynamic Island and Android's chip, where
+    /// TRANSMITTING does not fit.
     static func short(_ phase: Phase) -> String {
         switch phase {
         case .dialing: "SENDING"
@@ -111,7 +116,7 @@ enum FaxActivity {
 
     // MARK: Sending
 
-    static func dialing() -> State { State(phase: .dialing, status: "SENDING", step: 1) }
+    static func dialing() -> State { State(phase: .dialing, status: "TRANSMITTING", step: 1) }
 
     static func sent(ref: String?) -> State {
         State(phase: .sent, status: ref.map { "SENT. REF \($0)" } ?? "SENT", step: 2)
@@ -122,10 +127,17 @@ enum FaxActivity {
     /// `TO <NAME>` for a send.
     static func to(_ name: String) -> String { "TO \(name.uppercased())" }
 
-    /// `FROM ~HANDLE`, or the sender's name, or nothing, for a print.
-    static func from(handle: String?, name: String?) -> String {
-        if let handle, !handle.isEmpty { return "FROM ~\(handle)" }
-        if let name, !name.isEmpty { return "FROM \(name.uppercased())" }
+    /// `FROM` the sender's name, else their number, else nothing, for a
+    /// print. Never the handle, which names no one to a reader.
+    static func from(name: String?, number: String?) -> String {
+        for who in [name, number] {
+            if let who = who?.trimmingCharacters(in: .whitespaces), !who.isEmpty { return "FROM \(who.uppercased())" }
+        }
         return ""
+    }
+
+    /// The party line as shown: the state's, else the one it started with.
+    static func party(_ attributes: FaxActivityAttributes, _ state: State) -> String {
+        state.party ?? attributes.party
     }
 }

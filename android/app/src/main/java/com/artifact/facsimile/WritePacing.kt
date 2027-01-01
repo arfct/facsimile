@@ -35,6 +35,8 @@ data class WritePacing(val mode: Mode, val chunk: Int, val delayMs: Long) {
             val payload = (mtu - 3).coerceIn(20, MAX_LE_CHUNK)
             return when {
                 profile == PrinterProfile.P1 -> WritePacing(Mode.PACED, minOf(P1_CHUNK, payload), P1_CHUNK_DELAY_MS)
+                // Bytes went missing on the NT-861 (2026-12-24), and a write without response reports no loss.
+                profile == PrinterProfile.NT861 && writeAcked -> WritePacing(Mode.ACKNOWLEDGED, payload, 0)
                 profile.escPosOnly && writeNoResponse -> WritePacing(Mode.FAST, payload, 0)
                 profile.escPosOnly && writeAcked -> WritePacing(Mode.ACKNOWLEDGED, payload, 0)
                 escPosLink && writeAcked -> WritePacing(Mode.ACKNOWLEDGED, payload, LEGACY_LE_DELAY_MS)

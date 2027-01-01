@@ -75,17 +75,12 @@ describe("DELETE /api/v1/faxes/{id}", () => {
     expect((await poll(phone)).status).toBe(200);
 
     const r = await del(margot, sent.id);
-    expect(await r.json()).toEqual({ deleted: 1, out: 1 });
+    expect(await r.json()).toEqual({ deleted: 0, out: 1 });
     expect((await poll(tablet)).status).toBe(204);
     const report = (await (await call(`/api/v1/faxes/${sent.id}/report`, { token: margot.token })).json()) as {
       transmissions: { state: string; result: string | null; reason: string | null }[];
     };
-    expect(report.transmissions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ state: "done", result: "FAIL", reason: "deleted" }),
-        expect.objectContaining({ state: "sent" }),
-      ]),
-    );
+    expect(report.transmissions).toEqual([expect.objectContaining({ state: "sent", result: null })]);
   });
 
   it("deletes the receipts of a fax already delivered", async () => {

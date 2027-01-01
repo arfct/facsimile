@@ -312,7 +312,11 @@ object RendererPackage {
 
     /** The `data-form` of a transmission's HTML, or null for none. */
     fun formOf(html: String?): String? =
-        html?.let { Regex("""data-form="([a-z0-9-]+)"""").find(it)?.groupValues?.get(1) }
+        formsOf(html).firstOrNull()
+
+    /** Every form in a transmission's HTML: its own and those of the faxes attached to it. */
+    fun formsOf(html: String?): List<String> =
+        Regex("""data-form="([a-z0-9-]+)"""").findAll(html.orEmpty()).map { it.groupValues[1] }.toList()
 
     /** Where an unknown-form check runs, so it goes on past the render's budget. */
     private val checks = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -325,9 +329,8 @@ object RendererPackage {
      * versions either way. Returns true when it checked.
      */
     suspend fun prepare(html: String?, budgetMs: Long = 10_000, check: suspend () -> Unit): Boolean {
-        val form = formOf(html) ?: return false
         val manifest = activeManifest ?: return false
-        if (manifest.draws(form)) return false
+        val form = formsOf(html).firstOrNull { !manifest.draws(it) } ?: return false
         val running = checks.async { check() }
         withTimeoutOrNull(budgetMs) { running.await() }
         val after = activeManifest

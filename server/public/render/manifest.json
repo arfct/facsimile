@@ -1,5 +1,5 @@
 {
-  "version": "21d43896cda5",
+  "version": "313d0e93170b",
   "api": 1,
   "root": "/",
   "forms": [
@@ -197,12 +197,12 @@
     "forms/stamp.css": "sha256-e750a8924953b5640f3931f572e253e320fa446633790503368afa7f508d9b74",
     "forms/standard.css": "sha256-ce87bda451b8a6406ef1e5f5d87aa75db6a5a46ad58557fe058d5d8d5a7fc28e",
     "forms/urgent.css": "sha256-80138f4b64ceb8b08555618becb70ad7420be2b2748ae20b23ab97996860aa95",
-    "render/base.css": "sha256-d2c34b0efc603bb784738ffdcb22b59ac6f74ced935adade488455eae18b1cb7",
-    "render/bundle.js": "sha256-2fcc112c5838c8fb276c0879851596abe472248e900fce1db1f4fe7c26e7c506",
+    "render/base.css": "sha256-9b1ac62bbaf3a692982d95b9c2eb83c0ca468bdb0891d0ef23622670dd295685",
+    "render/bundle.js": "sha256-39b20472a0739c1e959b422bb54bd414dac914b635050ca90862f879f50d7d5a",
     "render/dither.js": "sha256-4a86a0f51ca20798ebf03f8120ea9793ff0f8b0aa917544a0b251436c98d862a",
     "render/index.html": "sha256-32c15577b3e28696cf32b73cacb53e168682ab34c65c5e5f69446bb6b5b63a98",
     "render/qrcodegen.js": "sha256-e1b326d2690ee69ad127137771b4c932811a06a8a4e8598ab5f90d70e33c7680",
-    "render/render.js": "sha256-09712a0d164a9b5f4aa780565a3d6b5ba866d84e41566a188b5fb0922379dee3",
+    "render/render.js": "sha256-c95b9e9920ccbaa164d2e98f071571303ff0fcd0606e776c344f2b9a49a5eaff",
     "render/samples.js": "sha256-4d29e618eb6ab7174678824a21b38a46a73cff95b70ca4a22b01dc198b40f0f2"
   }
 }

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// ADD BY SERVER: says what it does, then claims the printer and shows its
-/// setup. docs/plans/2026-12-20-epson-server-direct-print.md, decision 10.
+/// ADD BY SERVER: claims the printer and shows its setup.
+/// docs/plans/2026-12-20-epson-server-direct-print.md, decision 10.
 struct AddByServerView: View {
     @Environment(Machine.self) private var machine
     @State private var added: ServerPrinter?
@@ -12,15 +12,13 @@ struct AddByServerView: View {
     var body: some View {
         Group {
             if let added {
-                ServerPrinterView(id: added.id, justAdded: true)
+                ServerPrinterView(id: added.id)
             } else {
                 Form {
                     Section {
                         Button(adding ? "ADDING" : "ADD EPSON TM-M30III") { Task { await add() } }
                             .disabled(adding)
                             .accessibilityIdentifier("server-printer-confirm")
-                    } footer: {
-                        Text(ServerPrinterSetup.explanation)
                     }
                     if let error {
                         Section { Text(error).accessibilityIdentifier("server-printer-error") }
@@ -51,7 +49,6 @@ struct ServerPrinterView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
     var id: String
-    var justAdded = false
     @State private var copied: String?
     @State private var stopped = false
 
@@ -72,8 +69,6 @@ struct ServerPrinterView: View {
             LabeledContent("CONNECTION", value: "BY SERVER")
             LabeledContent("STATUS", value: machine.serverPrinters.status(p.id))
                 .accessibilityIdentifier("server-printer-status")
-        } footer: {
-            Text(justAdded ? "ADDED. NOW SET UP THE PRINTER." : "IT PRINTS EVERY FAX TO THIS ACCOUNT, WITHOUT THIS PHONE.")
         }
         let duplicates = ServerPrinterSetup.duplicates(machine.printer.printers, isDefault: machine.printer.isDefault)
         if !duplicates.isEmpty && !stopped {

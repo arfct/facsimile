@@ -40,11 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -63,7 +60,7 @@ import kotlinx.coroutines.launch
 /**
  * FAX NUMBER: one sheet, two steps. First the machine's name and FAX NO., and
  * VERIFY beside the number; then the code sent to it and CLAIM. The server is
- * not shown: it is the default, or a debug extra's. Once claimed, the account's NUMBERS
+ * not shown: it is the default, or a debug extra's. Once claimed, the account's FAX NUMBERS
  * ([NumbersSection]), then the MACHINES a fax comes out on ([MachinesSection]). As SetupView on iOS.
  */
 @Composable
@@ -74,10 +71,12 @@ fun SetupSheet(
     onReader: () -> Unit,
     onNumber: (String) -> Unit = {},
     onAddNumber: () -> Unit = {},
-    onServerPrinter: (String?) -> Unit = {},
+    onServerPrinter: (String) -> Unit = {},
+    onNotifications: (Boolean) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val config by machine.config.collectAsState()
+    val signedOut by machine.signedOut.collectAsState()
     val scope = rememberCoroutineScope()
     var name by remember(config) { mutableStateOf(config?.name.orEmpty()) }
     var number by remember(config) { mutableStateOf(config?.number?.let(PhoneNumber::display).orEmpty()) }
@@ -91,7 +90,6 @@ fun SetupSheet(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSetup = config?.isRegistered != true
-    val reader by Reader.get(androidx.compose.ui.platform.LocalContext.current).isSetUp.collectAsState()
     val codeFocus = remember { FocusRequester() }
 
     // The account's addresses, read again each time FAX NUMBER opens.
@@ -172,28 +170,21 @@ fun SetupSheet(
 
     val to = sentTo
     val rename = to == null && machine.isRename(number, server.trim())
-    // Step 1 sends the code with VERIFY, beside the FAX NO. field; the bar
-    // only saves a new name or claims.
-    val trailing: Pair<String, () -> Unit>? = when {
-        to != null -> if (busy) "SAVING" to {} else "CLAIM" to { claim(to) }
-        rename -> if (busy) "SAVING" to {} else "SAVE" to ::save
-        else -> null
-    }
+    // VERIFY and CLAIM sit beside their fields; the bar only saves a new name.
+    val trailing: Pair<String, () -> Unit>? = if (!rename) null else if (busy) "SAVING" to {} else "SAVE" to ::save
     val verifyEnabled = !busy && !rename && name.isNotBlank() && number.isNotBlank()
-    val trailingEnabled = !busy && when {
-        to != null -> CodeEntry.isComplete(code)
-        else -> name.isNotBlank() && number.isNotBlank()
-    }
+    val trailingEnabled = !busy && name.isNotBlank() && number.isNotBlank()
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
             title = "FAX NUMBER",
-            leading = if (needsSetup) null else "CANCEL" to onDone,
+            leading = if (to != null) "BACK" to ::back else if (needsSetup) null else "CANCEL" to onDone,
             trailing = trailing,
             trailingEnabled = trailingEnabled,
         )
         Column(Modifier.verticalScroll(rememberScrollState())) {
           Column(Modifier.padding(horizontal = 16.dp)) {
+            if (signedOut) Text(Machine.SIGNED_OUT, modifier = Modifier.padding(top = 16.dp).testTag("setup-signed-out"))
             if (to == null) {
                 OutlinedTextField(
                     value = name,
@@ -208,7 +199,7 @@ fun SetupSheet(
                     keyboardActions = KeyboardActions(onDone = { if (rename && trailingEnabled) save() }),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("setup-name"),
                 )
-                // Set up already: the addresses are NUMBERS, below.
+                // Set up already: the addresses are FAX NUMBERS, below.
                 if (config?.isRegistered != true) {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -227,28 +218,14 @@ fun SetupSheet(
                         ) { Text(if (busy && !rename) "SENDING" else "VERIFY") }
                     }
                     Text(
-                        // Numbers are off on the server (ENABLE_PHONE) until the SMS number is approved.
-                        "EMAIL FOR NOW. PHONE SUPPORT COMING SOON",
+                        FAX_NUMBER_NOTE,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             } else {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = CodeEntry.clean(it) },
-                    label = { Text("CODE") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .focusRequester(codeFocus)
-                        // Offers the code from the text message where the keyboard can (no SMS permission).
-                        .semantics { contentType = ContentType.SmsOtpCode }
-                        .testTag("setup-code"),
-                )
+                CodeField(code, { code = it }, codeFocus, "setup-code", if (busy) "SAVING" else "CLAIM", "setup-claim", enabled = !busy) { claim(to) }
                 Text(
                     CodeEntry.sentNote(to),
                     style = MaterialTheme.typography.bodySmall,
@@ -260,7 +237,6 @@ fun SetupSheet(
                     enabled = !busy && clock.canResend(now),
                     modifier = Modifier.padding(top = 12.dp).testTag("setup-send-again"),
                 ) { Text(clock.label(now)) }
-                TextButton(onClick = ::back, enabled = !busy) { Text("CHANGE FAX NO.") }
                 LaunchedEffect(to) { runCatching { codeFocus.requestFocus() } }
             }
             error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp).testTag("setup-error")) }
@@ -271,59 +247,67 @@ fun SetupSheet(
                 NumbersSection(c, enabled = !busy, onOpen = onNumber, onAdd = onAddNumber)
             }
             // The machines a fax comes out on: ON SCREEN, then the printers. MachineSheets.kt.
-            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter)
-            // The e-reader needs the machine's token, so only once it is claimed.
+            if (to == null) MachinesSection(enabled = !busy, onOpen = onMachine, onAdd = onAddMachine, onServer = onServerPrinter, onReader = onReader)
+            // NOTIFICATIONS: the INCOMING FAX notification (Push.kt).
+            // READ RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
             if (to == null && !needsSetup) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy, onClick = onReader)
-                        .padding(horizontal = 16.dp, vertical = 20.dp)
-                        .testTag("setup-reader"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("E-READER", color = MaterialTheme.colorScheme.secondary)
-                    Text(if (reader) "CROSSPOINT" else "NONE")
-                }
-            }
-            // RECEIPTS: tell senders VIEWED and PRINTED (docs/plans/2026-12-20-viewed-printed.md, decision 9).
-            if (to == null && !needsSetup) {
+                val notifications by FaxNotifications.on.collectAsState()
+                val blocked by FaxNotifications.blocked.collectAsState()
+                SwitchRow(
+                    "NOTIFICATIONS",
+                    "NOTIFICATIONS ARE BLOCKED FOR FACSIMILE. TURN THIS ON TO OPEN SETTINGS.".takeIf { blocked },
+                    notifications, !busy, "setup-notifications", onNotifications,
+                )
                 val receipts by machine.receiptsOn.collectAsState()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = receipts, enabled = !busy, role = Role.Switch, onValueChange = machine::setReceipts)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("setup-receipts"),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("RECEIPTS", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = receipts,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = Palette.ink,
-                                checkedThumbColor = Palette.paper,
-                                checkedBorderColor = Palette.ink,
-                            ),
-                        )
-                    }
-                    Text(
-                        "TELL SENDERS WHEN A FAX IS VIEWED OR PRINTED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                SwitchRow("READ RECEIPTS", null, receipts, !busy, "setup-receipts", machine::setReceipts)
+                val hd by machine.hdPreviews.collectAsState()
+                SwitchRow("HD PREVIEWS", null, hd, !busy, "setup-hd-previews", machine::setHdPreviews)
             }
             // The build number is the commit count; the commit follows it.
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("setup-version"),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("setup-version"),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("VERSION", color = MaterialTheme.colorScheme.secondary)
                 Text(BuildLine.of(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.COMMIT))
             }
+        }
+    }
+}
+
+/** A labeled switch, with [note] under it when there is one. */
+@Composable
+fun SwitchRow(label: String, note: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(tag),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+            Switch(
+                checked = on,
+                onCheckedChange = null,
+                enabled = enabled,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Palette.ink,
+                    checkedThumbColor = Palette.paper,
+                    checkedBorderColor = Palette.ink,
+                    disabledCheckedTrackColor = Palette.ink.copy(alpha = 0.38f),
+                    disabledCheckedThumbColor = Palette.paper,
+                    disabledCheckedBorderColor = Color.Transparent,
+                ),
+            )
+        }
+        if (note != null) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }
@@ -339,6 +323,9 @@ object BuildLine {
         return if (short.isEmpty()) "$version ($build)" else "$version ($build) · $short"
     }
 }
+
+/** Under the FAX NO. field: says before VERIFY that a text may come. */
+internal const val FAX_NUMBER_NOTE = "A CODE GOES TO IT BY TEXT MESSAGE OR EMAIL."
 
 /**
  * The FAX NO. field's keyboard: no capitals, no corrections. Its ?123 page
@@ -378,7 +365,7 @@ fun WidgetPreviews(machine: Machine, short: Boolean = false, onDone: () -> Unit)
                 val fit = WidgetPicture.fit(source, boxW, boxH, density.density)
                 Text(
                     "$label ${widthDp}x170 DP, ${boxW}x$boxH PX, " +
-                        (fit.pixelsPerDot?.let { "$it PX PER DOT" } ?: "SCALED DOWN, SMOOTHED") + if (fit.fits) ", WHOLE SHEET" else ", RUNS OFF",
+                        "PAPER ${fit.pieceWidth} PX" + if (fit.fits) ", WHOLE SHEET" else ", RUNS OFF",
                     style = MaterialTheme.typography.labelSmall,
                 )
                 Box(

@@ -1,9 +1,9 @@
-// Codes the Worker makes itself, for numbers (sent by Twilio Messaging) and
-// email addresses (sent by Cloudflare Email Sending). Six digits from
-// crypto.getRandomValues; D1 keeps only hashes, in the table email_codes
-// (migration 0003, named before numbers used it). A code is good for 10
-// minutes, once, and dies after 5 wrong guesses. A new code for a key
-// replaces the old one. Nothing here logs a key's source or a code.
+// Codes the Worker makes itself: six digits from crypto.getRandomValues, good
+// for 10 minutes, once, and dead after 5 wrong guesses. Those for email
+// addresses (sent by Cloudflare Email Sending) are kept here, as hashes in the
+// table email_codes (migration 0003); those for numbers are in phone-codes.ts.
+// A new code for a key replaces the old one. Nothing here logs a key's source
+// or a code.
 
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const MAX_WRONG = 5;
@@ -24,8 +24,8 @@ async function sha256(s: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The row key for an address or number: a hash, never the value. */
-export const codeKey = (kind: "email" | "number", value: string) => sha256(`${kind}:${value}`);
+/** The row key for an address: a hash, never the value. */
+export const codeKey = (kind: "email", value: string) => sha256(`${kind}:${value}`);
 const codeHash = (key: string, code: string) => sha256(`${key}:${code}`);
 
 /** Makes a code for `key`, keeps its hash and returns the code. */
@@ -49,18 +49,16 @@ export async function dropCode(db: D1Database, key: string): Promise<void> {
 
 /**
  * True, once, when `code` is the live code for `key`. A wrong guess counts
- * against the code; the fifth kills it.
+ * against the code; the fifth kills it. One batch (a transaction): guesses made
+ * in parallel are each counted before the next is compared.
  */
 export async function takeCode(db: D1Database, key: string, code: string, now = Date.now()): Promise<boolean> {
-  const used = await db
-    .prepare("DELETE FROM email_codes WHERE key = ? AND code_hash = ? AND expires > ? AND wrong < ? RETURNING key")
-    .bind(key, await codeHash(key, code), now, MAX_WRONG)
-    .first();
-  if (used) return true;
-  const row = await db
-    .prepare("UPDATE email_codes SET wrong = wrong + 1 WHERE key = ? RETURNING wrong, expires")
-    .bind(key)
-    .first<{ wrong: number; expires: number }>();
-  if (row && (row.wrong >= MAX_WRONG || row.expires <= now)) await dropCode(db, key);
-  return false;
+  const [used] = await db.batch([
+    db
+      .prepare("DELETE FROM email_codes WHERE key = ? AND code_hash = ? AND expires > ? AND wrong < ? RETURNING key")
+      .bind(key, await codeHash(key, code), now, MAX_WRONG),
+    db.prepare("UPDATE email_codes SET wrong = wrong + 1 WHERE key = ?").bind(key),
+    db.prepare("DELETE FROM email_codes WHERE key = ? AND (wrong >= ? OR expires <= ?)").bind(key, MAX_WRONG, now),
+  ]);
+  return Boolean(used?.results.length);
 }

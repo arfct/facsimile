@@ -139,33 +139,83 @@ describe("receiving on linked addresses", () => {
       { to: margot.number, status: 201 },
       { to: addr, status: 201 },
     ]);
-    expect(sent.body.transmissions).toHaveLength(2);
+    expect(sent.body.transmissions).toHaveLength(1);
     expect(await printAll(margot)).toHaveLength(1);
     expect(await printAll(second)).toHaveLength(1);
   });
 
-  it("merges an account with machines of its own, and each gets what the other held", async () => {
+  it("takes only the address added, and leaves its account the rest", async () => {
     const margot = await claim("Margot");
-    const other = await claim("Margot work");
-    await linked(other, email());
+    const other = await claim("Other");
+    const kept = email();
+    await linked(other, kept);
     const nicholas = await claim("Nicholas");
-    // One held for each side before the merge.
-    await send(nicholas, [margot.number], HTML);
-    await send(nicholas, [other.number], HTML);
     const a = await linked(margot, other.number);
     expect(a.sendFrom).toBe(margot.number);
-    expect(a.numbers).toHaveLength(3);
-    expect(a.numbers[1]?.number).toBe(other.number);
-    expect(await account(other)).toEqual(a);
-    expect(await printAll(margot)).toHaveLength(2);
-    expect(await printAll(other)).toHaveLength(2);
-    // After: a fax to any of the three reaches both machines.
-    const sent = await send(nicholas, [a.numbers[2]?.number as string], HTML);
-    expect(sent.body.transmissions).toHaveLength(2);
-    // The merged account sends from the caller's default.
-    await send(other, [nicholas.number], HTML);
-    const [t] = await printAll(nicholas);
-    expect(t?.from.number).toBe(mask(margot.number));
+    expect(a.numbers.map((n) => n.number)).toEqual([margot.number, other.number]);
+    // The phone claimed on it stays on its own account, on the address left.
+    const b = await account(other);
+    expect(b.sendFrom).toBe(kept);
+    expect(b.numbers.map((n) => [n.number, n.default])).toEqual([[kept, true]]);
+
+    await send(nicholas, [other.number], HTML);
+    expect(await printAll(margot)).toHaveLength(1);
+    expect(await printAll(other)).toHaveLength(0);
+    await send(nicholas, [kept], HTML);
+    expect(await printAll(margot)).toHaveLength(0);
+    expect(await printAll(other)).toHaveLength(1);
+  });
+
+  it("keeps the other account's default when another address is taken", async () => {
+    const margot = await claim("Margot");
+    const other = await claim("Other");
+    const taken = email();
+    await linked(other, taken);
+    await linked(margot, taken);
+    expect((await account(other)).sendFrom).toBe(other.number);
+  });
+
+  it("signs out every phone of an account whose only address is taken", async () => {
+    const margot = await claim("Margot");
+    const other = await claim("Other");
+    const second = await claim("Other tablet", other.number);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO push_tokens (machine, platform, token, updated) VALUES (?1, 'ios', 'push-' || ?1, 0)",
+      ).bind(other.id),
+      env.DB.prepare("INSERT INTO readers (machine, token_hash, created) VALUES (?1, 'reader-' || ?1, 0)").bind(
+        other.id,
+      ),
+    ]);
+    const nicholas = await claim("Nicholas");
+    const waiting = await send(nicholas, [other.number], HTML);
+    await linked(margot, other.number);
+
+    for (const m of [other, second]) {
+      const r = await call("/api/v1/account", { token: m.token });
+      expect(r.status).toBe(401);
+      expect(await r.json()).toEqual({ error: "unauthorized" });
+      expect((await poll(m)).status).toBe(401);
+    }
+    for (const table of ["push_tokens", "readers"]) {
+      expect(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE machine = ?`).bind(other.id).first()).toBeNull();
+    }
+    // What was held for the address, and what comes next, is the new owner's alone.
+    expect((await printAll(margot)).map((t) => t.ref)).toEqual([waiting.body.ref]);
+    const sent = await send(nicholas, [other.number], HTML);
+    expect(sent.body.transmissions).toHaveLength(1);
+
+    // The phone can be set up again, on another address.
+    expect((await account(await claim("Other", email()))).numbers).toHaveLength(1);
+  });
+
+  it("still lets a second phone join by claiming the same address", async () => {
+    const margot = await claim("Margot");
+    const second = await claim("Margot tablet", margot.number);
+    const nicholas = await claim("Nicholas");
+    await send(nicholas, [margot.number], HTML);
+    expect(await printAll(margot)).toHaveLength(1);
+    expect(await printAll(second)).toHaveLength(1);
   });
 
   it("delivers a fax held for an unclaimed address when it is linked", async () => {

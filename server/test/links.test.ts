@@ -63,7 +63,7 @@ describe("handles", () => {
     expect(sent.status).toBe(201);
     expect(sent.body.recipients).toEqual([{ to: `~${h}`, status: 201 }]);
     const tx = sent.body.transmissions as { to: string }[];
-    expect(tx.map((t) => t.to)).toEqual([`~${h}`, `~${h}`]);
+    expect(tx.map((t) => t.to)).toEqual([`~${h}`]);
     for (const s of [nicholas, second]) {
       const r = await poll(s);
       expect(r.status).toBe(200);
@@ -123,7 +123,9 @@ describe("handles", () => {
     const body = await r.text();
     expect(JSON.parse(body).transmissions[0].to).toBe(`~${h}`);
     expect(body).not.toContain(nicholas.number);
-    expect(body).not.toContain(nicholas.number.slice(-4));
+    // Without the ids: a random one can hold the same four digits.
+    const uuid = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+    expect(body.replace(uuid, "")).not.toContain(nicholas.number.slice(-4));
     // Sent again with the same id: the same answer.
     const again = await send(margot, [`~${h}`], HTML, [], sent.id);
     expect(again.status).toBe(200);
@@ -194,6 +196,7 @@ describe("the page for an e-reader's pairing code", () => {
   it("shows a well-formed code as XXXX-XXXX, in any case, with the site's headers", async () => {
     const page = await (await get("/r/ABCD-EFGH")).text();
     expect(page).toContain("<h1>ABCD-EFGH</h1>");
+    expect(page).toContain('<a class="eyebrow" href="https://artifact.com/" aria-label="Artifact"><svg ');
     expect(page).not.toMatch(/<script/i);
     for (const path of ["/r/abcdefgh", "/R/abcd-efgh/", "/r/ABCD%20EFGH"]) {
       const r = await get(path);

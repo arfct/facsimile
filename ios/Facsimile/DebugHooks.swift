@@ -41,6 +41,10 @@ import WidgetKit
 ///     FACSIMILE_SENT_FIXTURES=1    keep three made-up sent faxes, as Sender keeps
 ///                                  them, with each status (no server)
 ///     FACSIMILE_ROLL=sent          open the roll on SENT
+///     FACSIMILE_SEND_AGAIN=id      open the FAX sheet on that sent fax, as SEND AGAIN does
+///                                  (with FACSIMILE_SENT_FIXTURES=1: sent-fixture-1 to -3)
+///     FACSIMILE_FORWARD=id|last    open the FAX sheet on that received fax, as FORWARD does
+///     FACSIMILE_COVER=1            and press ADD COVER, there or on SEND AGAIN's
 ///     FACSIMILE_NET_PRINTER=host:port  add a network NT-861 at that address, the
 ///                                  default and first (127.0.0.1:port is the Mac)
 ///     FACSIMILE_NET_TEST=1         then print a test sheet on it
@@ -52,13 +56,14 @@ import WidgetKit
 ///                                  =connected marks it seen
 ///     FACSIMILE_DEFAULT=screen|name  make ON SCREEN or that printer the default machine
 ///                                  (with FACSIMILE_FAKE_PRINTERS=1: the M02 Pro, 576 dots)
+///     FACSIMILE_HD=1               turn HD PREVIEWS on (0: off)
 ///     FACSIMILE_FOUND=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up
 ///                                  (`+`: advertises a printer service)
 ///     FACSIMILE_SHOW=setup|machine|add-machine|add-by-server|server-printer|reader|number|add-number|compose|picker|widgets|widgets-short   open that screen (setup: FAX NUMBER;
 ///                                  machine (or printer): the first printer's page; reader: the e-reader's; picker: the FAX sheet on TO;
 ///                                  number: the page of the account's second address; add-number: ADD NUMBER;
 ///                                  widgets-short: the widget with a short cut of the latest fax)
-///     FACSIMILE_SETUP_SCROLL=end       with FACSIMILE_SHOW=setup: the sheet opens scrolled to its end (RECEIPTS)
+///     FACSIMILE_SETUP_SCROLL=end       with FACSIMILE_SHOW=setup: the sheet opens scrolled to its end (READ RECEIPTS)
 ///     FACSIMILE_COMPOSE_PHOTOS=n       the FAX sheet opens with n sample photos attached (at most 4)
 ///     FACSIMILE_COMPOSE_PHOTO_FILE=path  and with this image file first (a path on the Mac works
 ///                                  in the simulator)
@@ -112,7 +117,8 @@ enum DebugHooks {
     }
 
     static func run(machine: Machine, showSetup: @escaping () -> Void, showCompose: @escaping () -> Void,
-                    showPrinter: @escaping () -> Void, openLink: @escaping (URL) -> Void) async {
+                    showPrinter: @escaping () -> Void, openLink: @escaping (URL) -> Void,
+                    sendAgain: @escaping (SentFax) -> Void, forward: @escaping (SavedFax) -> Void) async {
         let env = env
         let store = machine.store
         if env["FACSIMILE_RESET"] == "1" {
@@ -175,6 +181,10 @@ enum DebugHooks {
             machine.serverPrinters.debugReplace([fake], seen: mode == "connected" ? [fake.id: "2026-12-20T12:00:00Z"] : [:])
             Log.debug.info("Kept a made-up printer by server")
         }
+        if let hd = env["FACSIMILE_HD"] {
+            machine.setHDPreviews(hd == "1")
+            Log.debug.info("HD PREVIEWS \(machine.hdPreviews): \(store.previewDots) dots")
+        }
         if let name = env["FACSIMILE_DEFAULT"] {
             // ON SCREEN for `screen`, else the printer of that name.
             if name == "screen" {
@@ -182,7 +192,7 @@ enum DebugHooks {
             } else if let p = machine.printer.printers.first(where: { $0.name == name || $0.displayName == name.uppercased() }) {
                 machine.printer.setDefault(p.id)
             }
-            Log.debug.info("Default machine \(name, privacy: .public): previews \(store.previewDots()) dots")
+            Log.debug.info("Default machine \(name, privacy: .public)")
         }
         if let text = env["FACSIMILE_FOUND"] {
             machine.printer.debugFound(text.split(separator: ",").map(String.init))
@@ -272,6 +282,20 @@ enum DebugHooks {
             // verified the Universal Link.
             openLink(link)
         }
+        if let id = env["FACSIMILE_SEND_AGAIN"] {
+            if let fax = machine.sent.first(where: { $0.id == id }) {
+                sendAgain(fax)
+            } else {
+                Log.debug.error("FACSIMILE_SEND_AGAIN: no sent fax \(id, privacy: .public)")
+            }
+        }
+        if let id = env["FACSIMILE_FORWARD"] {
+            if let fax = id == "last" ? machine.faxes.last : machine.faxes.first(where: { $0.id == id }) {
+                forward(fax)
+            } else {
+                Log.debug.error("FACSIMILE_FORWARD: no received fax \(id, privacy: .public)")
+            }
+        }
         switch env["FACSIMILE_SHOW"] {
         case "setup": showSetup()
         case "printer", "machine", "add-machine", "add-by-server", "server-printer", "reader", "number", "add-number": showPrinter()
@@ -304,7 +328,7 @@ enum DebugHooks {
                 job.state = w == "print" ? .printing : w == "printed" ? .printed : .failed
                 job.reason = w == "failed" ? "NO PAPER OR LID OPEN" : nil
                 job.tries = 1
-                la.start(.print, party: FaxActivity.from(handle: "7K3M9QXA2F", name: nil), key: "debug-\(w)",
+                la.start(.print, party: FaxActivity.from(name: "MARGOT", number: nil), key: "debug-\(w)",
                          state: FaxActivity.state(for: job))
             default: break
             }
@@ -399,11 +423,11 @@ enum DebugHooks {
              Payload.html(form: .form("standard"), re: "Lunch", message: "Noon at the usual place.\nBring the map.", photoCount: 0), []),
             (SentFax(id: "sent-fixture-2", ref: "FX-000102", sentAt: now.addingTimeInterval(-1800), from: from, photos: jpeg.count,
                      recipients: [SentRecipient(to: "~7K3M9QXA2F", name: "Margot", status: .viewed, viewedAt: now.addingTimeInterval(-1500)),
-                                  SentRecipient(to: "+14155550123", name: "Studio", status: .ok)]),
+                                  SentRecipient(to: "+14155550123", name: "Theo", status: .ok)]),
              Payload.html(form: .form("stamp"), re: "Bars", message: "Nine bars of black.", photoCount: jpeg.count), jpeg),
             (SentFax(id: "sent-fixture-3", ref: "FX-000103", sentAt: now.addingTimeInterval(-60), from: from, photos: 0,
                      recipients: [SentRecipient(to: "+14155550199", name: nil, status: .unclaimed),
-                                  SentRecipient(to: "~4QP7ZX2M9K", name: "Kitchen", status: .waiting)]),
+                                  SentRecipient(to: "~4QP7ZX2M9K", name: "June", status: .waiting)]),
              Payload.html(form: .none, re: nil, message: "Is this thing on?", photoCount: 0), []),
         ]
         for (fax, html, jpegs) in fixtures where !store.listSent().contains(where: { $0.id == fax.id }) {
@@ -506,7 +530,7 @@ enum DebugHooks {
 struct LiveActivityPreview: View {
     var body: some View {
         let to = FaxActivity.to("Margot")
-        let from = FaxActivity.from(handle: "7K3M9QXA2F", name: nil)
+        let from = FaxActivity.from(name: "MARGOT", number: nil)
         let cards: [(FaxActivityAttributes, FaxActivity.State, Bool)] = [
             (.init(kind: .send, party: to, key: "1"), FaxActivity.dialing(), false),
             (.init(kind: .send, party: to, key: "2"), FaxActivity.sent(ref: "FX-000025"), false),
@@ -554,11 +578,11 @@ struct WidgetPreview: View {
         ScrollView {
             VStack(spacing: 24) {
                 HStack(spacing: 24) {
-                    tile(FaxSheetView(image: image, fit: .smooth), width: 170, height: 170)
-                    tile(FaxSheetView(image: nil, fit: .smooth), width: 170, height: 170)
+                    tile(FaxSheetView(image: image), width: 170, height: 170)
+                    tile(FaxSheetView(image: nil), width: 170, height: 170)
                 }
-                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 170)
-                tile(FaxSheetView(image: image, fit: .hard), width: 364, height: 382)
+                tile(FaxSheetView(image: image), width: 364, height: 170)
+                tile(FaxSheetView(image: image), width: 364, height: 382)
             }
             .padding(.vertical, 40)
             .frame(maxWidth: .infinity)

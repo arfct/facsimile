@@ -2,7 +2,7 @@ FACSIMILE
 
 This reader shows the newest fax your Facsimile machine received each time it goes to sleep.
 
-To pair it with your machine, open Home > Plugins > Facsimile and scan the code it shows with your machine's phone. Or open Facsimile on that phone, go to E-READER and type the code under CODE.
+To pair it with your machine, open Home > Plugins > Facsimile and scan the code it shows with your machine's phone. Or open Facsimile on that phone, go to FAX NUMBER, ADD MACHINE, ADD CROSSPOINT E-READER and type the code under CODE.
 
 For the fax to show:
 

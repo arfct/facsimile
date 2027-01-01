@@ -1,0 +1,49 @@
+{
+  "about": "A forward of a forward: the articles follow in order, with their own fields and fallback lines written again.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": {
+    "html": "<article><p>And this.</p><img src=\"photo:0\" data-dither=\"von-b\"></article>",
+    "photos": 1
+  },
+  "transmission": {
+    "id": "t1",
+    "ref": "FX-000300",
+    "from": {
+      "name": "THEO",
+      "number": "+121****0119",
+      "handle": "3MF9QXA27K"
+    },
+    "to": {
+      "name": "NICHOLAS",
+      "number": "+141****0142",
+      "handle": "9QXA27K3MF"
+    },
+    "date": "2026-12-12T17:14:00.000Z",
+    "html": "<article data-form=\"memo\"><p>See this.</p><img src=\"photo:0\"></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000100\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000100.</p><p>First.</p><img src=\"photo:1\"></article>",
+    "photos": 2
+  },
+  "expected": {
+    "html": "<article><p>And this.</p><img src=\"photo:0\" data-dither=\"von-b\"></article><article data-attached=\"forward\" data-form=\"memo\" data-from=\"THEO\" data-from-number=\"+121****0119\" data-from-handle=\"3MF9QXA27K\" data-to=\"NICHOLAS\" data-to-number=\"+141****0142\" data-to-handle=\"9QXA27K3MF\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000300\"><p data-fallback=\"\">FORWARDED FAX. FROM THEO, 12 DEC 2026 09:14, FX-000300.</p><p>See this.</p><img src=\"photo:1\"></article><article data-attached=\"forward\" data-form=\"stamp\" data-from=\"MARGOT\" data-from-number=\"+151****0188\" data-date=\"2026-12-12T17:14:00.000Z\" data-ref=\"FX-000100\"><p data-fallback=\"\">FORWARDED FAX. FROM MARGOT, 12 DEC 2026 09:14, FX-000100.</p><p>First.</p><img src=\"photo:2\"></article>",
+    "photos": [
+      {
+        "from": "cover",
+        "index": 0
+      },
+      {
+        "index": 0,
+        "from": "attached"
+      },
+      {
+        "from": "attached",
+        "index": 1
+      }
+    ],
+    "pages": 2
+  }
+}

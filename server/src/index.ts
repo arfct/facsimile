@@ -1,6 +1,9 @@
 // The Facsimile Worker. `/api/v1` is for sending and accounts, `/v1` for
 // receiving machines. Static files (the renderer, forms, fonts) are served
 // from public/ by the assets binding before the Worker runs.
+import { waitUntil } from "cloudflare:workers";
+import { VerifierBadDestination, VerifierBadNumber, VerifierLimited, VerifierUnavailable } from "./delivery";
+import { canText } from "./destinations";
 import { checkEmail, cleanEmail, isEmail, MailUnavailable, maskEmail, startEmail } from "./email";
 import {
   base64,
@@ -18,6 +21,7 @@ import {
 } from "./epson";
 import { epsonRenderer } from "./epson-render";
 import { ensureHandle, readHandle, resolveHandle } from "./handle";
+import { clientNetwork, DAY_MS, HOUR_MS, type Limit, reserve } from "./limits";
 import {
   APPLE_APP_SITE_ASSOCIATION,
   ASSET_LINKS,
@@ -28,9 +32,10 @@ import {
   wellKnown,
 } from "./links";
 import { MAX_WAIT_SECONDS } from "./machine";
+import { hmac } from "./phone-codes";
 import { pushFax } from "./push";
 import { allowReviewClaim, deliverSamples, isReview } from "./review";
-import { MAX_BYTES, sanitize } from "./sanitize";
+import { articleBytes, MAX_BYTES, sanitize } from "./sanitize";
 import {
   deleteFaxIfDone,
   type Env,
@@ -45,11 +50,15 @@ import {
 import {
   CODES_PER_ADDRESS,
   CODES_PER_NUMBER,
+  CODES_PER_NUMBER_DAY,
+  CODES_PER_RANGE,
+  CODES_PER_SESSION,
   devCode,
+  missingSettings,
   phoneEnabled,
-  VerifierBadNumber,
-  VerifierLimited,
-  VerifierUnavailable,
+  smsDelivery,
+  textsPerDay,
+  type Verifier,
   verifierFor,
 } from "./verify";
 
@@ -61,8 +70,11 @@ const MAX_RECIPIENTS = 32;
 const MAX_PHOTOS = 8;
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 64 * 1024;
+// A fax's whole request, before its HTML is filtered: four times what its
+// articles (allow.json, `maxArticles`) may hold after it, for JSON's escapes
+// and whatever the filter removes.
+const MAX_FAX_BODY_BYTES = 256 * 1024;
 const CODE = /^[0-9]{4,10}$/;
-const HOUR_MS = 60 * 60 * 1000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"]);
 
 interface MachineRow {
@@ -141,11 +153,11 @@ async function requireSender(req: Request, env: Env): Promise<MachineRow> {
   return s;
 }
 
-async function body(req: Request): Promise<Record<string, unknown>> {
+async function body(req: Request, max = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  if (len > max) throw new HttpError(413, "too-large");
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new HttpError(413, "too-large");
+  if (text.length > max) throw new HttpError(413, "too-large");
   try {
     const v = JSON.parse(text);
     if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
@@ -179,12 +191,44 @@ function cleanNumber(v: unknown): string {
   return a;
 }
 
-// POST /api/v1/verifications {number}: text a code to the number. Limited to
-// CODES_PER_NUMBER an hour for a number and CODES_PER_ADDRESS an hour for a
-// client address, counted in D1 under hashes of each.
+// The limits one request for a code counts against. Keys are hashes, made with
+// CODE_KEY when there is one: a number could be guessed from a plain hash.
+async function codeLimits(req: Request, env: Env, number: string, session: string | null): Promise<Limit[]> {
+  const hash = (v: string) => (env.CODE_KEY ? hmac(env.CODE_KEY, `limit:${v}`) : sha256(v));
+  const numberHash = await hash(number);
+  const client = clientNetwork(req.headers.get("cf-connecting-ip") ?? "unknown");
+  const limits: Limit[] = [
+    { by: "number", key: `number:${numberHash}`, max: CODES_PER_NUMBER, windowMs: HOUR_MS },
+    { by: "address", key: `address:${await hash(client)}`, max: CODES_PER_ADDRESS, windowMs: HOUR_MS },
+  ];
+  if (session) {
+    limits.push({ by: "session", key: `session:${await hash(session)}`, max: CODES_PER_SESSION, windowMs: HOUR_MS });
+  }
+  if (!isEmail(number)) {
+    limits.push(
+      { by: "number-day", key: `day:${numberHash}`, max: CODES_PER_NUMBER_DAY, windowMs: DAY_MS },
+      { by: "range", key: `range:${await hash(number.slice(0, -4))}`, max: CODES_PER_RANGE, windowMs: HOUR_MS },
+      { by: "total", key: "day:total", max: textsPerDay(env), windowMs: DAY_MS },
+    );
+  }
+  return limits;
+}
+
+function phoneVerifier(env: Env): Verifier {
+  const verifier = verifierFor(env);
+  if (verifier) return verifier;
+  log("verifier-unset", { missing: missingSettings(env).join(",") });
+  throw new HttpError(503, "verification-unavailable");
+}
+
+// POST /api/v1/verifications {number, session?}: text a code to the number.
 async function requestCode(req: Request, env: Env): Promise<Response> {
   const b = await body(req);
   const number = cleanNumber(b.number);
+  const session = b.session ?? null;
+  if (session !== null && (typeof session !== "string" || !UUID.test(session))) {
+    throw new HttpError(400, "bad-session");
+  }
   // The review account signs in without a code: nothing is sent or counted.
   if (isReview(env, number)) {
     log("code-skipped", { by: "review" });
@@ -193,32 +237,32 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
   const email = isEmail(number);
   if (!email && !phoneEnabled(env)) throw new HttpError(403, "phone-disabled");
   const dev = devCode(env);
-  // A number needs Twilio (or the dev code); an address needs the EMAIL binding.
-  const verifier = email ? null : verifierFor(env);
-  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
+  // A number needs a provider (or the dev code); an address needs the EMAIL binding.
+  const verifier = email ? null : phoneVerifier(env);
+  if (email && !dev && !env.EMAIL) throw new HttpError(503, "verification-unavailable");
+  const delivery = dev || email ? null : smsDelivery(env);
+  if (delivery && !canText(number, delivery)) {
+    log("code-refused", { by: "destination", delivery });
+    throw new HttpError(400, "unsupported-destination");
+  }
+  // A repeat, such as a retry after a lost answer: the code is on its way.
+  if (await verifier?.isRecent(number)) {
+    log("code-repeat", {});
+    return empty(202);
+  }
 
-  const now = Date.now();
-  const since = now - HOUR_MS;
-  const numberKey = `number:${await sha256(number)}`;
-  const addressKey = `address:${await sha256(req.headers.get("cf-connecting-ip") ?? "unknown")}`;
-  const count = "SELECT COUNT(*) AS n FROM verification_requests WHERE key = ? AND created > ?";
-  const [, byNumber, byAddress] = await env.DB.batch<{ n: number }>([
-    env.DB.prepare("DELETE FROM verification_requests WHERE created <= ?").bind(since),
-    env.DB.prepare(count).bind(numberKey, since),
-    env.DB.prepare(count).bind(addressKey, since),
-  ]);
-  const limited = (byNumber?.results[0]?.n ?? 0) >= CODES_PER_NUMBER ? "number" : null;
-  const limitedAddress = (byAddress?.results[0]?.n ?? 0) >= CODES_PER_ADDRESS ? "address" : null;
-  if (limited || limitedAddress) {
-    log("code-limited", { by: limited ?? limitedAddress });
+  // Counted before the text is sent: a text costs money even if it fails.
+  const limited = await reserve(env.DB, await codeLimits(req, env, number, session));
+  if (limited) {
+    log("code-limited", { by: limited });
+    // The day's total is not this person's doing.
+    if (limited === "total") throw new HttpError(503, "verification-unavailable");
     throw new HttpError(429, "too-many-requests");
   }
-  // Counted before the text is sent: a text costs money even if it fails.
-  const insert = "INSERT INTO verification_requests (key, created) VALUES (?, ?)";
-  await env.DB.batch([env.DB.prepare(insert).bind(numberKey, now), env.DB.prepare(insert).bind(addressKey, now)]);
 
+  let result = "sent";
   try {
-    if (!email) await (verifier as NonNullable<typeof verifier>).start(number);
+    if (verifier) result = await verifier.start(number);
     else if (!dev) await startEmail(env.DB, env.EMAIL, env.SEND_FROM_EMAIL, number);
   } catch (e) {
     if (e instanceof MailUnavailable) {
@@ -226,14 +270,23 @@ async function requestCode(req: Request, env: Env): Promise<Response> {
       throw new HttpError(503, "verification-unavailable");
     }
     if (e instanceof VerifierBadNumber) throw new HttpError(400, "bad-number");
-    if (e instanceof VerifierLimited) throw new HttpError(429, "too-many-requests");
+    if (e instanceof VerifierBadDestination) {
+      log("code-refused", { by: "provider", delivery });
+      throw new HttpError(400, "unsupported-destination");
+    }
+    if (e instanceof VerifierLimited) {
+      log("code-limited", { by: "provider", delivery });
+      throw new HttpError(429, "too-many-requests");
+    }
     if (e instanceof VerifierUnavailable) {
-      log("verifier-failed", { step: "start", status: e.status });
+      log("verifier-failed", { delivery, status: e.status, error: e.providerCode });
       throw new HttpError(503, "verification-unavailable");
     }
     throw e;
   }
-  log("code-sent", { by: email ? "mail" : "text", dev: dev ? 1 : 0 });
+  // "uncertain" answers 202 too: the text may have gone, and an error would
+  // make the person ask for a second one.
+  log(`code-${result}`, { by: email ? "mail" : "text", dev: dev ? 1 : 0, ...(delivery && { delivery }) });
   return empty(202);
 }
 
@@ -331,28 +384,23 @@ async function claim(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   );
 }
 
-// Checks a code sent to the address by POST /api/v1/verifications: by Twilio
-// for a number, against email_codes for an address, or the dev code. Throws
+// Checks a code sent to the address by POST /api/v1/verifications: against
+// phone_codes for a number, email_codes for an address, or the dev code. Throws
 // the HttpError a claim or a link answers when it is not the code.
 async function checkCode(env: Env, number: string, code: unknown): Promise<void> {
   if (typeof code !== "string" || !CODE.test(code)) throw new HttpError(400, "bad-code");
   const email = isEmail(number);
   const dev = devCode(env);
-  const verifier = email ? null : verifierFor(env);
-  if (email ? !dev && !env.EMAIL : !verifier) throw new HttpError(503, "verification-unavailable");
+  const verifier = email ? null : phoneVerifier(env);
+  if (email && !dev && !env.EMAIL) throw new HttpError(503, "verification-unavailable");
   let ok: boolean;
-  try {
-    if (!email) ok = await (verifier as NonNullable<typeof verifier>).check(number, code);
-    else ok = dev ? code === dev : await checkEmail(env.DB, number, code);
-  } catch (e) {
-    if (!(e instanceof VerifierUnavailable)) throw e;
-    log("verifier-failed", { step: "check", status: e.status });
-    throw new HttpError(503, "verification-unavailable");
-  }
+  if (verifier) ok = await verifier.check(number, code);
+  else ok = dev ? code === dev : await checkEmail(env.DB, number, code);
   if (!ok) {
     log("code-rejected", {});
     throw new HttpError(403, "code-rejected");
   }
+  if (verifier) waitUntil(verifier.settle(number));
 }
 
 // The account an address is in, or null for an address nobody has claimed.
@@ -448,13 +496,12 @@ async function getAccount(req: Request, env: Env): Promise<Response> {
   return json(await accountJson(env, me.account));
 }
 
-// POST /api/v1/account/numbers {number, code}: links the address to the
+// POST /api/v1/account/numbers {number, code}: adds the address to the
 // calling machine's account, proven by a code sent to it as for a claim. An
-// address that has an account already brings it along: its other addresses
-// and their machines join this account, whose default stays the default.
-// Then every machine of the account gets what is still held for any of its
-// addresses that it lacks. Linking an address already on the account answers
-// the account again, without the code being checked.
+// address on another account is taken from it, alone (takeNumber). Then every
+// machine of the account gets what is still held for any of its addresses
+// that it lacks. Adding an address already on the account answers the account
+// again, without the code being checked.
 async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const me = await requireSender(req, env);
   const b = await body(req);
@@ -468,30 +515,54 @@ async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promis
   await checkCode(env, number, b.code);
 
   const now = Date.now();
-  // An address nobody had claimed gets an account of its own first, so that
-  // linking is always a merge.
   await ensureNumber(env, number, now);
   const old = (await accountOf(env, number)) as string;
-  if (old !== me.account) {
-    const moving = await env.DB.prepare("SELECT number FROM numbers WHERE account = ? ORDER BY joined, number")
-      .bind(old)
-      .all<{ number: string }>();
-    // The linked address joins first, the rest of its account after it, in
-    // their old order.
-    const order = [number, ...moving.results.map((r) => r.number).filter((n) => n !== number)];
-    await env.DB.batch([
-      ...order.map((n, i) =>
-        env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(me.account, now + i, n),
-      ),
-      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(old),
-      // Receipts of faxes the old account sent stay readable by its machines.
-      env.DB.prepare("UPDATE receipts SET sender_account = ? WHERE sender_account = ?").bind(me.account, old),
-    ]);
-    log("number-linked", { machine: me.id, account: me.account, merged: old, numbers: order.length });
-  }
+  if (old !== me.account) await takeNumber(env, number, old, me.account, now);
   await ensureHandle(env, number);
   await deliverHeld(env, ctx, me.account, await accountMachines(env, me.account), now);
   return json(await accountJson(env, me.account));
+}
+
+// Where the machines of an account that lost its only address go: on no
+// account, so nothing is sent to them. Not a number or an email address, so
+// nobody can claim it.
+const RETIRED_NUMBER = "RETIRED";
+
+// Moves an address to the account `to`. The account it was on keeps its other
+// addresses, and the machines claimed on this one move to its default. An
+// account left with no address ends: its machines' tokens stop working (401),
+// so no machine goes on printing what is sent to the address's new owner.
+async function takeNumber(env: Env, number: string, from: string, to: string, now: number): Promise<void> {
+  const left = await env.DB.prepare(
+    `SELECT n.number, a.send_from FROM numbers n JOIN accounts a ON a.id = n.account
+     WHERE n.account = ? AND n.number != ? ORDER BY n.joined, n.number`,
+  )
+    .bind(from, number)
+    .all<{ number: string; send_from: string }>();
+  const oldest = left.results[0];
+  const move = env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(to, now, number);
+  if (oldest) {
+    const next = oldest.send_from === number ? oldest.number : oldest.send_from;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE accounts SET send_from = ? WHERE id = ?").bind(next, from),
+      env.DB.prepare("UPDATE machines SET number = ? WHERE number = ?").bind(next, number),
+      move,
+    ]);
+  } else {
+    const leaving = "(SELECT id FROM machines WHERE number = ?)";
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO numbers (number, created) VALUES (?, ?)").bind(RETIRED_NUMBER, now),
+      env.DB.prepare(`DELETE FROM push_tokens WHERE machine IN ${leaving}`).bind(number),
+      env.DB.prepare(`DELETE FROM readers WHERE machine IN ${leaving}`).bind(number),
+      env.DB.prepare(
+        `UPDATE machines SET number = ?, token_hash = 'retired:' || id, epson_key_hash = NULL, verified = NULL
+         WHERE number = ?`,
+      ).bind(RETIRED_NUMBER, number),
+      move,
+      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(from),
+    ]);
+  }
+  log("number-linked", { account: to, from, left: left.results.length });
 }
 
 // The address in a route's path, URL-encoded.
@@ -621,12 +692,10 @@ async function deliverHeld(
     // One push for each machine, about the newest of its faxes, whatever
     // their address. It runs after the response.
     const newest = d.faxes[d.faxes.length - 1] as Held;
-    const sender = await env.DB.prepare(
-      "SELECT h.handle FROM faxes f LEFT JOIN handles h ON h.number = f.sender_number WHERE f.id = ?",
-    )
+    const sender = await env.DB.prepare("SELECT s.name FROM faxes f JOIN machines s ON s.id = f.sender WHERE f.id = ?")
       .bind(newest.id)
-      .first<{ handle: string | null }>();
-    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.handle ?? null }));
+      .first<{ name: string }>();
+    ctx.waitUntil(pushFax(env, [d.machine], { fax: newest.id, ref: ref(newest.seq), from: sender?.name ?? null }));
   }
   const queued = deliveries.flatMap((d) => d.tids);
   if (queued.length > 0) ctx.waitUntil(drawForEpsonAll(env, queued));
@@ -701,7 +770,7 @@ interface Recipient {
 
 async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const me = await requireSender(req, env);
-  const b = await body(req);
+  const b = await body(req, MAX_FAX_BODY_BYTES);
   const id = b.id;
   if (typeof id !== "string" || !UUID.test(id)) throw new HttpError(400, "bad-id");
 
@@ -767,7 +836,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
   if (typeof b.html !== "string") throw new HttpError(400, "bad-html");
   const html = await sanitize(b.html, photoIds.length);
-  if (new TextEncoder().encode(html).length > MAX_BYTES) throw new HttpError(413, "html-too-large");
+  if (articleBytes(html).some((n) => n > MAX_BYTES)) throw new HttpError(413, "html-too-large");
 
   // The review account (src/review.ts) faxes only itself, and only the
   // sending machine receives it; nobody else can fax it.
@@ -817,7 +886,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     .bind(me.account)
     .first<{ send_from: string }>();
   const senderNumber = sendFrom?.send_from ?? me.number;
-  const fromHandle = await ensureHandle(env, senderNumber);
+  await ensureHandle(env, senderNumber);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
     env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
@@ -860,7 +929,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       pushFax(
         env,
         targets.map((t) => t.machine),
-        { fax: id, ref: result.ref, from: fromHandle },
+        { fax: id, ref: result.ref, from: me.name },
       ),
     );
   }
@@ -877,9 +946,42 @@ async function sendResult(env: Env, faxId: string) {
   return {
     id: faxId,
     ref: ref(fax?.seq ?? 0),
-    transmissions: rows.results.map((r) => ({ id: r.id, to: sentTo(r) })),
+    transmissions: byRecipient(rows.results, sentTo).map(([to, [first]]) => ({ id: first.id, to })),
   };
 }
+
+// What a sender is told is per recipient, never per machine: how many
+// machines the recipient has, and which of them did what, is not the
+// sender's to know (docs/plans/2026-12-29-fax-states.md).
+function byRecipient<T>(rows: T[], to: (row: T) => string): [string, [T, ...T[]]][] {
+  const groups = new Map<string, [T, ...T[]]>();
+  for (const r of rows) {
+    const group = groups.get(to(r));
+    if (group) group.push(r);
+    else groups.set(to(r), [r]);
+  }
+  return [...groups];
+}
+
+// The earliest time in `times`, or null.
+function earliest(times: (number | null)[]): number | null {
+  const set = times.filter((t) => t !== null);
+  return set.length === 0 ? null : Math.min(...set);
+}
+
+// Of a recipient's transmissions, the one that says how far the fax got:
+// delivered to any machine, else out, else queued, else failed on them all.
+function furthest<T extends { state: string; result: string | null; finish: number | null }>(rows: [T, ...T[]]): T {
+  const rank = (r: T) => (r.result === "OK" ? 0 : r.state === "sent" ? 1 : r.state === "done" ? 3 : 2);
+  return rows.reduce((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) < rank(b) ? a : b;
+    return (b.finish ?? Infinity) < (a.finish ?? Infinity) ? b : a;
+  });
+}
+
+// The server's own reasons. Anything else came from the recipient's machine
+// and may name its printer or its address.
+const SENDER_REASONS = ["expired", "deleted"];
 
 // What a sender is told a transmission went to: what they gave. A handle is
 // never turned back into its address.
@@ -921,23 +1023,27 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
     id: faxId,
     ref: ref(fax.seq),
     pending: waiting.results.map((r) => ({ to: r.number })),
-    transmissions: rows.results.map((r) => ({
-      id: r.id,
-      to: sentTo(r),
-      start: iso(r.start),
-      duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
-      state: r.state,
-      result: r.result,
-      reason: r.reason,
-      attempts: r.attempts,
-    })),
+    transmissions: byRecipient(rows.results, sentTo).map(([to, group]) => {
+      const r = furthest(group);
+      return {
+        id: group[0].id,
+        to,
+        start: iso(r.start),
+        duration: r.start !== null && r.finish !== null ? Math.round((r.finish - r.start) / 1000) : null,
+        state: r.state,
+        result: r.result,
+        reason: r.reason !== null && SENDER_REASONS.includes(r.reason) ? r.reason : null,
+        attempts: r.attempts,
+      };
+    }),
   });
 }
 
-// GET /api/v1/faxes/{id}/receipts: how far each transmission of the fax got
+// GET /api/v1/faxes/{id}/receipts: how far the fax got with each recipient
 // after it was delivered (docs/plans/2026-12-20-viewed-printed.md), for any
 // machine of the account it was sent from, whether or not the fax itself
-// still exists. One entry per delivered transmission; an empty list while
+// still exists. One entry per recipient any machine of whose has it, with the
+// first time of each event on any of them; an empty list while
 // the fax exists and none is delivered yet. 404 when the fax was not sent
 // from this account, or it and its receipts are gone (HOLD_MS after it was
 // sent).
@@ -959,11 +1065,11 @@ async function receipts(req: Request, env: Env, faxId: string): Promise<Response
   }
   return json({
     id: faxId,
-    receipts: rows.results.map((r) => ({
-      to: r.to,
-      delivered: iso(r.delivered),
-      viewed: iso(r.viewed),
-      printed: iso(r.printed),
+    receipts: byRecipient(rows.results, (r) => r.to).map(([to, group]) => ({
+      to,
+      delivered: iso(earliest(group.map((r) => r.delivered))),
+      viewed: iso(earliest(group.map((r) => r.viewed))),
+      printed: iso(earliest(group.map((r) => r.printed))),
     })),
   });
 }
@@ -974,8 +1080,8 @@ async function receipts(req: Request, env: Env, faxId: string): Promise<Response
 // ends FAIL `deleted` and leaves its machine's queue; each address it is
 // held for (pending) is dropped. One out to a machine cannot be recalled and
 // finishes as it would. The fax's receipts are deleted, and the fax with
-// them once nothing is out. `deleted` counts what was cancelled (queued
-// transmissions and held addresses), `out` what is still out. 404 when the
+// them once nothing is out. `deleted` counts the recipients it was
+// cancelled for, `out` those a machine of whose still has it out. 404 when the
 // fax was not sent from this account, or it and its receipts are gone.
 async function deleteFax(req: Request, env: Env, faxId: string): Promise<Response> {
   const me = await requireMachine(req, env);
@@ -985,21 +1091,25 @@ async function deleteFax(req: Request, env: Env, faxId: string): Promise<Respons
     .bind(faxId)
     .first<{ account: string | null }>();
   const mine = fax !== null && fax.account === me.account;
-  let deleted = 0;
-  let out = 0;
+  const cancelled = new Set<string>();
+  const still = new Set<string>();
   if (mine) {
     const held = await env.DB.prepare("DELETE FROM pending WHERE fax_id = ? RETURNING number")
       .bind(faxId)
       .all<{ number: string }>();
-    deleted += held.results.length;
-    const open = await env.DB.prepare("SELECT id, machine FROM transmissions WHERE fax_id = ? AND state != 'done'")
+    for (const h of held.results) cancelled.add(h.number);
+    const open = await env.DB.prepare(
+      "SELECT id, machine, to_number, to_handle FROM transmissions WHERE fax_id = ? AND state != 'done'",
+    )
       .bind(faxId)
-      .all<{ id: string; machine: string }>();
+      .all<{ id: string; machine: string; to_number: string; to_handle: string | null }>();
     for (const t of open.results) {
-      if (await stub(env, t.machine).cancel(t.id, "deleted")) deleted++;
-      else out++;
+      if (await stub(env, t.machine).cancel(t.id, "deleted")) cancelled.add(sentTo(t));
+      else still.add(sentTo(t));
     }
   }
+  const out = still.size;
+  const deleted = [...cancelled].filter((to) => !still.has(to)).length;
   const gone = await env.DB.prepare("DELETE FROM receipts WHERE fax_id = ? AND sender_account = ?")
     .bind(faxId, me.account)
     .run();
@@ -1367,13 +1477,19 @@ async function putPush(req: Request, env: Env, machineId: string): Promise<Respo
     }
     startToken = s;
   }
+  // The iOS app's NOTIFICATIONS switch. Absent: on, as before it existed.
+  if (b.alerts !== undefined && (b.platform !== "ios" || typeof b.alerts !== "boolean")) {
+    throw new HttpError(400, "bad-alerts");
+  }
+  const alerts = b.alerts === false ? 0 : 1;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM push_tokens WHERE token = ? AND machine != ?").bind(token, machineId),
     env.DB.prepare(
-      `INSERT INTO push_tokens (machine, platform, token, environment, start_token, updated) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO push_tokens (machine, platform, token, environment, start_token, alerts, updated) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (machine) DO UPDATE SET platform = excluded.platform, token = excluded.token,
-         environment = excluded.environment, start_token = excluded.start_token, updated = excluded.updated`,
-    ).bind(machineId, b.platform, token, environment, startToken, Date.now()),
+         environment = excluded.environment, start_token = excluded.start_token, alerts = excluded.alerts,
+         updated = excluded.updated`,
+    ).bind(machineId, b.platform, token, environment, startToken, alerts, Date.now()),
   ]);
   log("push-registered", { machine: machineId, platform: b.platform, liveActivity: startToken ? 1 : 0 });
   return empty(204);

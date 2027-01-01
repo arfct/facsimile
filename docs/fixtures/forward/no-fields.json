@@ -1,0 +1,20 @@
+{
+  "about": "Nothing known of the fax: the fallback line says only what was done.",
+  "kind": "forward",
+  "timeZone": "America/Los_Angeles",
+  "sender": {
+    "name": "NICHOLAS",
+    "number": "+141****0142",
+    "handle": "9QXA27K3MF"
+  },
+  "cover": null,
+  "transmission": {
+    "id": "t1",
+    "html": "<article><p>x</p></article>"
+  },
+  "expected": {
+    "html": "<article></article><article data-attached=\"forward\"><p data-fallback=\"\">FORWARDED FAX.</p><p>x</p></article>",
+    "photos": [],
+    "pages": 1
+  }
+}

@@ -12,6 +12,9 @@ enum Threshold {
         var height: Int
         /// One byte per pixel, 0 or 255, row by row.
         var pixels: [UInt8]
+
+        /// Whether any dot is black.
+        var hasInk: Bool { pixels.contains(0) }
     }
 
     /// Makes a `width` x `height` bitmap of `image` on white: each dot is the

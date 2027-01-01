@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import Facsimile
 
 /// Push: the token as the server takes it, the environment read from the
@@ -26,18 +27,18 @@ struct PushTests {
     }
 
     @Test func productionProfileIsProduction() {
-        #expect(Push.environment(profile: profile(aps: "production")) == "production")
+        #expect(Push.environment(profile: profile(aps: "production"), simulator: false) == "production")
     }
 
     @Test func developmentProfileIsSandbox() {
-        #expect(Push.environment(profile: profile(aps: "development")) == "sandbox")
+        #expect(Push.environment(profile: profile(aps: "development"), simulator: false) == "sandbox")
     }
 
     @Test func noProfileOrNoEntitlementIsSandbox() {
-        #expect(Push.environment(profile: nil) == "sandbox")
-        #expect(Push.environment(profile: profile(aps: nil)) == "sandbox")
-        #expect(Push.environment(profile: Data("not a profile".utf8)) == "sandbox")
-        #expect(Push.environment(profile: Data("<?xml no end".utf8)) == "sandbox")
+        #expect(Push.environment(profile: nil, simulator: true) == "sandbox")
+        #expect(Push.environment(profile: profile(aps: nil), simulator: false) == "sandbox")
+        #expect(Push.environment(profile: Data("not a profile".utf8), simulator: false) == "sandbox")
+        #expect(Push.environment(profile: Data("<?xml no end".utf8), simulator: false) == "sandbox")
     }
 
     @Test func sentAgainOnlyWhenSomethingChanged() {
@@ -66,5 +67,23 @@ struct PushTests {
         #expect(Push.identifiersToRemove(delivered: delivered, ref: "FX-000025") == ["a", "e"])
         #expect(Push.identifiersToRemove(delivered: delivered, ref: "FX-000099").isEmpty)
         #expect(Push.identifiersToRemove(delivered: [], ref: "FX-000025").isEmpty)
+    }
+
+    /// TestFlight and App Store installs have no embedded profile.
+    @Test func noProfileOnADeviceIsProduction() {
+        #expect(Push.environment(profile: nil, simulator: false) == "production")
+    }
+
+    @Test func notificationsShowOnOnlyWhenWantedAndAllowed() {
+        #expect(NotificationsSetting.isOn(wanted: true, status: .authorized))
+        #expect(!NotificationsSetting.isOn(wanted: false, status: .authorized))
+        #expect(!NotificationsSetting.isOn(wanted: true, status: .denied))
+        #expect(!NotificationsSetting.isOn(wanted: true, status: .notDetermined))
+    }
+
+    @Test func turningOnAsksOnceThenOpensSettings() {
+        #expect(NotificationsSetting.turningOn(.notDetermined) == .ask)
+        #expect(NotificationsSetting.turningOn(.denied) == .openSettings)
+        #expect(NotificationsSetting.turningOn(.authorized) == .none)
     }
 }

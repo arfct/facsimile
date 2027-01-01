@@ -30,10 +30,10 @@ class FastPrintingTest {
         val rows = bytes(0xFF, 0x00, 0x80, 0x01, 0xAA, 0x55)
         val expected =
             bytes(0x1D, 0x28, 0x4C, 0x0E, 0x00, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x10, 0x00, 0x02, 0x00) +
-                bytes(0xFF, 0x00, 0x80, 0x01) +
+                bytes(0xFF, 0x00, 0x80, 0x01) + RasterJobs.BAND_GUARD +
                 bytes(0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32) +
                 bytes(0x1D, 0x28, 0x4C, 0x0C, 0x00, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x10, 0x00, 0x01, 0x00) +
-                bytes(0xAA, 0x55) +
+                bytes(0xAA, 0x55) + RasterJobs.BAND_GUARD +
                 bytes(0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32)
         assertArrayEquals(expected, RasterJobs.storedBands(rows, rowBytes = 2, height = 3, bandRows = 2))
     }
@@ -42,11 +42,11 @@ class FastPrintingTest {
     @Test fun aFullNt861BandHeader() {
         val job = RasterJobs.storedBands(ByteArray(72 * 1000), rowBytes = 72, height = 1000)
         assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x4A, 0xFE, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x88, 0x03), job.copyOfRange(0, 15))
-        val second = 15 + 904 * 72 + 7
+        val second = 15 + 904 * 72 + 512 + 7
         assertArrayEquals(RasterJobs.PRINT_STORED, job.copyOfRange(second - 7, second))
         // 96 rows left: p = 10 + 96 × 72 = 6,922 = 0x1B0A.
         assertArrayEquals(bytes(0x1D, 0x28, 0x4C, 0x0A, 0x1B, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x60, 0x00), job.copyOfRange(second, second + 15))
-        assertEquals(2 * (15 + 7) + 1000 * 72, job.size)
+        assertEquals(2 * (15 + 512 + 7) + 1000 * 72, job.size)
     }
 
     /** CUT off feeds 7 lines and does not cut; BEEP adds ESC B 2 2 at the end. Other models ignore both. */
@@ -71,7 +71,7 @@ class FastPrintingTest {
         val p = 10 + 3 * 72
         val expected = bytes(0x1B, 0x40) +
             bytes(0x1D, 0x28, 0x4C, p and 0xFF, p shr 8, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, 0x40, 0x02, 0x03, 0x00) +
-            top + top + bottom +
+            top + top + bottom + RasterJobs.BAND_GUARD +
             bytes(0x1D, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32) +
             bytes(0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00)
         assertArrayEquals(expected, RasterJobs.buildJob(corners, 2, PrinterProfile.NT861, storeBands = true))
@@ -95,10 +95,30 @@ class FastPrintingTest {
 
     // Pacing
 
-    @Test fun theNt861OnHisPhoneGoesFast() {
+    @Test fun theNt861IsAcknowledgedWhereItCanBe() {
         // 2AF1, properties 12 (write and write without response), MTU 185.
         val p = WritePacing.le(PrinterProfile.NT861, 185, writeNoResponse = true, writeAcked = true, escPosLink = true)
-        assertEquals(WritePacing(WritePacing.Mode.FAST, 182, 0), p)
+        assertEquals(WritePacing(WritePacing.Mode.ACKNOWLEDGED, 182, 0), p)
+        assertEquals(
+            WritePacing(WritePacing.Mode.FAST, 182, 0),
+            WritePacing.le(PrinterProfile.NT861, 185, writeNoResponse = true, writeAcked = false, escPosLink = true),
+        )
+        // The Phomemos stay fast.
+        assertEquals(
+            WritePacing(WritePacing.Mode.FAST, 182, 0),
+            WritePacing.le(PrinterProfile.M02, 185, writeNoResponse = true, writeAcked = true, escPosLink = true),
+        )
+    }
+
+    /** Up to 512 bytes lost from a band: the printer still finds the whole print command after it. */
+    @Test fun lostBytesDoNotReachThePrintCommand() {
+        val job = RasterJobs.storedBands(ByteArray(72 * 8) { 0x55 }, rowBytes = 72, height = 8)
+        val p = (job[3].toInt() and 0xFF) or ((job[4].toInt() and 0xFF) shl 8)
+        for (lost in listOf(0, 1, 182, 512)) {
+            val got = job.copyOfRange(0, 100) + job.copyOfRange(100 + lost, job.size)
+            val after = got.copyOfRange(5 + p, got.size)
+            assertArrayEquals("$lost lost", RasterJobs.PRINT_STORED, after.dropWhile { it.toInt() == 0 }.toByteArray())
+        }
     }
 
     @Test fun escPosOnlyPrintersWithoutWriteNoResponseAreAcknowledgedWithNoPause() {

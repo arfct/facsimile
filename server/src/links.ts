@@ -120,7 +120,10 @@ function page(o: {
 <p class="tti" aria-hidden="true"><span>FROM: FACSIMILE.FYI</span> <span class="wide">TO: ${o.to}</span> <span>P.01/01</span></p>
 
 <header class="top">
-  <a class="mark" href="/">Facsimile</a>
+  <div class="logo">
+    <a class="eyebrow" href="https://artifact.com/" aria-label="Artifact"><svg aria-hidden="true" viewBox="0 0 90 13" fill="currentColor" shape-rendering="crispEdges"><path d="M5 0h2v1h-2zM14 0h8v1h-8zM25 0h10v1h-10zM38 0h2v1h-2zM44 0h9v1h-9zM59 0h2v1h-2zM71 0h5v1h-5zM80 0h10v1h-10zM5 1h2v1h-2zM14 1h9v1h-9zM25 1h10v1h-10zM38 1h2v1h-2zM44 1h9v1h-9zM59 1h2v1h-2zM70 1h7v1h-7zM80 1h10v1h-10zM4 2h4v1h-4zM14 2h2v1h-2zM21 2h3v1h-3zM29 2h2v1h-2zM38 2h2v1h-2zM44 2h2v1h-2zM58 2h4v1h-4zM69 2h3v1h-3zM75 2h3v1h-3zM84 2h2v1h-2zM4 3h4v1h-4zM14 3h2v1h-2zM22 3h2v1h-2zM29 3h2v1h-2zM38 3h2v1h-2zM44 3h2v1h-2zM58 3h4v1h-4zM68 3h2v1h-2zM77 3h2v1h-2zM84 3h2v1h-2zM3 4h2v1h-2zM7 4h2v1h-2zM14 4h2v1h-2zM22 4h2v1h-2zM29 4h2v1h-2zM38 4h2v1h-2zM44 4h2v1h-2zM57 4h2v1h-2zM61 4h2v1h-2zM68 4h2v1h-2zM84 4h2v1h-2zM3 5h2v1h-2zM7 5h2v1h-2zM14 5h2v1h-2zM21 5h3v1h-3zM29 5h2v1h-2zM38 5h2v1h-2zM44 5h8v1h-8zM57 5h2v1h-2zM61 5h2v1h-2zM68 5h2v1h-2zM84 5h2v1h-2zM3 6h2v1h-2zM7 6h2v1h-2zM14 6h9v1h-9zM29 6h2v1h-2zM38 6h2v1h-2zM44 6h8v1h-8zM57 6h2v1h-2zM61 6h2v1h-2zM68 6h2v1h-2zM84 6h2v1h-2zM2 7h2v1h-2zM8 7h2v1h-2zM14 7h8v1h-8zM29 7h2v1h-2zM38 7h2v1h-2zM44 7h2v1h-2zM56 7h2v1h-2zM62 7h2v1h-2zM68 7h2v1h-2zM84 7h2v1h-2zM2 8h8v1h-8zM14 8h2v1h-2zM19 8h2v1h-2zM29 8h2v1h-2zM38 8h2v1h-2zM44 8h2v1h-2zM56 8h8v1h-8zM68 8h2v1h-2zM84 8h2v1h-2zM2 9h8v1h-8zM14 9h2v1h-2zM20 9h2v1h-2zM29 9h2v1h-2zM38 9h2v1h-2zM44 9h2v1h-2zM56 9h8v1h-8zM68 9h2v1h-2zM77 9h2v1h-2zM84 9h2v1h-2zM1 10h2v1h-2zM9 10h2v1h-2zM14 10h2v1h-2zM20 10h2v1h-2zM29 10h2v1h-2zM38 10h2v1h-2zM44 10h2v1h-2zM55 10h2v1h-2zM63 10h2v1h-2zM69 10h3v1h-3zM75 10h3v1h-3zM84 10h2v1h-2zM1 11h2v1h-2zM9 11h2v1h-2zM14 11h2v1h-2zM21 11h2v1h-2zM29 11h2v1h-2zM38 11h2v1h-2zM44 11h2v1h-2zM55 11h2v1h-2zM63 11h2v1h-2zM70 11h7v1h-7zM84 11h2v1h-2zM0 12h2v1h-2zM10 12h2v1h-2zM14 12h2v1h-2zM22 12h2v1h-2zM29 12h2v1h-2zM38 12h2v1h-2zM44 12h2v1h-2zM54 12h2v1h-2zM64 12h2v1h-2zM71 12h5v1h-5zM84 12h2v1h-2z"/></svg></a>
+    <a class="mark" href="/">Facsimile</a>
+  </div>
   <nav>
     <a href="/">Home</a>
   </nav>
@@ -163,7 +166,7 @@ export function personPage(name: string): Response {
     kicker: "Fax",
     h1: who,
     body: `<p>This link adds ${name ? who : "a person"} to Facsimile, an app that sends faxes from one phone to another. The fax prints down their screen on a strip of receipt paper.</p>
-<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is not on the App Store or Google Play yet; it is being tested before release.</p>`,
+<p>Open this link on a phone with Facsimile installed to fax them. Facsimile is for iOS on <a href="https://testflight.apple.com/join/mpBa86KZ">TestFlight</a> and Android on <a href="https://play.google.com/apps/testing/com.artifact.facsimile">Play Store testing</a>.</p>`,
   });
 }
 
@@ -180,7 +183,7 @@ export function readerPairPage(code: string | null): Response {
     kicker: "E-reader",
     h1: shown ?? "Pair an e-reader",
     body: `<p>This code pairs a CrossPoint e-reader with a Facsimile machine, so the reader shows the newest fax the machine received each time it goes to sleep.</p>
-<p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
+<p>Scan the code on the reader with the phone that is the machine, with Facsimile installed. Or open Facsimile on that phone, go to FAX NUMBER, ADD MACHINE, ADD CROSSPOINT E-READER and type ${shown ? `<strong>${shown}</strong>` : "the code the reader shows"} under CODE. The code works for 10 minutes.</p>`,
   });
 }
 

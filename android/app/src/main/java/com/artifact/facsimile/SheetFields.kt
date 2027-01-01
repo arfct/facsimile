@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
  * top left: the message, the RE line, the check boxes and the recipient. The
  * FAX sheet lays its inline fields over the drawn form from these. The
  * renderer page reports them ([PROBE]) after it has drawn a form with an
- * empty message and a blank RE line. The same as ios/ShareUI/SheetFields.swift.
+ * blank message and a blank RE line. The same as ios/ShareUI/SheetFields.swift.
  */
 data class SheetFields(
     val width: Double,
@@ -58,12 +58,12 @@ data class SheetFields(
 
     /**
      * The first row drawn under the message when the content typed and
-     * attached is [content] dots tall: the drawn (empty) message is skipped,
-     * and so is as much of the slack as the content has filled.
+     * attached is [content] dots tall: the drawn (blank) message is skipped,
+     * and so is as much of the slack as the content past it has filled.
      */
     fun resume(content: Double): Double {
         val m = message ?: return height
-        return min(height, m.box.maxY + min(max(0.0, slack), max(0.0, content)))
+        return min(height, m.box.maxY + min(max(0.0, slack), max(0.0, content - m.box.h)))
     }
 
     /** The sheet's height with [content] dots of message and photos in it. */
@@ -103,8 +103,11 @@ data class SheetFields(
         /** An RE line in a sheet with no form: the message's `h1`, Roboto Flex 20 on 24. */
         val headingStyle = TextStyle(size = 20.0, line = 24.0, weight = 800, mono = false, white = false, align = "left", upper = true)
 
-        /** The gap under that `h1`, and around each photo, in dots on the 384-dot board. */
-        const val HEADING_GAP = 12.0
+        /**
+         * The gap under that `h1`, and around each photo, in dots on the 384-dot board. The `h1`
+         * has a margin of 12, but the message under it has one of 20, and the larger prints.
+         */
+        const val HEADING_GAP = 20.0
         const val PHOTO_GAP = 20.0
 
         /**

@@ -5,6 +5,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -26,7 +29,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.lang.ref.WeakReference
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -127,12 +129,46 @@ object FaxRenderer {
         }
     }
 
+    /**
+     * Capture pixels per dot, whatever the phone's own density. The page sets its type on whole
+     * capture pixels, so at a fractional density (2.5, 2.625) letters drift off the dots, and a
+     * stroke one dot wide covers less than half of each dot it straddles and is lost at the threshold.
+     */
+    private const val SCALE = 3
+    private var display: VirtualDisplay? = null
+
+    /**
+     * A context on a private display of [SCALE] pixels per dot. A WebView takes its density from
+     * its display, not from its context's configuration, so this is what fixes it. The display
+     * shows nothing, and is made once and kept.
+     */
+    private fun scaled(context: Context): Context {
+        val d = display ?: context.getSystemService(DisplayManager::class.java)
+            .createVirtualDisplay("fax", 384 * SCALE, 800 * SCALE, DisplayMetrics.DENSITY_DEFAULT * SCALE, null, 0)
+            ?.also { display = it }
+            ?: throw Failure("no display to draw on")
+        return context.createDisplayContext(d.display)
+    }
+
+    /**
+     * Keeps every canvas in memory. Chromium moves one of more than about 128 x 128 pixels to the
+     * GPU, and a WebView drawn into a bitmap ([Page.capture]) leaves those blank: the QR code, and
+     * at 576 dots the chart. A context made to be read often stays off the GPU.
+     */
+    private val SOFTWARE_CANVAS = """
+        (function () {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, options) {
+            return getContext.call(this, type, type === "2d" ? Object.assign({}, options, { willReadFrequently: true }) : options);
+          };
+        })();
+    """.trimIndent()
+
     /** One WebView, used for one render. */
     @SuppressLint("SetJavaScriptEnabled")
     private class Page(val context: Context, val dots: Int) {
-        val density = context.resources.displayMetrics.density
-        val widthPx = (dots * density).roundToInt()
-        val webView = WebView(context)
+        val widthPx = dots * SCALE
+        val webView = WebView(scaled(context))
         val loaded = CompletableDeferred<Unit>()
         var pending: CompletableDeferred<String>? = null
         val host: ViewGroup? = hostRef?.get()?.takeIf { it.isAttachedToWindow }
@@ -180,7 +216,7 @@ object FaxRenderer {
                     return true
                 }
             }
-            size(heightPx = (800 * density).roundToInt())
+            size(heightPx = 800 * SCALE)
         }
 
         fun size(heightPx: Int) {
@@ -204,6 +240,7 @@ object FaxRenderer {
         suspend fun load() {
             webView.loadUrl(page())
             loaded.await()
+            webView.evaluateJavascript(SOFTWARE_CANVAS, null)
         }
 
         suspend fun call(expression: String): JSONObject = JSONObject(callRaw(expression))
@@ -222,9 +259,9 @@ object FaxRenderer {
             return result.await()
         }
 
-        /** Lays the view out to the sheet's height and draws it, one capture pixel per device pixel. */
+        /** Lays the view out to the sheet's height and draws it, [SCALE] capture pixels per dot. */
         suspend fun capture(heightCss: Int): Bitmap {
-            val heightPx = ceil(heightCss * density).toInt()
+            val heightPx = heightCss * SCALE
             size(heightPx)
             // Let Chromium lay out and paint the new size.
             val painted = CompletableDeferred<Unit>()
@@ -263,10 +300,11 @@ object FaxRenderer {
     }
 
     /** A `data:` URL for a photo, as the renderer takes them. */
-    fun dataUrl(bytes: ByteArray, type: String?): String {
-        val mime = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-        return "data:$mime;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    }
+    fun dataUrl(bytes: ByteArray, type: String?): String =
+        "data:${mime(type)};base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+
+    /** The image type a photo came with, without its parameters; JPEG when it named none. */
+    fun mime(type: String?): String = type?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
 }
 
 /** Area-averaging downscale of ARGB pixels (alpha composited over white). */

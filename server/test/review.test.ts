@@ -3,17 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { REVIEW_CLAIMS_PER_ADDRESS } from "../src/review";
 import { SAMPLE_FAXES } from "../src/sample-fax";
-import { address, call, claim, type Machine, number, poll, requestCode, send } from "./helpers";
+import { address, call, claim, type Machine, number, poll, requestCode, send, TWILIO } from "./helpers";
 
 // vitest.config.ts's REVIEW_ADDRESS.
 const REVIEW = "review@example.com";
 const HTML = "<article><p>Hi</p></article>";
-
-const TWILIO = {
-  TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
-  TWILIO_AUTH_TOKEN: "test-auth-token",
-  TWILIO_FROM: "+18005550100",
-};
 
 afterEach(() => {
   vi.restoreAllMocks();

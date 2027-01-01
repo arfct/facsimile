@@ -34,6 +34,12 @@ class UnknownFormTest {
         assertEquals(0, checks.get())
     }
 
+    @Test fun anAttachedFaxOfAnUnknownFormChecks() = runBlocking {
+        val checks = AtomicInteger()
+        assertTrue(RendererPackage.prepare(html(manifest.templates.first()) + html("test-unknown-form")) { checks.incrementAndGet() })
+        assertEquals(1, checks.get())
+    }
+
     @Test fun aSlowCheckEndsAtTheBudget() = runBlocking {
         val started = System.currentTimeMillis()
         assertTrue(RendererPackage.prepare(html("test-unknown-form"), budgetMs = 200) { delay(5_000) })

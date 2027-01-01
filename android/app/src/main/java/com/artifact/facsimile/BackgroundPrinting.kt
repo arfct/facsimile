@@ -63,6 +63,16 @@ internal object BackgroundPrinting {
     /** A notification for faxes a push brought: only when some came and the app is not in the foreground. */
     fun shouldNotify(received: Int, foreground: Boolean): Boolean = received > 0 && !foreground
 
+    /** What turning NOTIFICATIONS on takes. */
+    enum class Step { NONE, ASK, OPEN_SETTINGS }
+
+    /** Turned [on]: nothing when [allowed], the system's question while it [canAsk], else its settings. */
+    fun turningOn(on: Boolean, allowed: Boolean, canAsk: Boolean): Step = when {
+        !on || allowed -> Step.NONE
+        canAsk -> Step.ASK
+        else -> Step.OPEN_SETTINGS
+    }
+
     /**
      * Of the faxes a run received, those the notification should name: the ones not printed. With
      * a printer on, a fax is printed once no printer has it waiting; with none, nothing printed.
@@ -75,15 +85,14 @@ internal object BackgroundPrinting {
         named.isNotEmpty() && (!hasPrinter || named.any { it in waiting })
 
     /**
-     * The notification's text for the faxes that came, oldest first: who sent the newest (its
-     * handle, else its name or number), or how many came when several did.
+     * The notification's text for the faxes that came, oldest first: who sent the newest (their
+     * name, else their number), or how many came when several did.
      */
     fun notificationBody(senders: List<Party?>): String? {
         if (senders.isEmpty()) return null
         if (senders.size > 1) return "${senders.size} FAXES"
         val from = senders.last()
-        val who = from?.handle?.let { "~$it" } ?: from?.name?.takeIf { it.isNotBlank() } ?: from?.number?.takeIf { it.isNotBlank() }
-        return who?.let { "FROM ${it.trim().uppercase()}" } ?: "1 FAX"
+        return FaxProgress.from(from?.name, from?.number).ifEmpty { "1 FAX" }
     }
 
     /** The Printer page's line for background printing. */

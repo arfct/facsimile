@@ -21,17 +21,17 @@ class FaxProgressTest {
     }
 
     @Test fun sendStatesAndLabels() {
-        assertEquals(FaxProgress.State(FaxProgress.Phase.DIALING, "SENDING", 1), FaxProgress.dialing())
+        assertEquals(FaxProgress.State(FaxProgress.Phase.DIALING, "TRANSMITTING", 1), FaxProgress.dialing())
         assertEquals(FaxProgress.State(FaxProgress.Phase.SENT, "SENT. REF FX-000025", 2), FaxProgress.sent("FX-000025"))
         assertEquals("SENT", FaxProgress.sent("").status)
-        assertEquals("SENDING FAX", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.DIALING))
+        assertEquals("TRANSMITTING FAX", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.DIALING))
         assertEquals("FAX NOT SENT", FaxProgress.label(FaxProgress.Kind.SEND, FaxProgress.Phase.FAILED))
         assertEquals("INCOMING FAX", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.WAITING))
         assertEquals("PRINTING FAX", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.PRINTING))
         assertEquals("FAX PRINTED", FaxProgress.label(FaxProgress.Kind.PRINT, FaxProgress.Phase.PRINTED))
         assertEquals("TO MARGOT", FaxProgress.to("Margot"))
-        assertEquals("FROM ~7K3M9QXA2F", FaxProgress.from("7K3M9QXA2F", "Margot"))
-        assertEquals("FROM MARGOT", FaxProgress.from(null, "Margot"))
+        assertEquals("FROM MARGOT", FaxProgress.from("Margot", "+151****0142"))
+        assertEquals("FROM +151****0142", FaxProgress.from(" ", "+151****0142"))
         assertEquals("", FaxProgress.from("", null))
     }
 
@@ -42,6 +42,16 @@ class FaxProgressTest {
         val printing = FaxProgress.State(FaxProgress.Phase.PRINTING, "PRINTING ON KITCHEN", 2)
         assertEquals("NOT HEARD FROM. PRINTING ON KITCHEN", FaxProgress.shownStatus(printing, stale = true))
         assertEquals("PRINTED", FaxProgress.shownStatus(FaxProgress.State(FaxProgress.Phase.PRINTED, "PRINTED", 3), stale = true))
+    }
+
+    @Test fun whereTheSheetIs() {
+        assertEquals(FaxProgress.Sheet.FROM, FaxProgress.sheet(FaxProgress.Phase.WAITING))
+        assertEquals(FaxProgress.Sheet.FROM, FaxProgress.sheet(FaxProgress.Phase.FAILED))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.DIALING))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.PRINTING))
+        assertEquals(FaxProgress.Sheet.BETWEEN, FaxProgress.sheet(FaxProgress.Phase.UNCONFIRMED))
+        assertEquals(FaxProgress.Sheet.TO, FaxProgress.sheet(FaxProgress.Phase.SENT))
+        assertEquals(FaxProgress.Sheet.TO, FaxProgress.sheet(FaxProgress.Phase.PRINTED))
     }
 
     @Test fun changes() {

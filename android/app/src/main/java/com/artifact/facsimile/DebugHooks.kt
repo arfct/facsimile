@@ -47,6 +47,7 @@ import org.json.JSONObject
  *     net_printer=host:port  add a network NT-861 at that address, first and the default
  *                          (127.0.0.1:port after `adb reverse tcp:port tcp:port` is this Mac)
  *     net_test=1           then print a test sheet on it
+ *     hd=1                 turn HD PREVIEWS on (0: off)
  *     on_screen=1          make ON SCREEN the default machine, after the printers above
  *     net_found=host:port  ADD MACHINE's network search, of that host only
  *     found=P1-85F9,+GB03,AirPods  ADD MACHINE's NEARBY list, made up (`+`: advertises a printer service;
@@ -63,6 +64,9 @@ import org.json.JSONObject
  *     form=stamp           open the FAX sheet on that form (a form id)
  *     re=… message=…       fill the FAX sheet's RE and MESSAGE
  *     to=NUMBER to_name=…  open the FAX sheet to that recipient
+ *     send_again=n         open the FAX sheet with sent fax n (from 1, oldest first) attached, as SEND AGAIN does
+ *     forward=n            open the FAX sheet with received fax n (from 1, oldest first) attached, as FORWARD does
+ *     cover=1              and with a cover on, for send_again and forward
  *     form_swipe=0.5       leave the FAX sheet's FORM pager that far towards
  *                          the next page, as if held mid-swipe
  *     compose_photos=n     the FAX sheet opens with n sample photos attached (at most 4)
@@ -89,6 +93,7 @@ object DebugHooks {
         var message: String? = null
         var swipe: Float? = null
         var to: Recipient? = null
+        var cover = false
     }
 
     var skipSetup = false
@@ -104,6 +109,14 @@ object DebugHooks {
 
     /** The photo the FAX sheet opens large, from 0 (`compose_preview`, from 1). */
     var composePreview: Int? = null
+        private set
+
+    /** The sent fax the FAX sheet opens with, from 0 (`send_again`, from 1). */
+    var sendAgain: Int? = null
+        private set
+
+    /** The received fax the FAX sheet opens with, from 0 (`forward`, from 1). */
+    var forward: Int? = null
         private set
 
     /** The sample photos' crop ratio and zoom (`compose_ratio`, `compose_zoom`), centred. */
@@ -193,6 +206,9 @@ object DebugHooks {
         composeRatio = PhotoCrop.Ratio.of(e("compose_ratio")) ?: PhotoCrop.Ratio.ORIGINAL
         composeZoom = e("compose_zoom")?.toDoubleOrNull() ?: 1.0
         composeCropOpen = e("compose_crop")?.toIntOrNull()?.minus(1)
+        Compose.cover = e("cover") == "1"
+        forward = e("forward")?.toIntOrNull()?.minus(1)
+        sendAgain = e("send_again")?.toIntOrNull()?.minus(1)
         if (e("roll") == "sent") Roll.startMode = Roll.Mode.SENT
         if (e("fake_machine") == "1") {
             machine.adopt(MachineConfig(Servers.default, "MARGOT", "+15105550142", "debug-machine", "debug-token", handle = "7K3M9QXA2F"))
@@ -233,6 +249,7 @@ object DebugHooks {
                 }
             }
         }
+        e("hd")?.let { machine.setHdPreviews(it == "1") }
         if (e("on_screen") == "1") {
             Printer.get(context).setDefault(null)
             logInfo(Tag.DEBUG, "Default machine: ON SCREEN")
@@ -297,6 +314,8 @@ object DebugHooks {
                     .requestPinGlanceAppWidget(FaxWidgetReceiver::class.java)
                 logInfo(Tag.DEBUG, "Asked the launcher to pin the widget: $ok")
             }
+            if (sendAgain != null) show("send_again")
+            if (forward != null) show("forward")
             e("show")?.let { s ->
                 if (s == "myself") {
                     // The FAX sheet to this machine's own number with no device picked opens on the device list.
@@ -310,21 +329,23 @@ object DebugHooks {
     }
 
     /**
-     * progress=send,print (or sent, send_failed, printed, failed): sample fax progress
+     * progress=send,print (or sent, send_failed, waiting, printed, unconfirmed, failed): sample fax progress
      * notifications with made-up names, for screenshots (live-activities plan). Print ones post
      * at the print notification's ID, so the last print named shows.
      */
     fun sampleProgress(context: Context, which: String) {
         val to = FaxProgress.to("Margot")
-        val from = FaxProgress.from("7K3M9QXA2F", null)
+        val from = FaxProgress.from("Margot", null)
         for (w in which.split(",")) {
             val job = { s: PrintJob.State, reason: String? -> PrintJob(state = s, printerName = "Kitchen", reason = reason, tries = 1) }
             when (w) {
                 "send" -> FaxProgressNotifications.sending(context, to)
                 "sent" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sent("FX-000025"))
                 "send_failed" -> FaxProgressNotifications.sendEnded(context, to, FaxProgress.sendFailed("NO MACHINE ANSWERS TO ~7K3M9QXA2F."))
-                "print", "printed", "failed" -> {
+                "waiting", "print", "printed", "unconfirmed", "failed" -> {
                     val state = FaxProgress.state(when (w) {
+                        "waiting" -> job(PrintJob.State.WAITING, null)
+                        "unconfirmed" -> job(PrintJob.State.UNCONFIRMED, null)
                         "print" -> job(PrintJob.State.PRINTING, null)
                         "printed" -> job(PrintJob.State.PRINTED, null)
                         else -> job(PrintJob.State.FAILED, "NO PAPER OR LID OPEN")
@@ -357,12 +378,12 @@ object DebugHooks {
             ),
             Triple(
                 SentFax("sent-fixture-2", "FX-000102", now - 1_800_000, from, jpeg.size,
-                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Studio", DeliveryStatus.OK))),
+                    listOf(SentRecipient("~7K3M9QXA2F", "Margot", DeliveryStatus.VIEWED, viewedAt = now - 1_500_000), SentRecipient("+14155550123", "Theo", DeliveryStatus.OK))),
                 Payload.html(FaxForm.form("stamp"), "Bars", "Nine bars of black.", jpeg.size), jpeg,
             ),
             Triple(
                 SentFax("sent-fixture-3", "FX-000103", now - 60_000, from, 0,
-                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED), SentRecipient("~4QP7ZX2M9K", "Kitchen", DeliveryStatus.WAITING))),
+                    listOf(SentRecipient("+14155550199", null, DeliveryStatus.UNCLAIMED), SentRecipient("~4QP7ZX2M9K", "June", DeliveryStatus.WAITING))),
                 Payload.html(FaxForm.NONE, null, "Is this thing on?", 0), emptyList(),
             ),
         )

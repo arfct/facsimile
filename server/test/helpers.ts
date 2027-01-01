@@ -1,11 +1,36 @@
 import { SELF } from "cloudflare:test";
+import { SMS_DELIVERIES } from "../src/delivery";
+import { canText } from "../src/destinations";
 
 let counter = 0;
 // A fresh 555 number for each call, so tests do not depend on storage isolation.
 export function number(): string {
   counter += 1;
-  return `+1${String(Math.floor(Math.random() * 800) + 200)}555${String(counter).padStart(4, "0")}`;
+  for (;;) {
+    const n = `+1${String(Math.floor(Math.random() * 800) + 200)}555${String(counter).padStart(4, "0")}`;
+    if (SMS_DELIVERIES.every((d) => canText(n, d))) return n;
+  }
 }
+
+// Made-up settings for each way of texting; every test that uses them stubs fetch.
+const CODE_KEY = "test-code-key-of-32-characters-or-more";
+const ACCOUNT = {
+  TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
+  TWILIO_AUTH_TOKEN: "test-auth-token",
+  CODE_KEY,
+};
+export const TWILIO = {
+  ...ACCOUNT,
+  SMS_DELIVERY: "twilio-verify",
+  TWILIO_VERIFY_SERVICE_SID: "VA00000000000000000000000000000000",
+};
+export const TWILIO_MESSAGING = { ...ACCOUNT, SMS_DELIVERY: "twilio-messaging", TWILIO_FROM: "+18005550100" };
+export const TELNYX = {
+  CODE_KEY,
+  SMS_DELIVERY: "telnyx-verify",
+  TELNYX_API_KEY: "test-telnyx-key",
+  TELNYX_VERIFY_PROFILE_ID: "00000000-0000-4000-8000-000000000000",
+};
 
 // The code vitest.config.ts sets as VERIFY_DEV_CODE.
 export const DEV_CODE = "000000";

@@ -211,6 +211,21 @@ the `printer` category on iOS):
 - ROTATE on a real M02: that bottom first is what he wants. It is one switch
   per printer to undo.
 
+**Bytes do go missing (2026-12-24).** From a Pixel over Bluetooth, two faxes
+came out with `(L02` printed at the right, the page cut off at the left, and
+images missing. `(L02` is the print command `1D 28 4C 02 00 30 32` without its
+`1D`: the stored band came up a byte short and took it. That band never
+printed, and the next one printed 4 characters (48 dots) over.
+
+- The NT-861 now gets acknowledged writes on Low Energy where the
+  characteristic allows them, on both phones. This replaces **fast** for it in
+  the table in section 1. The Phomemos stay fast.
+- 512 NULs (`BAND_GUARD`, `bandGuard`) follow each `GS ( L` band, so a loss of
+  up to 512 bytes no longer reaches the print command. The band then prints,
+  shifted from the loss on.
+
+Not tried on the printer yet, and neither is the acknowledged rate.
+
 ## 6. Machines (FAX NUMBER)
 
 Nicholas: "Phomemo should probably print bottom first. lets add an option for
@@ -231,11 +246,16 @@ accessibility. Under the number, once claimed, a MACHINES section lists:
 
 The default is marked DEFAULT. Tapping a machine opens its page:
 
-- ON SCREEN: one line on what it is, DEFAULT YES/NO, MAKE DEFAULT.
-- A printer: DEFAULT, ALSO PRINTS FAXES (or PRINTS FAXES: EVERY FAX when it
-  is the default), MODEL, CONNECTION, KIND, STATUS, IN THE BACKGROUND
-  (Android), ROTATE, STORE THEN PRINT where the model takes it, MAKE
-  DEFAULT, CONNECT (Android), PRINT TEST SHEET, REMOVE.
+- ON SCREEN: DEFAULT.
+- A printer: DEFAULT, PRINTS FAXES, MODEL, CONNECTION, KIND, STATUS, IN THE
+  BACKGROUND (Android), ROTATE, STORE THEN PRINT where the model takes it,
+  CONNECT (Android), PRINT TEST SHEET, REMOVE.
+
+DEFAULT is a switch, on for one machine at a time (2026-12-27; it was YES/NO
+with a MAKE DEFAULT button). Turning it on takes the default from the machine
+that had it. Turning it off on a printer gives it to ON SCREEN, and the
+printer still prints faxes until PRINTS FAXES is off too. ON SCREEN's can't
+be turned off while it is the default.
 
 The separate PRINTER page and its row are gone. Debug hooks: `show=machine`
 / `FACSIMILE_SHOW=machine` opens the first printer's page (`printer` still
@@ -247,12 +267,10 @@ Printer that is off.
 printer.
 
 - The default gets every fax. A printer that is the default always prints;
-  its ALSO PRINTS FAXES switch is replaced by PRINTS FAXES: EVERY FAX, and
-  turning it off is refused. Making a printer the default turns it on.
+  its PRINTS FAXES switch is on and can't be turned off. Making a printer the default turns it on.
 - ON SCREEN as the default means faxes are only shown, not printed by it.
-- Every other printer prints every fax only if its own switch is on. The
-  switch (was PRINTS FAXES) reads ALSO PRINTS FAXES so it is clear next to
-  DEFAULT.
+- Every other printer prints every fax only if its own PRINTS FAXES switch is
+  on.
 - The roll shows every fax regardless.
 - Receivers of a fax = the default printer plus every printer that is on
   (`PrinterBook.receivers`), each with its own queue as before.
@@ -292,3 +310,17 @@ switches only some models have:
 
 Stored per printer as `cut` and `beep`, kept when the same printer is added
 again. Other models ignore both.
+
+## Addendum: everything is added from ADD MACHINE (2026-12-24)
+
+Asked for by Nicholas in Discord #a-facsimile.
+
+- ADD MACHINE starts with ADD CROSSPOINT E-READER and ADD BY SERVER, above the
+  printer search. FAX NUMBER no longer has a row for either.
+- A paired e-reader is listed under FAX MACHINES after the printers by server.
+  Its page removes it or pairs another. While one is paired, ADD MACHINE does
+  not offer ADD CROSSPOINT E-READER, because a machine has one reader.
+- Leaving either page after connecting goes to the list, and otherwise back to
+  ADD MACHINE.
+- The notes under NUMBERS and FAX MACHINES are gone. RECEIPTS is now READ
+  RECEIPTS.

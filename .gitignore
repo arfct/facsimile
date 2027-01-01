@@ -5,3 +5,6 @@ node_modules/
 .assets/
 android/keystore
 dist/
+# Private art, from scripts/fetch-stickers.sh.
+stickers/magiccap/
+stickers/magiccap.stickerpack/

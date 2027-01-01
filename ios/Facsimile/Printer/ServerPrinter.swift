@@ -76,8 +76,6 @@ enum ServerPrinterSetup {
         "CHECK SERVER AUTHENTICATION, THEN PRESS SET.",
     ]
 
-    static let explanation = "THE PRINTER GETS FAXES FROM THE SERVER ITSELF, OVER ITS OWN NETWORK, WITH THIS PHONE OFF OR AWAY. IT BECOMES A MACHINE ON THIS ACCOUNT."
-
     /// Decision 11: a printer on this phone's list that could be the same
     /// TM-m30III, printing faxes, would print each fax twice. The phone
     /// cannot tell (no serial over the server), so it asks.

@@ -24,11 +24,21 @@ object FaxProgress {
 
     fun isFailure(phase: Phase): Boolean = phase == Phase.FAILED || phase == Phase.UNCONFIRMED
 
+    /** Where the sheet is drawn on the progress bar: in a fax machine at either end, or between them. */
+    enum class Sheet { FROM, BETWEEN, TO }
+
+    /** A fax that failed is still in the first machine; one not confirmed has not reached the second. */
+    fun sheet(phase: Phase): Sheet = when (phase) {
+        Phase.WAITING, Phase.FAILED -> Sheet.FROM
+        Phase.DIALING, Phase.PRINTING, Phase.UNCONFIRMED -> Sheet.BETWEEN
+        Phase.SENT, Phase.PRINTED -> Sheet.TO
+    }
+
     fun label(kind: Kind, phase: Phase): String = when (kind) {
         Kind.SEND -> when (phase) {
             Phase.SENT -> "FAX SENT"
             Phase.FAILED -> "FAX NOT SENT"
-            else -> "SENDING FAX"
+            else -> "TRANSMITTING FAX"
         }
         Kind.PRINT -> when (phase) {
             Phase.WAITING, Phase.DIALING -> "INCOMING FAX"
@@ -39,7 +49,7 @@ object FaxProgress {
         }
     }
 
-    /** The short word for the status bar chip, as the compact Dynamic Island. */
+    /** The short word for the status bar chip, as the compact Dynamic Island: TRANSMITTING does not fit. */
     fun short(phase: Phase): String = when (phase) {
         Phase.DIALING -> "SENDING"
         Phase.WAITING -> "WAITING"
@@ -59,16 +69,16 @@ object FaxProgress {
     fun shownStatus(state: State, stale: Boolean): String =
         if (stale && isOpen(state.phase)) "NOT HEARD FROM. ${state.status}" else state.status
 
-    fun dialing() = State(Phase.DIALING, "SENDING", 1)
+    fun dialing() = State(Phase.DIALING, "TRANSMITTING", 1)
     fun sent(ref: String?) = State(Phase.SENT, if (ref.isNullOrEmpty()) "SENT" else "SENT. REF $ref", 2)
     fun sendFailed(message: String) = State(Phase.FAILED, message, 1)
 
     fun to(name: String) = "TO ${name.uppercase()}"
 
-    fun from(handle: String?, name: String?): String = when {
-        !handle.isNullOrEmpty() -> "FROM ~$handle"
-        !name.isNullOrEmpty() -> "FROM ${name.uppercase()}"
-        else -> ""
+    /** `FROM` the sender's name, else their number, else nothing. Never the handle, which names no one to a reader. */
+    fun from(name: String?, number: String?): String {
+        val who = name?.trim()?.ifEmpty { null } ?: number?.trim()?.ifEmpty { null } ?: return ""
+        return "FROM ${who.uppercase()}"
     }
 
     /** The print notification's state for a fax's job: the roll's print line, without the time. */

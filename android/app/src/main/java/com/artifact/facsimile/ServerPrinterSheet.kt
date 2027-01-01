@@ -65,7 +65,6 @@ fun ServerPrinterSheet(machine: Machine, id: String?, onDone: () -> Unit) {
         SheetBar(title = p?.name ?: "ADD BY SERVER", leading = (if (p == null) "CANCEL" else "DONE") to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (p == null) {
-                SpNote(ServerPrinterSetup.EXPLANATION)
                 TextButton(
                     onClick = {
                         adding = true
@@ -86,7 +85,7 @@ fun ServerPrinterSheet(machine: Machine, id: String?, onDone: () -> Unit) {
                 problem?.let { SpNote(it, Modifier.testTag("server-printer-error")) }
                 return@Column
             }
-            ServerPrinterPage(p, seen[p.id], justAdded = id == null) {
+            ServerPrinterPage(p, seen[p.id]) {
                 printers.remove(p.id)
                 onDone()
             }
@@ -95,7 +94,7 @@ fun ServerPrinterSheet(machine: Machine, id: String?, onDone: () -> Unit) {
 }
 
 @Composable
-private fun ServerPrinterPage(p: ServerPrinter, seen: String?, justAdded: Boolean, onRemove: () -> Unit) {
+private fun ServerPrinterPage(p: ServerPrinter, seen: String?, onRemove: () -> Unit) {
     val context = LocalContext.current
     val printer = remember { Printer.get(context) }
     val local by printer.printers.collectAsState()
@@ -105,7 +104,6 @@ private fun ServerPrinterPage(p: ServerPrinter, seen: String?, justAdded: Boolea
 
     SpField("CONNECTION", "BY SERVER")
     SpField("STATUS", ServerPrinterSetup.status(seen), Modifier.testTag("server-printer-status"))
-    SpNote(if (justAdded) "ADDED. NOW SET UP THE PRINTER." else "IT PRINTS EVERY FAX TO THIS ACCOUNT, WITHOUT THIS PHONE.")
 
     val duplicates = ServerPrinterSetup.duplicates(local, default)
     if (duplicates.isNotEmpty() && !stopped) {
