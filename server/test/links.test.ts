@@ -123,7 +123,9 @@ describe("handles", () => {
     const body = await r.text();
     expect(JSON.parse(body).transmissions[0].to).toBe(`~${h}`);
     expect(body).not.toContain(nicholas.number);
-    expect(body).not.toContain(nicholas.number.slice(-4));
+    // Without the ids: a random one can hold the same four digits.
+    const uuid = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+    expect(body.replace(uuid, "")).not.toContain(nicholas.number.slice(-4));
     // Sent again with the same id: the same answer.
     const again = await send(margot, [`~${h}`], HTML, [], sent.id);
     expect(again.status).toBe(200);
