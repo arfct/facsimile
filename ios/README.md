@@ -1,7 +1,8 @@
 # Facsimile for iOS
 
 The app, a widget extension and a share extension, as described in
-`docs/plans/2026-12-12-first-build.md` ("The iOS app"). iOS 26 or later,
+`docs/plans/2026-12-12-first-build.md` ("The iOS app"), and a prototype
+Messages extension. iOS 26 or later,
 Swift 6, SwiftUI. The Xcode project is generated from `project.yml` and is not
 committed.
 
@@ -10,6 +11,7 @@ committed.
 | Facsimile (app) | `com.artifact.facsimile` | `Facsimile/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileWidget | `com.artifact.facsimile.widget` | `FacsimileWidget/`, `Shared/` |
 | FacsimileShare | `com.artifact.facsimile.share` | `FacsimileShare/`, `Shared/`, `ShareUI/` |
+| FacsimileMessages (prototype) | `com.artifact.facsimile.messages` | `FacsimileMessages/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileTests | | `FacsimileTests/` |
 
 - `Shared/`: models, the API client, the app group store, the HTML payload
@@ -129,6 +131,21 @@ A device build needs the App ID, the app group and profiles registered for team
 
 Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator,id=<udid>'`.
 
+## The Messages extension
+
+A prototype: it sends three sample faxes, and a sent fax's state runs on a
+timer. Nothing is faxed. It has to be finished or taken out before a beta or
+App Store release (#199).
+
+The fax travels in the message's URL and is drawn on the phone it is on. The
+iOS 27.2 simulator never gives a live bubble its message, so there a bubble
+draws the last fax added; phone builds leave that code out. Live bubbles
+between two phones are not verified (#198).
+
+`FacsimileUITests/MessagesUITests` drives it in the simulator's Messages and
+saves screenshots. It is skipped unless `TEST_RUNNER_FACSIMILE_MESSAGES_SHOTS`
+names a folder.
+
 ## Version and build numbers
 
 `MARKETING_VERSION` in `project.yml` is the version, for both apps (Android
@@ -136,9 +153,8 @@ reads it too). The build number is not in the project: each build gets it from
 git (`../scripts/build-number.sh`; Primer, "Version and build numbers"). A
 commit on `main` is `main`'s commit count, with no offset; any other commit is
 the count where it left `main`, a period and its own commits since (`22.3`).
-`scripts/stamp-build.sh`, a build phase of the app, the widget and the share
-extension, writes that number into each built `Info.plist` as
-`CFBundleVersion`, and the commit as `FacsimileCommit`, so every target
+`scripts/stamp-build.sh`, a build phase of the app and each extension, writes
+that number into each built `Info.plist` as `CFBundleVersion`, and the commit as `FacsimileCommit`, so every target
 carries the same number (App Store Connect refuses an extension whose number
 differs) and Debug and Xcode builds are numbered too. `CURRENT_PROJECT_VERSION`
 is `0`, seen only where git can't be read, and a Release build without git
