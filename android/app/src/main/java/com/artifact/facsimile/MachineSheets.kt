@@ -1,11 +1,15 @@
 package com.artifact.facsimile
 
 import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 
 /**
@@ -242,7 +247,7 @@ fun MachineSheet(address: String?, onDone: () -> Unit) {
 }
 
 /**
- * ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a scan for printers. Low Energy printers are found by scanning; a Classic printer
+ * ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a scan for printers, with GET A PRINTER under it. Low Energy printers are found by scanning; a Classic printer
  * is paired in the phone's Bluetooth settings first and then listed here. Adding a printer also
  * asks the system to make it a companion device, which turns background printing on for it (see
  * [PrinterCompanion]); the page closes once that is answered.
@@ -334,8 +339,21 @@ fun AddMachineSheet(onReader: () -> Unit, onServer: () -> Unit, onDone: () -> Un
                     Note("A CLASSIC PRINTER IS PAIRED IN THE PHONE'S BLUETOOTH SETTINGS FIRST, THEN SHOWS HERE.")
                 }
             }
+            TextButton(
+                onClick = { openPrinters(context) },
+                modifier = Modifier.padding(horizontal = 8.dp).testTag("printer-get"),
+            ) { Text("GET A PRINTER") }
             NetworkSection(onAdded = onDone)
         }
+    }
+}
+
+/** GET A PRINTER: the printers Facsimile drives and where they are sold (`site/machines.html`), in a Custom Tab over the app. */
+private fun openPrinters(context: Context) {
+    try {
+        CustomTabsIntent.Builder().build().launchUrl(context, "${Servers.default}/machines".toUri())
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "NO BROWSER ON THIS DEVICE.", Toast.LENGTH_SHORT).show()
     }
 }
 

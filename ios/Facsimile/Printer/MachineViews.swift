@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -306,12 +307,14 @@ struct MachineView: View {
 }
 
 /// ADD MACHINE: ADD CROSSPOINT E-READER and ADD BY SERVER, then a search for
-/// printers nearby; the page closes once one is added.
+/// printers nearby, with GET A PRINTER under it; the page closes once one is
+/// added.
 struct AddMachineView: View {
     @Environment(Machine.self) private var machine
     @Environment(\.dismiss) private var dismiss
     @State private var before = 0
     @State private var showOthers = false
+    @State private var showShop = false
 
     var body: some View {
         let printer = machine.printer
@@ -359,6 +362,8 @@ struct AddMachineView: View {
                         .disabled(printer.radio != .on)
                         .accessibilityIdentifier("printer-search")
                 }
+                Button("GET A PRINTER") { showShop = true }
+                    .accessibilityIdentifier("printer-get")
             } header: {
                 Text("NEARBY")
             }
@@ -367,6 +372,9 @@ struct AddMachineView: View {
         .font(.body.monospaced())
         .navigationTitle("ADD MACHINE")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showShop) {
+            SafariView(url: SafariView.printers).ignoresSafeArea()
+        }
         .onAppear {
             before = printer.printers.count
             printer.activate()
@@ -404,6 +412,17 @@ struct AddMachineView: View {
         .disabled(printer.trying != nil)
         .accessibilityIdentifier("printer-found")
     }
+}
+
+/// A web page in Safari's own view, over the app.
+private struct SafariView: UIViewControllerRepresentable {
+    /// The printers Facsimile drives and where they are sold: `site/machines.html`.
+    static let printers = URL(string: MachineConfig.defaultServer + "/machines")!
+
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
 /// ADD MACHINE's NETWORK: a search of this phone's Wi-Fi /24 for TCP 9100,
