@@ -7,3 +7,4 @@ android/keystore
 dist/
 # Private art, from scripts/fetch-stickers.sh.
 stickers/magiccap/
+stickers/magiccap.stickerpack/

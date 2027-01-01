@@ -168,8 +168,12 @@ private struct MarksSurface: UIViewRepresentable {
 /// Any other is left as it was, so fields, boxes and scrolling work as before.
 final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
     private let composer: Composer
-    var enabled = false
+    /// The page is the one shown and can be changed.
+    var enabled = false {
+        didSet { if enabled { composer.surface = self } }
+    }
     private var width: CGFloat = 1
+    var paperWidth: CGFloat { width }
     private let ink = CALayer()
     /// The line being drawn.
     private let live = CALayer()
@@ -292,6 +296,18 @@ final class MarksSurfaceView: UIView, UIGestureRecognizerDelegate {
     private final class NoScribble: NSObject, UIScribbleInteractionDelegate {
         static let shared = NoScribble()
         func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
+    }
+
+    /// A place in the window as one on the sheet, in sheet widths; nil off the
+    /// page and beside the sheet. One under the sheet lengthens it, as a line
+    /// does, unless a fax is attached there.
+    func place(window point: CGPoint) -> CGPoint? {
+        guard enabled, let scroll = scrolls.first,
+              scroll.bounds.inset(by: scroll.adjustedContentInset).contains(scroll.convert(point, from: nil)) else { return nil }
+        let p = convert(point, from: nil)
+        let end = composer.attachment == nil ? Marks.maxHeight * width : bounds.height
+        guard p.x >= 0, p.x <= width, p.y >= 0, p.y <= end else { return nil }
+        return CGPoint(x: p.x / width, y: p.y / width)
     }
 
     // MARK: Touches

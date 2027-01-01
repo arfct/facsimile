@@ -153,7 +153,8 @@ struct SheetPage: View {
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: Showing.self) { g in
-            Showing(top: g.contentOffset.y + g.contentInsets.top, bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
+            // The container is what is left inside the insets.
+            Showing(top: g.contentOffset.y + g.contentInsets.top, bottom: g.contentOffset.y + g.contentInsets.top + g.containerSize.height)
         } action: { _, new in
             showing = new
             keepMiddle()

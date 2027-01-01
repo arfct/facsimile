@@ -12,20 +12,11 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +65,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -97,6 +89,18 @@ class SheetFrame {
         val paper = paper?.takeIf { it.isAttached } ?: return null
         if (paper.size.width == 0) return null
         return paper.localPositionOf(page, position) / paper.size.width.toFloat()
+    }
+
+    /**
+     * A place in the window as one on the sheet; null off the page and beside the sheet. One under
+     * the sheet lengthens it, as a line does, unless a fax is attached there ([ends]).
+     */
+    fun inWindow(position: Offset, ends: Boolean): Offset? {
+        val page = page?.takeIf { it.isAttached } ?: return null
+        val local = page.windowToLocal(position)
+        if (local.x < 0 || local.y < 0 || local.x > page.size.width || local.y > page.size.height) return null
+        val paper = paper?.takeIf { it.isAttached } ?: return null
+        return at(local)?.takeIf { it.x in 0f..1f && it.y >= 0 && it.y <= if (ends) paper.size.height / width else Marks.MAX_LENGTH }
     }
 
     fun isRemove(position: Offset): Boolean {
@@ -414,8 +418,8 @@ private fun DrawScope.outline(s: PlacedSticker) {
 }
 
 /** The stickers' pictures as bitmaps, made once each. */
-private object StickerImages {
-    private val images = HashMap<String, ImageBitmap>()
+object StickerImages {
+    private val images = ConcurrentHashMap<String, ImageBitmap>()
 
     fun of(sticker: Sticker): ImageBitmap = images.getOrPut(sticker.id) { bitmap(sticker.art.dots, sticker.art.width, sticker.art.height) }
 }
@@ -495,36 +499,5 @@ private fun RemoveButton(s: PlacedSticker, modifier: Modifier, onClick: () -> Un
             // The white edge shows it on black ink.
             modifier = Modifier.background(Color.Black).border(1.5.dp, Color.White).padding(horizontal = 10.dp, vertical = 6.dp),
         )
-    }
-}
-
-/** The sticker sheet: every sticker with its name. A tap puts it on. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun StickerSheet(stickers: List<Sticker>, onPick: (Sticker) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
-        Text("STICKERS", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
-        LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
-            items(stickers, key = { it.id }) { sticker ->
-                Column(
-                    Modifier.clickable(role = Role.Button) { onPick(sticker) }.padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Canvas(Modifier.size(72.dp)) {
-                        val art = sticker.art
-                        val scale = minOf(size.width / art.width, size.height / art.height)
-                        val dst = IntSize((art.width * scale).roundToInt(), (art.height * scale).roundToInt())
-                        drawImage(
-                            StickerImages.of(sticker),
-                            dstOffset = IntOffset(((size.width - dst.width) / 2).roundToInt(), ((size.height - dst.height) / 2).roundToInt()),
-                            dstSize = dst,
-                            filterQuality = FilterQuality.None,
-                        )
-                    }
-                    Text(sticker.name, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
     }
 }

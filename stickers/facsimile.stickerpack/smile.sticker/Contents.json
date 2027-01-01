@@ -1,0 +1,12 @@
+{
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "accessibility-label" : "Smile",
+    "filename" : "smile.png",
+    "height" : 768,
+    "width" : 768
+  }
+}

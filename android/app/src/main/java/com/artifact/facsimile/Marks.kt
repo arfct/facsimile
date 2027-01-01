@@ -197,15 +197,38 @@ class StickerArt(val width: Int, val height: Int, val dots: ByteArray) {
                 else -> WHITE
             }
         })
+
+        /** [of] with each block of pixels that are all one made one dot: a pack for Messages has its pixel art blown up. */
+        fun reduced(argb: IntArray, width: Int, height: Int): StickerArt {
+            tailrec fun divisor(a: Int, b: Int): Int = if (b == 0) a else divisor(b, a % b)
+            // The pixels change only at multiples of the block's side.
+            var side = divisor(width, height)
+            for (y in 0 until height) {
+                if (side == 1) break
+                val row = y * width
+                if (y > 0) {
+                    if ((0 until width).all { argb[row + it] == argb[row - width + it] }) continue
+                    side = divisor(side, y)
+                }
+                for (x in 1 until width) if (argb[row + x] != argb[row + x - 1]) side = divisor(side, x)
+            }
+            val w = width / side
+            return of(IntArray(w * (height / side)) { argb[it / w * side * width + it % w * side] }, w, height / side)
+        }
     }
 }
 
-/** A sticker in the sticker sheet. [width] is how wide it is put on, in sheet widths. */
-class Sticker(val id: String, val name: String, val width: Float, val art: StickerArt)
+/** A sticker in the drawer. [width] is how wide it is put on, in sheet widths, and [ratio] its height over its width. */
+class Sticker(val id: String, val name: String, val width: Float, val ratio: Float, read: () -> StickerArt) {
+    constructor(id: String, name: String, width: Float, art: StickerArt) : this(id, name, width, art.height.toFloat() / art.width, { art })
+
+    /** Read the first time, which takes some milliseconds. */
+    val art: StickerArt by lazy(read)
+}
 
 /** A sticker on the sheet: its middle, its width and its turn clockwise in degrees. [key] tells it from another of the same. */
 data class PlacedSticker(val key: Int, val sticker: Sticker, val x: Float, val y: Float, val width: Float, val turn: Float = 0f) {
-    val height: Float get() = width * sticker.art.height / sticker.art.width
+    val height: Float get() = width * sticker.ratio
 
     private val cos: Float get() = cos(turn * PI / 180).toFloat()
     private val sin: Float get() = sin(turn * PI / 180).toFloat()
@@ -246,7 +269,7 @@ data class PlacedSticker(val key: Int, val sticker: Sticker, val x: Float, val y
     }
 
     companion object {
-        const val MIN_WIDTH = 0.08f
+        const val MIN_WIDTH = 0.04f
         const val MAX_WIDTH = 1.5f
     }
 }
@@ -407,6 +430,15 @@ class MarksBoard {
         marks = marks.placing(at)
         commit()
         selected = at.key
+    }
+
+    /** Puts [sticker] on with its middle where it was let go. */
+    fun drop(sticker: Sticker, x: Float, y: Float) {
+        begin()
+        val new = PlacedSticker(++keys, sticker, x, y, sticker.width).moved(0f, 0f)
+        marks = marks.placing(new)
+        commit()
+        selected = new.key
     }
 
     fun remove(key: Int) {

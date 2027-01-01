@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.imePadding
@@ -72,6 +73,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
@@ -81,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -227,6 +230,8 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
     var cropping by remember { mutableStateOf(DebugHooks.composeCropOpen?.takeIf { it in photos.indices }) }
     var choosingSticker by remember { mutableStateOf(false) }
     val frame = remember { SheetFrame() }
+    val lift = remember(board) { StickerLift(board, frame) { composer.attached != null } }
+    val focus = LocalFocusManager.current
     val dithers = remember { DitherCache() }
     DisposableEffect(dithers) { onDispose { dithers.close() } }
     val context = LocalContext.current
@@ -289,172 +294,184 @@ fun ComposeSheet(machine: Machine, composer: Composer, onSend: (() -> Unit)? = n
     BackHandler(onBack = onDone)
     // A finger that draws to the edge must not close the view: back leaves DRAW first.
     BackHandler(enabled = board.drawing) { board.draw(false) }
+    BackHandler(enabled = choosingSticker) { choosingSticker = false }
 
     fun send() {
         board.draw(false)
         if (onSend != null && !composer.printsHere) onSend() else composer.sendHere()
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        val sent = state is SendState.Sent || state is SendState.Printed
-        SheetBar(
-            title = "FAX",
-            leading = if (sent) null else "CANCEL" to onDone,
-            trailing = if (sent) "DONE" to onDone else "SEND" to { send() },
-            trailingEnabled = sent || canSend,
-        )
-        Row(
-            Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("TO", color = MaterialTheme.colorScheme.secondary)
-            val r = recipient
-            val t = target
-            if (r != null && isMyself) {
-                val me = Recipient.MYSELF_NAME.uppercase()
-                Text(if (t != null) "$me: ${t.label}" else "$me: CHOOSE", maxLines = 1)
-            } else if (r != null) {
-                Text(
-                    SentRecipient.display(r.name, r.number), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 16.dp),
-                )
-            } else {
-                Text("CHOOSE", fontWeight = FontWeight.SemiBold)
-            }
-        }
-        HorizontalDivider()
-        if (attached != null) {
-            val changes = state == SendState.Editing || state is SendState.Failed
-            Text(
-                if (covered) "REMOVE COVER" else "ADD COVER",
-                fontWeight = FontWeight.SemiBold,
-                color = if (changes) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = changes, role = Role.Button) {
-                    board.draw(false)
-                    composer.covered = !covered
-                }.padding(horizontal = 16.dp, vertical = 14.dp),
+    Box(Modifier.fillMaxSize().carries(lift)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+            val sent = state is SendState.Sent || state is SendState.Printed
+            SheetBar(
+                title = "FAX",
+                leading = if (sent) null else "CANCEL" to onDone,
+                trailing = if (sent) "DONE" to onDone else "SEND" to { send() },
+                trailingEnabled = sent || canSend,
             )
+            Row(
+                Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("TO", color = MaterialTheme.colorScheme.secondary)
+                val r = recipient
+                val t = target
+                if (r != null && isMyself) {
+                    val me = Recipient.MYSELF_NAME.uppercase()
+                    Text(if (t != null) "$me: ${t.label}" else "$me: CHOOSE", maxLines = 1)
+                } else if (r != null) {
+                    Text(
+                        SentRecipient.display(r.name, r.number), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 16.dp),
+                    )
+                } else {
+                    Text("CHOOSE", fontWeight = FontWeight.SemiBold)
+                }
+            }
             HorizontalDivider()
-        }
-        val edit = SheetEdit(
-            re = composer.re,
-            onRe = { composer.re = it },
-            message = composer.typed,
-            onMessage = { composer.typed = it },
-            shared = content.message,
-            photos = photos,
-            dithers = dithers,
-            checks = composer.checks,
-            onChecks = { composer.checks = it },
-            onTo = { picking = true },
-            onPhoto = { previewing = it },
-            onCropPhoto = { cropping = it },
-            onRemovePhoto = { index ->
-                composer.photos = photos.filterIndexed { i, _ -> i != index }
-                dithers.keep(composer.photos.map { it.image })
-            },
-            appended = appended,
-            enabled = state == SendState.Editing || state is SendState.Failed,
-            board = board,
-            frame = frame,
-            canMark = composer.canMark,
-        )
-        // The sheet takes the room between the bars, and gives it up to the keyboard.
-        if (attached != null && !covered) {
-            AttachedSheet(attached, CoverInput.of(recipient, config), isSelf, dots, Modifier.weight(1f))
-        } else if (isSelf) {
-            BareSheet(edit, dots, Modifier.weight(1f), attached?.let { CoverInput.of(recipient, config, attached = it) })
-        } else {
-            CoverPager(
-                pager = formPager,
-                form = composer.form,
-                onForm = { composer.form = it },
-                input = CoverInput.of(recipient, config, composer.checks, attached),
-                edit = edit,
-                dots = dots,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        previewing?.let { index ->
-            photos.getOrNull(index)?.let { photo ->
-                PhotoPreview(
-                    photo,
-                    index,
-                    dithers,
-                    dots,
-                    onChoice = { choice ->
-                        composer.photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
-                    },
-                    onCrop = { cropping = index },
-                ) { previewing = null }
+            if (attached != null) {
+                val changes = state == SendState.Editing || state is SendState.Failed
+                Text(
+                    if (covered) "REMOVE COVER" else "ADD COVER",
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (changes) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = changes, role = Role.Button) {
+                        board.draw(false)
+                        choosingSticker = false
+                        composer.covered = !covered
+                    }.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+                HorizontalDivider()
             }
-        }
-        // Over the preview when opened from it: DONE there redraws the preview from the crop.
-        cropping?.let { index ->
-            photos.getOrNull(index)?.let { photo ->
-                PhotoCropScreen(
-                    photo.source,
-                    photo.crop,
-                    index,
-                    onDone = { crop ->
-                        composer.photos = photos.mapIndexed { i, p -> if (i == index) p.cropped(crop) else p }
-                        dithers.keep(composer.photos.map { it.image })
-                        logInfo(Tag.SHARE, "Photo ${index + 1} cropped ${crop.ratio.label}")
-                        cropping = null
-                    },
-                    onCancel = { cropping = null },
+            val edit = SheetEdit(
+                re = composer.re,
+                onRe = { composer.re = it },
+                message = composer.typed,
+                onMessage = { composer.typed = it },
+                shared = content.message,
+                photos = photos,
+                dithers = dithers,
+                checks = composer.checks,
+                onChecks = { composer.checks = it },
+                onTo = { picking = true },
+                onPhoto = { previewing = it },
+                onCropPhoto = { cropping = it },
+                onRemovePhoto = { index ->
+                    composer.photos = photos.filterIndexed { i, _ -> i != index }
+                    dithers.keep(composer.photos.map { it.image })
+                },
+                appended = appended,
+                enabled = state == SendState.Editing || state is SendState.Failed,
+                board = board,
+                frame = frame,
+                canMark = composer.canMark,
+            )
+            // The sheet takes the room between the bars, and gives it up to the keyboard.
+            if (attached != null && !covered) {
+                AttachedSheet(attached, CoverInput.of(recipient, config), isSelf, dots, Modifier.weight(1f))
+            } else if (isSelf) {
+                BareSheet(edit, dots, Modifier.weight(1f), attached?.let { CoverInput.of(recipient, config, attached = it) })
+            } else {
+                CoverPager(
+                    pager = formPager,
+                    form = composer.form,
+                    onForm = { composer.form = it },
+                    input = CoverInput.of(recipient, config, composer.checks, attached),
+                    edit = edit,
+                    dots = dots,
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-        if (!registered) {
-            Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
-        }
-        when (val s = state) {
-            SendState.Editing -> Unit
-            SendState.Sending -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.size(12.dp))
-                Text(if (composer.printsHere) "PRINTING" else "TRANSMITTING")
-            }
-            is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
-            SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
-            is SendState.Failed -> Notice(s.message)
-        }
-        // Nothing to add to a locked fax with no cover.
-        if (attached != null && !covered) return@Column
-        HorizontalDivider()
-        // The bar under the sheet: what goes on it, then the forms. It takes a second line where one is too narrow.
-        FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
-            @Composable
-            fun tool(item: BarItem, tool: MarksBoard.Tool) = BarButton(item.label, icon = item.icon, selected = board.tool == tool) { board.choose(tool) }
-            for (item in BarItem.shown(board.drawing, stickers.isNotEmpty(), composer.canUndo)) when (item) {
-                BarItem.PHOTOS -> BarButton(if (photos.isEmpty()) item.label else "ADD MORE PHOTOS", enabled = edit.enabled && photos.size < composer.photoLimit) {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
-                BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { board.draw(true) }
-                BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark) { choosingSticker = true }
-                BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
-                BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
-                BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
-                BarItem.UNDO -> BarButton(item.label, icon = item.icon, enabled = edit.enabled && composer.canUndo) { board.undo() }
-                BarItem.DONE -> {
-                    Spacer(Modifier.weight(1f))
-                    BarButton(item.label, icon = item.icon) { board.draw(false) }
+            previewing?.let { index ->
+                photos.getOrNull(index)?.let { photo ->
+                    PhotoPreview(
+                        photo,
+                        index,
+                        dithers,
+                        dots,
+                        onChoice = { choice ->
+                            composer.photos = photos.mapIndexed { i, p -> if (i == index) p.copy(dither = choice) else p }
+                        },
+                        onCrop = { cropping = index },
+                    ) { previewing = null }
                 }
             }
-            // The page shown is the form, so a tap moves the pager and the form follows.
-            if (!isSelf && !board.drawing) {
-                FormIndicator(composer.form, forms, onPage = { page -> formScope.launch { formPager.animateScrollToPage(page) } }, modifier = Modifier.weight(1f))
+            // Over the preview when opened from it: DONE there redraws the preview from the crop.
+            cropping?.let { index ->
+                photos.getOrNull(index)?.let { photo ->
+                    PhotoCropScreen(
+                        photo.source,
+                        photo.crop,
+                        index,
+                        onDone = { crop ->
+                            composer.photos = photos.mapIndexed { i, p -> if (i == index) p.cropped(crop) else p }
+                            dithers.keep(composer.photos.map { it.image })
+                            logInfo(Tag.SHARE, "Photo ${index + 1} cropped ${crop.ratio.label}")
+                            cropping = null
+                        },
+                        onCancel = { cropping = null },
+                    )
+                }
+            }
+            if (!registered) {
+                Notice("THIS MACHINE IS NOT SET UP. OPEN FACSIMILE FIRST.")
+            }
+            when (val s = state) {
+                SendState.Editing -> Unit
+                SendState.Sending -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(12.dp))
+                    Text(if (composer.printsHere) "PRINTING" else "TRANSMITTING")
+                }
+                is SendState.Sent -> Notice(if (s.ref.isEmpty()) "SENT" else "SENT. REF ${s.ref}")
+                SendState.Printed -> Notice(if (target == SelfTarget.OnScreen) "PRINTED ON SCREEN" else "PRINTED")
+                is SendState.Failed -> Notice(s.message)
+            }
+            // Nothing to add to a locked fax with no cover.
+            if (attached != null && !covered) return@Column
+            HorizontalDivider()
+            // The bar under the sheet: what goes on it, then the forms. It takes a second line where one is too narrow.
+            FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+                @Composable
+                fun tool(item: BarItem, tool: MarksBoard.Tool) = BarButton(item.label, icon = item.icon, selected = board.tool == tool) { board.choose(tool) }
+                for (item in BarItem.shown(board.drawing, stickers.isNotEmpty(), composer.canUndo)) when (item) {
+                    BarItem.PHOTOS -> BarButton(if (photos.isEmpty()) item.label else "ADD MORE PHOTOS", enabled = edit.enabled && photos.size < composer.photoLimit) {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    BarItem.DRAW -> BarButton(item.label, enabled = edit.enabled && composer.canMark) {
+                        choosingSticker = false
+                        board.draw(true)
+                    }
+                    BarItem.STICKERS -> BarButton(item.label, enabled = edit.enabled && composer.canMark) {
+                        focus.clearFocus()
+                        choosingSticker = true
+                    }
+                    BarItem.THIN -> tool(item, MarksBoard.Tool.THIN)
+                    BarItem.THICK -> tool(item, MarksBoard.Tool.THICK)
+                    BarItem.WHITEOUT -> tool(item, MarksBoard.Tool.WHITEOUT)
+                    BarItem.UNDO -> BarButton(item.label, icon = item.icon, enabled = edit.enabled && composer.canUndo) { board.undo() }
+                    BarItem.DONE -> {
+                        Spacer(Modifier.weight(1f))
+                        BarButton(item.label, icon = item.icon) { board.draw(false) }
+                    }
+                }
+                // The page shown is the form, so a tap moves the pager and the form follows.
+                if (!isSelf && !board.drawing) {
+                    FormIndicator(composer.form, forms, onPage = { page -> formScope.launch { formPager.animateScrollToPage(page) } }, modifier = Modifier.weight(1f))
+                }
             }
         }
         if (choosingSticker) {
-            StickerSheet(
+            StickerDrawer(
                 stickers,
+                lift,
                 onPick = {
-                    choosingSticker = false
                     board.place(it, frame.middle)
+                    choosingSticker = false
                 },
-            ) { choosingSticker = false }
+                onClose = { choosingSticker = false },
+            )
         }
     }
 }

@@ -471,36 +471,68 @@ class MarksTest {
 
     private val stickers = File(BundledManifest.public.parentFile!!.parentFile!!, "stickers")
 
-    @Test fun readsTheBundledList() = checkList(stickers)
+    @Test fun readsTheBundledPack() = checkPack(File(stickers, "facsimile.stickerpack"))
 
-    /** The private ones, when scripts/fetch-stickers.sh has been run. */
-    @Test fun readsTheFetchedList() {
-        val fetched = File(stickers, "magiccap")
-        assumeTrue(File(fetched, "stickers.json").exists())
-        checkList(fetched)
+    /** The private one, when scripts/fetch-stickers.sh has been run. */
+    @Test fun readsTheFetchedPack() {
+        val fetched = File(stickers, "magiccap.stickerpack")
+        assumeTrue(fetched.exists())
+        checkPack(fetched)
     }
 
-    private fun checkList(folder: File) {
-        val entries = Stickers.parse(File(folder, "stickers.json").readText())
-        assertTrue(entries.isNotEmpty())
+    private fun checkPack(folder: File) {
+        val entries = Stickers.parse { File(folder, it).readText() }
+        assertEquals(folder.list()!!.count { it.endsWith(".sticker") }, entries.size)
+        assertEquals(entries.size, entries.map { it.id }.toSet().size)
         for (e in entries) {
             val image = ImageIO.read(File(folder, e.file))
-            val art = StickerArt.of(image.getRGB(0, 0, image.width, image.height, null, 0, image.width), image.width, image.height)
-            assertTrue("${e.id} has ink", art.dots.any { it == StickerArt.BLACK })
-            assertTrue("${e.id} has a clear ground", art.dots.any { it == StickerArt.CLEAR })
+            val art = StickerArt.reduced(image.getRGB(0, 0, image.width, image.height, null, 0, image.width), image.width, image.height)
+            assertTrue("${e.id} has ink", art.dots.any { it != StickerArt.CLEAR && it != StickerArt.WHITE })
+            assertEquals("${e.id} is at a pixel a dot", 0, image.width % art.width)
+            assertTrue("${e.id} is ${art.width} dots wide", art.width in 2..192)
+            assertEquals("${e.id} has its picture's size", image.width to image.height, e.width to e.height)
+            assertEquals("${e.id} is put on at its size", image.width / Stickers.SHEET_PIXELS, Stickers.width(image.width))
         }
-        assertEquals(entries.size, entries.map { it.id }.toSet().size)
     }
 
-    @Test fun leavesOutWhatIsNoSticker() {
-        val json = """{"stickers":[{"id":"b","name":"Bee","file":"b.png","width":0.3},{"id":"x","file":"","width":0.3},{"id":"y","file":"y.png"},{"id":"a","file":"a.png","width":9}]}"""
-        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.png", 0.3f), Stickers.Entry("a", "A", "a.png", PlacedSticker.MAX_WIDTH)), Stickers.parse(json))
-        assertTrue(Stickers.parse("""{"stickers":[]}""").isEmpty())
-        assertTrue(Stickers.parse("{}").isEmpty())
+    @Test fun readsAPackForMessages() {
+        val files = mapOf(
+            "Contents.json" to """{"stickers":[{"filename":"b.sticker"},{"filename":"gone.sticker"},{"filename":"empty.sticker"},{"filename":"a.sticker"}]}""",
+            "b.sticker/Contents.json" to """{"properties":{"accessibility-label":"Bee","filename":"b.png","width":768,"height":512}}""",
+            "empty.sticker/Contents.json" to """{"properties":{}}""",
+            "a.sticker/Contents.json" to """{"properties":{"filename":"a.gif"}}""",
+        )
+        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png", 768, 512), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
+        assertTrue(Stickers.parse { """{"stickers":[]}""" }.isEmpty())
+        assertTrue(Stickers.parse { "{}" }.isEmpty())
+        assertEquals("magiccap.stickerpack", Stickers.pack(listOf("facsimile.stickerpack", "magiccap.stickerpack")))
+        assertEquals("facsimile.stickerpack", Stickers.pack(listOf("facsimile.stickerpack")))
+    }
+
+    @Test fun reducesPixelArtBlownUp() {
+        val black = 0xFF000000.toInt()
+        // Three by two, each pixel four by four.
+        val small = intArrayOf(black, 0, -1, 0, black, black)
+        val art = StickerArt.reduced(IntArray(12 * 8) { small[it / 12 / 4 * 3 + it % 12 / 4] }, 12, 8)
+        assertEquals(3 to 2, art.width to art.height)
+        assertEquals(listOf<Byte>(1, 0, 2, 0, 1, 1), art.dots.toList())
+        // One pixel out of place, and it is left as it is.
+        val odd = IntArray(12 * 8) { small[it / 12 / 4 * 3 + it % 12 / 4] }.also { it[1] = -1 }
+        assertEquals(12, StickerArt.reduced(odd, 12, 8).width)
+    }
+
+    @Test fun aCarriedStickerGoesOnWhereItIsLetGo() {
+        val board = MarksBoard()
+        board.drop(flag, 0.2f, 0.9f)
+        val put = board.marks.stickers.single()
+        assertEquals(0.2f to 0.9f, put.x to put.y)
+        assertEquals(put.key, board.selected)
+        board.undo()
+        assertTrue(board.marks.isEmpty)
     }
 
     @Test fun stickersAreNotShownWithNone() {
-        val none = Stickers.parse("""{"stickers":[]}""")
+        val none = Stickers.parse { """{"stickers":[]}""" }
         assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW), BarItem.shown(drawing = false, hasStickers = none.isNotEmpty(), canUndo = false))
         assertEquals(listOf(BarItem.PHOTOS, BarItem.DRAW, BarItem.STICKERS), BarItem.shown(drawing = false, hasStickers = true, canUndo = false))
         assertEquals(BarItem.UNDO, BarItem.shown(drawing = false, hasStickers = true, canUndo = true).last())

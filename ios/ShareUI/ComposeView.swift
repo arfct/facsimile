@@ -105,8 +105,24 @@ final class Composer {
     /// The stickers to choose from.
     let stickers: [Sticker]
     var showsStickers: Bool { !stickers.isEmpty }
+    /// The sticker drawer is open.
+    var choosingSticker = false
+    /// A sticker being carried from the drawer.
+    var lifted: Lifted?
+    /// The marks of the page shown, which know where its sheet is.
+    @ObservationIgnored weak var surface: MarksSurfaceView?
     /// The middle of what each page shows of its sheet, in sheet widths.
     @ObservationIgnored var middles: [FaxForm: CGPoint] = [:]
+
+    struct Lifted {
+        let sticker: Sticker
+        /// The sticker's middle in the window.
+        var at: CGPoint
+        /// The same on the sheet, in sheet widths; nil when it is not over it.
+        var place: CGPoint?
+        /// The sheet's width, in points.
+        var paper: CGFloat
+    }
 
     enum Tool {
         case thin, thick, whiteout
@@ -195,6 +211,7 @@ final class Composer {
     /// REMOVE COVER: what was typed stays, for ADD COVER again.
     func removeCover() {
         hasCover = false
+        choosingSticker = false
         stopDrawing()
         selected = nil
     }
@@ -231,6 +248,7 @@ final class Composer {
         self.tool = tool
         if tool.nib?.isWhite == false { pen = tool }
         isDrawing = true
+        choosingSticker = false
         selected = nil
     }
 
@@ -249,10 +267,35 @@ final class Composer {
         if let selected, marks[selected] == nil { self.selected = nil }
     }
 
-    /// Puts a sticker on the middle of what is showing, selected.
+    /// Puts a sticker on the middle of what is showing, selected, and closes
+    /// the drawer that covers it.
     func put(_ sticker: Sticker) {
+        choosingSticker = false
         guard takesMarks else { return }
         selected = marks.put(sticker, at: middles[formSent] ?? CGPoint(x: 0.5, y: 0.5))
+    }
+
+    /// How far over the finger a sticker is carried, so that it is seen.
+    private static let carried: CGFloat = 36
+
+    /// Carries a sticker with the finger, at `point` in the window.
+    func lift(_ sticker: Sticker, to point: CGPoint) {
+        guard takesMarks, let surface else { return }
+        let at = CGPoint(x: point.x, y: point.y - Self.carried)
+        lifted = Lifted(sticker: sticker, at: at, place: surface.place(window: at), paper: surface.paperWidth)
+    }
+
+    /// Lets the sticker go: on the sheet where it is, which closes the drawer,
+    /// or back in the drawer. Whether it went on.
+    func drop() -> Bool {
+        defer { lifted = nil }
+        guard takesMarks, let lifted, let place = lifted.place else { return false }
+        selected = marks.put(lifted.sticker, at: place)
+        // It is out of sight already.
+        var closing = Transaction()
+        closing.disablesAnimations = true
+        withTransaction(closing) { choosingSticker = false }
+        return true
     }
 
     func remove(sticker id: Marks.Placed.ID) {
@@ -476,7 +519,6 @@ struct ComposeView: View {
     @State private var picking = Self.opensPicker
     @State private var listingMyself = Self.opensMyself
     @State private var pickingPhotos = false
-    @State private var pickingSticker = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var previewing: PhotoPreview.Item?
     /// The photo whose crop screen is open from the sheet's menu.
@@ -589,6 +631,7 @@ struct ComposeView: View {
                         Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
                             focus = nil
                             composer.stopDrawing()
+                            composer.choosingSticker = false
                             composer.selected = nil
                             composer.re = composer.re.uppercased()
                             if let onSend, composer.device?.isLocal != true {
@@ -638,6 +681,9 @@ struct ComposeView: View {
                     .interactiveDismissDisabled()
                 }
             }
+            .background {
+                Color.clear.sheet(isPresented: $composer.choosingSticker) { StickerDrawer(composer: composer) }
+            }
             .onChange(of: composer.content.photos.map(CoverPreviews.PhotoKey.init)) { _, _ in
                 composer.previews.keep(composer.content.photos)
             }
@@ -655,6 +701,7 @@ struct ComposeView: View {
                 }
             }
         }
+        .overlay { LiftedSticker(composer: composer).ignoresSafeArea() }
     }
 
     #if DEBUG
@@ -772,12 +819,6 @@ struct ComposeView: View {
                 pickedPhotos = []
             }
         }
-        .sheet(isPresented: $pickingSticker) {
-            StickerSheet(stickers: composer.stickers) {
-                composer.put($0)
-                pickingSticker = false
-            }
-        }
     }
 
     private var locked: Bool { composer.state == .sending || composer.isFinished }
@@ -794,7 +835,7 @@ struct ComposeView: View {
         if composer.showsStickers {
             Button("STICKERS") {
                 focus = nil
-                pickingSticker = true
+                composer.choosingSticker = true
             }
             .disabled(!composer.takesMarks || locked)
         }
