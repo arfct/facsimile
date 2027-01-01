@@ -16,6 +16,7 @@ import kotlin.math.max
 sealed class ClaimFailure(message: String) : Exception(message) {
     object BadNumber : ClaimFailure("NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142.")
     object PhoneDisabled : ClaimFailure("CODES CANNOT GO TO A FAX NO. YET. WRITE AN EMAIL ADDRESS.")
+    object UnsupportedDestination : ClaimFailure("CODES CANNOT BE TEXTED TO THAT FAX NO. WRITE AN EMAIL ADDRESS.")
     object BadServer : ClaimFailure("BAD SERVER ADDRESS.")
     object CodeRejected : ClaimFailure("WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN.")
     object TooManyTries : ClaimFailure("TOO MANY CODES ASKED FOR THIS FAX NO. TRY AGAIN IN AN HOUR.")
@@ -31,6 +32,7 @@ sealed class ClaimFailure(message: String) : Exception(message) {
                 e.status == 403 && e.body == "code-rejected" -> CodeRejected
                 e.status == 400 && e.body == "bad-code" -> CodeRejected
                 e.status == 400 && e.body == "bad-number" -> BadNumber
+                e.status == 400 && e.body == "unsupported-destination" -> UnsupportedDestination
                 e.status == 403 && e.body == "phone-disabled" -> PhoneDisabled
                 e.status == 429 -> TooManyTries
                 e.status == 503 -> Unavailable

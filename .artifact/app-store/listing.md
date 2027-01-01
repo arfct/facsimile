@@ -211,7 +211,7 @@ Notes on these answers:
 - **Contacts is a judgement call.** The address book stays on the phone, which argues for not declaring it. The server's record of who faxed whom, kept while a fax is held, is a social graph, which argues for declaring it. It is declared here because the skill warns against under-declaring.
 - **Fax content is declared** although it is deleted once printed, because it is held for longer than the request that carries it.
 - **What stays on the phone** and is not collected: the prints, the sent copies, the saved people, the last eight recipients, the saved printers and the machine's token.
-- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Apple (APNs). Twilio is named in the privacy policy and is not used while phone numbers are off. Nothing is sold or passed to anyone for their own use.
+- **Who else handles the data:** Cloudflare (the Worker, D1, R2, and Email Sending) and Apple (APNs). Twilio (Verify or Messaging) texts the codes for phone numbers; it is not used while phone numbers are off. Nothing is sold or passed to anyone for their own use.
 - **The privacy policy is behind.** `site/privacy.html` says nothing of push, the token or Apple. It needs a line before this label is entered.
 
 ## Screenshots

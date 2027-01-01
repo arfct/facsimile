@@ -117,9 +117,16 @@ against $0.0618 to $0.0633 for a completed Verify signup, whose $0.05 is
 charged only on a correct check. Verify's custom codes cost more: $0.05 on
 every code sent. Prices from Twilio's pricing pages, read 2026-12-12.
 
+Changed 2027-01-01 (Nicholas): until the toll-free number is approved for
+codes, Twilio Verify carries the code as a custom code. The Worker still makes
+and checks it. `SMS_DELIVERY` changes to Programmable Messaging later, or to
+Telnyx Verify, which carries the same code. The
+settings, limits and steps are in `server/README.md`, "Texting codes", which
+replaces what the points below say of secrets and limits.
+
 | Step | Request | Response |
 |---|---|---|
-| Ask for a code | `POST /api/v1/verifications` with `number` | `202`. The Worker texts a six-digit code to the number through Twilio Messaging. |
+| Ask for a code | `POST /api/v1/verifications` with `number` | `202`. The Worker texts a six-digit code to the number. |
 | Claim | `POST /api/v1/machines` with `name`, `number`, `kind` (`phone` or `bridge`), `width` and `code` | `201` with the machine's `id` and a bearer `token`, stored hashed |
 
 - **A wrong or expired code** returns `403 {"error":"code-rejected"}`. A claim with neither a code nor a token returns `401 {"error":"verification-required"}`.

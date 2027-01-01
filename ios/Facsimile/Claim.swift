@@ -5,6 +5,7 @@ import Foundation
 enum ClaimFailure: LocalizedError, Equatable {
     case badNumber
     case phoneDisabled
+    case unsupportedDestination
     case badServer
     case codeRejected
     case tooManyTries
@@ -15,6 +16,7 @@ enum ClaimFailure: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .phoneDisabled: "CODES CANNOT GO TO A FAX NO. YET. WRITE AN EMAIL ADDRESS."
+        case .unsupportedDestination: "CODES CANNOT BE TEXTED TO THAT FAX NO. WRITE AN EMAIL ADDRESS."
         case .badNumber: "NOT A FAX NO. WRITE IT WITH ITS COUNTRY CODE, E.G. +1 510 555 0142."
         case .badServer: "BAD SERVER ADDRESS."
         case .codeRejected: "WRONG OR EXPIRED CODE. CHECK THE TEXT, OR SEND AGAIN."
@@ -33,6 +35,7 @@ enum ClaimFailure: LocalizedError, Equatable {
             switch (api.status, api.message) {
             case (403, "code-rejected"), (400, "bad-code"): return .codeRejected
             case (400, "bad-number"): return .badNumber
+            case (400, "unsupported-destination"): return .unsupportedDestination
             case (403, "phone-disabled"): return .phoneDisabled
             case (429, _): return .tooManyTries
             case (503, _): return .unavailable

@@ -33,7 +33,7 @@ class ApiClient(server: String, private val token: String? = null) {
      * Returns false when the server answers `200 { "codeRequired": false }` (the review account): then claim with no code.
      */
     suspend fun requestCode(number: String): Boolean {
-        val body = JSONObject().put("number", number)
+        val body = JSONObject().put("number", number).put("session", codeSession)
         val text = request("POST", "/api/v1/verifications", body.toString().toByteArray(), JSON, auth = false, expect = setOf(200, 202, 204)).text
         return runCatching { JSONObject(text).optBoolean("codeRequired", true) }.getOrDefault(true)
     }
@@ -231,6 +231,11 @@ class ApiClient(server: String, private val token: String? = null) {
 
     companion object {
         private const val JSON = "application/json"
+        /**
+         * Lets the server limit the codes one run of the app asks for. Made anew at each launch and never stored,
+         * so it does not identify the phone.
+         */
+        private val codeSession = java.util.UUID.randomUUID().toString()
         /** Every poll response, 200 or 204, names the machine's own handle here. */
         const val HANDLE_HEADER = "Facsimile-Handle"
 
