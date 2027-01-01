@@ -1152,8 +1152,9 @@ async function deleteFax(req: Request, env: Env, faxId: string): Promise<Respons
 
 // A fax sent in an iMessage (docs/plans/2027-01-01-messages-faxes.md): the
 // sender's phone makes the secret, so a retried send is the same fax. It
-// comes back in a header, never in a URL, which the request logs keep.
-const LINK_HEADER = "facsimile-link";
+// comes back in a header, never in a URL, which the request logs keep. They
+// keep headers too, but for those with `secret` (or the like) in the name.
+const SECRET_HEADER = "facsimile-secret";
 const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/;
 
 function readLink(v: unknown): { secret: string; prints: number } {
@@ -1182,7 +1183,7 @@ interface LinkedFax {
 // unknown, recalled or expired fax. The review account's are its own alone,
 // and it can open no one else's (src/review.ts).
 async function linkedFax(req: Request, env: Env, faxId: string, me: MachineRow | null): Promise<LinkedFax> {
-  const secret = req.headers.get(LINK_HEADER) ?? "";
+  const secret = req.headers.get(SECRET_HEADER) ?? "";
   if (!LINK_SECRET.test(secret)) throw new HttpError(404, "not-found");
   const fax = await env.DB.prepare(
     `SELECT l.fax_id AS id, l.prints, (SELECT COUNT(*) FROM link_claims c WHERE c.fax_id = l.fax_id) AS claims,

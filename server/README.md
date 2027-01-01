@@ -499,6 +499,7 @@ Review and App Review and Google Play's review. In `src/review.ts`:
 | `GET /api/v1/faxes/{id}/report`                                                                  | `{ id, ref, pending: [{ to }], transmissions: [{ id, to, start, duration, state, result, reason, attempts }] }` |
 | `GET /api/v1/faxes/{id}/receipts`                                                                | `{ id, receipts: [{ to, delivered, viewed, printed }] }`; `404` below                                           |
 | `DELETE /api/v1/faxes/{id}`                                                                      | `{ deleted, out }`; `404` below                                                                                 |
+| `GET /api/v1/faxes/{id}/link`, `POST` to print, `GET …/link/photos/{n}`                          | "Faxes in messages" below                                                                                       |
 
 `POST /api/v1/faxes`:
 
@@ -537,6 +538,36 @@ Review and App Review and Google Play's review. In `src/review.ts`:
   ISO 8601 with a time zone; a name 96 characters at most, since a 32-character
   name can grow in upper case. The server does not check that the attached
   fax was ever sent.
+
+### Faxes in messages
+
+A fax sent in an iMessage ([plan](../docs/plans/2027-01-01-messages-faxes.md))
+has no address. `POST /api/v1/faxes` takes `link: { secret, prints }` in place
+of `to`: 43 base64url characters the phone made, kept as a SHA-256 in
+`fax_links`, and how many accounts may print it, 1 to 32.
+
+The secret is the `Facsimile-Secret` header of each request below. Cloudflare's
+logs keep URLs and headers, and redact a header only when its name contains
+`auth`, `jwt`, `key`, `secret` or `token`. A wrong secret is `404`, as is a fax
+that was deleted by its sender or sent over 99 hours ago.
+
+- `GET …/link`, with or without a machine's token: `{ id, claim, receipt, left,
+  fax }`. `claim` is how far it got with the caller's account (null until it
+  prints it, `waiting`, `delivered`). `receipt` is how far it got with anyone,
+  for the sending account only (`waiting`, `delivered`, `printed`, `viewed`).
+  `left` is how many more accounts may print it. `fax` is as a poll answers it,
+  without `to`, and null once it is deleted.
+- `POST …/link`, with a machine's token: the fax goes to every machine of the
+  account. `201`; `200` when the account already did; `409` `all-printed` when
+  none is left.
+- `GET …/link/photos/{n}`: a photo.
+
+The sender's report and receipts give `to` as `MESSAGES`, never who printed it.
+The fax is deleted when everyone who may has printed it, or at 99 hours. Faxes
+of the review account open only for that account, and it opens no others.
+
+`/f/{id}` is the page for people without the app. The secret is after the `#`;
+`site/message-fax.js` reads it there and draws the fax with the renderer.
 
 #### Receipts
 

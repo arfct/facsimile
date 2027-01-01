@@ -33,7 +33,11 @@ async function sendLinked(from: Machine, prints = 1, extra: Record<string, unkno
 }
 
 const link = (fax: Linked, who?: Machine, method = "GET", path = "") =>
-  call(`/api/v1/faxes/${fax.id}/link${path}`, { method, token: who?.token, headers: { "facsimile-link": fax.secret } });
+  call(`/api/v1/faxes/${fax.id}/link${path}`, {
+    method,
+    token: who?.token,
+    headers: { "facsimile-secret": fax.secret },
+  });
 const print = (fax: Linked, who: Machine) => link(fax, who, "POST");
 
 async function deliver(to: Machine): Promise<Record<string, unknown> & { id: string }> {

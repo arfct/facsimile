@@ -180,7 +180,7 @@ describe("a fax in a message and the review account", () => {
       expect(r.status).toBe(201);
       return `/api/v1/faxes/${id}/link`;
     };
-    const headers = { "facsimile-link": secret };
+    const headers = { "facsimile-secret": secret };
     const reviewer = await reviewMachine();
     const margot = await claim("Margot");
 

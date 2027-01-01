@@ -17,6 +17,20 @@ enum FaxDrawing {
         FaxStore.shared.root.appendingPathComponent("Library/Caches/bubbles/\(key).png")
     }
 
+    private static func statusFile(_ key: String) -> URL { file(key).deletingPathExtension().appendingPathExtension("json") }
+
+    /// What the server last said of it, to show before it is asked again and
+    /// after it has forgotten the fax.
+    static func status(_ fax: FaxMessage) -> FaxMessageStatus? {
+        (try? Data(contentsOf: statusFile(fax.key))).flatMap { try? JSONDecoder().decode(FaxMessageStatus.self, from: $0) }
+    }
+
+    static func keep(_ status: FaxMessageStatus, of fax: FaxMessage) {
+        let file = statusFile(fax.key)
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(status).write(to: file, options: .atomic)
+    }
+
     /// The sheet if it has been drawn, with no wait.
     static func kept(_ fax: FaxMessage) -> UIImage? {
         let key = fax.key
@@ -26,13 +40,15 @@ enum FaxDrawing {
         return image
     }
 
-    static func image(_ fax: FaxMessage, in window: UIWindow) async throws -> UIImage {
+    /// Draws it from `source`, or from what the server holds.
+    static func image(_ fax: FaxMessage, source: FaxSource? = nil, client: APIClient, in window: UIWindow) async throws -> UIImage {
         if let image = kept(fax) { return image }
         let key = fax.key
         if let task = drawing[key] { return try await task.value }
         let task = Task { () throws -> UIImage in
             let started = Date()
-            let result = try await FaxRenderer.shared.render(transmission: fax.transmission, photos: fax.photoURLs,
+            let source = if let source { source } else { try await fetch(fax, from: client) }
+            let result = try await FaxRenderer.shared.render(transmission: source.transmission, photos: source.dataURLs,
                                                              dots: FaxMessage.dots, in: window)
             guard let image = UIImage(data: result.png) else { throw FaxRenderer.Failure.encode }
             let file = file(key)
@@ -45,6 +61,15 @@ enum FaxDrawing {
         drawing[key] = task
         defer { drawing[key] = nil }
         return try await task.value
+    }
+
+    private static func fetch(_ fax: FaxMessage, from client: APIClient) async throws -> FaxSource {
+        guard var source = try await client.linkedFax(fax).source else { throw APIError(status: 410, message: "gone") }
+        // 8 is the most the server takes in one fax.
+        for n in 0..<min(8, max(0, source.transmission["photos"] as? Int ?? 0)) {
+            source.photos.append(try await client.linkedPhoto(fax, index: n))
+        }
+        return source
     }
 
     /// The extension's memory, as iOS counts it against its limit.

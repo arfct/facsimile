@@ -1,8 +1,8 @@
 import XCTest
 
-/// Sends the prototype's bubbles in the Simulator's Messages and saves
-/// screenshots. `FACSIMILE_MESSAGES_FAX` picks which (SHORT,PHOTO,LONG), and
-/// `FACSIMILE_MESSAGES_STILL=1` sends the picture seen without the app:
+/// Writes a fax in the Simulator's Messages, sends it and saves screenshots.
+/// Facsimile has to be set up first, on a server the simulator reaches. The
+/// fax is `FACSIMILE_MESSAGES_TEXT`:
 ///
 ///     TEST_RUNNER_FACSIMILE_MESSAGES_SHOTS=/dir xcodebuild … \
 ///       test-without-building -only-testing:FacsimileUITests/MessagesUITests
@@ -32,59 +32,82 @@ final class MessagesUITests: XCTestCase {
         }
         let cell = messages.cells.matching(NSPredicate(format: "identifier CONTAINS 'com.artifact.facsimile.messages'")).firstMatch
         for _ in 0..<6 where !(cell.exists && cell.isHittable) {
-            messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.85))
-                .press(forDuration: 0.05, thenDragTo: messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)))
+            messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: messages.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
             sleep(1)
         }
         if !cell.exists { shoot("no-app") }
         XCTAssertTrue(cell.exists, "Facsimile is not in the app list")
         sleep(2)
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(messages.buttons["SEND LONG"].waitForExistence(timeout: 15))
-        sleep(4)
+        XCTAssertTrue(messages.buttons["WRITE A FAX"].waitForExistence(timeout: 15))
+        sleep(1)
     }
 
     @MainActor
-    func testBubbles() throws {
+    private func openThread() {
         messages.terminate()
         messages.launch()
         sleep(2)
         messages.cells.firstMatch.tap()
         sleep(2)
-        let still = ProcessInfo.processInfo.environment["FACSIMILE_MESSAGES_STILL"] == "1"
-        let prefix = still ? "still" : "live"
-        for name in (ProcessInfo.processInfo.environment["FACSIMILE_MESSAGES_FAX"] ?? "SHORT,PHOTO,LONG").components(separatedBy: ",") {
-            openTray()
-            if still { messages.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
-            if name == "SHORT" { shoot("\(prefix)-tray") }
-            messages.buttons["SEND \(name)"].tap()
-            sleep(5)
-            shoot("\(prefix)-staged-\(name)")
-            messages.buttons["sendButton"].firstMatch.tap()
-            sleep(6)
-            // Pulls the keyboard down, so the whole bubble shows.
-            messages.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3))
-                .press(forDuration: 0.05, thenDragTo: messages.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.95)))
-            sleep(3)
-            shoot("\(prefix)-sent-\(name)")
-        }
-        // Opened again, with no keyboard and each bubble made anew. The
-        // simulator's threads do not outlive the app, so it is not relaunched.
-        messages.buttons["BackButton"].firstMatch.tap()
+    }
+
+    /// WRITE A FAX, typed on and added: its bubble is in the message field.
+    @MainActor
+    private func stage() {
+        openTray()
+        shoot("tray")
+        messages.buttons["WRITE A FAX"].tap()
+        let add = messages.buttons["ADD"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
         sleep(3)
-        shoot("\(prefix)-list")
+        let message = messages.textFields["MESSAGE"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        message.tap()
+        message.typeText(ProcessInfo.processInfo.environment["FACSIMILE_MESSAGES_TEXT"] ?? "Saturday, 7pm. Bring the good olive oil and nothing else.")
+        shoot("written")
+        add.tap()
+        let send = messages.buttons["sendButton"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 30))
+        sleep(3)
+        shoot("staged")
+    }
+
+    @MainActor
+    func testSending() throws {
+        openThread()
+        stage()
+        messages.buttons["sendButton"].firstMatch.tap()
+        sleep(8)
+        shoot("sent")
+        // Opened again, each bubble made anew. The simulator's threads do not
+        // outlive the app, so it is not relaunched.
+        messages.buttons["BackButton"].firstMatch.tap()
+        sleep(2)
         messages.cells.firstMatch.tap()
-        sleep(12)
-        shoot("\(prefix)-reopened")
+        sleep(8)
+        shoot("reopened")
         let print = messages.buttons["PRINT"].firstMatch
         if print.exists {
             print.tap()
-            sleep(2)
-            shoot("\(prefix)-printed")
-            XCTAssertTrue(messages.staticTexts["ON THE ROLL"].firstMatch.exists)
+            XCTAssertTrue(messages.staticTexts["SENT TO YOUR MACHINE"].firstMatch.waitForExistence(timeout: 10))
+            shoot("printed")
         }
         messages.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.45)).tap()
-        sleep(5)
-        shoot("\(prefix)-opened")
+        sleep(4)
+        shoot("opened")
+    }
+
+    /// Taken out of the message field, the fax goes from the server too.
+    @MainActor
+    func testTakingBack() throws {
+        openThread()
+        stage()
+        let remove = messages.buttons["Remove app from message"].firstMatch
+        XCTAssertTrue(remove.exists)
+        remove.tap()
+        XCTAssertTrue(messages.buttons["WRITE A FAX"].waitForExistence(timeout: 10))
+        shoot("taken-back")
     }
 }

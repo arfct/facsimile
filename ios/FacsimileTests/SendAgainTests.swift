@@ -89,7 +89,7 @@ struct SendAgainTests {
         #expect(c.recipient?.address == "~7K3M9QXA2F")
         #expect(c.toLabel == "DAN ~7K3M9QXA2F")
         #expect(c.canSend)
-        c.pick(fax.recipients[1].recipient)
+        c.pick(try #require(fax.recipients[1].recipient))
         #expect(c.recipient == Recipient(name: "Theo", number: "+14155550188"))
     }
 
@@ -101,7 +101,7 @@ struct SendAgainTests {
         let store = try tempStore(port: server.port)
         let (fax, jpegs) = try kept(in: store)
         let c = try composer(fax, store: store)
-        c.pick(fax.recipients[1].recipient)
+        c.pick(try #require(fax.recipients[1].recipient))
         await c.send()
         FaxLineSound.shared.stop()
         #expect(c.state == .sent(ref: "FX-000002"))

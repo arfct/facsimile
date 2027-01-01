@@ -156,8 +156,12 @@ struct APIClient: Sendable {
 
     /// `machines`, when given, are the only machines of the sender's own
     /// account that receive it; every `to` must then be an own address.
-    func sendFax(id: String, to: [String], html: String, photos: [String], machines: [String]? = nil) async throws -> Sent {
-        var body: [String: Any] = ["id": id, "to": to, "html": html, "photos": photos]
+    /// `link`, in place of `to`, is a fax in an iMessage: the secret that opens
+    /// it and how many people may print it.
+    func sendFax(id: String, to: [String], html: String, photos: [String], machines: [String]? = nil,
+                 link: (secret: String, prints: Int)? = nil) async throws -> Sent {
+        var body: [String: Any] = ["id": id, "html": html, "photos": photos]
+        if let link { body["link"] = ["secret": link.secret, "prints": link.prints] } else { body["to"] = to }
         if let machines { body["machines"] = machines }
         let data = try await send("POST", "/api/v1/faxes", json: body, auth: true, expect: [200, 201, 202])
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -204,6 +208,38 @@ struct APIClient: Sendable {
         var request = makeRequest("DELETE", "/api/v1/faxes/\(id)", auth: true)
         request.timeoutInterval = 15
         return try await perform(request, expect: [200, 404]).1 == 200
+    }
+
+    // MARK: Faxes in messages
+
+    /// The fax and how far it got; the source, without its photos,
+    /// is nil once the server has deleted the fax. Throws 404 when it was taken back or has expired.
+    func linkedFax(_ fax: FaxMessage) async throws -> (status: FaxMessageStatus, source: FaxSource?) {
+        let data = try await perform(linkRequest("GET", fax), expect: [200]).0
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let source = (object?["fax"] as? [String: Any]).map { FaxSource(transmission: $0, photos: []) }
+        return (try JSONDecoder().decode(FaxMessageStatus.self, from: data), source)
+    }
+
+    func linkedPhoto(_ fax: FaxMessage, index: Int) async throws -> FaxSource.Photo {
+        let (data, response) = try await Self.session.data(for: linkRequest("GET", fax, "/photos/\(index)"))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw APIError(status: status, message: Self.message(from: data)) }
+        return FaxSource.Photo(data: data, type: response.mimeType ?? "image/jpeg")
+    }
+
+    /// PRINT: the fax goes to this account's machines. Throws 409 when
+    /// everyone who may has printed it.
+    func claimLinkedFax(_ fax: FaxMessage) async throws -> FaxMessageStatus {
+        try JSONDecoder().decode(FaxMessageStatus.self, from: await perform(linkRequest("POST", fax), expect: [200, 201]).0)
+    }
+
+    private func linkRequest(_ method: String, _ fax: FaxMessage, _ path: String = "") -> URLRequest {
+        var request = makeRequest(method, "/api/v1/faxes/\(fax.id)/link\(path)", auth: true)
+        request.setValue(fax.secret, forHTTPHeaderField: "Facsimile-Secret")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 20
+        return request
     }
 
     // MARK: Receiving

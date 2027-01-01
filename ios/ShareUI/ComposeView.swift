@@ -152,6 +152,9 @@ final class Composer {
     let store: FaxStore
     let config: MachineConfig?
     let previews: CoverPreviews
+    /// For an iMessage: whoever is in the thread gets it, so there is no TO,
+    /// and SEND is the extension's.
+    let isMessage: Bool
     /// The app's printers; nil in the share extension.
     let phone: (any PhonePrinters)?
     /// The app's Live Activities for a send; nil in the share extension,
@@ -159,16 +162,17 @@ final class Composer {
     let activities: (any FaxActivityStarter)?
 
     init(content: SharedContent, attachment: FaxAttachment? = nil, recipient: Recipient? = nil, store: FaxStore = .shared,
-         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil, stickers: [Sticker] = Sticker.all) {
+         phone: (any PhonePrinters)? = nil, activities: (any FaxActivityStarter)? = nil, stickers: [Sticker] = Sticker.all, isMessage: Bool = false) {
         self.content = content
         self.stickers = stickers
+        self.isMessage = isMessage
         self.attachment = attachment
         self.store = store
         self.phone = phone
         self.activities = activities
         self.config = store.loadConfig()
         // A forward's TO is chosen, never guessed.
-        self.recipient = recipient ?? (attachment?.kind == .forward ? nil : store.recentRecipients().first)
+        self.recipient = recipient ?? (isMessage || attachment?.kind == .forward ? nil : store.recentRecipients().first)
         self.previews = CoverPreviews(dots: store.previewDots)
         self.typed = content.message
         #if DEBUG
@@ -397,7 +401,7 @@ final class Composer {
     }
 
     var canSend: Bool {
-        recipient != nil && config?.isRegistered == true && state != .sending
+        (recipient != nil || isMessage) && config?.isRegistered == true && state != .sending
     }
 
     func send() async {
@@ -576,8 +580,10 @@ struct ComposeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                toRow
-                Divider()
+                if !composer.isMessage {
+                    toRow
+                    Divider()
+                }
                 if composer.attachment != nil {
                     coverRow
                     Divider()
@@ -597,7 +603,7 @@ struct ComposeView: View {
                     .accessibilityIdentifier("BARE SHEET")
                 } else {
                     CoverPager(composer: composer, previews: composer.previews, focus: $focus,
-                               onTo: { focus = nil; picking = true }, onOpenPhoto: open,
+                               onTo: { focus = nil; picking = !composer.isMessage }, onOpenPhoto: open,
                                onCropPhoto: crop)
                 }
             }
@@ -628,7 +634,7 @@ struct ComposeView: View {
                     if composer.isFinished {
                         Button("DONE", action: onDone)
                     } else {
-                        Button(composer.device?.isLocal == true ? "PRINT" : "SEND") {
+                        Button(composer.isMessage ? "ADD" : composer.device?.isLocal == true ? "PRINT" : "SEND") {
                             focus = nil
                             composer.stopDrawing()
                             composer.choosingSticker = false

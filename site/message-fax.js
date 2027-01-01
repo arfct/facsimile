@@ -9,7 +9,7 @@
 
   const get = async (path) => {
     const r = await fetch(`/api/v1/faxes/${encodeURIComponent(id)}/link${path}`, {
-      headers: { "facsimile-link": secret },
+      headers: { "facsimile-secret": secret },
     });
     if (!r.ok) throw new Error(String(r.status));
     return r;

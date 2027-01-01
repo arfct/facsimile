@@ -217,7 +217,7 @@ targets:
           fi
         basedOnDependencyAnalysis: false
 
-  # PROTOTYPE: a fax as a bubble in Messages.
+  # A fax as a bubble in Messages.
   FacsimileMessages:
     type: app-extension.messages
     platform: iOS
@@ -231,8 +231,9 @@ targets:
       - path: ../server/public
         type: folder
         buildPhase: resources
-      # The prototype's sample photo (FacsimileMessages/FaxMessage.swift).
-      - path: ../tools/photos/bath.jpg
+      # The stickers for the FAX view and their list (ShareUI/Stickers.swift).
+      - path: ../stickers
+        type: folder
         buildPhase: resources
     entitlements:
       path: FacsimileMessages/FacsimileMessages.entitlements
