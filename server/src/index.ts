@@ -496,13 +496,12 @@ async function getAccount(req: Request, env: Env): Promise<Response> {
   return json(await accountJson(env, me.account));
 }
 
-// POST /api/v1/account/numbers {number, code}: links the address to the
+// POST /api/v1/account/numbers {number, code}: adds the address to the
 // calling machine's account, proven by a code sent to it as for a claim. An
-// address that has an account already brings it along: its other addresses
-// and their machines join this account, whose default stays the default.
-// Then every machine of the account gets what is still held for any of its
-// addresses that it lacks. Linking an address already on the account answers
-// the account again, without the code being checked.
+// address on another account is taken from it, alone (takeNumber). Then every
+// machine of the account gets what is still held for any of its addresses
+// that it lacks. Adding an address already on the account answers the account
+// again, without the code being checked.
 async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const me = await requireSender(req, env);
   const b = await body(req);
@@ -516,30 +515,54 @@ async function linkNumber(req: Request, env: Env, ctx: ExecutionContext): Promis
   await checkCode(env, number, b.code);
 
   const now = Date.now();
-  // An address nobody had claimed gets an account of its own first, so that
-  // linking is always a merge.
   await ensureNumber(env, number, now);
   const old = (await accountOf(env, number)) as string;
-  if (old !== me.account) {
-    const moving = await env.DB.prepare("SELECT number FROM numbers WHERE account = ? ORDER BY joined, number")
-      .bind(old)
-      .all<{ number: string }>();
-    // The linked address joins first, the rest of its account after it, in
-    // their old order.
-    const order = [number, ...moving.results.map((r) => r.number).filter((n) => n !== number)];
-    await env.DB.batch([
-      ...order.map((n, i) =>
-        env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(me.account, now + i, n),
-      ),
-      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(old),
-      // Receipts of faxes the old account sent stay readable by its machines.
-      env.DB.prepare("UPDATE receipts SET sender_account = ? WHERE sender_account = ?").bind(me.account, old),
-    ]);
-    log("number-linked", { machine: me.id, account: me.account, merged: old, numbers: order.length });
-  }
+  if (old !== me.account) await takeNumber(env, number, old, me.account, now);
   await ensureHandle(env, number);
   await deliverHeld(env, ctx, me.account, await accountMachines(env, me.account), now);
   return json(await accountJson(env, me.account));
+}
+
+// Where the machines of an account that lost its only address go: on no
+// account, so nothing is sent to them. Not a number or an email address, so
+// nobody can claim it.
+const RETIRED_NUMBER = "RETIRED";
+
+// Moves an address to the account `to`. The account it was on keeps its other
+// addresses, and the machines claimed on this one move to its default. An
+// account left with no address ends: its machines' tokens stop working (401),
+// so no machine goes on printing what is sent to the address's new owner.
+async function takeNumber(env: Env, number: string, from: string, to: string, now: number): Promise<void> {
+  const left = await env.DB.prepare(
+    `SELECT n.number, a.send_from FROM numbers n JOIN accounts a ON a.id = n.account
+     WHERE n.account = ? AND n.number != ? ORDER BY n.joined, n.number`,
+  )
+    .bind(from, number)
+    .all<{ number: string; send_from: string }>();
+  const oldest = left.results[0];
+  const move = env.DB.prepare("UPDATE numbers SET account = ?, joined = ? WHERE number = ?").bind(to, now, number);
+  if (oldest) {
+    const next = oldest.send_from === number ? oldest.number : oldest.send_from;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE accounts SET send_from = ? WHERE id = ?").bind(next, from),
+      env.DB.prepare("UPDATE machines SET number = ? WHERE number = ?").bind(next, number),
+      move,
+    ]);
+  } else {
+    const leaving = "(SELECT id FROM machines WHERE number = ?)";
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO numbers (number, created) VALUES (?, ?)").bind(RETIRED_NUMBER, now),
+      env.DB.prepare(`DELETE FROM push_tokens WHERE machine IN ${leaving}`).bind(number),
+      env.DB.prepare(`DELETE FROM readers WHERE machine IN ${leaving}`).bind(number),
+      env.DB.prepare(
+        `UPDATE machines SET number = ?, token_hash = 'retired:' || id, epson_key_hash = NULL, verified = NULL
+         WHERE number = ?`,
+      ).bind(RETIRED_NUMBER, number),
+      move,
+      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(from),
+    ]);
+  }
+  log("number-linked", { account: to, from, left: left.results.length });
 }
 
 // The address in a route's path, URL-encoded.

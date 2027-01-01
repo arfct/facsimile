@@ -33,7 +33,8 @@ Made by the agent, open to change.
    code with `POST /api/v1/verifications`, as a claim does, then sends it to
    `POST /api/v1/account/numbers`. Only a verified machine can link. The token
    of a machine is not proof for another address.
-4. **Linking an address that already has an account merges the two.** The code
+4. **Linking an address that already has an account merges the two.**
+   Replaced on 2027-01-01: see "Changed". The code
    proves the address is the person's, so its account's other addresses and
    machines join too. The calling machine's default stays the default.
 5. **A linked address gets what was held for it.** Faxes held for an address
@@ -104,6 +105,24 @@ iOS and Android, the same.
   it, with the same fields, resend clock and errors as the claim.
 - Faxes go out from the default: the cover sheet's FROM, the `from` party a
   fax is rendered with, and its handle, all use `sendFrom` and its handle.
+
+## Changed
+
+2027-01-01, decided by Nicholas: adding an address takes it, alone, from the
+account it was on. It no longer merges the two (Decision 4).
+
+- The other account keeps its other addresses, and its phones move to its
+  default. If the address was its default, the oldest address left is.
+- If it was the other account's only address, that account ends. Its machines'
+  tokens stop working, so they answer `401 unauthorized`, and the apps open
+  setup again with a line saying why. Their faxes and printers stay on the
+  phone. App builds from before this show an error and need reinstalling.
+- The new account gets what is still held for the address. Receipts stay with
+  the account that sent the fax.
+- Claiming an address at setup is unchanged: the phone joins the others on it.
+
+In the apps, NUMBERS is FAX NUMBERS, DEFAULT is a switch, ADD and CLAIM are
+beside the CODE field, and CHANGE FAX NO. is gone.
 
 ## Not decided
 

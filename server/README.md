@@ -553,8 +553,8 @@ exists; until then they outlive the fax, which the report does not.
   null, one entry per recipient delivered to on any machine, each time the
   first on any of them (`[]` while the fax
   exists and none is yet). `404` when the fax was not sent from this account,
-  or it and its receipts are gone. Linking addresses moves the receipts of
-  the merged account along with it.
+  or it and its receipts are gone. An address taken by another account
+  leaves the receipts with the account that sent the fax.
 - `POST /v1/transmissions/{id}/receipt` `{ event }`, the receiving machine's
   token: `"viewed"` (the sheet was on screen in the app) or `"printed"` (a
   receipt printer printed it). `204` when recorded or recorded before; the

@@ -55,7 +55,7 @@ Facsimile
 A pocket fax machine. Faxes print on your screen, or on a receipt printer.
 ```
 
-## Full description — 3414 / 4000
+## Full description — 3422 / 4000
 
 ```
 A friend sends you a fax. The small receipt printer beside you starts, and a strip of paper feeds out: URGENT across the top in heavy black, then your name, the sender's, and a line about dinner on Saturday. You tear it off. With no printer, the same strip feeds down your screen one row at a time, to the sound of a motor.
@@ -77,8 +77,8 @@ TO RECEIVE
 - Prints stay on the roll, on this phone. Scroll back through them. SENT shows what you sent.
 - Put the latest fax on your home screen with the widget. The wallpaper shows around the paper.
 
-NUMBERS
-- Add more addresses under NUMBERS, each with a code of its own. A fax to any of them comes out on your phone.
+FAX NUMBERS
+- Add more addresses under FAX NUMBERS, each with a code of its own. A fax to any of them comes out on your phone.
 - One is the DEFAULT. Your faxes go out from it.
 
 FAX MACHINES
@@ -103,13 +103,13 @@ The description leaves out CHOOSE A CONTACT. It was written while no phone
 number could be claimed, and the system's contact picker hands back only phone
 numbers (`ACTION_PICK` on `Phone.CONTENT_URI`).
 
-## Release notes, 1.0 (en-US) — 413 / 500
+## Release notes, 1.0 (en-US) — 417 / 500
 
 ```
 Facsimile 1.0.
 
 - A notification says INCOMING FAX when a fax comes while the app is closed.
-- NUMBERS: add more addresses, and choose the DEFAULT your faxes go out from.
+- FAX NUMBERS: add more addresses, and choose the DEFAULT your faxes go out from.
 - FAX MACHINES: the CTP500, the NT-861 and the M02 receipt printers.
 - Twelve cover sheets under FORM.
 - A fax number is a US or Canadian phone number, or an email address.
@@ -188,7 +188,7 @@ where noted:
 
 | Play's data type | What it is here | Rests on |
 |---|---|---|
-| Personal info: Email address | The address claimed as the fax number, and any added under NUMBERS. Kept by the server. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
+| Personal info: Email address | The address claimed as the fax number, and any added under FAX NUMBERS. Kept by the server. The code goes by Cloudflare Email Sending from hello@facsimile.fyi. | `POST /api/v1/verifications`, `POST /api/v1/machines`, `POST /api/v1/account/numbers`; D1 `machines`, `numbers`, `accounts`; `server/src/email.ts`. |
 | Personal info: Phone number | Optional: an email address can be used instead. The number claimed as the fax number, kept by the server and sent to Twilio, which texts the code. CHOOSE A CONTACT and the TO field also take one as a recipient. | `phoneEnabled` in `server/src/store.ts`; `ContactsSource.kt`. |
 | Personal info: Name | The machine's name, typed at setup, printed on faxes this person sends. | `POST /api/v1/machines` field `name`. |
 | Personal info: User IDs | The machine's ID and its bearer token (hashed on the server). The address's handle, ten characters that stand for it. | D1 `machines.id`, `machines.token_hash`, `handles`. |

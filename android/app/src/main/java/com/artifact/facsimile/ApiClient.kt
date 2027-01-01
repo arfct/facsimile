@@ -9,7 +9,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** An HTTP error from the server, with the body's text when it has one. */
-class ApiError(val status: Int, val body: String) : IOException("$status $body")
+class ApiError(val status: Int, val body: String) : IOException("$status $body") {
+    /** The server does not know the machine's token. Its own words, so another 401 on the way does not count. */
+    val isSignedOut: Boolean get() = status == 401 && body == "unauthorized"
+}
 
 /**
  * The wire in docs/plans/2026-12-12-first-build.md, "The wire".

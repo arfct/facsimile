@@ -83,6 +83,11 @@ final class Machine {
 
     var needsSetup: Bool { config?.isRegistered != true }
 
+    /// The server ended this machine's claim: its only number was added to
+    /// another account. Until the next claim.
+    private(set) var signedOut = false
+    static let signedOutNote = "ANOTHER PHONE ADDED THIS PHONE'S FAX NUMBER. CLAIM A NUMBER TO GET FAXES HERE."
+
     // MARK: Setup
 
     /// Step 1 of setup: checks the number and server and asks the server to
@@ -142,6 +147,7 @@ final class Machine {
             try store.saveConfig(next)
             stopPolling()
             config = next
+            signedOut = false
             Log.machine.info("Registered machine \(reg.id, privacy: .public)")
             startPolling()
             pushAfterClaim()
@@ -161,8 +167,32 @@ final class Machine {
         do {
             keep(try await client.account())
         } catch {
+            signOut(ifRefused: error, token: current.token)
             Log.machine.error("Account not read: \(String(describing: AccountFailure.from(error)), privacy: .public)")
         }
+    }
+
+    /// Forgets the claim when the server no longer knows `token`, keeping the
+    /// name, the faxes and the printers: setup then opens again.
+    private func signOut(ifRefused error: Error, token: String?) {
+        #if DEBUG
+        // FACSIMILE_FAKE_MACHINE's, which no server knows.
+        if token == "fake-token" { return }
+        #endif
+        guard let api = error as? APIError, api.isSignedOut, var current = config, current.token == token else { return }
+        current.machineID = nil
+        current.token = nil
+        current.handle = nil
+        current.reader = nil
+        current.account = nil
+        do {
+            try store.saveConfig(current)
+        } catch {
+            Log.machine.error("Could not save the sign-out: \(error.localizedDescription, privacy: .public)")
+        }
+        config = current
+        signedOut = true
+        Log.machine.info("Signed out: the server does not know this machine")
     }
 
     /// Asks for a code to an address to add, as a claim does. Returns the
@@ -259,7 +289,14 @@ final class Machine {
     @discardableResult
     func pollOnce(wait: Int) async throws -> Bool {
         guard let config, let id = config.machineID, let client = APIClient(config: config) else { return false }
-        let (data, handle) = try await client.poll(machineID: id, wait: wait)
+        let data: Data?
+        let handle: String?
+        do {
+            (data, handle) = try await client.poll(machineID: id, wait: wait)
+        } catch {
+            signOut(ifRefused: error, token: config.token)
+            throw error
+        }
         learn(handle: handle)
         sendDeletes()
         guard let data else { return false }

@@ -48,6 +48,11 @@ class Machine private constructor(private val app: Context) {
 
     val needsSetup: Boolean get() = _config.value?.isRegistered != true
 
+    private val _signedOut = MutableStateFlow(false)
+
+    /** The server ended this machine's claim: its only number was added to another account. Until the next claim. */
+    val signedOut: StateFlow<Boolean> = _signedOut
+
     // Receipts: VIEWED and PRINTED for the senders (docs/plans/2026-12-20-viewed-printed.md)
 
     private val receiptPrefs = app.getSharedPreferences("receipts", Context.MODE_PRIVATE)
@@ -302,6 +307,7 @@ class Machine private constructor(private val app: Context) {
             val next = MachineConfig(server, trimmed, number, reg.id, reg.token, handle = reg.handle, account = reg.account)
             prefs.save(next)
             _config.value = next
+            _signedOut.value = false
             logInfo(Tag.MACHINE, "Registered machine ${reg.id}")
             publishShortcuts()
             stopPolling()
@@ -339,7 +345,25 @@ class Machine private constructor(private val app: Context) {
             throw e
         } catch (e: Exception) {
             logError(Tag.MACHINE, "Account read failed: ${e.message}")
+            signOutIfRefused(e, c.token)
         }
+    }
+
+    /**
+     * Forgets the claim when the server no longer knows [token], keeping the name, the faxes and
+     * the printers: setup then opens again.
+     */
+    private fun signOutIfRefused(e: Exception, token: String?) {
+        // The debug `fake_machine`'s, which no server knows.
+        if (BuildConfig.DEBUG && token == "debug-token") return
+        val current = _config.value ?: return
+        if (e !is ApiError || !e.isSignedOut || current.token != token) return
+        val next = current.copy(machineId = null, token = null, handle = null, account = null)
+        prefs.save(next)
+        Reader.get(app).forget()
+        _config.value = next
+        _signedOut.value = true
+        logInfo(Tag.MACHINE, "Signed out: the server does not know this machine")
     }
 
     private suspend fun changeAccount(what: String, offline: (Account) -> Account, call: suspend (ApiClient) -> Account) {
@@ -414,7 +438,8 @@ class Machine private constructor(private val app: Context) {
         if (pollJob?.isActive == true || _config.value?.isRegistered != true) return
         pollJob = scope.launch {
             var backoff = 1_000L
-            while (isActive) {
+            // With no machine pollOnce returns at once, and this would spin.
+            while (isActive && !needsSetup) {
                 try {
                     pollOnce(wait = 25)
                     backoff = 1_000L
@@ -443,7 +468,12 @@ class Machine private constructor(private val app: Context) {
         val config = _config.value ?: return false
         val id = config.machineId ?: return false
         val client = ApiClient(config.server, config.token)
-        val poll = client.poll(id, wait)
+        val poll = try {
+            client.poll(id, wait)
+        } catch (e: ApiError) {
+            signOutIfRefused(e, config.token)
+            throw e
+        }
         learnHandle(poll.handle)
         sendDeletes()
         val text = poll.text ?: return false
@@ -833,6 +863,8 @@ class Machine private constructor(private val app: Context) {
     }
 
     companion object {
+        const val SIGNED_OUT = "ANOTHER PHONE ADDED THIS PHONE'S FAX NUMBER. CLAIM A NUMBER TO GET FAXES HERE."
+
         @Volatile private var instance: Machine? = null
 
         fun get(context: Context): Machine {

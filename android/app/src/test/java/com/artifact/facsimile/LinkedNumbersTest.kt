@@ -133,4 +133,11 @@ class LinkedNumbersTest {
             assertEquals(f.message, f.message?.uppercase())
         }
     }
+
+    @Test
+    fun onlyTheServersOwnRefusalSignsOut() {
+        assertTrue(ApiError(401, "unauthorized").isSignedOut)
+        assertFalse(ApiError(401, "LOG IN TO WI-FI").isSignedOut)
+        assertFalse(ApiError(403, "unverified").isSignedOut)
+    }
 }

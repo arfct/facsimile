@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// FAX NUMBER's NUMBERS: every address of the account in full, the default
-/// marked, then ADD NUMBER (docs/plans/2026-12-14-linked-numbers.md).
+/// FAX NUMBER's FAX NUMBERS: every address of the account in full, the default
+/// marked, then ADD FAX NUMBER (docs/plans/2026-12-14-linked-numbers.md).
 struct NumbersSection: View {
     @Environment(Machine.self) private var machine
 
@@ -25,16 +25,16 @@ struct NumbersSection: View {
                     }
                     .accessibilityIdentifier("setup-number-\(n.number)")
                 }
-                NavigationLink("ADD NUMBER", value: SetupView.Page.addNumber)
+                NavigationLink("ADD FAX NUMBER", value: SetupView.Page.addNumber)
                     .accessibilityIdentifier("setup-add-number")
             } header: {
-                Text("NUMBERS")
+                Text("FAX NUMBERS")
             }
         }
     }
 }
 
-/// One address's page: MAKE DEFAULT, and REMOVE when it is not the only one.
+/// One address's page: the DEFAULT switch, and REMOVE when it is not the only one.
 struct NumberView: View {
     let number: String
     @Environment(Machine.self) private var machine
@@ -56,12 +56,16 @@ struct NumberView: View {
             }
             if numbers.contains(where: { $0.number == number }) {
                 Section {
-                    LabeledContent("DEFAULT", value: isDefault ? "YES" : "NO")
-                        .accessibilityIdentifier("number-default")
-                    if !isDefault {
-                        Button("MAKE DEFAULT") { Task { await act { try await machine.makeDefault(number) } } }
-                            .disabled(busy)
-                            .accessibilityIdentifier("number-make-default")
+                    // An account always has a default, so it is turned off
+                    // only by turning another number's on.
+                    Toggle("DEFAULT", isOn: Binding(get: { isDefault }, set: { on in
+                        if on { Task { await act { try await machine.makeDefault(number) } } }
+                    }))
+                    .disabled(busy || isDefault)
+                    .accessibilityIdentifier("number-default")
+                } footer: {
+                    if isDefault, numbers.count > 1 {
+                        Text("TO CHANGE IT, MAKE ANOTHER NUMBER THE DEFAULT.")
                     }
                 }
                 if numbers.count > 1 {
@@ -108,7 +112,7 @@ struct NumberView: View {
     }
 }
 
-/// ADD NUMBER: a fax number or email address, VERIFY, then the code sent to
+/// ADD FAX NUMBER: a fax number or email address, VERIFY, then the code sent to
 /// it and ADD. The fields, clock and errors are the claim's.
 struct AddNumberView: View {
     @Environment(Machine.self) private var machine
@@ -125,12 +129,9 @@ struct AddNumberView: View {
         Form {
             if let sentTo {
                 CodeSections(code: $code, sentTo: sentTo, clock: clock, busy: busy, id: "add-number",
-                             resend: { Task { await sendCode() } },
-                             change: {
-                                 self.sentTo = nil
-                                 code = ""
-                                 error = nil
-                             })
+                             submit: "ADD", submitID: "add-number-add",
+                             onSubmit: { Task { await add(sentTo) } },
+                             resend: { Task { await sendCode() } })
             } else {
                 Section {
                     HStack {
@@ -145,7 +146,7 @@ struct AddNumberView: View {
                         }
                     }
                 } footer: {
-                    Text(FaxNumberField.note)
+                    Text("YOU CAN RECEIVE FAXES AT ANY PHONE NUMBER OR EMAIL")
                 }
             }
             if let error {
@@ -155,21 +156,8 @@ struct AddNumberView: View {
             }
         }
         .font(.body.monospaced())
-        .navigationTitle("ADD NUMBER")
+        .navigationTitle("ADD FAX NUMBER")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let sentTo {
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("ADD") { Task { await add(sentTo) } }
-                            .disabled(!CodeEntry.isComplete(code))
-                            .accessibilityIdentifier("add-number-add")
-                    }
-                }
-            }
-        }
     }
 
     private func sendCode() async {
@@ -225,8 +213,9 @@ struct FaxNumberField: View {
     }
 }
 
-/// The code step: the CODE field, then SEND AGAIN on its clock and CHANGE
-/// FAX NO.
+/// The code step: the CODE field with its button beside it, then SEND AGAIN on
+/// its clock. The button is not in the bar: the banner of the text with the
+/// code covers it there.
 struct CodeSections: View {
     @Binding var code: String
     var sentTo: String
@@ -234,21 +223,34 @@ struct CodeSections: View {
     var busy: Bool
     /// The prefix of the accessibility identifiers.
     var id: String
+    /// The button's label (ADD, CLAIM) and accessibility identifier.
+    var submit: String
+    var submitID: String
+    var onSubmit: () -> Void
     var resend: () -> Void
-    var change: () -> Void
     @FocusState private var codeFocused: Bool
 
     var body: some View {
         Section {
-            TextField("CODE", text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .focused($codeFocused)
-                .accessibilityIdentifier("\(id)-code")
-                .onChange(of: code) { _, typed in
-                    let clean = CodeEntry.clean(typed)
-                    if clean != typed { code = clean }
+            HStack {
+                TextField("CODE", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .focused($codeFocused)
+                    .accessibilityIdentifier("\(id)-code")
+                    .onChange(of: code) { _, typed in
+                        let clean = CodeEntry.clean(typed)
+                        if clean != typed { code = clean }
+                    }
+                if busy {
+                    ProgressView()
+                } else {
+                    Button(submit, action: onSubmit)
+                        .buttonStyle(.borderless)
+                        .disabled(!CodeEntry.isComplete(code))
+                        .accessibilityIdentifier(submitID)
                 }
+            }
         } header: {
             Text("CODE")
         } footer: {
@@ -260,8 +262,6 @@ struct CodeSections: View {
                     .disabled(busy || !clock.canResend(now: context.date))
                     .accessibilityIdentifier("\(id)-send-again")
             }
-            Button("CHANGE FAX NO.", action: change)
-                .disabled(busy)
         }
         .onAppear { codeFocused = true }
     }
