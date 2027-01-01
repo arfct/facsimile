@@ -10,12 +10,22 @@ final class MessagesViewController: MSMessagesAppViewController {
     private let made = Date()
     private var fax: FaxMessage?
     private var isMine = true
+    /// In the message field, not sent: Messages' remove button is in the corner.
+    private var isPending = false
     private var image: UIImage?
-    private var failed = false
-    private var samples: [String: UIImage] = [:]
-    private var still = false
     private var problem: String?
-    private var work: Task<Void, Never>?
+    private var status: FaxMessageStatus?
+    /// What the button says in place of PRINT, after a press.
+    private var notice: String?
+    private var composer: Composer?
+    private var isStaged = false
+    private var drawing: Task<Void, Never>?
+    private var watching: Task<Void, Never>?
+    private var claiming: Task<Void, Never>?
+
+    private var client: APIClient? {
+        FaxStore.shared.loadConfig().flatMap(APIClient.init(config:)) ?? URL(string: MachineConfig.defaultServer).map { APIClient(server: $0) }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -45,6 +55,12 @@ final class MessagesViewController: MSMessagesAppViewController {
         standIn()
         #endif
         load()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        watching?.cancel()
+        watching = nil
     }
 
     override func didTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
@@ -81,6 +97,7 @@ final class MessagesViewController: MSMessagesAppViewController {
         fax = FaxMessage(url: url)
         isMine = !Self.standInDefaults.bool(forKey: Self.standInReceivedKey)
         image = fax.flatMap(FaxDrawing.kept)
+        status = fax.flatMap(FaxDrawing.status)
         Log.messages.info("STAND-IN fax, \(self.image == nil ? "not drawn" : "from cache", privacy: .public) \(Int(Date().timeIntervalSince(self.made) * 1000)) ms after the bubble was made, \(FaxDrawing.footprintMB()) MB")
         show()
         load()
@@ -94,9 +111,13 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     private func select(_ message: MSMessage?, in conversation: MSConversation) {
         fax = FaxMessage(url: message?.url)
+        status = fax.flatMap(FaxDrawing.status)
+        problem = nil
+        notice = nil
         Log.messages.info("Selected \(self.fax == nil ? "nothing" : "a fax", privacy: .public), style \(self.presentationStyle.rawValue), bounds \(self.view.bounds.width)x\(self.view.bounds.height), message \(message != nil), URL \(message?.url?.absoluteString.count ?? -1) characters")
         // Nil until the message is sent.
         isMine = message.map { $0.senderParticipantIdentifier == conversation.localParticipantIdentifier || $0.isPending } ?? true
+        isPending = message?.isPending == true
         image = fax.flatMap(FaxDrawing.kept)
         if image != nil, presentationStyle == .transcript {
             Log.messages.info("Bubble from cache \(Int(Date().timeIntervalSince(self.made) * 1000)) ms after it was made, \(FaxDrawing.footprintMB()) MB")
@@ -109,73 +130,147 @@ final class MessagesViewController: MSMessagesAppViewController {
         let root: AnyView
         if presentationStyle == .transcript {
             guard let fax else { return }
-            root = AnyView(FaxBubble(fax: fax, image: image, failed: failed, isMine: isMine,
-                                     isKept: FaxStore.shared.contains(id: fax.key),
-                                     onPrint: { [weak self] in self?.keep(fax) },
+            let isExpired = fax.isExpired()
+            let known = status ?? FaxMessageStatus(left: 1)
+            let state = isMine ? known.sentLabel(isExpired: isExpired) : known.receivedLabel(isExpired: isExpired)
+            root = AnyView(FaxBubble(fax: fax, image: image, problem: problem, state: isPending ? nil : state, button: isMine ? nil : notice ?? "PRINT",
+                                     onPrint: { [weak self] in self?.claim(fax) },
                                      onOpen: { [weak self] in self?.requestPresentationStyle(.expanded) }))
         } else if fax != nil {
-            root = AnyView(FullFax(image: image))
+            root = AnyView(FullFax(image: image, problem: problem))
+        } else if presentationStyle == .expanded, !isStaged {
+            let composer = composer ?? Composer(content: SharedContent(), isMessage: true)
+            self.composer = composer
+            root = AnyView(ComposeView(composer: composer, onSend: { [weak self] in self?.stage() },
+                                       onDone: { [weak self] in
+                                           self?.composer = nil
+                                           self?.requestPresentationStyle(.compact)
+                                       }))
         } else {
-            let still = Binding(get: { [weak self] in self?.still ?? false }, set: { [weak self] in self?.still = $0; self?.show() })
-            root = AnyView(SampleTray(images: samples, problem: problem, still: still) { [weak self] in self?.send($0) })
+            root = AnyView(MessageTray(isStaged: isStaged, isRegistered: FaxStore.shared.loadConfig()?.isRegistered == true) { [weak self] in
+                self?.requestPresentationStyle(.expanded)
+            })
         }
         host.safeAreaRegions = presentationStyle == .transcript ? [] : .all
         host.rootView = root
     }
 
-    /// Draws what this controller shows and has not: the renderer needs a window.
+    /// Draws the fax if it has not been, and keeps asking how far it got. The
+    /// renderer needs a window.
     private func load() {
-        guard work == nil, let window = view.window else { return }
-        if fax != nil, image != nil { return }
-        if fax == nil, presentationStyle == .transcript || samples.count == FaxMessage.samples().count { return }
-        work = Task { [weak self] in
-            defer { self?.work = nil }
-            if let fax = self?.fax {
-                do { self?.image = try await FaxDrawing.image(fax, in: window) } catch {
-                    self?.failed = true
+        guard let fax, let client, let window = view.window else { return }
+        if image == nil, drawing == nil {
+            drawing = Task { [weak self] in
+                do { self?.image = try await FaxDrawing.image(fax, client: client, in: window) } catch {
+                    let isGone = (error as? APIError).map { [404, 410].contains($0.status) } ?? false
+                    self?.problem = isGone ? "THIS FAX IS NO LONGER HELD" : "NOT DRAWN"
                     Log.messages.error("Not drawn: \(error.localizedDescription, privacy: .public)")
                 }
+                self?.drawing = nil
                 self?.show()
-            } else {
-                for sample in FaxMessage.samples() {
-                    var fax = sample.fax
-                    // One drawing of each for the tray, whenever it opens.
-                    fax.date = Calendar.current.startOfDay(for: Date())
-                    self?.samples[sample.label] = try? await FaxDrawing.image(fax, in: window)
-                    self?.show()
-                }
+            }
+        }
+        guard presentationStyle == .transcript, watching == nil else { return }
+        watching = Task { [weak self, isMine] in
+            while !Task.isCancelled, !fax.isExpired(), self?.status?.isSettled(isMine: isMine) != true {
+                await self?.refresh(fax, client)
+                try? await Task.sleep(for: .seconds(10))
             }
         }
     }
 
+    private func refresh(_ fax: FaxMessage, _ client: APIClient) async {
+        do {
+            learn(try await client.linkedFax(fax).status, of: fax)
+        } catch let error as APIError where error.status == 404 {
+            var gone = status ?? FaxMessageStatus()
+            gone.isGone = true
+            learn(gone, of: fax)
+        } catch {
+            Log.messages.error("Status not read: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func learn(_ new: FaxMessageStatus, of fax: FaxMessage) {
+        guard new != status, fax == self.fax else { return }
+        status = new
+        FaxDrawing.keep(new, of: fax)
+        show()
+    }
+
     // MARK: Sending
 
-    private func send(_ fax: FaxMessage) {
-        guard let conversation = activeConversation, let window = view.window else { return }
+    /// ADD: posts the fax, then puts its bubble in the message field. Staged,
+    /// not sent: the person sends it with Messages' own button.
+    private func stage() {
+        guard let composer, composer.canSend, let config = composer.config, let client, let window = view.window,
+              let conversation = activeConversation else { return }
+        composer.state = .sending
+        let prints = min(32, max(1, conversation.remoteParticipantIdentifiers.count))
         Task {
+            var posted: FaxMessage?
             do {
-                let image = try await FaxDrawing.image(fax, in: window)
-                guard let url = fax.url else { throw CocoaError(.coderInvalidValue) }
-                let template = MSMessageTemplateLayout()
-                template.image = Self.still(image)
-                template.caption = "FAX FOR \(fax.to)"
-                let message = MSMessage()
-                message.url = url
-                message.layout = still ? template : MSMessageLiveLayout(alternateLayout: template)
-                message.summaryText = "Fax for \(fax.to.capitalized)"
-                message.accessibilityLabel = "Fax from \(fax.from.capitalized) to \(fax.to.capitalized)"
-                // Staged, not sent: the person sends it with Messages' own button.
-                try await conversation.insert(message)
+                let content = try composer.outgoing()
+                var fax = try await Sender(config: config).post(prints: prints, html: content.html, photos: content.photos)
+                posted = fax
+                // Drawn from what the others will be given, so its height is theirs.
+                guard var source = try await client.linkedFax(fax).source else { throw APIError(status: 410, message: "gone") }
+                source.photos = content.photos
+                let image = try await FaxDrawing.image(fax, source: source, client: client, in: window)
+                fax.rows = Int(image.size.height * image.scale)
+                try await conversation.insert(Self.message(fax, image))
                 #if targetEnvironment(simulator)
-                Self.standInDefaults.set(url, forKey: Self.standInKey)
+                Self.standInDefaults.set(fax.url, forKey: Self.standInKey)
                 #endif
-                Log.messages.info("Staged a \(url.absoluteString.count)-character URL, \(fax.rows) rows")
-                dismiss()
-            } catch {
-                problem = "NOT ADDED. \(error.localizedDescription.uppercased())"
-                Log.messages.error("Not staged: \(error.localizedDescription, privacy: .public)")
+                Log.messages.info("Staged \(fax.id, privacy: .public), \(fax.rows) rows, \(prints) prints")
+                self.composer = nil
+                isStaged = true
+                requestPresentationStyle(.compact)
                 show()
+            } catch {
+                Log.messages.error("Not staged: \(error.localizedDescription, privacy: .public)")
+                composer.state = .failed(Sender.isUnverified(error) ? Sender.unverifiedText : "NOT ADDED. \(error.localizedDescription.uppercased())")
+                if let posted { await takeBack(posted) }
             }
+        }
+    }
+
+    private static func message(_ fax: FaxMessage, _ image: UIImage) throws -> MSMessage {
+        guard let url = fax.url else { throw CocoaError(.coderInvalidValue) }
+        let template = MSMessageTemplateLayout()
+        template.image = still(image)
+        template.caption = "FAX FROM \(fax.from)"
+        let message = MSMessage()
+        message.url = url
+        message.layout = MSMessageLiveLayout(alternateLayout: template)
+        message.summaryText = "Fax from \(fax.from.capitalized)"
+        message.accessibilityLabel = message.summaryText
+        return message
+    }
+
+    override func didStartSending(_ message: MSMessage, conversation: MSConversation) {
+        super.didStartSending(message, conversation: conversation)
+        isStaged = false
+        dismiss()
+    }
+
+    override func didCancelSending(_ message: MSMessage, conversation: MSConversation) {
+        super.didCancelSending(message, conversation: conversation)
+        isStaged = false
+        show()
+        guard let fax = FaxMessage(url: message.url) else { return }
+        Task { await takeBack(fax) }
+    }
+
+    /// Taken out of the message field before it was sent: off the server, and
+    /// off the roll.
+    private func takeBack(_ fax: FaxMessage) async {
+        do {
+            _ = try await client?.deleteFax(id: fax.id)
+            if let copy = FaxStore.shared.listSent().first(where: { $0.id == fax.id }) { FaxStore.shared.removeSent(copy) }
+            Log.messages.info("Took back \(fax.id, privacy: .public)")
+        } catch {
+            Log.messages.error("Not taken back: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -198,17 +293,27 @@ final class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    /// PRINT on a received bubble. PROTOTYPE: it goes on the app's roll, not to
-    /// a printer.
-    private func keep(_ fax: FaxMessage) {
-        guard let png = image?.pngData() else { return }
-        do {
-            try FaxStore.shared.saveFax(id: fax.key, png: png, width: FaxMessage.dots, height: fax.rows, ref: nil,
-                                        from: Party(name: fax.from), date: ISO8601DateFormatter().string(from: fax.date))
-            Log.messages.info("Kept on the roll")
-        } catch {
-            Log.messages.error("Not kept: \(error.localizedDescription, privacy: .public)")
+    // MARK: Receiving
+
+    /// PRINT: the server sends the fax to this account's machines, this phone
+    /// among them.
+    private func claim(_ fax: FaxMessage) {
+        guard claiming == nil else { return }
+        guard FaxStore.shared.loadConfig()?.isRegistered == true, let client else {
+            notice = "SET UP FACSIMILE FIRST"
+            show()
+            return
         }
-        show()
+        claiming = Task {
+            do {
+                learn(try await client.claimLinkedFax(fax), of: fax)
+            } catch {
+                Log.messages.error("Not claimed: \(error.localizedDescription, privacy: .public)")
+                notice = "TRY AGAIN"
+                if let error = error as? APIError, [404, 409].contains(error.status) { await refresh(fax, client) }
+            }
+            claiming = nil
+            show()
+        }
     }
 }

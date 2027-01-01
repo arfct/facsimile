@@ -59,6 +59,30 @@ struct Sender: Sendable {
         guard !to.isEmpty else { throw Failure.noRecipient }
         guard let client = APIClient(config: config) else { throw Failure.badServer }
 
+        let photoIDs = try await upload(photos, to: client)
+        let faxID = UUID().uuidString.lowercased()
+        let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs, machines: machines)
+        Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")
+        keep(id: faxID, sent: sent, to: to, names: names, html: html, photos: photos)
+        return sent
+    }
+
+    /// Posts a fax for an iMessage, which `prints` people may print, and keeps
+    /// its SENT copy.
+    func post(prints: Int, html: String, photos: [FaxSource.Photo]) async throws -> FaxMessage {
+        guard config.isRegistered else { throw Failure.notRegistered }
+        guard let client = APIClient(config: config) else { throw Failure.badServer }
+        let photoIDs = try await upload(photos, to: client)
+        var fax = FaxMessage(id: UUID().uuidString.lowercased(), secret: FaxMessage.newSecret(), from: config.name.uppercased(),
+                             ref: "", date: Date())
+        let sent = try await client.sendFax(id: fax.id, to: [], html: html, photos: photoIDs, link: (fax.secret, prints))
+        fax.ref = sent.ref
+        Log.share.info("Posted fax \(fax.id, privacy: .public) ref \(sent.ref, privacy: .public) for a message, \(prints) prints")
+        keep(id: fax.id, sent: sent, to: [FaxMessage.recipient], names: [nil], html: html, photos: photos)
+        return fax
+    }
+
+    private func upload(_ photos: [FaxSource.Photo], to client: APIClient) async throws -> [String] {
         var photoIDs: [String] = []
         for photo in photos {
             let id = UUID().uuidString.lowercased()
@@ -66,11 +90,7 @@ struct Sender: Sendable {
             Log.share.info("Uploaded photo \(id, privacy: .public), \(photo.data.count) bytes")
             photoIDs.append(id)
         }
-        let faxID = UUID().uuidString.lowercased()
-        let sent = try await client.sendFax(id: faxID, to: to, html: html, photos: photoIDs, machines: machines)
-        Log.share.info("Sent fax \(faxID, privacy: .public) ref \(sent.ref, privacy: .public) to \(to.count) numbers")
-        keep(id: faxID, sent: sent, to: to, names: names, html: html, photos: photos)
-        return sent
+        return photoIDs
     }
 
     /// Each image as the JPEG that is uploaded.

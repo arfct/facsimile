@@ -26,6 +26,7 @@ import {
   APPLE_APP_SITE_ASSOCIATION,
   ASSET_LINKS,
   linkName,
+  messageFaxPage,
   personPage,
   pluginPage,
   readerPairPage,
@@ -43,6 +44,7 @@ import {
   epsonKey,
   HOLD_MS,
   htmlKey,
+  LINK_RECIPIENT,
   log,
   photoKey,
   recordReceipt,
@@ -718,7 +720,11 @@ export async function expireHeld(env: Env, now = Date.now()): Promise<void> {
   const lapsed = await env.DB.prepare("DELETE FROM pending WHERE created <= ? RETURNING fax_id")
     .bind(cutoff)
     .all<{ fax_id: string }>();
-  const lapsedFaxes = [...new Set(lapsed.results.map((r) => r.fax_id))];
+  const links = await env.DB.prepare("DELETE FROM fax_links WHERE created <= ? RETURNING fax_id")
+    .bind(cutoff)
+    .all<{ fax_id: string }>();
+  await env.DB.prepare("DELETE FROM link_claims WHERE fax_id NOT IN (SELECT fax_id FROM fax_links)").run();
+  const lapsedFaxes = [...new Set([...lapsed.results, ...links.results].map((r) => r.fax_id))];
   for (const f of lapsedFaxes) await deleteFaxIfDone(env, f);
   const unsent = await env.DB.prepare(
     `SELECT id FROM photos p WHERE created <= ?
@@ -789,8 +795,11 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   const done = await env.DB.prepare("SELECT seq FROM fax_ids WHERE id = ?").bind(id).first<{ seq: number }>();
   if (done) return json({ id, ref: ref(done.seq), transmissions: [] }, 200);
 
-  const toList = b.to;
-  if (!Array.isArray(toList) || toList.length < 1 || toList.length > MAX_RECIPIENTS) throw new HttpError(400, "bad-to");
+  const link = b.link === undefined ? null : readLink(b.link);
+  if (link && (b.to !== undefined || b.machines !== undefined)) throw new HttpError(400, "bad-to");
+  const toList = link ? [] : b.to;
+  if (!Array.isArray(toList) || (toList.length < 1 && !link) || toList.length > MAX_RECIPIENTS)
+    throw new HttpError(400, "bad-to");
   // Each entry is an address, or `~` and a handle. A handle is resolved here
   // and never given back as its address: the recipient, the transmission and
   // the report all say `~HANDLE`, in canonical form.
@@ -874,7 +883,8 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       if (!targets.some((t) => t.machine === m)) targets.push({ machine: m, number: e.number, handle: e.handle });
     }
   }
-  if (targets.length === 0 && pending.length === 0) {
+  if (link) recipients.push({ to: LINK_RECIPIENT, status: 202 });
+  else if (targets.length === 0 && pending.length === 0) {
     log("fax-refused", { machine: me.id, fax: id, recipients: recipients.length });
     return json({ error: "unclaimed", recipients }, 404);
   }
@@ -889,13 +899,9 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   await ensureHandle(env, senderNumber);
   await env.CONTENT.put(htmlKey(id), html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   const stmts = [
-    env.DB.prepare("INSERT INTO faxes (id, sender, sender_number, photos, created) VALUES (?, ?, ?, ?, ?)").bind(
-      id,
-      me.id,
-      senderNumber,
-      photoIds.length,
-      now,
-    ),
+    env.DB.prepare(
+      "INSERT INTO faxes (id, sender, sender_number, photos, created, linked) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(id, me.id, senderNumber, photoIds.length, now, link ? 1 : 0),
     ...photoIds.map((p, n) =>
       env.DB.prepare("INSERT INTO fax_photos (fax_id, n, photo_id) VALUES (?, ?, ?)").bind(id, n, p),
     ),
@@ -911,6 +917,16 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   for (const n of pending) {
     stmts.push(env.DB.prepare("INSERT INTO pending (fax_id, number, created) VALUES (?, ?, ?)").bind(id, n, now));
   }
+  if (link) {
+    stmts.push(
+      env.DB.prepare("INSERT INTO fax_links (fax_id, secret_hash, prints, created) VALUES (?, ?, ?, ?)").bind(
+        id,
+        await sha256(link.secret),
+        link.prints,
+        now,
+      ),
+    );
+  }
   await env.DB.batch(stmts);
   await Promise.all(targets.map((t, i) => stub(env, t.machine).enqueue(tids[i] as string)));
   log("fax-accepted", {
@@ -918,6 +934,7 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
     fax: id,
     transmissions: tids.length,
     pending: pending.length,
+    prints: link?.prints,
     unclaimed: recipients.filter((r) => r.status === 404).length,
   });
   const result = await sendResult(env, id);
@@ -939,10 +956,10 @@ async function sendFax(req: Request, env: Env, ctx: ExecutionContext): Promise<R
 async function sendResult(env: Env, faxId: string) {
   const fax = await env.DB.prepare("SELECT seq FROM faxes WHERE id = ?").bind(faxId).first<{ seq: number }>();
   const rows = await env.DB.prepare(
-    "SELECT id, to_number, to_handle FROM transmissions WHERE fax_id = ? ORDER BY rowid",
+    "SELECT t.id, t.to_number, t.to_handle, f.linked FROM transmissions t JOIN faxes f ON f.id = t.fax_id WHERE t.fax_id = ? ORDER BY t.rowid",
   )
     .bind(faxId)
-    .all<{ id: string; to_number: string; to_handle: string | null }>();
+    .all<{ id: string; to_number: string; to_handle: string | null; linked: number }>();
   return {
     id: faxId,
     ref: ref(fax?.seq ?? 0),
@@ -984,9 +1001,9 @@ function furthest<T extends { state: string; result: string | null; finish: numb
 const SENDER_REASONS = ["expired", "deleted"];
 
 // What a sender is told a transmission went to: what they gave. A handle is
-// never turned back into its address.
-const sentTo = (r: { to_number: string; to_handle: string | null }) =>
-  r.to_handle === null ? r.to_number : `~${r.to_handle}`;
+// never turned back into its address, and a fax sent in a message names no one.
+const sentTo = (r: { to_number: string; to_handle: string | null; linked: number }) =>
+  r.linked ? LINK_RECIPIENT : r.to_handle === null ? r.to_number : `~${r.to_handle}`;
 
 const ref = (seq: number) => `FX-${String(seq).padStart(6, "0")}`;
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -1001,13 +1018,14 @@ async function report(req: Request, env: Env, faxId: string): Promise<Response> 
     .first<{ seq: number; account: string | null }>();
   if (!fax || fax.account !== me.account) throw new HttpError(404, "not-found");
   const rows = await env.DB.prepare(
-    "SELECT id, to_number, to_handle, start, finish, state, result, reason, attempts FROM transmissions WHERE fax_id = ? ORDER BY rowid",
+    "SELECT t.id, t.to_number, t.to_handle, f.linked, t.start, t.finish, t.state, t.result, t.reason, t.attempts FROM transmissions t JOIN faxes f ON f.id = t.fax_id WHERE t.fax_id = ? ORDER BY t.rowid",
   )
     .bind(faxId)
     .all<{
       id: string;
       to_number: string;
       to_handle: string | null;
+      linked: number;
       start: number | null;
       finish: number | null;
       state: string;
@@ -1098,11 +1116,16 @@ async function deleteFax(req: Request, env: Env, faxId: string): Promise<Respons
       .bind(faxId)
       .all<{ number: string }>();
     for (const h of held.results) cancelled.add(h.number);
+    const [link] = await env.DB.batch([
+      env.DB.prepare("DELETE FROM fax_links WHERE fax_id = ?").bind(faxId),
+      env.DB.prepare("DELETE FROM link_claims WHERE fax_id = ?").bind(faxId),
+    ]);
+    if (link && link.meta.changes > 0) cancelled.add(LINK_RECIPIENT);
     const open = await env.DB.prepare(
-      "SELECT id, machine, to_number, to_handle FROM transmissions WHERE fax_id = ? AND state != 'done'",
+      "SELECT t.id, t.machine, t.to_number, t.to_handle, f.linked FROM transmissions t JOIN faxes f ON f.id = t.fax_id WHERE t.fax_id = ? AND t.state != 'done'",
     )
       .bind(faxId)
-      .all<{ id: string; machine: string; to_number: string; to_handle: string | null }>();
+      .all<{ id: string; machine: string; to_number: string; to_handle: string | null; linked: number }>();
     for (const t of open.results) {
       if (await stub(env, t.machine).cancel(t.id, "deleted")) cancelled.add(sentTo(t));
       else still.add(sentTo(t));
@@ -1115,8 +1138,171 @@ async function deleteFax(req: Request, env: Env, faxId: string): Promise<Respons
     .run();
   if (!mine && gone.meta.changes === 0) throw new HttpError(404, "not-found");
   if (mine) await deleteFaxIfDone(env, faxId);
+  else {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM fax_links WHERE fax_id = ?").bind(faxId),
+      env.DB.prepare("DELETE FROM link_claims WHERE fax_id = ?").bind(faxId),
+    ]);
+  }
   log("fax-recalled", { fax: faxId, deleted, out, receipts: gone.meta.changes });
   return json({ deleted, out });
+}
+
+// ---------------------------------------------------------------- faxes in messages
+
+// A fax sent in an iMessage (docs/plans/2027-01-01-messages-faxes.md): the
+// sender's phone makes the secret, so a retried send is the same fax. It
+// comes back in a header, never in a URL, which the request logs keep. They
+// keep headers too, but for those with `secret` (or the like) in the name.
+const SECRET_HEADER = "facsimile-secret";
+const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/;
+
+function readLink(v: unknown): { secret: string; prints: number } {
+  const { secret, prints } = (v ?? {}) as Record<string, unknown>;
+  if (typeof secret !== "string" || !LINK_SECRET.test(secret)) throw new HttpError(400, "bad-link");
+  if (typeof prints !== "number" || !Number.isInteger(prints) || prints < 1 || prints > MAX_RECIPIENTS) {
+    throw new HttpError(400, "bad-link");
+  }
+  return { secret, prints };
+}
+
+interface LinkedFax {
+  id: string;
+  prints: number;
+  claims: number;
+  // Null once the fax is deleted: everyone who may has printed it.
+  seq: number | null;
+  created: number;
+  photos: number | null;
+  name: string | null;
+  number: string | null;
+  handle: string | null;
+}
+
+// The fax the request holds the secret of. 404 for a wrong secret as for an
+// unknown, recalled or expired fax. The review account's are its own alone,
+// and it can open no one else's (src/review.ts).
+async function linkedFax(req: Request, env: Env, faxId: string, me: MachineRow | null): Promise<LinkedFax> {
+  const secret = req.headers.get(SECRET_HEADER) ?? "";
+  if (!LINK_SECRET.test(secret)) throw new HttpError(404, "not-found");
+  const fax = await env.DB.prepare(
+    `SELECT l.fax_id AS id, l.prints, (SELECT COUNT(*) FROM link_claims c WHERE c.fax_id = l.fax_id) AS claims,
+            l.created, f.seq, f.photos, s.name, f.sender_number AS number, h.handle
+     FROM fax_links l LEFT JOIN faxes f ON f.id = l.fax_id LEFT JOIN machines s ON s.id = f.sender
+     LEFT JOIN handles h ON h.number = f.sender_number
+     WHERE l.fax_id = ? AND l.secret_hash = ? AND l.created > ?`,
+  )
+    .bind(faxId, await sha256(secret), Date.now() - HOLD_MS)
+    .first<LinkedFax>();
+  if (!fax) throw new HttpError(404, "not-found");
+  if (fax.number !== null && isReview(env, fax.number) !== (me !== null && isReview(env, me.number))) {
+    throw new HttpError(404, "not-found");
+  }
+  return fax;
+}
+
+// How far the fax got with the caller's account (`claim`: null until it
+// presses PRINT), and with everyone when the caller's account sent it
+// (`receipt`).
+async function linkStatus(env: Env, fax: LinkedFax, me: MachineRow | null) {
+  let claim: "waiting" | "delivered" | null = null;
+  let receipt: "waiting" | "delivered" | "printed" | "viewed" | null = null;
+  if (me) {
+    const row = await env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM link_claims WHERE fax_id = ?1 AND account = ?2) AS claimed,
+              (SELECT COUNT(*) FROM receipts r JOIN machines m ON m.id = r.machine JOIN numbers n ON n.number = m.number
+               WHERE r.fax_id = ?1 AND n.account = ?2) AS delivered`,
+    )
+      .bind(fax.id, me.account)
+      .first<{ claimed: number; delivered: number }>();
+    if (row?.claimed) claim = row.delivered > 0 ? "delivered" : "waiting";
+    const got = await env.DB.prepare(
+      `SELECT COUNT(*) AS delivered, COUNT(printed) AS printed, COUNT(viewed) AS viewed FROM receipts
+       WHERE fax_id = ? AND sender_account = ?`,
+    )
+      .bind(fax.id, me.account)
+      .first<{ delivered: number; printed: number; viewed: number }>();
+    if (got?.delivered) receipt = got.viewed ? "viewed" : got.printed ? "printed" : "delivered";
+    else if (fax.number !== null && (await accountOf(env, fax.number)) === me.account) receipt = "waiting";
+  }
+  return { claim, receipt, left: fax.seq === null ? 0 : Math.max(0, fax.prints - fax.claims) };
+}
+
+const priv = (r: Response) => {
+  r.headers.set("cache-control", "no-store");
+  return r;
+};
+
+// GET /api/v1/faxes/{id}/link: the fax and how far it got, for anyone with
+// its secret. `fax` is null once it is deleted.
+async function readLinked(req: Request, env: Env, faxId: string): Promise<Response> {
+  const me = await bearer(req, env);
+  const fax = await linkedFax(req, env, faxId, me);
+  const status = await linkStatus(env, fax, me);
+  if (fax.seq === null) return priv(json({ id: fax.id, ...status, fax: null }));
+  const obj = await env.CONTENT.get(htmlKey(fax.id));
+  return priv(
+    json({
+      id: fax.id,
+      ...status,
+      fax: {
+        id: fax.id,
+        ref: ref(fax.seq),
+        from: { name: (fax.name ?? "").toUpperCase(), number: mask(fax.number ?? ""), handle: fax.handle },
+        date: iso(fax.created),
+        html: obj ? await obj.text() : "",
+        photos: fax.photos ?? 0,
+      },
+    }),
+  );
+}
+
+async function linkedPhoto(req: Request, env: Env, faxId: string, n: number): Promise<Response> {
+  const fax = await linkedFax(req, env, faxId, await bearer(req, env));
+  return priv(await faxPhoto(env, fax.id, n));
+}
+
+// POST /api/v1/faxes/{id}/link: PRINT. The fax goes to every machine of the
+// caller's account as one sent to its address would. 201, or 200 when the
+// account printed it before; 409 `all-printed` when no print is left.
+async function claimLinked(req: Request, env: Env, faxId: string, ctx: ExecutionContext): Promise<Response> {
+  const me = await requireMachine(req, env);
+  const fax = await linkedFax(req, env, faxId, me);
+  const before = await linkStatus(env, fax, me);
+  if (before.claim !== null) return priv(json({ id: fax.id, ...before }));
+  if (before.left === 0) throw new HttpError(409, "all-printed");
+
+  const now = Date.now();
+  const claim = crypto.randomUUID();
+  const machines = isReview(env, me.number) ? [me.id] : await accountMachines(env, me.account);
+  const tids = machines.map(() => crypto.randomUUID());
+  // One batch, so a print is never counted without its transmissions, and two
+  // phones never take the last one both.
+  const [claimed] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO link_claims (id, fax_id, account, created) SELECT ?1, ?2, ?3, ?4
+       WHERE EXISTS (SELECT 1 FROM faxes WHERE id = ?2)
+         AND (SELECT COUNT(*) FROM link_claims WHERE fax_id = ?2) < (SELECT prints FROM fax_links WHERE fax_id = ?2)
+       ON CONFLICT (fax_id, account) DO NOTHING`,
+    ).bind(claim, fax.id, me.account, now),
+    ...machines.map((m, i) =>
+      env.DB.prepare(
+        `INSERT INTO transmissions (id, fax_id, machine, to_number, created) SELECT ?, ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM link_claims WHERE id = ?)`,
+      ).bind(tids[i], fax.id, m, me.number, now, claim),
+    ),
+  ]);
+  const after = async () => linkStatus(env, await linkedFax(req, env, faxId, me), me);
+  if (!claimed?.meta.changes) {
+    const status = await after();
+    if (status.claim === null) throw new HttpError(409, "all-printed");
+    return priv(json({ id: fax.id, ...status }));
+  }
+  await Promise.all(machines.map((m, i) => stub(env, m).enqueue(tids[i] as string)));
+  log("link-claimed", { machine: me.id, fax: fax.id, transmissions: tids.length });
+  ctx.waitUntil(drawForEpsonAll(env, tids));
+  ctx.waitUntil(pushFax(env, machines, { fax: fax.id, ref: ref(fax.seq ?? 0), from: fax.name }));
+  return priv(json({ id: fax.id, ...(await after()) }, 201));
 }
 
 // ---------------------------------------------------------------- receiving
@@ -1214,8 +1400,12 @@ async function photo(req: Request, env: Env, tid: string, n: number): Promise<Re
   const t = await transmissionRow(env, tid);
   if (!t || t.machine !== me.id) throw new HttpError(404, "not-found");
   if (t.state === "done") throw new HttpError(410, "gone");
+  return faxPhoto(env, t.fax_id, n);
+}
+
+async function faxPhoto(env: Env, faxId: string, n: number): Promise<Response> {
   const p = await env.DB.prepare("SELECT photo_id FROM fax_photos WHERE fax_id = ? AND n = ?")
-    .bind(t.fax_id, n)
+    .bind(faxId, n)
     .first<{ photo_id: string }>();
   if (!p) throw new HttpError(404, "not-found");
   const obj = await env.CONTENT.get(photoKey(p.photo_id));
@@ -1732,6 +1922,13 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["DELETE", /^\/api\/v1\/faxes\/([^/]+)$/, (q, e, [id]) => deleteFax(q, e, id as string)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/report$/, (q, e, [id]) => report(q, e, id as string)],
   ["GET", /^\/api\/v1\/faxes\/([^/]+)\/receipts$/, (q, e, [id]) => receipts(q, e, id as string)],
+  ["GET", /^\/api\/v1\/faxes\/([^/]+)\/link$/, (q, e, [id]) => readLinked(q, e, id as string)],
+  ["POST", /^\/api\/v1\/faxes\/([^/]+)\/link$/, (q, e, [id], _u, c) => claimLinked(q, e, id as string, c)],
+  [
+    "GET",
+    /^\/api\/v1\/faxes\/([^/]+)\/link\/photos\/([0-9]{1,2})$/,
+    (q, e, [id, n]) => linkedPhoto(q, e, id as string, Number(n)),
+  ],
   ["GET", /^\/v1\/machines\/([^/]+)\/poll$/, (q, e, [id], u) => poll(q, e, id as string, u)],
   ["GET", /^\/v1\/machines\/([^/]+)\/journal$/, (q, e, [id]) => journal(q, e, id as string)],
   ["PUT", /^\/v1\/machines\/([^/]+)\/push$/, (q, e, [id]) => putPush(q, e, id as string)],
@@ -1763,6 +1960,9 @@ const PERSON = /^\/to\/[^/]+(?:\/([^/]*))?\/?$/i;
 // An e-reader's pairing code, /r/<code> in any case, from the QR the reader
 // shows. Not looked up either.
 const PAIR = /^\/r\/([^/]*)\/?$/i;
+// A fax in a message, /f/<id>#<secret>. Not looked up: the page's script asks
+// for it with the secret, which a browser does not send.
+const FAX = /^\/f\/[^/]+\/?$/i;
 // The CrossPoint plugin's page; its files beside it are static.
 const PLUGIN = /^\/crosspoint\/?$/;
 const WELL_KNOWN: Record<string, unknown> = {
@@ -1793,12 +1993,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const person = PERSON.exec(url.pathname);
   const pair = PAIR.exec(url.pathname);
   const plugin = PLUGIN.test(url.pathname);
-  if (known !== undefined || person || pair || plugin) {
+  const message = FAX.test(url.pathname);
+  if (known !== undefined || person || pair || plugin || message) {
     if (!site) throw new HttpError(404, "not-found");
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method-not-allowed");
     if (known !== undefined) return wellKnown(known);
     if (person) return personPage(linkName(person[1]));
     if (pair) return readerPairPage(pairCode(pair[1]));
+    if (message) return messageFaxPage();
     return pluginPage();
   }
   let pathMatched = false;

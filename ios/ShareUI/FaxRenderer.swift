@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// Draws a transmission with the renderer page bundled from `server/public/`
-/// (plan, "The renderer"), in a web view kept in a window under everything
-/// else, and returns the sheet as a thresholded 1-bit bitmap, one pixel per
+/// (plan, "The renderer"), in a web view kept in a window out of sight,
+/// and returns the sheet as a thresholded 1-bit bitmap, one pixel per
 /// CSS pixel.
 ///
 /// It lives in ShareUI so the share extension draws its cover previews with
@@ -60,6 +60,12 @@ final class FaxRenderer: NSObject {
     static var windowProvider: (@MainActor () -> UIWindow?)?
 
     private var webView: WKWebView?
+    private let clip: UIView = {
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        view.clipsToBounds = true
+        view.isUserInteractionEnabled = false
+        return view
+    }()
     private var loadContinuation: CheckedContinuation<Void, Error>?
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -224,9 +230,10 @@ final class FaxRenderer: NSObject {
         #if DEBUG
         view.isInspectable = true
         #endif
-        // Under everything the app draws: out of sight, but in a window, so
-        // WebKit lays out and paints it.
-        holder.insertSubview(view, at: 0)
+        // In a window, so WebKit lays out and paints it, but clipped out of
+        // sight: Messages shows an extension's window around its view.
+        holder.insertSubview(clip, at: 0)
+        clip.addSubview(view)
         webView = view
         return view
     }

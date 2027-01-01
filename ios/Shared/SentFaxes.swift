@@ -74,9 +74,11 @@ struct SentRecipient: Codable, Sendable, Equatable {
         }
     }
 
-    /// The same person as the FAX sheet's TO takes them.
-    var recipient: Recipient {
-        to.hasPrefix("~") ? Recipient(person: String(to.dropFirst()), name: name) : Recipient(name: name, number: to)
+    /// The same person as the FAX sheet's TO takes them. Nil for a fax sent in
+    /// a message, which had no address.
+    var recipient: Recipient? {
+        if to == FaxMessage.recipient { return nil }
+        return to.hasPrefix("~") ? Recipient(person: String(to.dropFirst()), name: name) : Recipient(name: name, number: to)
     }
 
     /// What the roll prints after TO: the name, if any, then the address.

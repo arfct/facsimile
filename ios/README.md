@@ -11,7 +11,7 @@ committed.
 | Facsimile (app) | `com.artifact.facsimile` | `Facsimile/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileWidget | `com.artifact.facsimile.widget` | `FacsimileWidget/`, `Shared/` |
 | FacsimileShare | `com.artifact.facsimile.share` | `FacsimileShare/`, `Shared/`, `ShareUI/` |
-| FacsimileMessages (prototype) | `com.artifact.facsimile.messages` | `FacsimileMessages/`, `Shared/`, `ShareUI/`, `../server/public` |
+| FacsimileMessages | `com.artifact.facsimile.messages` | `FacsimileMessages/`, `Shared/`, `ShareUI/`, `../server/public` |
 | FacsimileTests | | `FacsimileTests/` |
 
 - `Shared/`: models, the API client, the app group store, the HTML payload
@@ -133,18 +133,26 @@ Tests: replace `build` with `test` and use `-destination 'platform=iOS Simulator
 
 ## The Messages extension
 
-A prototype: it sends three sample faxes, and a sent fax's state runs on a
-timer. Nothing is faxed. It has to be finished or taken out before a beta or
-App Store release (#199).
+A fax written and sent in iMessage
+([plan](../docs/plans/2027-01-01-messages-faxes.md)). WRITE A FAX opens the FAX
+sheet with no TO. ADD posts the fax and puts its bubble in the message field;
+the person sends it with Messages' own button. Removing it from the field
+deletes it from the server.
 
-The fax travels in the message's URL and is drawn on the phone it is on. The
-iOS 27.2 simulator never gives a live bubble its message, so there a bubble
-draws the last fax added; phone builds leave that code out. Live bubbles
-between two phones are not verified (#198).
+The message's URL carries the fax's ID and a secret (`Shared/FaxMessage.swift`).
+Each bubble fetches the fax with them, draws it once, and asks every 10 seconds
+while it is on screen how far it got. PRINT on a received bubble sends the fax
+to the machines of whoever pressed it.
+
+The iOS 27.2 simulator never gives a live bubble its message, so there a bubble
+draws the last fax added; phone builds leave that code out. To see it as the
+receiver does, set `messages.simulator.received` in the app group's defaults.
+Live bubbles between two phones are not verified (#198).
 
 `FacsimileUITests/MessagesUITests` drives it in the simulator's Messages and
 saves screenshots. It is skipped unless `TEST_RUNNER_FACSIMILE_MESSAGES_SHOTS`
-names a folder.
+names a folder. It needs the app set up first, and does not install it:
+`xcrun simctl install` the build each time.
 
 ## Version and build numbers
 

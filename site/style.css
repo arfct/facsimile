@@ -792,6 +792,17 @@ main.doc::after {
   text-transform: uppercase;
 }
 
+.fax {
+  display: block;
+  margin: 0 0 28px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.fax[hidden] {
+  display: none;
+}
+
 /* Footer: the last line of the transmission, and the trailing edge. */
 
 footer {

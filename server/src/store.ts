@@ -72,6 +72,10 @@ export async function ensureNumber(env: Env, number: string, now = Date.now()): 
   ]);
 }
 
+// What the sender of a fax sent in an iMessage (migration 0016) is told it
+// went to.
+export const LINK_RECIPIENT = "MESSAGES";
+
 export const htmlKey = (faxId: string) => `faxes/${faxId}.html`;
 export const photoKey = (photoId: string) => `photos/${photoId}`;
 // A transmission drawn for an Epson Server Direct Print machine: its packed
@@ -121,7 +125,8 @@ export async function writeReceipt(env: Env, tid: string, now: number, printed: 
   await env.DB.prepare(
     `INSERT OR IGNORE INTO receipts (transmission, fax_id, sender_account, "to", machine, delivered, printed, created)
      SELECT t.id, t.fax_id, n.account,
-            CASE WHEN t.to_handle IS NULL THEN t.to_number ELSE '~' || t.to_handle END,
+            CASE WHEN f.linked = 1 THEN '${LINK_RECIPIENT}'
+                 WHEN t.to_handle IS NULL THEN t.to_number ELSE '~' || t.to_handle END,
             t.machine, ?2, ?3, f.created
      FROM transmissions t JOIN faxes f ON f.id = t.fax_id JOIN numbers n ON n.number = f.sender_number
      WHERE t.id = ?1 AND n.account IS NOT NULL`,
@@ -150,13 +155,17 @@ export async function recordReceipt(
   return true;
 }
 
+// Deletes a fax nothing is waiting for: no transmission still open, no
+// unclaimed address, and no one left who may still print it from a message.
 // Keeps only the fax's ID and reference number, in fax_ids, until HOLD_MS
 // after it was sent: no sender, recipient, machine or outcome. The receipts
 // of its OK transmissions (finish) stay as long.
 export async function deleteFaxIfDone(env: Env, faxId: string): Promise<void> {
   const open = await env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM transmissions WHERE fax_id = ?1 AND state != 'done')
-          + (SELECT COUNT(*) FROM pending WHERE fax_id = ?1) AS n`,
+          + (SELECT COUNT(*) FROM pending WHERE fax_id = ?1)
+          + (SELECT COUNT(*) FROM fax_links l WHERE l.fax_id = ?1
+             AND (SELECT COUNT(*) FROM link_claims WHERE fax_id = ?1) < l.prints) AS n`,
   )
     .bind(faxId)
     .first<{ n: number }>();
