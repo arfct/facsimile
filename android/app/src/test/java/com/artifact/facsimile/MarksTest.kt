@@ -497,16 +497,13 @@ class MarksTest {
     @Test fun readsAPackForMessages() {
         val files = mapOf(
             "Contents.json" to """{"stickers":[{"filename":"b.sticker"},{"filename":"gone.sticker"},{"filename":"empty.sticker"},{"filename":"a.sticker"}]}""",
-            "b.sticker/Contents.json" to """{"properties":{"accessibility-label":"Bee","facsimile-width":0.4,"filename":"b.png"}}""",
+            "b.sticker/Contents.json" to """{"properties":{"accessibility-label":"Bee","filename":"b.png"}}""",
             "empty.sticker/Contents.json" to """{"properties":{}}""",
             "a.sticker/Contents.json" to """{"properties":{"filename":"a.gif"}}""",
         )
-        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png", 0.4f), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
+        assertEquals(listOf(Stickers.Entry("b", "BEE", "b.sticker/b.png"), Stickers.Entry("a", "A", "a.sticker/a.gif")), Stickers.parse(files::getValue))
         assertTrue(Stickers.parse { """{"stickers":[]}""" }.isEmpty())
         assertTrue(Stickers.parse { "{}" }.isEmpty())
-        assertEquals(0.4f, Stickers.width(768, 0.4f))
-        assertEquals(0.25f, Stickers.width(768))
-        assertEquals(PlacedSticker.MAX_WIDTH, Stickers.width(768, 9f))
         assertEquals("magiccap.stickerpack", Stickers.pack(listOf("facsimile.stickerpack", "magiccap.stickerpack")))
         assertEquals("facsimile.stickerpack", Stickers.pack(listOf("facsimile.stickerpack")))
     }

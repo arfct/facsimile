@@ -15,17 +15,15 @@ import org.json.JSONObject
  * (docs/plans/2026-12-30-draw-and-stickers.md, "The sticker files").
  */
 object Stickers {
-    /** One sticker of a pack: its picture's path in the pack, and its width in sheet widths when the pack gives one. */
-    data class Entry(val id: String, val name: String, val file: String, val width: Float? = null)
+    /** One sticker of a pack: its picture's path in the pack. */
+    data class Entry(val id: String, val name: String, val file: String)
 
     private const val DIR = "stickers"
     private const val PUBLIC = "facsimile.stickerpack"
     /** The private one scripts/fetch-stickers.sh adds, shown in place of [PUBLIC]. */
     private const val PRIVATE = "magiccap.stickerpack"
     private const val CONTENTS = "Contents.json"
-    /** Ours: Xcode and Messages pass over it. */
-    private const val WIDTH = "facsimile-width"
-    /** A picture's pixels for the sheet's whole width, when the pack gives no width. */
+    /** A picture's pixels for the sheet's whole width. */
     const val SHEET_PIXELS = 3072f
     private val lock = Mutex()
     private var loaded: List<Sticker>? = null
@@ -43,13 +41,12 @@ object Stickers {
             val file = properties?.optString("filename").orEmpty()
             if (file.isEmpty()) return@mapNotNull null
             val id = folder.substringBeforeLast('.')
-            val width = properties?.optDouble(WIDTH)?.toFloat()?.takeIf { it > 0 }
-            Entry(id, properties?.optString("accessibility-label").orEmpty().ifEmpty { id }.uppercase(), "$folder/$file", width)
+            Entry(id, properties?.optString("accessibility-label").orEmpty().ifEmpty { id }.uppercase(), "$folder/$file")
         }
     }
 
-    /** How wide a picture [pixels] across is put on, in sheet widths: as [given], else by its size. */
-    fun width(pixels: Int, given: Float? = null): Float = (given ?: (pixels / SHEET_PIXELS)).coerceIn(PlacedSticker.MIN_WIDTH, PlacedSticker.MAX_WIDTH)
+    /** How wide a picture [pixels] across is put on, in sheet widths. */
+    fun width(pixels: Int): Float = (pixels / SHEET_PIXELS).coerceIn(PlacedSticker.MIN_WIDTH, PlacedSticker.MAX_WIDTH)
 
     /** The bundled stickers, listed once. Each picture is read when it is first shown. */
     suspend fun load(context: Context): List<Sticker> = lock.withLock {
@@ -71,7 +68,7 @@ object Stickers {
                 logError(Tag.SHARE, "Could not read sticker ${entry.id}")
                 return@mapNotNull null
             }
-            Sticker(entry.id, entry.name, width(size.outWidth, entry.width), size.outHeight.toFloat() / size.outWidth) { art(context, "$dir/${entry.file}") }
+            Sticker(entry.id, entry.name, width(size.outWidth), size.outHeight.toFloat() / size.outWidth) { art(context, "$dir/${entry.file}") }
         }
     }
 
