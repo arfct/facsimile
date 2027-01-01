@@ -107,12 +107,16 @@ describe("receipts", () => {
     expect((await receipts(tablet, sent.id)).list).toHaveLength(1);
   });
 
-  it("follows the sender's receipts into the account a link merges them into", async () => {
+  it("does not pass the sender's receipts on with an address taken from them", async () => {
     const margot = await claim("Margot");
     const nicholas = await claim("Nicholas");
     const sent = await send(margot, [nicholas.number], HTML);
     await deliver(nicholas);
-    // Nicholas links Margot's address: her account merges into his.
+    await call("/api/v1/account/numbers", {
+      method: "POST",
+      token: margot.token,
+      body: { number: "margot-kept@example.com", code: DEV_CODE },
+    });
     const other = await claim("Other");
     const link = await call("/api/v1/account/numbers", {
       method: "POST",
@@ -121,7 +125,7 @@ describe("receipts", () => {
     });
     expect(link.status).toBe(200);
     expect((await receipts(margot, sent.id)).list).toHaveLength(1);
-    expect((await receipts(other, sent.id)).list).toHaveLength(1);
+    expect((await receipts(other, sent.id)).list ?? []).toHaveLength(0);
   });
 
   it("gives one entry per recipient, by what the sender gave", async () => {

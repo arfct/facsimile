@@ -3,7 +3,7 @@ import SwiftUI
 /// FAX NUMBER: one sheet, two steps. First the machine's name and number,
 /// and VERIFY beside the number; then the code sent to it and CLAIM. The
 /// server is not shown: it is the default, or a debug hook's. Once claimed,
-/// the account's NUMBERS (`NumbersSection`), then the MACHINES a fax comes
+/// the account's FAX NUMBERS (`NumbersSection`), then the MACHINES a fax comes
 /// out on (`MachinesSection`).
 struct SetupView: View {
     @Environment(Machine.self) private var machine
@@ -58,6 +58,9 @@ struct SetupView: View {
         NavigationStack(path: $path) {
             ScrollViewReader { scroll in
             Form {
+                if machine.signedOut {
+                    Section { Text(Machine.signedOutNote).accessibilityIdentifier("setup-signed-out") }
+                }
                 switch step {
                 case .number: numberStep
                 case .code(let sentTo): codeStep(sentTo)
@@ -150,7 +153,7 @@ struct SetupView: View {
     @ViewBuilder private var numberStep: some View {
         if machine.config?.isRegistered == true {
             // Set up already: the name is a row of its own, saved with SAVE. The
-            // addresses are NUMBERS, below.
+            // addresses are FAX NUMBERS, below.
             Section {
                 LabeledContent("NAME") { nameField.multilineTextAlignment(.trailing) }
             }
@@ -196,43 +199,41 @@ struct SetupView: View {
 
     @ViewBuilder private func codeStep(_ sentTo: String) -> some View {
         CodeSections(code: $code, sentTo: sentTo, clock: clock, busy: busy, id: "setup",
-                     resend: { Task { await sendCode() } },
-                     change: {
-                         step = .number
-                         code = ""
-                         error = nil
-                     })
+                     submit: "CLAIM", submitID: "setup-claim",
+                     onSubmit: { Task { await claim(sentTo) } },
+                     resend: { Task { await sendCode() } })
     }
 
     // MARK: Toolbar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !machine.needsSetup {
+        if step != .number {
+            // The only way out of this step before the first claim, when the
+            // sheet cannot be closed.
+            ToolbarItem(placement: .cancellationAction) {
+                Button("BACK") {
+                    step = .number
+                    code = ""
+                    error = nil
+                }
+                .disabled(busy)
+                .accessibilityIdentifier("setup-back")
+            }
+        } else if !machine.needsSetup {
             ToolbarItem(placement: .cancellationAction) {
                 Button("CANCEL") { dismiss() }
             }
         }
-        ToolbarItem(placement: .confirmationAction) {
-            switch step {
-            case .number:
-                // VERIFY sits beside the FAX NO. field. The same machine
-                // re-saving its name keeps its claim.
-                if machine.isRename(number: number, server: server) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("SAVE") { Task { await save() } }
-                            .disabled(blankName)
-                            .accessibilityIdentifier("setup-save")
-                    }
-                }
-            case .code(let sentTo):
+        // VERIFY and CLAIM sit beside their fields. The same machine
+        // re-saving its name keeps its claim.
+        if step == .number, machine.isRename(number: number, server: server) {
+            ToolbarItem(placement: .confirmationAction) {
                 if busy {
                     ProgressView()
                 } else {
-                    Button("CLAIM") { Task { await claim(sentTo) } }
-                        .disabled(!CodeEntry.isComplete(code))
-                        .accessibilityIdentifier("setup-claim")
+                    Button("SAVE") { Task { await save() } }
+                        .disabled(blankName)
+                        .accessibilityIdentifier("setup-save")
                 }
             }
         }

@@ -192,7 +192,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_SETUP_PAUSE=s` | Seconds between those steps, for screenshots (default 3) |
 | `FACSIMILE_SKIP_SETUP=1` | Do not open setup when there is no machine |
 | `FACSIMILE_FAKE_MACHINE=NAME` | Save a made-up claimed machine (`+1 510 555 0142`, handle `4M8RZT2KQB`) with no server. Polls fail; the sheets work. For screenshots |
-| `FACSIMILE_FAKE_NUMBERS=1` | Give the machine an account of three made-up addresses (`margot@example.com` the default, two phone numbers) with no server, for screenshots of NUMBERS. Needs a machine: with `FACSIMILE_FAKE_MACHINE` |
+| `FACSIMILE_FAKE_NUMBERS=1` | Give the machine an account of three made-up addresses (`margot@example.com` the default, two phone numbers) with no server, for screenshots of FAX NUMBERS. Needs a machine: with `FACSIMILE_FAKE_MACHINE` |
 | `FACSIMILE_LINK=url` | Open this link from inside the app after launch, through the same handler as `onOpenURL` (a person's `/to/` link, or a reader's `https://facsimile.fyi/r/ABCD-EFGH`, which opens PAIR THIS E-READER?) |
 | `FACSIMILE_NET_PRINTER=host:port` | Add a network NT-861 at that address, first and the default (`127.0.0.1:<port>` is the Mac, for a stand-in printer) |
 | `FACSIMILE_NET_ADD=host:port` | Add what answers there, as ADD MACHINE's ADD does |
@@ -211,7 +211,7 @@ xcrun simctl launch --terminate-running-process <udid> com.artifact.facsimile
 | `FACSIMILE_FIXTURES=1` | Put the fixture sheets on the roll, from MARGOT with handle `7K3M9QXA2F` |
 | `FACSIMILE_PRINT_FIXTURE=1` | Print a fixture 2.5 s after launch, with sounds |
 | `FACSIMILE_SEND_TEST=number` | Send a test fax (text, RE line, one photo) through the share extension's code |
-| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|number\|add-number\|compose\|picker\|myself\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page; `number`: on the account's second address's page; `add-number`: on ADD NUMBER), the FAX sheet, the FAX sheet's TO picker (`myself`: on MYSELF's devices), or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
+| `FACSIMILE_SHOW=setup\|machine\|add-machine\|reader\|number\|add-number\|compose\|picker\|myself\|widgets\|widgets-short` | Open FAX NUMBER (`machine` or `printer`: on the first printer's page; `add-machine`: on ADD MACHINE; `reader`: on the e-reader's page; `number`: on the account's second address's page; `add-number`: on ADD FAX NUMBER), the FAX sheet, the FAX sheet's TO picker (`myself`: on MYSELF's devices), or an in-app drawing of the widget at three sizes (`widgets-short`: with the top 160 rows of the latest fax, a sheet that fits) |
 | `FACSIMILE_MYSELF=screen\|name` | Open the FAX sheet on that MYSELF device (`screen`: ON SCREEN; else a saved printer's or a made-up machine's name) |
 | `FACSIMILE_MYSELF_MACHINES=1` | OTHER MACHINES lists made-up machines (KITCHEN, STUDIO IPAD) instead of asking the server |
 | `FACSIMILE_MYSELF_NEARBY=name,…;address,…` | NEARBY's Bluetooth and network results without searching: each name as a found device (only clear printers show), each address as an ESC/POS host |
@@ -471,8 +471,8 @@ the number, which calls `POST /api/v1/verifications`. The server is not shown:
 it is the saved machine's or the default (`FACSIMILE_SERVER` in debug). Step 2:
 CODE (six digits, number pad, `textContentType(.oneTimeCode)` so Messages
 offers the code), then CLAIM, which calls `POST /api/v1/machines` with the
-code. SEND AGAIN waits 30 seconds after each send; CHANGE FAX NO. goes back to
-step 1. Once set up, NAME is a row of its own: changing only it is SAVE (or
+code. SEND AGAIN waits 30 seconds after each send; BACK goes back to
+step 1. CLAIM is beside the field, where the banner of the text does not cover it. Once set up, NAME is a row of its own: changing only it is SAVE (or
 return), with no code, which calls `PATCH /api/v1/machines/me` and then keeps
 the name the server stored. Faxes sent afterwards are headed with it. Its
 messages are `RenameFailure`: `400 bad-name` is A NAME IS 1 TO 32 CHARACTERS.,

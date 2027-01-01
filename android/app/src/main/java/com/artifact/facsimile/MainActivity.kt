@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 var claiming by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(config?.isRegistered, sheet) {
                     if (config?.isRegistered != true) claiming = true
+                    if (machine.signedOut.value && sheet == Sheet.NONE) sheet = Sheet.SETUP
                     if (config?.isRegistered == true && sheet == Sheet.NONE) {
                         machine.pendingLink?.let {
                             machine.pendingLink = null

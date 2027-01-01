@@ -46,13 +46,13 @@ import kotlinx.coroutines.launch
 
 /**
  * The account's addresses, in FAX NUMBER (docs/plans/2026-12-14-linked-numbers.md, "Apps"):
- * each in full, the default marked, then ADD NUMBER. Tapping one opens its page ([NumberSheet]).
+ * each in full, the default marked, then ADD FAX NUMBER. Tapping one opens its page ([NumberSheet]).
  * Before the server has answered the account, the number claimed alone.
  */
 @Composable
 fun NumbersSection(config: MachineConfig, enabled: Boolean, onOpen: (String) -> Unit, onAdd: () -> Unit) {
     val numbers = Numbers.shown(config)
-    SectionLabel("NUMBERS")
+    SectionLabel("FAX NUMBERS")
     numbers.forEachIndexed { i, n ->
         Row(
             Modifier
@@ -72,11 +72,11 @@ fun NumbersSection(config: MachineConfig, enabled: Boolean, onOpen: (String) -> 
     }
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onAdd).padding(horizontal = 16.dp, vertical = 14.dp).testTag("number-add"),
-    ) { Text("ADD NUMBER", color = MaterialTheme.colorScheme.primary) }
+    ) { Text("ADD FAX NUMBER", color = MaterialTheme.colorScheme.primary) }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 }
 
-/** Pure choices for the NUMBERS section, tested. */
+/** Pure choices for the FAX NUMBERS section, tested. */
 object Numbers {
     /** The rows: the account's addresses, or the number claimed alone as the default when the account is not known. */
     fun shown(config: MachineConfig): List<LinkedNumber> =
@@ -86,7 +86,7 @@ object Numbers {
     fun canRemove(config: MachineConfig): Boolean = shown(config).size > 1
 }
 
-/** One address's page: MAKE DEFAULT (not on the default) and REMOVE (not on the only one, asked first). */
+/** One address's page: the DEFAULT switch and REMOVE (not on the only one, asked first). */
 @Composable
 fun NumberSheet(machine: Machine, number: String, onDone: () -> Unit) {
     val config by machine.config.collectAsState()
@@ -123,15 +123,13 @@ fun NumberSheet(machine: Machine, number: String, onDone: () -> Unit) {
         SheetBar(title = "NUMBER", leading = "DONE" to onDone, trailing = null)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             NumberField("NUMBER", PhoneNumber.display(n.number), Modifier.testTag("number-number"))
-            NumberField("DEFAULT", if (n.isDefault) "YES" else "NO", Modifier.testTag("number-default"))
             n.handle?.let { NumberField("HANDLE", it) }
-            if (!n.isDefault) {
-                TextButton(
-                    onClick = { change({ machine.makeDefault(n.number) }) },
-                    enabled = !busy,
-                    modifier = Modifier.padding(horizontal = 8.dp).testTag("number-make-default"),
-                ) { Text("MAKE DEFAULT") }
-            }
+            // An account always has a default, so it is turned off only by turning another number's on.
+            SwitchRow(
+                "DEFAULT",
+                "TO CHANGE IT, MAKE ANOTHER NUMBER THE DEFAULT.".takeIf { n.isDefault && Numbers.canRemove(c) },
+                n.isDefault, !busy && !n.isDefault, "number-default",
+            ) { on -> if (on) change({ machine.makeDefault(n.number) }) }
             if (Numbers.canRemove(c)) {
                 TextButton(
                     onClick = { confirming = true },
@@ -159,7 +157,7 @@ fun NumberSheet(machine: Machine, number: String, onDone: () -> Unit) {
 }
 
 /**
- * ADD NUMBER: a fax number or address, VERIFY; then the code sent to it and ADD. The same
+ * ADD FAX NUMBER: a fax number or address, VERIFY; then the code sent to it and ADD. The same
  * field, checks, resend clock and errors as the claim in [SetupSheet].
  */
 @Composable
@@ -227,10 +225,9 @@ fun AddNumberSheet(machine: Machine, onDone: () -> Unit) {
     val to = sentTo
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         SheetBar(
-            title = "ADD NUMBER",
+            title = "ADD FAX NUMBER",
             leading = "CANCEL" to onDone,
-            trailing = if (to == null) null else (if (busy) "ADDING" else "ADD") to { add(to) },
-            trailingEnabled = !busy && CodeEntry.isComplete(code),
+            trailing = null,
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             if (to == null) {
@@ -250,25 +247,13 @@ fun AddNumberSheet(machine: Machine, onDone: () -> Unit) {
                     ) { Text(if (busy) "SENDING" else "VERIFY") }
                 }
                 Text(
-                    FAX_NUMBER_NOTE,
+                    "YOU CAN RECEIVE FAXES AT ANY PHONE NUMBER OR EMAIL",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             } else {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = CodeEntry.clean(it) },
-                    label = { Text("CODE") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .focusRequester(codeFocus)
-                        .semantics { contentType = ContentType.SmsOtpCode }
-                        .testTag("add-number-code"),
-                )
+                CodeField(code, { code = it }, codeFocus, "add-number-code", if (busy) "ADDING" else "ADD", "add-number-add", enabled = !busy) { add(to) }
                 Text(
                     CodeEntry.sentNote(to),
                     style = MaterialTheme.typography.bodySmall,
@@ -280,11 +265,47 @@ fun AddNumberSheet(machine: Machine, onDone: () -> Unit) {
                     enabled = !busy && clock.canResend(now),
                     modifier = Modifier.padding(top = 12.dp).testTag("add-number-send-again"),
                 ) { Text(clock.label(now)) }
-                TextButton(onClick = ::back, enabled = !busy) { Text("CHANGE FAX NO.") }
                 LaunchedEffect(to) { runCatching { codeFocus.requestFocus() } }
             }
             error?.let { Text(it, modifier = Modifier.padding(vertical = 16.dp).testTag("add-number-error")) }
         }
+    }
+}
+
+/**
+ * The CODE field with its button ([label]: ADD, CLAIM) beside it. The button is not in the bar:
+ * the notification of the text with the code covers it there.
+ */
+@Composable
+fun CodeField(
+    code: String,
+    onCode: (String) -> Unit,
+    focus: FocusRequester,
+    tag: String,
+    label: String,
+    buttonTag: String,
+    enabled: Boolean,
+    onSubmit: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = code,
+            onValueChange = { onCode(CodeEntry.clean(it)) },
+            label = { Text("CODE") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focus)
+                // Offers the code from the text message where the keyboard can (no SMS permission).
+                .semantics { contentType = ContentType.SmsOtpCode }
+                .testTag(tag),
+        )
+        TextButton(
+            onClick = onSubmit,
+            enabled = enabled && CodeEntry.isComplete(code),
+            modifier = Modifier.padding(start = 8.dp, top = 8.dp).testTag(buttonTag),
+        ) { Text(label) }
     }
 }
 

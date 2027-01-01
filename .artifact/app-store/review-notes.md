@@ -5,7 +5,7 @@ code is at commit 38d3942. The first part is the text for the Notes field. The
 second part is for us: what is likely to be rejected, and what has to be
 decided before anything is submitted. Revised 2026-12-14.
 
-## Notes field — 3817 / 4000
+## Notes field — 3813 / 4000
 
 ```
 Facsimile is a small messaging app in the form of a fax machine. A person claims an address as a "fax number", and their phone becomes a "machine". Anyone with a machine can send a fax to any claimed address. A fax is text and photos, drawn in black dots 384 across, and shown as a strip of thermal receipt paper that prints down the screen with sound. It does not connect to the telephone network or to real fax machines; "fax" is the app's word for a message.
@@ -36,7 +36,7 @@ Review needs none of it. Without a printer, faxes print on the screen.
 - E-READER, under the gear: pairs a CrossPoint e-reader by a code or QR link (facsimile.fyi/r/...), so the reader shows the newest fax when it sleeps.
 
 WHAT ELSE TO KNOW
-- NUMBERS, under the gear: a person can add more addresses, each proven with its own code, and choose the DEFAULT that their faxes are sent from.
+- FAX NUMBERS, under the gear: a person can add more addresses, each proven with its own code, and choose the DEFAULT that their faxes are sent from.
 - Links of the form facsimile.fyi/to/... open the app to add a person by their handle.
 - The share extension accepts text, one link and up to four images.
 - The widget shows the latest print.
@@ -59,7 +59,7 @@ support@artifact.com
 
 3. **No blocking or reporting.** Anyone with a machine can fax any claimed address, with any text and photo. Guideline 1.2 asks for a way to report content, a way to block a person, contact details, and action on reports within 24 hours. Neither is built. Expect a rejection from App Review; Beta App Review is usually lighter but applies the same rule.
 
-4. **Account deletion is by email, not in the app.** Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. NUMBERS removes an address, but not the last one, and no endpoint deletes a machine.
+4. **Account deletion is by email, not in the app.** Guideline 5.1.1(v) asks for deletion to start in the app. https://facsimile.fyi/support#delete tells a person to email support@artifact.com. FAX NUMBERS removes an address, but not the last one, and no endpoint deletes a machine.
 
 5. **No privacy policy in the app.** Guideline 5.1.1(i) asks for the link in the app and in App Store Connect. No Swift file under `ios/` contains `/privacy`.
 

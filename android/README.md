@@ -79,7 +79,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   only, numeric keyboard, marked as a one-time code for autofill; no SMS
   permission, no SMS Retriever), then CLAIM, which sends it with
   `POST /api/v1/machines`. SEND AGAIN waits 30 seconds after each send
-  (`SEND AGAIN IN 27`); CHANGE FAX NO. goes back to step 1. Once set up,
+  (`SEND AGAIN IN 27`); BACK goes back to step 1. Once set up,
   changing only NAME is SAVE (or Done on the keyboard), with no code: it calls
   `PATCH /api/v1/machines/me` and keeps the name the server stored, so faxes
   sent afterwards are headed with it; failures are `RenameFailure`, as on iOS. The server's
@@ -97,12 +97,12 @@ adb shell am start -n com.artifact.facsimile/.MainActivity -e server http://loca
   mentions email; the FAX NO. field's keyboard can type an `@`. The system
   contact picker offers phone numbers only, so a contact's email address is
   typed.
-- **Linked numbers.** Once claimed, FAX NUMBER lists the account's NUMBERS
+- **Linked numbers.** Once claimed, FAX NUMBER lists the account's FAX NUMBERS
   (docs/plans/2026-12-14-linked-numbers.md): each address in full, the default
-  marked DEFAULT, then ADD NUMBER (`NumberSheets.kt`). ADD NUMBER takes a fax
+  marked DEFAULT, then ADD FAX NUMBER (`NumberSheets.kt`), which takes a fax
   number or address and the code sent to it, with the claim's checks, resend
   clock and messages (`POST /api/v1/verifications`, then
-  `POST /api/v1/account/numbers`). An address's page has MAKE DEFAULT
+  `POST /api/v1/account/numbers`). An address's page has a DEFAULT switch
   (`PUT /api/v1/account/default`) and REMOVE, asked first
   (`DELETE /api/v1/account/numbers/{number}`). The account (`sendFrom` and the
   numbers, with handles) is kept with the machine's config, read on claim, on
@@ -365,7 +365,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `code=DIGITS` | The code to claim with. On an emulator it defaults to `000000`, the `VERIFY_DEV_CODE` of a local Worker (`server/.dev.vars.example`); on a device it must be given. |
 | `skip_setup=1` | Do not open setup when there is no machine. |
 | `fake_machine=1` | Take a made-up claimed machine without the server, for screens (sending fails). |
-| `fake_numbers=1` | Give the machine (a made-up one if none is claimed) a made-up account of three addresses: an email address, the default, and two phone numbers. ADD NUMBER, MAKE DEFAULT and REMOVE then change it on the phone, without the server. |
+| `fake_numbers=1` | Give the machine (a made-up one if none is claimed) a made-up account of three addresses: an email address, the default, and two phone numbers. ADD FAX NUMBER, DEFAULT and REMOVE then change it on the phone, without the server. |
 | `compose_photos=N` | Open the FAX view with N sample photos attached (at most 4). |
 | `compose_preview=N` | With `compose_photos`, open photo N (from 1) large, on the page of its dither method. |
 | `compose_dither=NAME` | The sample photos' dither method: `von-b` (the default), `atkinson`, `dbs`, `floyd-steinberg`, `bayer`, `halftone` or `threshold`. |
@@ -393,7 +393,7 @@ adb shell am start -n com.artifact.facsimile/.MainActivity \
 | `forward=N` | Open the FAX view with received fax N (from 1, oldest first) attached, as FORWARD does. |
 | `cover=1` | With `send_again` or `forward`, open with the cover on. |
 | `form_swipe=0.5` | Leave the FAX view's FORM pager that far towards the next page, as if held mid-swipe. |
-| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the NUMBERS and the MACHINES lists), the FAX view, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
+| `show=setup\|compose\|widgets\|widgets_short\|machine\|add_machine\|reader\|number\|add_number` | Open FAX NUMBER (setup, the FAX NUMBERS and the MACHINES lists), the FAX view, the widget at three sizes (`widgets_short`: with the top 160 rows of the latest fax, a sheet that fits), the first printer's page (`printer` too), ADD MACHINE, the e-reader, the page of the first address that is not the default (`number`), or ADD NUMBER (`add_number`). |
 
 A local Worker with `VERIFY_DEV_CODE=000000` in `server/.dev.vars` sends no
 text or mail and accepts that code, so automated launches on an emulator work

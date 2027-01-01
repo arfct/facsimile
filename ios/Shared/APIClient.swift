@@ -6,6 +6,10 @@ struct APIError: LocalizedError, Sendable {
     var message: String
 
     var errorDescription: String? { "\(status) \(message)" }
+
+    /// The server does not know the machine's token. Its own words, so
+    /// another 401 on the way does not count.
+    var isSignedOut: Bool { status == 401 && message == "unauthorized" }
 }
 
 /// The wire in docs/plans/2026-12-12-first-build.md, "The wire".

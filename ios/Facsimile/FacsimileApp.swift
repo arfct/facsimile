@@ -225,6 +225,9 @@ struct RootView: View {
             .onChange(of: machine.config?.isRegistered == true) { _, registered in
                 if registered, !showSetup { openPendingLink() }
             }
+            .onChange(of: machine.signedOut) { _, out in
+                if out, composing == nil, adding == nil, pairing == nil { showSetup = true }
+            }
             .task {
                 guard !debugStarted else { return }
                 debugStarted = true
